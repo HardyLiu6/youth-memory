@@ -1,0 +1,42 @@
+# ===== 依赖 =====
+node_modules/
+.pnpm-store/
+
+# ===== 构建产物 =====
+dist/
+build/
+**/unpackage/
+
+# ===== 环境变量（真实密钥绝不提交；仅保留 *.example 与 vite 模式默认值）=====
+# .env 及其 local 覆盖不提交；vite 模式默认值(.env.development/.env.production)与 *.example 可入库
+.env
+.env.local
+**/.env.local
+**/.env.*.local
+
+# ===== IDE / 编辑器 =====
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+*.swp
+*.swo
+*.sln
+*.suo
+
+# ===== 日志 =====
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ===== 操作系统 =====
+.DS_Store
+Thumbs.db
+
+# ===== 运行时 / 数据 =====
+*.pid
+*.seed
