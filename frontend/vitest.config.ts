@@ -1,0 +1,16 @@
+import { defineConfig } from 'vitest/config'
+
+// Vitest 独立配置，不引入 uni-app 的 vite 插件，避免构建逻辑干扰单元测试。
+export default defineConfig({
+  resolve: {
+    alias: {
+      '@': new URL('./src/', import.meta.url).pathname,
+    },
+  },
+  test: {
+    environment: 'jsdom',
+    globals: true,
+    include: ['src/**/*.{spec,test}.ts'],
+    setupFiles: ['./vitest.setup.ts'],
+  },
+})
