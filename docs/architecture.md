@@ -195,11 +195,11 @@ youth-memory/
 4. 前端测试在选定测试工具后与模块代码同置，使用 `*.spec.ts` 或 `*.spec.vue`；不单独创建一个与实现脱节的根级测试目录。
 5. 新增模块的最小提交应同时包含实现、对应测试和必要的 API/架构文档更新，不能只建立空目录后长期搁置。
 
-## 11. 目录骨架创建范围
+## 11. 初始化范围与当前状态
 
-本次仅创建 P0 的目录骨架，不生成 Java、Vue、Docker、Compose 或 CI 实现文件。这样可让后续初始化按照明确边界落位，同时不伪造“项目已经可运行”。
+本节定义初始化边界并记录落地进度。原则是：按明确边界落位，不伪造“项目已经可运行”——未实现的模块保持占位并明确标注，不假装完成。
 
-将创建：
+### 11.1 目录骨架
 
 - `frontend/src` 下的 `api`、`components`、`modules/{admin,auth,classmates,food-map,profile}`、`pages`、`platform/map`、`stores`、`types`、`utils`；
 - `backend/src/main/java/com/youthmemory` 下的 `common`、`config`、`modules/{admin,auth,foodmap,media,user}`；
@@ -207,3 +207,20 @@ youth-memory/
 - `deploy/{minio,nginx,postgres,scripts}` 与 `.github/workflows`。
 
 Git 不记录空目录。创建目录骨架时会为无内容的叶目录放置 `.gitkeep`，仅用于保留结构；当真实文件进入该目录后可删除该占位文件。
+
+### 11.2 根目录运行文件
+
+根目录运行编排与说明文件已初始化，使仓库具备可重复启动的基础设施与统一的开发入口：
+
+- `.gitignore`：忽略依赖、构建产物、真实环境变量、IDE 与操作系统文件；
+- `.env.example`：仅含变量名与安全占位符（对应需求文档 §11.2），真实 `.env` 由本地/部署创建且被忽略；
+- `docker-compose.yml`：单机运行基线，默认启动 `postgres` + `minio` 并带健康检查；`backend`/`frontend` 服务经 `--profile app` 启用，待对应 Dockerfile 就绪；
+- `docker-compose.dev.yml`：本地开发覆盖，附加 `pgadmin` 并暴露端口，不进入生产；
+- `README.md`：项目入口、启动与开发说明；
+- `AGENTS.md`：面向 AI 编程助手的项目级工作指引。
+
+### 11.3 业务实现进度
+
+- `frontend/`：已初始化基础设施（API 客户端、类型系统、Pinia 状态、`platform/map` 适配层、路由、首页与 TabBar 占位页）。业务页面待在 `modules/` 逐步实现。
+- `backend/`：Spring Boot 骨架待初始化；Java 业务实现、数据库迁移与 `Dockerfile` 按模块逐步落地。
+- `backend`/`frontend` 的 `Dockerfile` 待对应模块初始化后创建，在此之前 `docker compose --profile app` 不可用，但 `postgres`/`minio` 可独立启动。
