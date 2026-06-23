@@ -1,0 +1,92 @@
+/**
+ * 蹭饭地图类型
+ * 对应需求文档 §5.3 蹭饭地图、§8.4/§8.5 数据模型
+ */
+
+/** 约饭状态 */
+export type AvailabilityStatus =
+  | 'OPEN_TO_MEET'
+  | 'LIMITED_AVAILABILITY'
+  | 'PASSING_BY';
+
+/** 食物标签（预设） */
+export type FoodTag =
+  | 'COFFEE'
+  | 'MILK_TEA'
+  | 'HOT_POT'
+  | 'BBQ'
+  | 'CANTEEN_MEMORY'
+  | 'CITY_WALK'
+  | 'WEEKEND_MEAL'
+  | 'OTHER';
+
+/** 地图资料管理员治理状态（与用户 visible 分离） */
+export type ModerationStatus = 'NORMAL' | 'HIDDEN';
+
+/** 城市目录项 */
+export interface CityCatalogItem {
+  cityCode: string;
+  cityName: string;
+  provinceName: string;
+  longitude: number;
+  latitude: number;
+}
+
+/** 城市聚合统计 */
+export interface CityAggregation {
+  cityCode: string;
+  cityName: string;
+  provinceName: string;
+  longitude: number;
+  latitude: number;
+  visibleMemberCount: number;
+  /** OPEN_TO_MEET 或 LIMITED_AVAILABILITY 的可见成员数 */
+  openToMeetCount: number;
+  /** 标签包含 COFFEE 的可见成员数 */
+  coffeeCount: number;
+}
+
+/** 我的地图资料（GET /food-map/me） */
+export interface MyFoodMapProfile {
+  cityCode?: string;
+  availabilityStatus?: AvailabilityStatus;
+  foodTags: FoodTag[];
+  message?: string;
+  visible: boolean;
+  moderationStatus: ModerationStatus;
+  privacyPolicyVersion?: string;
+  privacyConfirmedAt?: string;
+  updatedAt?: string;
+}
+
+/** 地图成员卡片（经隐私过滤） */
+export interface FoodMapMember {
+  userId: string;
+  nickname?: string;
+  realName?: string;
+  avatarUrl?: string;
+  cityCode: string;
+  availabilityStatus: AvailabilityStatus;
+  foodTags: FoodTag[];
+  message?: string;
+  updatedAt: string;
+}
+
+/** 地图选项：状态/标签/当前隐私文案版本 */
+export interface FoodMapOptions {
+  availabilityStatuses: AvailabilityStatus[];
+  foodTags: FoodTag[];
+  privacyPolicyVersion: string;
+  privacyPolicyText: string;
+}
+
+/** 更新我的地图资料 */
+export interface UpdateFoodMapProfilePayload {
+  cityCode: string;
+  availabilityStatus: AvailabilityStatus;
+  foodTags: FoodTag[];
+  message?: string;
+  visible: boolean;
+  /** visible 由 false 改 true 或隐私版本变更时必须携带 */
+  privacyPolicyVersion?: string;
+}
