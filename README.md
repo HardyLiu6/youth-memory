@@ -8,7 +8,7 @@
 
 ```
 youth-memory/
-├── backend/     # Spring Boot 服务（待初始化）
+├── backend/     # Spring Boot 服务
 ├── deploy/      # Nginx / PostgreSQL / MinIO 运行配置与运维脚本
 ├── docs/        # 产品、架构文档
 │   ├── requirements.md   # 需求文档
@@ -37,7 +37,7 @@ youth-memory/
 
 - Docker 与 Docker Compose
 - Node.js 18+ 与 pnpm（前端本地开发）
-- JDK 17+ 与 Maven（后端本地开发，待初始化）
+- JDK 21+ 与 Maven（后端本地开发）
 
 ## 快速启动
 

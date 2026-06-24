@@ -85,10 +85,18 @@ pnpm build:h5        # 构建
 pnpm type-check      # 类型检查
 ```
 
+### 后端（`backend/`）
+
+```bash
+mvn -f backend/pom.xml test          # 运行测试（H2 内存库，不依赖 Docker）
+mvn -f backend/pom.xml package       # 打包可执行 JAR
+mvn -f backend/pom.xml spring-boot:run   # 本地启动（需先 source .env）
+```
+
 ### 基础设施
 
 ```bash
-cp .env.example .env             # 准备环境变量
+bash deploy/scripts/prepare-local-env.sh          # 生成仅本机使用的 .env
 docker compose up -d             # 启动 postgres + minio
 docker compose --profile app up -d   # 启动全部（需先有 Dockerfile）
 ```
@@ -99,11 +107,12 @@ docker compose --profile app up -d   # 启动全部（需先有 Dockerfile）
 2. **不长期搁置空目录**：新增模块的最小提交应同时包含实现、测试与必要文档更新。
 3. **先读文档再动手**：跨模块或边界相关改动先对照 `docs/architecture.md` 的模块边界与依赖规则。
 4. **保持 DTO 与实体分离**：后端 DTO 与实体分离，前端 API 类型与后端 DTO 在同一次变更中更新。
-5. **提交前自检**：前端 `pnpm type-check` 通过；不提交 `node_modules`、`dist`、`.env`、`.idea` 等。
+5. **提交前自检**：前端 `pnpm type-check` 通过；后端 `mvn -f backend/pom.xml test` 通过；不提交 `node_modules`、`dist`、`target`、`.env`、`.idea` 等。
 6. **测试同置**：前端测试用 `*.spec.ts`/`*.spec.vue` 与模块代码同置；后端测试目录镜像 `main/java` 模块结构。
+7. **提交信息使用中文**：采用 `类型(范围): 概括描述` 格式，描述用中文。类型包括 `feat`（新功能）、`fix`（修复）、`build`（构建/依赖）、`chore`（杂项）、`docs`（文档）、`test`（测试）、`ci`（流水线）、`refactor`（重构）、`perf`（性能）。范围可选，如 `feat(frontend)`、`fix(backend)`。描述为概括式短句，不加句号，一 commit 一主旨。
 
 ## 当前状态
 
 - `frontend/`：已初始化（API 客户端、类型系统、Pinia 状态、地图适配层、路由与首页、TabBar 占位页）。业务页面待在 `modules/` 逐步实现。
-- `backend/`：待初始化（Spring Boot 骨架）。
+- `backend/`：已初始化（Spring Boot 3.5 骨架、Maven 构建、Actuator 健康检查集成测试、Flyway 迁移目录占位、本机环境生成脚本）。业务模块待按 `architecture.md` 逐步实现。
 - 根目录运行编排（`docker-compose.yml`、`docker-compose.dev.yml`、`.env.example`）已就绪；`backend`/`frontend` 的 Dockerfile 待对应模块初始化后创建。

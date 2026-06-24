@@ -1,5 +1,4 @@
 # 青春档案馆 CI 流水线
-# 当前仅 frontend/ 已初始化，backend/ 与 Dockerfile 待后续模块落地后再补充。
 # 文档：https://docs.cnb.cool/zh/build/quick-start.html
 
 # ── 公共配置（YAML 锚点，同文件内复用） ─────────────────────────
@@ -8,6 +7,14 @@
     image: node:20
     volumes:
       - frontend/node_modules
+  env:
+    CI: "true"
+
+.maven-env: &maven-env
+  docker:
+    image: maven:3.9-eclipse-temurin-21
+    volumes:
+      - /root/.m2/repository
   env:
     CI: "true"
 
@@ -22,9 +29,14 @@
   - name: unit-test
     script: cd frontend && pnpm test:run
 
+# ── 后端检查步骤（PR 与 push 共用） ────────────────────────────
+.backend-checks: &backend-checks
+  - name: maven-test
+    script: mvn -f backend/pom.xml test -B
+
 # 匹配 main 分支
 main:
-  # 推送：依赖安装 → 类型检查 → 单测 → 构建 H5 产物
+  # 推送：前端 CI（类型检查 + 单测 + 构建）与后端 CI（Maven 测试 + 打包）并行
   push:
     - name: frontend-ci
       <<: *node-env
@@ -47,7 +59,28 @@ main:
             echo "查看详情: $CNB_BUILD_WEB_URL"
             echo "========================================"
 
-  # PR：提交信息校验 + 类型检查 + 单测（含覆盖率上报）
+    - name: backend-ci
+      <<: *maven-env
+      ifModify:
+        - backend/**
+        - .cnb.yml
+      stages:
+        - *backend-checks
+        - name: maven-package
+          script: mvn -f backend/pom.xml package -B -DskipTests
+      failStages:
+        - name: notify-failure
+          script: |
+            echo "========================================"
+            echo "构建失败: $CNB_BUILD_ID"
+            echo "触发者: $CNB_BUILD_USER"
+            echo "分支: $CNB_BRANCH"
+            echo "提交: $CNB_COMMIT_SHORT"
+            echo "失败信息: $CNB_BUILD_FAILED_MSG"
+            echo "查看详情: $CNB_BUILD_WEB_URL"
+            echo "========================================"
+
+  # PR：提交信息校验 + 前端检查 + 后端检查
   pull_request:
     - name: pr-check
       stages:
@@ -80,7 +113,23 @@ main:
             echo "失败信息: $CNB_BUILD_FAILED_MSG"
             echo "========================================"
 
-# 兜底分支：任意分支的 PR 都做前端检查
+    - name: pr-backend-check
+      <<: *maven-env
+      ifModify:
+        - backend/**
+      stages:
+        - *backend-checks
+      failStages:
+        - name: notify-pr-failure
+          script: |
+            echo "========================================"
+            echo "后端检查失败: $CNB_BUILD_ID"
+            echo "PR: #$CNB_PULL_REQUEST_IID"
+            echo "提交: $CNB_COMMIT_SHORT"
+            echo "失败信息: $CNB_BUILD_FAILED_MSG"
+            echo "========================================"
+
+# 兜底分支：任意分支的 PR 都做前端 + 后端检查
 "**":
   pull_request:
     - name: pr-frontend-check
@@ -89,5 +138,12 @@ main:
         - frontend/**
       stages:
         - *frontend-checks
+
+    - name: pr-backend-check
+      <<: *maven-env
+      ifModify:
+        - backend/**
+      stages:
+        - *backend-checks
 
 # 更多资料见 https://docs.cnb.cool/build/quick-start.html
