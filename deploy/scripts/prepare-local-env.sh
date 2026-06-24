@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: prepare-local-env.sh [--output <path>] [--force]
+
+Creates a local environment file from .env.example with randomly generated
+development-only secrets. Existing output files are preserved unless --force
+is supplied.
+EOF
+}
+
+project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+template_file="${project_root}/.env.example"
+output_file="${project_root}/.env"
+overwrite=false
+
+while (($# > 0)); do
+  case "$1" in
+    --output)
+      if (($# < 2)); then
+        printf '%s\n' 'Missing path after --output.' >&2
+        exit 2
+      fi
+      output_file="$2"
+      shift 2
+      ;;
+    --force)
+      overwrite=true
+      shift
+      ;;
+    --help|-h)
+      usage
+      exit 0
+      ;;
+    *)
+      printf 'Unknown argument: %s\n' "$1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [[ ! -f "${template_file}" ]]; then
+  printf 'Environment template does not exist: %s\n' "${template_file}" >&2
+  exit 1
+fi
+
+if [[ -e "${output_file}" && "${overwrite}" != true ]]; then
+  printf 'Environment file already exists: %s (use --force to replace it)\n' "${output_file}" >&2
+  exit 1
+fi
+
+if ! command -v openssl >/dev/null 2>&1; then
+  printf '%s\n' 'openssl is required to generate local secrets.' >&2
+  exit 1
+fi
+
+output_directory="$(dirname -- "${output_file}")"
+if [[ ! -d "${output_directory}" ]]; then
+  printf 'Output directory does not exist: %s\n' "${output_directory}" >&2
+  exit 1
+fi
+
+random_base64() {
+  openssl rand -base64 "$1" | tr -d '\n'
+}
+
+random_hex() {
+  openssl rand -hex "$1"
+}
+
+postgres_password="$(random_base64 36)"
+minio_access_key="local-$(random_hex 12)"
+minio_secret_key="$(random_base64 36)"
+jwt_secret="$(random_base64 48)"
+contact_encryption_key="$(random_base64 32)"
+admin_bootstrap_password="$(random_base64 24)"
+local_postgres_host="localhost"
+
+umask 077
+temporary_file="$(mktemp "${output_file}.tmp.XXXXXX")"
+
+cleanup() {
+  rm -f "${temporary_file}"
+}
+trap cleanup EXIT
+
+awk \
+  -v local_postgres_host="${local_postgres_host}" \
+  -v postgres_password="${postgres_password}" \
+  -v minio_access_key="${minio_access_key}" \
+  -v minio_secret_key="${minio_secret_key}" \
+  -v jwt_secret="${jwt_secret}" \
+  -v contact_encryption_key="${contact_encryption_key}" \
+  -v admin_bootstrap_password="${admin_bootstrap_password}" '
+  /^POSTGRES_HOST=/ { print "POSTGRES_HOST=" local_postgres_host; next }
+  /^POSTGRES_PASSWORD=/ { print "POSTGRES_PASSWORD=" postgres_password; next }
+  /^MINIO_ACCESS_KEY=/ { print "MINIO_ACCESS_KEY=" minio_access_key; next }
+  /^MINIO_SECRET_KEY=/ { print "MINIO_SECRET_KEY=" minio_secret_key; next }
+  /^JWT_SECRET=/ { print "JWT_SECRET=" jwt_secret; next }
+  /^CONTACT_ENCRYPTION_KEY=/ { print "CONTACT_ENCRYPTION_KEY=" contact_encryption_key; next }
+  /^ADMIN_BOOTSTRAP_PASSWORD=/ { print "ADMIN_BOOTSTRAP_PASSWORD=" admin_bootstrap_password; next }
+  { print }
+' "${template_file}" > "${temporary_file}"
+
+chmod 600 "${temporary_file}"
+mv -f "${temporary_file}" "${output_file}"
+trap - EXIT
+
+printf 'Created local environment file: %s\n' "${output_file}"

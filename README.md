@@ -77,6 +77,35 @@ pnpm dev:h5
 
 前端说明见 [`frontend/README.md`](frontend/README.md)。
 
+### 5. 后端本地开发
+
+后端使用 Maven 与 JDK 21。首次运行先生成仅本机使用的环境文件，再启动带端口映射的开发基础设施：
+
+```bash
+bash deploy/scripts/prepare-local-env.sh
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres minio
+```
+
+运行测试、打包和启动服务：
+
+```bash
+mvn -f backend/pom.xml test
+mvn -f backend/pom.xml package
+
+set -a
+source .env
+set +a
+mvn -f backend/pom.xml spring-boot:run
+```
+
+另开一个终端验证服务健康状态：
+
+```bash
+curl -fsS http://localhost:8080/actuator/health
+```
+
+预期返回 JSON 中的 `"status":"UP"`。生成脚本默认不会覆盖已有 `.env`；如确需重新生成本机密钥，须先理解它会改变数据库与 MinIO 的访问凭据，并同步或重建相应的本地数据服务。
+
 ## 环境变量
 
 完整变量清单与说明见 [`.env.example`](.env.example) 与需求文档 §11.2。关键约束：

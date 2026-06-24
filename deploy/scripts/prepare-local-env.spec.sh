@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+temporary_directory="$(mktemp -d)"
+target_file="${temporary_directory}/local.env"
+
+cleanup() {
+  rm -rf "${temporary_directory}"
+}
+trap cleanup EXIT
+
+"${project_root}/deploy/scripts/prepare-local-env.sh" --output "${target_file}"
+
+test -f "${target_file}"
+test "$(stat -c '%a' "${target_file}")" = "600"
+grep -qx 'POSTGRES_HOST=localhost' "${target_file}"
+
+for variable_name in \
+  POSTGRES_PASSWORD \
+  MINIO_ACCESS_KEY \
+  MINIO_SECRET_KEY \
+  JWT_SECRET \
+  CONTACT_ENCRYPTION_KEY \
+  ADMIN_BOOTSTRAP_PASSWORD; do
+  if grep -Eq "^${variable_name}=change_me" "${target_file}"; then
+    printf 'The generated value for %s still uses the sample placeholder.\n' "${variable_name}" >&2
+    exit 1
+  fi
+done
