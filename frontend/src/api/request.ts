@@ -3,6 +3,9 @@ import { clearToken, getToken } from '@/utils';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
+/** 默认请求超时时间（毫秒），防止请求挂起导致资源泄露 */
+const DEFAULT_TIMEOUT = 30000;
+
 /** 业务错误：携带后端语义码与 HTTP 状态码 */
 export class ApiError extends Error {
   code: ResponseCode;
@@ -72,6 +75,7 @@ function request<T>(options: RequestOptions): Promise<T> {
       method: method as UniApp.RequestOptions['method'],
       data: data as AnyObject,
       header,
+      timeout: DEFAULT_TIMEOUT,
       success: (res) => {
         const body = res.data as ApiResponse<T>;
         const statusCode = res.statusCode;
@@ -91,8 +95,9 @@ function request<T>(options: RequestOptions): Promise<T> {
         reject(new ApiError(code, body?.message ?? '请求失败', statusCode));
       },
       fail: (err) => {
+        // 不直接暴露底层 errMsg，防止泄露内部地址或系统信息
         reject(
-          new ApiError('RATE_LIMITED', err.errMsg || '网络异常', 0),
+          new ApiError('RATE_LIMITED', '网络异常，请稍后重试', 0),
         );
       },
     });
