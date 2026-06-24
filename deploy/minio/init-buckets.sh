@@ -53,6 +53,7 @@ MC_HOST_VALUE="http://${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}@${HOST_PORT}"
 echo "==> MinIO 端点：${MINIO_INIT_ENDPOINT}"
 echo "==> docker 网络：${MINIO_NETWORK}"
 echo "==> 使用 mc 镜像：${MC_IMAGE}"
+# 安全：凭据通过 MC_HOST 环境变量传递，不在输出中回显（§3 敏感数据不进日志）
 
 # 3. 连通性预检（快速失败，避免对每个 bucket 重复报错）
 docker run --rm \
