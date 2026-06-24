@@ -5,6 +5,7 @@ node_modules/
 # ===== 构建产物 =====
 dist/
 build/
+target/
 **/unpackage/
 
 # ===== 环境变量（真实密钥绝不提交；仅保留 *.example 与 vite 模式默认值）=====
