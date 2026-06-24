@@ -1,24 +1,93 @@
-# 这里是一个示例 .cnb.yml
-  
-  # 匹配main分支
-  main:
-    # 触发事件为 push 事件
-    push:
-      # 这里是阶段任务示例，可配置任意多个阶段，这里以一个阶段为例
-      - name: "your first CNB building"
-        stages:
-          # 使用流水线输出你的构建配置数据
-          - name: echo your build data
-            script: echo ${CNB_BUILD_USER} 通过 ${CNB_BRANCH} 分支触发了 ${CNB_EVENT} 事件
-    pull_request:
-      - name: pr-check
-        stages:
-          - name: commitlint
-            image: cnbcool/commitlint
-          - name: test # 任务2：运行测试
-            script: echo "Running test suites..."
-        failStages:
-          - name: notify-team
-            script: echo "Notifying the chat group that the PR check failed!"
-  
-  # 更多资料见 https://docs.cnb.cool/build/quick-start.html
+# 青春档案馆 CI 流水线
+# 当前仅 frontend/ 已初始化，backend/ 与 Dockerfile 待后续模块落地后再补充。
+# 文档：https://docs.cnb.cool/zh/build/quick-start.html
+
+# ── 公共配置（YAML 锚点，同文件内复用） ─────────────────────────
+.node-env: &node-env
+  docker:
+    image: node:20
+    volumes:
+      - frontend/node_modules
+  env:
+    CI: "true"
+
+# ── 前端检查步骤（PR 与 push 共用） ────────────────────────────
+.frontend-checks: &frontend-checks
+  - name: enable-corepack
+    script: corepack enable
+  - name: install-deps
+    script: cd frontend && pnpm install --frozen-lockfile
+  - name: type-check
+    script: cd frontend && pnpm type-check
+  - name: unit-test
+    script: cd frontend && pnpm test:run
+
+# 匹配 main 分支
+main:
+  # 推送：依赖安装 → 类型检查 → 单测 → 构建 H5 产物
+  push:
+    - name: frontend-ci
+      <<: *node-env
+      ifModify:
+        - frontend/**
+        - .cnb.yml
+      stages:
+        - *frontend-checks
+        - name: build-h5
+          script: cd frontend && pnpm build:h5
+      failStages:
+        - name: notify-failure
+          script: |
+            echo "========================================"
+            echo "构建失败: $CNB_BUILD_ID"
+            echo "触发者: $CNB_BUILD_USER"
+            echo "分支: $CNB_BRANCH"
+            echo "提交: $CNB_COMMIT_SHORT"
+            echo "失败信息: $CNB_BUILD_FAILED_MSG"
+            echo "查看详情: $CNB_BUILD_WEB_URL"
+            echo "========================================"
+
+  # PR：提交信息校验 + 类型检查 + 单测（含覆盖率上报）
+  pull_request:
+    - name: pr-check
+      stages:
+        - name: commitlint
+          image: cnbcool/commitlint
+      failStages:
+        - name: notify-pr-failure
+          script: echo "PR 提交信息校验失败，请检查 commit message 规范"
+
+    - name: pr-frontend-check
+      <<: *node-env
+      ifModify:
+        - frontend/**
+      stages:
+        - *frontend-checks
+        - name: coverage-report
+          type: testing:coverage
+          options:
+            pattern: frontend/coverage/lcov.info
+            lang: javascript
+            lines: 80
+            diffLines: 90
+      failStages:
+        - name: notify-pr-failure
+          script: |
+            echo "========================================"
+            echo "前端检查失败: $CNB_BUILD_ID"
+            echo "PR: #$CNB_PULL_REQUEST_IID"
+            echo "提交: $CNB_COMMIT_SHORT"
+            echo "失败信息: $CNB_BUILD_FAILED_MSG"
+            echo "========================================"
+
+# 兜底分支：任意分支的 PR 都做前端检查
+"**":
+  pull_request:
+    - name: pr-frontend-check
+      <<: *node-env
+      ifModify:
+        - frontend/**
+      stages:
+        - *frontend-checks
+
+# 更多资料见 https://docs.cnb.cool/build/quick-start.html
