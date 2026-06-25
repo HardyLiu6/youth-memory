@@ -55,7 +55,7 @@ youth-memory/
 │   │   │       └── db/migration/
 │   │   └── test/
 │   │       └── java/com/youthmemory/
-│   ├── pom.xml                    # 初始化 Spring Boot 时新增
+│   ├── pom.xml
 │   └── Dockerfile                  # 后端镜像定义
 ├── deploy/                        # 仅部署运行所需的配置与脚本
 │   ├── minio/
@@ -223,4 +223,4 @@ Git 不记录空目录。创建目录骨架时会为无内容的叶目录放置 
 
 - `frontend/`：已初始化基础设施（API 客户端、类型系统、Pinia 状态、`platform/map` 适配层、路由、首页与 TabBar 占位页）。业务页面待在 `modules/` 逐步实现。
 - `backend/`：Spring Boot 骨架待初始化；Java 业务实现、数据库迁移与 `Dockerfile` 按模块逐步落地。
-- `backend`/`frontend` 的 `Dockerfile` 待对应模块初始化后创建，在此之前 `docker compose --profile app` 不可用，但 `postgres`/`minio` 可独立启动。
+- `backend`/`frontend` 的 `Dockerfile` 已初始化，`docker compose --profile app up -d --build` 可构建并启动应用容器；`postgres`/`minio` 仍可独立启动。

@@ -7,7 +7,10 @@ uni-app + Vue 3 + TypeScript 客户端，首发构建响应式 H5。
 - uni-app（Vue 3）+ TypeScript
 - Vite 构建
 - Pinia 状态管理
-- SCSS 样式
+- Wot Design Uni 主组件库
+- uni-ui 官方生态补充
+- UnoCSS 原子化布局样式
+- SCSS 主题与复杂视觉
 - 高德地图 JS API（仅 H5 地图渲染，通过 `platform/map` 适配层隔离）
 
 ## 目录结构
@@ -25,13 +28,14 @@ src/
 ├── pages/          # uni-app 路由入口（保持薄）
 ├── platform/map/   # MapRenderer 适配接口与 H5 高德实现
 ├── stores/         # 跨页面状态（认证态、当前用户）
+├── styles/         # 主题变量、全局样式、动画
 ├── types/          # API DTO、领域枚举、跨模块类型
 ├── utils/          # 无业务语义工具（存储、格式化）
 ├── App.vue
 ├── main.ts
 ├── manifest.json
 ├── pages.json
-└── uni.scss        # 全局 SCSS 变量
+└── uni.scss        # uni-app SCSS 变量入口
 ```
 
 依赖方向：`pages → modules/components → api/platform/stores/types/utils`。
@@ -53,6 +57,16 @@ src/
 pnpm install
 pnpm dev:h5
 ```
+
+UI 使用边界：
+
+- Wot Design Uni：按钮、表单、弹窗、卡片、Tag 等主组件。
+- uni-ui：文件选择与 uni-app 官方生态补充。
+- UnoCSS：普通布局、间距、字号、圆角、阴影工具类。
+- SCSS：主题变量、纸张感背景、复杂阴影、动画和组件细节覆盖。
+- `ym-*`：沉淀青春档案馆业务组件。
+
+详细规范见根目录 [`docs/frontend.md`](../docs/frontend.md)。
 
 ## 构建
 

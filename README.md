@@ -26,7 +26,7 @@ youth-memory/
 
 | 层级 | 选型 |
 |---|---|
-| 前端 | uni-app + Vue 3 + TypeScript（首发响应式 H5） |
+| 前端 | uni-app + Vue 3 + TypeScript + Wot Design Uni + uni-ui + UnoCSS + SCSS（首发响应式 H5） |
 | 后端 | Spring Boot |
 | 数据库 | PostgreSQL |
 | 对象存储 | MinIO（私有头像、回忆图片、站点资源） |
@@ -55,16 +55,25 @@ cp .env.example .env
 docker compose up -d
 ```
 
-启动全部服务（需先完成 backend / frontend 的 Dockerfile）：
+启动全部服务（含 PostgreSQL、MinIO、后端与前端）：
 
 ```bash
 docker compose --profile app up -d
+```
+
+如果刚修改过 `.env` 中的 PostgreSQL 用户名或密码，先同步本地持久卷中的数据库角色，再验证真实凭据可用：
+
+```bash
+bash deploy/scripts/sync-postgres-credentials.sh
+bash deploy/scripts/verify-local-infra.sh
+docker compose --profile app up -d --build
 ```
 
 ### 3. 本地开发覆盖（含 pgAdmin、暴露端口）
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up -d
+bash deploy/scripts/verify-local-infra.sh --compose-file docker-compose.dev.yml
 ```
 
 ### 4. 前端本地开发
@@ -75,7 +84,17 @@ pnpm install
 pnpm dev:h5
 ```
 
-前端说明见 [`frontend/README.md`](frontend/README.md)。
+前端 UI 体系为：Wot Design Uni 负责主组件，uni-ui 负责官方生态补充，UnoCSS 负责布局/间距/字号等工具类，SCSS 负责主题变量、复杂视觉与纪念册氛围，`ym-*` 业务组件负责项目复用。
+
+常用验证命令：
+
+```bash
+pnpm test:run
+pnpm type-check
+pnpm build:h5
+```
+
+前端说明见 [`frontend/README.md`](frontend/README.md)，详细前端规范见 [`docs/frontend.md`](docs/frontend.md)。
 
 ### 5. 后端本地开发
 
@@ -84,6 +103,8 @@ pnpm dev:h5
 ```bash
 bash deploy/scripts/prepare-local-env.sh
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres minio
+bash deploy/scripts/sync-postgres-credentials.sh --compose-file docker-compose.dev.yml
+bash deploy/scripts/verify-local-infra.sh --compose-file docker-compose.dev.yml
 ```
 
 运行测试、打包和启动服务：
@@ -118,6 +139,7 @@ curl -fsS http://localhost:8080/actuator/health
 
 - [需求文档](docs/requirements.md)
 - [宏观架构与目录规范](docs/architecture.md)
+- [前端 UI 技术体系](docs/frontend.md)
 
 ## 开发约定
 
