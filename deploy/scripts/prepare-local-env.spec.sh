@@ -22,7 +22,13 @@ for variable_name in \
   MINIO_SECRET_KEY \
   JWT_SECRET \
   CONTACT_ENCRYPTION_KEY \
-  ADMIN_BOOTSTRAP_PASSWORD; do
+  ADMIN_BOOTSTRAP_PASSWORD \
+  PGADMIN_DEFAULT_PASSWORD; do
+  if ! grep -Eq "^${variable_name}=" "${target_file}"; then
+    printf 'The generated file is missing %s.\n' "${variable_name}" >&2
+    exit 1
+  fi
+
   if grep -Eq "^${variable_name}=change_me" "${target_file}"; then
     printf 'The generated value for %s still uses the sample placeholder.\n' "${variable_name}" >&2
     exit 1

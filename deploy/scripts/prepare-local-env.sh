@@ -77,6 +77,7 @@ minio_secret_key="$(random_base64 36)"
 jwt_secret="$(random_base64 48)"
 contact_encryption_key="$(random_base64 32)"
 admin_bootstrap_password="$(random_base64 24)"
+pgadmin_default_password="$(random_base64 24)"
 local_postgres_host="localhost"
 
 umask 077
@@ -94,7 +95,8 @@ awk \
   -v minio_secret_key="${minio_secret_key}" \
   -v jwt_secret="${jwt_secret}" \
   -v contact_encryption_key="${contact_encryption_key}" \
-  -v admin_bootstrap_password="${admin_bootstrap_password}" '
+  -v admin_bootstrap_password="${admin_bootstrap_password}" \
+  -v pgadmin_default_password="${pgadmin_default_password}" '
   /^POSTGRES_HOST=/ { print "POSTGRES_HOST=" local_postgres_host; next }
   /^POSTGRES_PASSWORD=/ { print "POSTGRES_PASSWORD=" postgres_password; next }
   /^MINIO_ACCESS_KEY=/ { print "MINIO_ACCESS_KEY=" minio_access_key; next }
@@ -102,6 +104,7 @@ awk \
   /^JWT_SECRET=/ { print "JWT_SECRET=" jwt_secret; next }
   /^CONTACT_ENCRYPTION_KEY=/ { print "CONTACT_ENCRYPTION_KEY=" contact_encryption_key; next }
   /^ADMIN_BOOTSTRAP_PASSWORD=/ { print "ADMIN_BOOTSTRAP_PASSWORD=" admin_bootstrap_password; next }
+  /^PGADMIN_DEFAULT_PASSWORD=/ { print "PGADMIN_DEFAULT_PASSWORD=" pgadmin_default_password; next }
   { print }
 ' "${template_file}" > "${temporary_file}"
 
