@@ -1,0 +1,21 @@
+@keyframes ym-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(24rpx);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ym-animate-rise {
+  animation: ym-rise-in 420ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ym-animate-rise {
+    animation: none;
+  }
+}

@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+const rootDir = resolve(__dirname, '..', '..')
+
+describe('frontend UI foundation', () => {
+  it('configures UnoCSS with uni-app preset and youth-memory shortcuts', () => {
+    const configFile = resolve(rootDir, 'uno.config.ts')
+
+    expect(existsSync(configFile)).toBe(true)
+
+    const source = readFileSync(configFile, 'utf8')
+
+    expect(source).toContain('@uni-helper/unocss-preset-uni')
+    expect(source).toContain('ym-page')
+    expect(source).toContain('ym-card')
+    expect(source).toContain('ym-title')
+    expect(source).toContain('ym-safe-bottom')
+  })
+
+  it('keeps SCSS theme files focused on project tokens and global visuals', () => {
+    const styleFiles = ['variables.scss', 'theme.scss', 'global.scss', 'animations.scss']
+
+    for (const fileName of styleFiles) {
+      expect(existsSync(resolve(rootDir, 'src', 'styles', fileName))).toBe(true)
+    }
+
+    const variables = readFileSync(resolve(rootDir, 'src', 'styles', 'variables.scss'), 'utf8')
+    const theme = readFileSync(resolve(rootDir, 'src', 'styles', 'theme.scss'), 'utf8')
+
+    expect(variables).toContain('$ym-primary')
+    expect(variables).toContain('$ym-shadow-card')
+    expect(theme).toContain('--ym-primary')
+    expect(theme).toContain('--wot-color-theme')
+  })
+})

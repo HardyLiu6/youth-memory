@@ -3,6 +3,8 @@
   "compilerOptions": {
     "sourceMap": true,
     "baseUrl": ".",
+    "verbatimModuleSyntax": true,
+    "ignoreDeprecations": "6.0",
     "paths": {
       "@/*": ["./src/*"]
     },

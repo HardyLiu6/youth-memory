@@ -1,0 +1,24 @@
+@use './variables.scss' as *;
+
+:root,
+page {
+  --ym-primary: #8b5e3c;
+  --ym-primary-light: #f4e8d8;
+  --ym-bg: #f8f5ef;
+  --ym-bg-soft: #fbfaf7;
+  --ym-paper: #fffdf8;
+  --ym-film: #c46f3f;
+  --ym-campus-blue: #4f6f8f;
+  --ym-campus-green: #6f8b68;
+  --ym-text-main: #2f2a25;
+  --ym-text-sub: #8a8178;
+  --ym-text-light: #b6aaa0;
+  --ym-border-light: #ebe2d7;
+  --ym-radius-card: 24rpx;
+  --ym-shadow-card: 0 12rpx 36rpx rgba(55, 42, 28, 0.08);
+
+  --wot-color-theme: var(--ym-primary);
+  --wot-button-primary-bg-color: var(--ym-primary);
+  --wot-button-primary-border-color: var(--ym-primary);
+  --wot-card-radius: var(--ym-radius-card);
+}

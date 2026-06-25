@@ -6,4 +6,8 @@ onLaunch(() => {
 onShow(() => {});
 onHide(() => {});
 </script>
-<style></style>
+<style lang="scss">
+@use './styles/theme.scss';
+@use './styles/global.scss';
+@use './styles/animations.scss';
+</style>
