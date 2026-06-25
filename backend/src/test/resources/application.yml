@@ -7,3 +7,8 @@ spring:
     open-in-view: false
   flyway:
     enabled: false
+
+logging:
+  level:
+    root: INFO
+    org.springframework: INFO
