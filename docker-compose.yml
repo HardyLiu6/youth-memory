@@ -2,7 +2,7 @@
 #
 # 默认启动基础设施（postgres + minio）：
 #   docker compose up -d
-# 启动全部服务（含 backend/frontend，需先完成对应 Dockerfile）：
+# 启动全部服务（含 backend/frontend）：
 #   docker compose --profile app up -d
 #
 # 真实环境变量从根目录 .env 读取（参考 .env.example，切勿提交真实 .env）。
@@ -44,7 +44,7 @@ services:
       timeout: 5s
       retries: 5
 
-  # 后端服务：Dockerfile 待 backend 初始化后创建
+  # 后端服务：Spring Boot 应用镜像
   backend:
     profiles: ["app"]
     build:
@@ -74,12 +74,12 @@ services:
     ports:
       - "${BACKEND_PORT:-8080}:8080"
 
-  # 前端服务：Nginx 承载 H5 静态资源，Dockerfile 待 frontend 初始化后创建
+  # 前端服务：Nginx 承载 H5 静态资源并代理 /api/
   frontend:
     profiles: ["app"]
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: frontend/Dockerfile
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
         VITE_AMAP_WEB_KEY: ${VITE_AMAP_WEB_KEY:-}
