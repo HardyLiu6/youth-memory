@@ -1,19 +1,33 @@
 # 青春档案馆数据库设计书
 
-> 文档版本：v1.0
+> 文档版本：v1.1
 > 状态：MVP 实施基线
 > 对应需求文档：[requirements.md](requirements.md)
 > 对应架构文档：[architecture.md](architecture.md)
 > 数据库：PostgreSQL 16+
 > 编写日期：2026-06-26
+> 最近审阅：2026-06-26
 
 ---
 
 ## 0. 文档目的
 
-本文将 `requirements.md` §8 的数据模型固化为可直接落地的数据库设计规范与建表方案，统一团队在命名、类型、索引、约束、迁移和审计上的口径。所有 Flyway 迁移脚本必须以本文为蓝本；任何对结构、字段或索引的调整需先更新本文，再补一个版本化迁移。
+本文将 `requirements.md` 中的核心数据模型固化为可落地的 PostgreSQL 设计规范，统一团队在命名、类型、索引、约束、迁移、审计和隐私边界上的口径。所有 Flyway 迁移脚本必须以本文为蓝本；任何对结构、字段或索引的调整需先更新本文，再提交版本化迁移。
 
-本文规范综合参考阿里巴巴 Java 开发手册（嵩山版）数据库篇、PostgreSQL 社区规约（vonng.com 2024 版）、腾讯云开发 CloudBase PG 存储模型与 PostgreSQL Wiki 审计触发器实践，并按本项目"隐私优先、版本化演进"特点裁剪。
+本文是数据库设计，不替代 API 契约、DTO 白名单或后端 Service 权限判断。数据库负责结构完整性、唯一性、状态约束和必要的防呆；“谁能看到什么”仍由后端应用服务统一裁决，数据库视图和索引只作为降低遗漏风险的辅助边界。
+
+### 0.1 本次审阅修正重点
+
+| 原设计问题 | 风险 | 本版修正 |
+|---|---|---|
+| `city_catalog`、`food_map_profiles`、标签表使用自然键或组合键作为主键 | 违反项目“主键 UUID”硬性约定，审计目标也不统一 | 所有业务表使用 `id uuid` 主键；`city_code`、`user_id`、`(profile_id, tag)` 改为唯一业务键 |
+| `users.email_normalized` 同时声明普通唯一和软删除部分唯一索引 | 迁移实现冲突，删除后账号复用策略不清 | 表字段不写内联 `UNIQUE`，统一用部分唯一索引；删除流程完成前仍保留唯一占用 |
+| P0 枚举提前放入 `MEMORY` / `MEMORY_IMAGE` | 容易让 P0 误以为回忆墙已可用 | P0 仅允许已实现用途；P1 通过新增迁移扩展 CHECK 约束 |
+| Flyway 版本迁移要求 `IF NOT EXISTS` 和可重复执行 | 会掩盖环境漂移，不符合版本迁移的失败即暴露原则 | 版本迁移默认不写 `IF NOT EXISTS`；可重复对象使用 Repeatable Migration 或显式说明 |
+| 审计触发器记录完整 SQL 与前后镜像 | 可能把登录邮箱、密码哈希、联系方式密文、对象 Key 等敏感信息放大复制 | 审计镜像必须脱敏，禁止记录原始查询文本 |
+| `idx_city_catalog_enabled ... ORDER BY` 等 SQL 不可执行 | Flyway 会直接失败 | 修正为 PostgreSQL 合法索引语句 |
+| 强制 keyset 分页与需求文档的 `page/pageSize` API 不一致 | 前后端契约冲突 | P0 对小数据列表允许页码分页；审计日志和未来大列表优先游标分页 |
+| “禁止物理删除”与用户最终删除流程冲突 | 无法满足后续隐私删除或对象清理 | 应用角色禁止 `DELETE`；受控维护流程可执行最终擦除并留审计记录 |
 
 ---
 
@@ -21,14 +35,17 @@
 
 | # | 原则 | 落地方式 |
 |---|---|---|
-| 1 | 隐私优先 | 登录邮箱、联系方式、对象密钥不直接对外返回；可见性由数据库层约束 + 应用层过滤共同保证 |
-| 2 | 主键统一 UUID | 所有业务表主键使用 `uuid` 类型，默认 `gen_random_uuid()`；待 PG18 升级后切 `uuidv7()` 提升索引局部性 |
-| 3 | 软删除 | 业务表通过 `deleted_at` 标记，避免误删；`account_status = DELETED` 与逻辑删除联动 |
-| 4 | 审计可追溯 | 关键写操作落 `admin_audit_logs`；敏感表附加 `audit` 触发器记录前后镜像 |
-| 5 | 版本化迁移 | 所有结构变更通过 Flyway `V{n}__xxx.sql` 提交，禁止人工改库 |
-| 6 | DTO 与实体分离 | 数据库表只承载持久化；对外契约由后端 DTO 白名单组装 |
-| 7 | 枚举后端统一校验 | 枚举在数据库用 `text + CHECK` 或自定义 `DOMAIN` 落地，应用层以枚举类镜像 |
-| 8 | 时区统一 | 所有时间字段使用 `timestamptz`（UTC 存储），前端按用户时区展示 |
+| 1 | 隐私优先 | 登录邮箱、联系方式、对象 Key、短时访问链接均不进入对外 DTO；可见性由后端白名单和统一查询边界保证 |
+| 2 | 主键统一 UUID | 业务表主键统一 `id uuid DEFAULT gen_random_uuid()`；城市编码等业务标识使用唯一约束 |
+| 3 | 软删除优先 | 普通业务删除先写 `deleted_at`；账号删除同时写 `account_status = 'DELETED'` |
+| 4 | 状态可追溯 | 审核、禁用、隐藏、删除请求等状态变更记录操作者、时间和脱敏原因 |
+| 5 | 审计不泄密 | 管理员业务审计只存语义；底层变更审计必须剔除敏感字段，不记录原始 SQL |
+| 6 | 版本化迁移 | 结构变更只通过 Flyway 版本迁移提交，已发布迁移不可改 |
+| 7 | DTO 与实体分离 | 数据库表承载持久化，不直接序列化给前端 |
+| 8 | 枚举后端统一校验 | 数据库以 `text + CHECK` 防呆，后端枚举和前端字面量类型保持同步 |
+| 9 | 时区统一 | 所有业务时间字段使用 `timestamptz`；前端按用户时区展示 |
+
+> UUID 生成使用 PostgreSQL `pgcrypto` 的 `gen_random_uuid()`。如未来目标数据库原生支持 UUIDv7 或引入稳定扩展，可单独评估索引局部性收益并通过新增迁移切换，不在 P0 绑定未验证扩展。
 
 ---
 
@@ -38,386 +55,51 @@
 
 | 对象 | 规则 | 示例 |
 |---|---|---|
-| 表名 | 小写蛇形，复数；业务表不带模块前缀 | `users`、`food_map_profiles` |
+| 表名 | 小写蛇形，使用复数或稳定领域名 | `users`、`food_map_profiles` |
 | 字段名 | 小写蛇形，禁用数据库保留字 | `email_normalized`、`created_at` |
 | 主键 | 统一 `id`，类型 `uuid` | `id uuid PRIMARY KEY` |
-| 外键 | `<目标表单数>_id` | `user_id`、`city_code` |
-| 索引 | `pk_`/`uk_`/`idx_` 前缀 + 字段名 | `uk_users_email_normalized` |
-| 约束 | `ck_`（CHECK）/`fk_`（外键）+ 表名 + 字段 | `ck_users_account_status` |
-| 触发器函数 | `trg_<表>_<动作>` | `trg_users_updated_at()` |
+| 外键 | `<目标语义>_id` 或受控业务键 | `user_id`、`city_code` |
+| 唯一索引 | `uk_<表>_<字段>` | `uk_users_email_normalized` |
+| 普通索引 | `idx_<表>_<字段>` | `idx_food_map_profiles_city` |
+| CHECK 约束 | `ck_<表>_<字段>` | `ck_users_account_status` |
+| 外键约束 | `fk_<表>_<目标>` | `fk_users_current_city` |
+| 触发器 | `trg_<表>_<动作>` | `trg_users_updated_at` |
 
-### 2.2 关键字处理
+### 2.2 SQL 风格
 
-- SQL 关键字大写，标识符小写，DDL 必须可重复执行（`CREATE TABLE IF NOT EXISTS` 配合迁移版本号）。
-- 禁止使用双引号包裹标识符以保留大小写，所有名称默认折叠为小写。
-- 禁止两个下划线中间只出现数字（如 `user_1_id`）。
-
-### 2.3 索引命名（参考阿里巴巴规约 + 美团实践）
-
-| 索引类型 | 前缀 | 示例 |
-|---|---|---|
-| 主键 | `pk_` | `pk_users`（隐式） |
-| 唯一索引 | `uk_` | `uk_users_email_normalized` |
-| 普通索引 | `idx_` | `idx_food_map_profiles_city` |
-| 部分索引 | `idx_` + `_partial` 后缀 | `idx_food_map_profiles_visible_partial` |
-| 联合索引 | `idx_` + 字段缩写 | `idx_users_status_directory` |
+1. SQL 关键字大写，标识符小写。
+2. 禁止使用双引号保留大小写。
+3. 版本化迁移脚本中的业务表、索引和约束默认不使用 `CREATE ... IF NOT EXISTS` 掩盖漂移；`CREATE EXTENSION IF NOT EXISTS` 等环境级对象可作为例外，但必须在迁移注释中说明原因。
+4. 禁止在注释、约束名或索引名中记录真实成员信息、邀请码原文、联系方式或对象访问链接。
 
 ---
 
 ## 3. 通用列规范
 
-每张业务表至少包含以下"七元组"审计列（参考 wener.me Schema Design 与阿里规约"表必备三字段"扩展）：
+### 3.1 基础审计列
+
+除纯追加日志表和极少数只读种子表外，业务表默认包含以下列：
 
 | 列名 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `id` | `uuid` | `gen_random_uuid()` | 主键 |
 | `created_at` | `timestamptz` | `current_timestamp` | 创建时间，不可变 |
 | `updated_at` | `timestamptz` | `current_timestamp` | 更新时间，由触发器维护 |
-| `created_by` | `uuid` | `NULL` | 创建者（系统操作为 NULL） |
+| `created_by` | `uuid` | `NULL` | 创建者；系统操作为 `NULL` |
 | `updated_by` | `uuid` | `NULL` | 最后修改者 |
-| `deleted_at` | `timestamptz` | `NULL` | 软删除标记，非 NULL 即视为删除 |
-| `version` | `int` | `0` | 乐观锁版本号，按需启用 |
+| `deleted_at` | `timestamptz` | `NULL` | 软删除标记 |
+| `version` | `int` | `0` | 乐观锁版本 |
 
-> 说明：`updated_at` 必须由数据库触发器维护，不依赖应用层 `@PreUpdate`，避免遗漏。所有查询默认附加 `WHERE deleted_at IS NULL`，通过 Repository 基类或视图统一收敛。
+例外：
 
----
+| 表 | 例外原因 |
+|---|---|
+| `admin_audit_logs` | 只追加，不允许更新和软删除，只保留 `created_at` |
+| `audit.logged_actions` | 安全取证日志，只追加，不作为业务表 |
 
-## 4. 枚举与状态设计
+### 3.2 通用触发器
 
-### 4.1 实现方式
-
-PostgreSQL 中枚举优先用 `text + CHECK` 约束，而非原生 `enum` 类型。原因：
-
-1. `enum` 类型新增值需要 `ALTER TYPE`，无法在事务中回滚，Flyway 迁移风险高；
-2. `text + CHECK` 可读性好，与前端 TypeScript 字面量联合类型一一映射；
-3. 删除/重命名枚举值时 `enum` 类型代价极高，`text + CHECK` 只改约束即可。
-
-### 4.2 枚举清单
-
-| 枚举 | 取值 | 来源 |
-|---|---|---|
-| `user_role` | `USER`、`ADMIN` | requirements §4.1 |
-| `account_status` | `PENDING`、`ACTIVE`、`REJECTED`、`DISABLED`、`DELETED` | requirements §4.1 |
-| `contact_type` | `WECHAT`、`EMAIL` | requirements §8.3 |
-| `availability_status` | `OPEN_TO_MEET`、`LIMITED_AVAILABILITY`、`PASSING_BY` | requirements §5.3.2 |
-| `food_tag` | `COFFEE`、`MILK_TEA`、`HOT_POT`、`BBQ`、`CANTEEN_MEMORY`、`CITY_WALK`、`WEEKEND_MEAL`、`OTHER` | requirements §5.3.2 |
-| `moderation_status` | `NORMAL`、`HIDDEN` | requirements §8.5 |
-| `media_purpose` | `AVATAR`、`MEMORY_IMAGE`、`SITE_IMAGE` | requirements §8.6（P1 预留） |
-| `media_status` | `TEMPORARY`、`ACTIVE`、`PENDING_DELETE`、`DELETED` | requirements §8.6 |
-| `audit_action` | `APPROVE`、`REJECT`、`DISABLE`、`ENABLE`、`HIDE`、`RESTORE`、`INVITE_CREATE`、`INVITE_DISABLE`、`DELETE_REQUEST` 等 | requirements §5.4 |
-| `audit_target_type` | `USER`、`FOOD_MAP_PROFILE`、`INVITE_CODE`、`MEMORY`（P1 预留） | requirements §5.4 |
-
----
-
-## 5. P0 表结构设计
-
-### 5.1 `users` — 用户主表
-
-| 列 | 类型 | 约束 | 说明 |
-|---|---|---|---|
-| `id` | `uuid` | PK | 用户 ID |
-| `real_name` | `varchar(64)` | NOT NULL | 审核用真实姓名，默认不展示 |
-| `nickname` | `varchar(64)` | NULL | 展示昵称 |
-| `email_normalized` | `varchar(255)` | NOT NULL UNIQUE | 规范化小写登录邮箱，永不外泄 |
-| `password_hash` | `varchar(255)` | NOT NULL | BCrypt/Argon2id 哈希 |
-| `role` | `text` | NOT NULL DEFAULT `USER` | `CHECK role IN (...)` |
-| `account_status` | `text` | NOT NULL DEFAULT `PENDING` | `CHECK` 五态 |
-| `class_name` | `varchar(64)` | NULL | 班级 |
-| `major` | `varchar(64)` | NULL | 专业 |
-| `current_city_code` | `varchar(12)` | NULL → FK `city_catalog` | 当前城市（与地图城市可不同） |
-| `current_status` | `varchar(64)` | NULL | 当前状态文案 |
-| `bio` | `varchar(200)` | NULL | 一句话介绍 |
-| `avatar_asset_id` | `uuid` | NULL → FK `media_assets` | 私有头像资源 |
-| `directory_visible` | `boolean` | NOT NULL DEFAULT `false` | 同学录展示开关 |
-| `show_real_name` | `boolean` | NOT NULL DEFAULT `false` | 真实姓名展示开关 |
-| `show_avatar` | `boolean` | NOT NULL DEFAULT `false` | 头像展示开关 |
-| `rejection_reason` | `varchar(200)` | NULL | 拒绝原因摘要 |
-| `approved_at` | `timestamptz` | NULL | 审核通过时间 |
-| `approved_by` | `uuid` | NULL → FK `users` | 审核管理员 |
-| `disabled_at` | `timestamptz` | NULL | 禁用时间 |
-| `disabled_by` | `uuid` | NULL → FK `users` | 禁用操作者 |
-| `deletion_requested_at` | `timestamptz` | NULL | 删除请求时间 |
-| `reapply_count` | `int` | NOT NULL DEFAULT `0` | 重新提交次数（限流辅助） |
-| 七元组 | — | — | `created_at`/`updated_at`/`created_by`/`updated_by`/`deleted_at`/`version` |
-
-**索引：**
-
-```sql
-CREATE UNIQUE INDEX uk_users_email_normalized ON users(email_normalized) WHERE deleted_at IS NULL;
-CREATE INDEX idx_users_account_status ON users(account_status) WHERE deleted_at IS NULL;
-CREATE INDEX idx_users_directory_visible ON users(account_status, directory_visible) WHERE deleted_at IS NULL;
-CREATE INDEX idx_users_current_city ON users(current_city_code) WHERE deleted_at IS NULL AND account_status = 'ACTIVE';
-```
-
-**约束：**
-
-- `CHECK role IN ('USER','ADMIN')`
-- `CHECK account_status IN ('PENDING','ACTIVE','REJECTED','DISABLED','DELETED')`
-- `CHECK length(password_hash) > 0`
-- `CHECK email_normalized = lower(email_normalized)`
-
-### 5.2 `user_contacts` — 联系方式
-
-| 列 | 类型 | 约束 | 说明 |
-|---|---|---|---|
-| `id` | `uuid` | PK | |
-| `user_id` | `uuid` | NOT NULL FK `users` | 所属用户 |
-| `contact_type` | `text` | NOT NULL | `WECHAT`/`EMAIL` |
-| `encrypted_value` | `bytea` | NOT NULL | 应用层加密，密钥由运行环境注入 |
-| `encryption_key_id` | `varchar(64)` | NOT NULL | 密钥版本，支持轮换 |
-| `visible_to_active_users` | `boolean` | NOT NULL DEFAULT `false` | 展示开关 |
-| 七元组 | — | — | |
-
-**索引：**
-
-```sql
-CREATE UNIQUE INDEX uk_user_contacts_user_type
-  ON user_contacts(user_id, contact_type) WHERE deleted_at IS NULL;
-CREATE INDEX idx_user_contacts_user ON user_contacts(user_id) WHERE deleted_at IS NULL;
-```
-
-**约束：**
-
-- `CHECK contact_type IN ('WECHAT','EMAIL')`
-- 每用户每种联系方式最多一条（由唯一索引保证）
-- 密钥丢失时不得记录或回显原文（应用层强制）
-
-### 5.3 `city_catalog` — 城市目录
-
-| 列 | 类型 | 约束 | 说明 |
-|---|---|---|---|
-| `city_code` | `varchar(12)` | PK | 高德行政区划编码 |
-| `city_name` | `varchar(64)` | NOT NULL | 城市名 |
-| `province_name` | `varchar(64)` | NOT NULL | 省份名 |
-| `longitude` | `numeric(10,6)` | NOT NULL | 城市中心经度 |
-| `latitude` | `numeric(10,6)` | NOT NULL | 城市中心纬度 |
-| `enabled` | `boolean` | NOT NULL DEFAULT `true` | 是否启用 |
-| `version` | `int` | NOT NULL DEFAULT `1` | 目录版本 |
-| `created_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | |
-| `updated_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | |
-
-**索引：**
-
-```sql
-CREATE INDEX idx_city_catalog_enabled ON city_catalog(enabled) ORDER BY city_name;
-CREATE UNIQUE INDEX uk_city_catalog_name_province ON city_catalog(city_name, province_name);
-```
-
-**说明：** 通过版本化种子数据维护；城市下线时 `enabled = false`，已有资料保留但提示用户重新选择，不得静默改写。
-
-### 5.4 `food_map_profiles` — 蹭饭地图资料
-
-| 列 | 类型 | 约束 | 说明 |
-|---|---|---|---|
-| `user_id` | `uuid` | PK + FK `users` | 一对一，每用户最多一条 |
-| `city_code` | `varchar(12)` | NOT NULL FK `city_catalog` | 当前所在城市 |
-| `availability_status` | `text` | NOT NULL | 三态 |
-| `message` | `varchar(120)` | NULL | 留言，禁含联系方式/精确地址 |
-| `visible` | `boolean` | NOT NULL DEFAULT `false` | 用户展示开关 |
-| `moderation_status` | `text` | NOT NULL DEFAULT `NORMAL` | 管理员治理状态 |
-| `hidden_at` | `timestamptz` | NULL | 管理员隐藏时间 |
-| `hidden_by` | `uuid` | NULL FK `users` | 隐藏操作者 |
-| `privacy_policy_version` | `int` | NULL | 首次开启时记录 |
-| `privacy_confirmed_at` | `timestamptz` | NULL | 隐私确认时间 |
-| 七元组 | — | — | `updated_at` 即卡片资料更新时间 |
-
-**索引：**
-
-```sql
--- 城市聚合高频查询：覆盖 visible + moderation_status，city_code 首列
-CREATE INDEX idx_food_map_profiles_city_partial
-  ON food_map_profiles(city_code)
-  WHERE deleted_at IS NULL AND visible = true AND moderation_status = 'NORMAL';
-
--- 状态聚合（开放约饭人数等）
-CREATE INDEX idx_food_map_profiles_status_partial
-  ON food_map_profiles(availability_status)
-  WHERE deleted_at IS NULL AND visible = true AND moderation_status = 'NORMAL';
-
--- 管理员治理查询
-CREATE INDEX idx_food_map_profiles_moderation
-  ON food_map_profiles(moderation_status, updated_at DESC);
-```
-
-**约束：**
-
-- `CHECK availability_status IN ('OPEN_TO_MEET','LIMITED_AVAILABILITY','PASSING_BY')`
-- `CHECK moderation_status IN ('NORMAL','HIDDEN')`
-- `CHECK length(message) <= 120`
-- `CHECK (visible = true AND privacy_policy_version IS NOT NULL) OR visible = false`
-  （隐私确认版本升级后旧资料自动不展示，由应用层结合当前版本判断）
-
-### 5.5 `food_map_profile_tags` — 地图资料标签
-
-| 列 | 类型 | 约束 | 说明 |
-|---|---|---|---|
-| `profile_user_id` | `uuid` | PK 一部分 + FK `food_map_profiles` | |
-| `tag` | `text` | PK 一部分 | 预设标签 |
-| `created_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | |
-
-**索引：**
-
-```sql
--- 主键即 (profile_user_id, tag)，天然唯一
--- 标签筛选高频查询
-CREATE INDEX idx_food_map_tags_tag
-  ON food_map_profile_tags(tag);
-```
-
-**约束：**
-
-- `CHECK tag IN ('COFFEE','MILK_TEA','HOT_POT','BBQ','CANTEEN_MEMORY','CITY_WALK','WEEKEND_MEAL','OTHER')`
-- 每用户每标签最多一条（主键保证）
-- 每用户最多 5 个标签（应用层 + 触发器 CHECK 双保险）
-
-### 5.6 `media_assets` — 媒体资源
-
-| 列 | 类型 | 约束 | 说明 |
-|---|---|---|---|
-| `id` | `uuid` | PK | 资源 ID |
-| `owner_id` | `uuid` | NOT NULL FK `users` | 上传者 |
-| `bucket_name` | `varchar(64)` | NOT NULL | MinIO Bucket |
-| `object_key` | `varchar(512)` | NOT NULL | 随机化对象 Key |
-| `content_type` | `varchar(64)` | NOT NULL | 服务端识别的 MIME |
-| `size_bytes` | `bigint` | NOT NULL | 文件大小 |
-| `width` | `int` | NULL | 像素宽 |
-| `height` | `int` | NULL | 像素高 |
-| `sha256` | `varchar(64)` | NOT NULL | 内容指纹，去重用 |
-| `purpose` | `text` | NOT NULL | `AVATAR`/`MEMORY_IMAGE`/`SITE_IMAGE` |
-| `status` | `text` | NOT NULL DEFAULT `TEMPORARY` | 生命周期 |
-| 七元组 | — | — | `deleted_at` 即标记待清理 |
-
-**索引：**
-
-```sql
-CREATE UNIQUE INDEX uk_media_assets_bucket_object
-  ON media_assets(bucket_name, object_key) WHERE deleted_at IS NULL;
-CREATE INDEX idx_media_assets_owner ON media_assets(owner_id, purpose) WHERE deleted_at IS NULL;
-CREATE INDEX idx_media_assets_sha256 ON media_assets(sha256) WHERE deleted_at IS NULL;
-CREATE INDEX idx_media_assets_status ON media_assets(status) WHERE status IN ('TEMPORARY','PENDING_DELETE');
-```
-
-**约束：**
-
-- `CHECK purpose IN ('AVATAR','MEMORY_IMAGE','SITE_IMAGE')`
-- `CHECK status IN ('TEMPORARY','ACTIVE','PENDING_DELETE','DELETED')`
-- `CHECK size_bytes > 0`
-- `CHECK content_type IN ('image/jpeg','image/png','image/webp')`
-- Object Key 不得包含真实姓名/邮箱/手机号/原文件名（应用层强制 + 校验函数）
-
-### 5.7 `invite_codes` — 邀请码
-
-| 列 | 类型 | 约束 | 说明 |
-|---|---|---|---|
-| `id` | `uuid` | PK | |
-| `code_hash` | `varchar(255)` | NOT NULL UNIQUE | 邀请码哈希，原文不入库 |
-| `hash_algorithm` | `varchar(16)` | NOT NULL DEFAULT `SHA256` | 哈希算法标记 |
-| `max_uses` | `int` | NOT NULL DEFAULT `1` | 次数上限 |
-| `used_count` | `int` | NOT NULL DEFAULT `0` | 已用次数 |
-| `expires_at` | `timestamptz` | NULL | 过期时间 |
-| `disabled` | `boolean` | NOT NULL DEFAULT `false` | 禁用状态 |
-| `disabled_at` | `timestamptz` | NULL | |
-| `created_by` | `uuid` | NOT NULL FK `users` | 创建管理员 |
-| `note` | `varchar(128)` | NULL | 内部备注 |
-| 七元组 | — | — | |
-
-**索引：**
-
-```sql
-CREATE UNIQUE INDEX uk_invite_codes_hash ON invite_codes(code_hash) WHERE deleted_at IS NULL;
-CREATE INDEX idx_invite_codes_creator ON invite_codes(created_by) WHERE deleted_at IS NULL;
-CREATE INDEX idx_invite_codes_active ON invite_codes(disabled, expires_at) WHERE deleted_at IS NULL;
-```
-
-**约束：**
-
-- `CHECK max_uses >= 1`
-- `CHECK used_count >= 0 AND used_count <= max_uses`
-- 使用次数原子扣减通过行锁 + `UPDATE ... WHERE used_count < max_uses` 实现，注册失败不得消耗
-
-### 5.8 `admin_audit_logs` — 管理员审计日志
-
-| 列 | 类型 | 约束 | 说明 |
-|---|---|---|---|
-| `id` | `uuid` | PK | |
-| `actor_id` | `uuid` | NOT NULL FK `users` | 操作管理员 |
-| `actor_ip` | `inet` | NULL | 操作 IP（脱敏后存） |
-| `target_type` | `text` | NOT NULL | `USER`/`FOOD_MAP_PROFILE`/`INVITE_CODE`/`MEMORY` |
-| `target_id` | `uuid` | NOT NULL | 目标对象 ID |
-| `action` | `text` | NOT NULL | 见枚举清单 |
-| `reason_summary` | `varchar(200)` | NULL | 理由摘要，不含完整联系方式 |
-| `metadata` | `jsonb` | NULL | 脱敏后的附加上下文 |
-| `created_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | |
-
-**索引：**
-
-```sql
-CREATE INDEX idx_audit_logs_actor ON admin_audit_logs(actor_id, created_at DESC);
-CREATE INDEX idx_audit_logs_target ON admin_audit_logs(target_type, target_id, created_at DESC);
-CREATE INDEX idx_audit_logs_action ON admin_audit_logs(action, created_at DESC);
-```
-
-**约束：**
-
-- `CHECK target_type IN ('USER','FOOD_MAP_PROFILE','INVITE_CODE','MEMORY')`
-- `CHECK action IN ('APPROVE','REJECT','DISABLE','ENABLE','HIDE','RESTORE','INVITE_CREATE','INVITE_DISABLE','DELETE_REQUEST')`
-- **写入前应用层强制脱敏**：`reason_summary` 与 `metadata` 不得包含密码、邀请码原文、完整联系方式、图片访问链接
-- 该表只追加不修改，不设 `updated_at`/`deleted_at`
-
----
-
-## 6. 关系图（Mermaid）
-
-```mermaid
-erDiagram
-    users ||--o| food_map_profiles : "has"
-    users ||--o{ user_contacts : "owns"
-    users ||--o{ media_assets : "uploads"
-    users ||--o{ invite_codes : "creates"
-    users ||--o{ admin_audit_logs : "performs"
-    city_catalog ||--o{ food_map_profiles : "locates"
-    city_catalog ||--o{ users : "current_city"
-    food_map_profiles ||--o{ food_map_profile_tags : "tagged"
-    media_assets ||--o| users : "avatar_of"
-```
-
----
-
-## 7. 索引设计规范
-
-### 7.1 强制规则（参考阿里巴巴规约 + 美团实践）
-
-1. **唯一性必须由数据库保证**：业务上具有唯一特性的字段（含组合字段）必须建唯一索引，不依赖应用层校验。
-2. **外键列必须建索引**：所有 FK 列建普通索引，避免关联查询全表扫描。
-3. **区分度高的列放联合索引最左**：例如 `(account_status, directory_visible)` 而非反之。
-4. **部分索引优先**：带 `WHERE deleted_at IS NULL` 的部分索引可显著减少索引体积，符合本项目软删除模型。
-5. **覆盖索引减少回表**：城市聚合查询返回字段固定，可建 `(city_code) INCLUDE (availability_status)` 覆盖索引。
-6. **避免冗余索引**：`uk_users_email_normalized` 已隐含 `email_normalized` 索引，不再单独建。
-7. **JOIN 不超过 3 表**：跨表关联在上层 Service 通过批量查询组装，禁用 4 表以上 JOIN。
-
-### 7.2 索引验证
-
-所有索引上线前必须通过 `EXPLAIN ANALYZE` 验证：
-
-```sql
-EXPLAIN ANALYZE
-SELECT city_code, count(*) AS member_count
-FROM food_map_profiles
-WHERE deleted_at IS NULL
-  AND visible = true
-  AND moderation_status = 'NORMAL'
-GROUP BY city_code;
-```
-
-预期走 `Index Only Scan` 或 `Bitmap Index Scan`，禁止 `Seq Scan` 出现在 P0 高频查询上。
-
----
-
-## 8. 约束与触发器
-
-### 8.1 `updated_at` 自动维护触发器
-
-每张业务表挂载统一触发器函数：
+`updated_at` 和 `version` 由数据库触发器维护，避免应用层遗漏：
 
 ```sql
 CREATE OR REPLACE FUNCTION trg_set_updated_at()
@@ -428,259 +110,714 @@ BEGIN
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
-
-CREATE TRIGGER trg_users_updated_at
-    BEFORE UPDATE ON users
-    FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
--- 其余业务表同构
 ```
 
-### 8.2 软删除触发器
+仅给包含 `updated_at` 和 `version` 的表挂载该触发器。只追加日志表不挂载。
 
-`DELETE` 操作被拦截，转为 `UPDATE deleted_at`：
+---
+
+## 4. 枚举与状态设计
+
+### 4.1 实现方式
+
+P0 使用 `text + CHECK` 约束，不使用 PostgreSQL 原生 `enum`。原因：
+
+1. P1 扩展回忆墙时需要替换 CHECK 约束即可，不必迁移原生 enum 类型；
+2. 前端 TypeScript 字面量类型、后端 Java 枚举和数据库 CHECK 可一一对应；
+3. 删除或重命名枚举值时回滚路径更清晰。
+
+### 4.2 P0 枚举清单
+
+| 枚举 | P0 取值 |
+|---|---|
+| `user_role` | `USER`、`ADMIN` |
+| `account_status` | `PENDING`、`ACTIVE`、`REJECTED`、`DISABLED`、`DELETED` |
+| `contact_type` | `WECHAT`、`EMAIL` |
+| `availability_status` | `OPEN_TO_MEET`、`LIMITED_AVAILABILITY`、`PASSING_BY` |
+| `food_tag` | `COFFEE`、`MILK_TEA`、`HOT_POT`、`BBQ`、`CANTEEN_MEMORY`、`CITY_WALK`、`WEEKEND_MEAL`、`OTHER` |
+| `moderation_status` | `NORMAL`、`HIDDEN` |
+| `media_purpose` | `AVATAR`、`SITE_IMAGE` |
+| `media_status` | `TEMPORARY`、`ACTIVE`、`PENDING_DELETE`、`DELETED` |
+| `audit_target_type` | `USER`、`FOOD_MAP_PROFILE`、`INVITE_CODE`、`MEDIA_ASSET` |
+| `audit_action` | `APPROVE`、`REJECT`、`DISABLE`、`ENABLE`、`HIDE`、`RESTORE`、`INVITE_CREATE`、`INVITE_DISABLE`、`DELETE_REQUEST`、`MEDIA_DELETE` |
+
+P1 回忆墙开始时，通过新增迁移把 `MEMORY_IMAGE`、`MEMORY`、回忆标签和回忆状态加入对应 CHECK 约束，同时新增 `memories` 表。P0 不在接口或数据库约束中接受未实现业务枚举。
+
+---
+
+## 5. P0 表结构设计
+
+### 5.1 `city_catalog` - 城市目录
+
+城市目录是受控基础数据。业务接口和外键使用 `city_code`，但表主键仍使用 UUID，满足项目统一主键约定。
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | `uuid` | PK | 城市目录内部 ID |
+| `city_code` | `varchar(12)` | NOT NULL UNIQUE | 高德行政区划编码，业务稳定键；被业务表外键引用，不随软删除复用 |
+| `city_name` | `varchar(64)` | NOT NULL | 城市名 |
+| `province_name` | `varchar(64)` | NOT NULL | 省份名 |
+| `longitude` | `numeric(10,6)` | NOT NULL | 城市中心经度 |
+| `latitude` | `numeric(10,6)` | NOT NULL | 城市中心纬度 |
+| `enabled` | `boolean` | NOT NULL DEFAULT `true` | 是否启用 |
+| `catalog_version` | `int` | NOT NULL DEFAULT `1` | 城市目录版本 |
+| 通用列 | - | - | 使用基础审计列；种子导入时 `created_by` 可为 `NULL` |
+
+**索引：**
 
 ```sql
-CREATE OR REPLACE FUNCTION trg_soft_delete()
-RETURNS TRIGGER AS $$
-BEGIN
-    -- 禁止物理删除，仅允许标记
-    RAISE EXCEPTION 'Physical DELETE not allowed on %. Use UPDATE deleted_at instead.',
-        TG_TABLE_NAME;
-END;
-$$ LANGUAGE plpgsql;
+CREATE UNIQUE INDEX uk_city_catalog_name_province
+    ON city_catalog(city_name, province_name)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_city_catalog_enabled_name
+    ON city_catalog(city_name, province_name)
+    WHERE deleted_at IS NULL AND enabled = true;
 ```
 
-> 注：审计日志表 `admin_audit_logs` 不挂此触发器，允许正常 INSERT 但禁止 UPDATE/DELETE（通过 REVOKE 权限 + 触发器双保险）。
+**约束：**
 
-### 8.3 审计触发器（敏感表附加）
+- `CONSTRAINT uk_city_catalog_city_code UNIQUE (city_code)`
+- `CHECK longitude BETWEEN 73 AND 136`
+- `CHECK latitude BETWEEN 3 AND 54`
+- `CHECK catalog_version >= 1`
 
-参考 PostgreSQL Wiki Audit Trigger，对 `users`、`food_map_profiles`、`invite_codes`、`media_assets` 的 UPDATE/DELETE 写入 `audit.logged_actions`（与 `admin_audit_logs` 区分：前者记录所有数据变更前后镜像，用于安全取证；后者只记录管理员业务操作语义）：
+城市下线时只写 `enabled = false`。已有用户资料保留原 `city_code`，下次编辑时提示重新选择，不得静默改写为其他城市。
+
+### 5.2 `users` - 用户主表
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | `uuid` | PK | 用户 ID |
+| `real_name` | `varchar(64)` | NOT NULL | 审核用真实姓名，默认不展示 |
+| `nickname` | `varchar(64)` | NULL | 展示昵称 |
+| `email_normalized` | `varchar(255)` | NOT NULL | 规范化小写登录邮箱，永不对外返回 |
+| `password_hash` | `varchar(255)` | NOT NULL | BCrypt 或 Argon2id 哈希 |
+| `role` | `text` | NOT NULL DEFAULT `'USER'` | `USER` / `ADMIN` |
+| `account_status` | `text` | NOT NULL DEFAULT `'PENDING'` | 账号状态 |
+| `class_name` | `varchar(64)` | NULL | 班级 |
+| `major` | `varchar(64)` | NULL | 专业 |
+| `current_city_code` | `varchar(12)` | NULL FK `city_catalog(city_code)` | 当前城市，与地图城市可不同 |
+| `current_status` | `varchar(64)` | NULL | 当前状态文案 |
+| `bio` | `varchar(200)` | NULL | 一句话介绍 |
+| `avatar_asset_id` | `uuid` | NULL FK `media_assets(id)` | 当前头像资源，建表后补外键 |
+| `directory_visible` | `boolean` | NOT NULL DEFAULT `false` | 同学录展示开关 |
+| `show_real_name` | `boolean` | NOT NULL DEFAULT `false` | 真实姓名展示开关 |
+| `show_avatar` | `boolean` | NOT NULL DEFAULT `false` | 头像展示开关 |
+| `rejection_reason` | `varchar(200)` | NULL | 拒绝原因摘要 |
+| `approved_at` | `timestamptz` | NULL | 审核通过时间 |
+| `approved_by` | `uuid` | NULL FK `users(id)` | 审核管理员 |
+| `disabled_at` | `timestamptz` | NULL | 禁用时间 |
+| `disabled_by` | `uuid` | NULL FK `users(id)` | 禁用操作者 |
+| `deletion_requested_at` | `timestamptz` | NULL | 删除请求时间 |
+| `reapply_count` | `int` | NOT NULL DEFAULT `0` | 重新提交次数 |
+| 通用列 | - | - | 基础审计列 |
+
+`users.avatar_asset_id` 与 `media_assets.owner_id` 形成引用环。迁移时先创建 `users`（不含头像外键）、再创建 `media_assets`，最后 `ALTER TABLE users ADD CONSTRAINT fk_users_avatar_asset ... DEFERRABLE INITIALLY IMMEDIATE`。
+
+**索引：**
 
 ```sql
-CREATE SCHEMA IF NOT EXISTS audit;
+CREATE UNIQUE INDEX uk_users_email_normalized
+    ON users(email_normalized)
+    WHERE deleted_at IS NULL;
 
-CREATE TABLE audit.logged_actions (
-    id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    schema_name text NOT NULL,
-    table_name  text NOT NULL,
-    user_name   text NOT NULL,
-    action      char(1) NOT NULL,  -- I/U/D
-    original_data jsonb,
-    new_data    jsonb,
-    query       text,
-    created_at  timestamptz NOT NULL DEFAULT current_timestamp
-);
+CREATE INDEX idx_users_account_status
+    ON users(account_status)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_users_directory_visible
+    ON users(account_status, directory_visible, updated_at DESC, id DESC)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_users_current_city
+    ON users(current_city_code)
+    WHERE deleted_at IS NULL AND account_status = 'ACTIVE';
+```
+
+**约束：**
+
+- `CHECK role IN ('USER', 'ADMIN')`
+- `CHECK account_status IN ('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED', 'DELETED')`
+- `CHECK email_normalized = lower(email_normalized)`
+- `CHECK length(password_hash) > 0`
+- `CHECK reapply_count >= 0`
+- `CHECK account_status <> 'REJECTED' OR rejection_reason IS NOT NULL`
+- `CHECK account_status <> 'DELETED' OR deletion_requested_at IS NOT NULL`
+
+删除请求不立即释放登录邮箱唯一占用。只有完成项目隐私流程、必要字段匿名化或物理擦除后，才能让同一邮箱重新注册。
+
+### 5.3 `user_contacts` - 联系方式
+
+联系方式与登录邮箱分离。公开联系邮箱必须由用户单独填写，不能默认复制 `users.email_normalized`。
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | `uuid` | PK | 联系方式 ID |
+| `user_id` | `uuid` | NOT NULL FK `users(id)` | 所属用户 |
+| `contact_type` | `text` | NOT NULL | `WECHAT` / `EMAIL` |
+| `encrypted_value` | `bytea` | NOT NULL | 应用层 AES-256-GCM 加密结果 |
+| `encryption_key_id` | `varchar(64)` | NOT NULL | 密钥版本 |
+| `visible_to_active_users` | `boolean` | NOT NULL DEFAULT `false` | 用户主动开启后才可返回 |
+| 通用列 | - | - | 基础审计列 |
+
+**索引：**
+
+```sql
+CREATE UNIQUE INDEX uk_user_contacts_user_type
+    ON user_contacts(user_id, contact_type)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_user_contacts_user
+    ON user_contacts(user_id)
+    WHERE deleted_at IS NULL;
+```
+
+**约束：**
+
+- `CHECK contact_type IN ('WECHAT', 'EMAIL')`
+- `CHECK length(encrypted_value) > 0`
+- `CHECK length(encryption_key_id) > 0`
+
+密钥只来自运行环境或密钥管理系统。密钥丢失时不得把用户重新输入前的联系方式写入日志或异常响应。
+
+### 5.4 `food_map_profiles` - 蹭饭地图资料
+
+每个用户最多一条地图资料。是否展示由用户 `visible`、管理员 `moderation_status`、账号状态和当前隐私文案版本共同决定。
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | `uuid` | PK | 地图资料 ID |
+| `user_id` | `uuid` | NOT NULL FK `users(id)` | 所属用户；有效资料由部分唯一索引保证一对一 |
+| `city_code` | `varchar(12)` | NOT NULL FK `city_catalog(city_code)` | 用户选择的城市 |
+| `availability_status` | `text` | NOT NULL | 三态可约状态 |
+| `message` | `varchar(120)` | NULL | 留言，禁含联系方式和精确地址 |
+| `visible` | `boolean` | NOT NULL DEFAULT `false` | 用户展示开关 |
+| `moderation_status` | `text` | NOT NULL DEFAULT `'NORMAL'` | 管理员治理状态 |
+| `hidden_at` | `timestamptz` | NULL | 管理员隐藏时间 |
+| `hidden_by` | `uuid` | NULL FK `users(id)` | 隐藏操作者 |
+| `privacy_policy_version` | `int` | NULL | 用户确认的隐私文案版本 |
+| `privacy_confirmed_at` | `timestamptz` | NULL | 隐私确认时间 |
+| 通用列 | - | - | `updated_at` 即卡片资料更新时间 |
+
+**索引：**
+
+```sql
+CREATE UNIQUE INDEX uk_food_map_profiles_user
+    ON food_map_profiles(user_id)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_food_map_profiles_city_visible
+    ON food_map_profiles(city_code)
+    INCLUDE (availability_status, updated_at, id)
+    WHERE deleted_at IS NULL
+      AND visible = true
+      AND moderation_status = 'NORMAL';
+
+CREATE INDEX idx_food_map_profiles_status_city_visible
+    ON food_map_profiles(availability_status, city_code)
+    WHERE deleted_at IS NULL
+      AND visible = true
+      AND moderation_status = 'NORMAL';
+
+CREATE INDEX idx_food_map_profiles_city_members
+    ON food_map_profiles(city_code, updated_at DESC, id DESC)
+    WHERE deleted_at IS NULL
+      AND visible = true
+      AND moderation_status = 'NORMAL';
+
+CREATE INDEX idx_food_map_profiles_moderation
+    ON food_map_profiles(moderation_status, updated_at DESC)
+    WHERE deleted_at IS NULL;
+```
+
+**约束：**
+
+- `CHECK availability_status IN ('OPEN_TO_MEET', 'LIMITED_AVAILABILITY', 'PASSING_BY')`
+- `CHECK moderation_status IN ('NORMAL', 'HIDDEN')`
+- `CHECK message IS NULL OR length(message) <= 120`
+- `CHECK visible = false OR (privacy_policy_version IS NOT NULL AND privacy_confirmed_at IS NOT NULL)`
+- `CHECK moderation_status <> 'HIDDEN' OR hidden_at IS NOT NULL`
+- `CHECK privacy_policy_version IS NULL OR privacy_policy_version >= 1`
+
+当前隐私文案版本由后端配置或轻量配置表提供。查询城市聚合和成员列表时必须额外判断 `privacy_policy_version = 当前版本`；数据库 CHECK 只能保证“开启时曾确认过”，不能替代版本比较。
+
+### 5.5 `food_map_profile_tags` - 地图资料标签
+
+标签使用关联表，不使用数组字段，便于约束、筛选和后续扩展。
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | `uuid` | PK | 标签记录 ID |
+| `profile_id` | `uuid` | NOT NULL FK `food_map_profiles(id)` | 地图资料 |
+| `tag` | `text` | NOT NULL | 预设标签 |
+| `created_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | 创建时间 |
+| `deleted_at` | `timestamptz` | NULL | 软删除标记 |
+
+**索引：**
+
+```sql
+CREATE UNIQUE INDEX uk_food_map_profile_tags_profile_tag
+    ON food_map_profile_tags(profile_id, tag)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_food_map_profile_tags_tag_profile
+    ON food_map_profile_tags(tag, profile_id)
+    WHERE deleted_at IS NULL;
+```
+
+**约束：**
+
+- `CHECK tag IN ('COFFEE', 'MILK_TEA', 'HOT_POT', 'BBQ', 'CANTEEN_MEMORY', 'CITY_WALK', 'WEEKEND_MEAL', 'OTHER')`
+- 每条地图资料最多 5 个有效标签，由应用层事务校验，并用触发器在数据库层二次防护；不能写成普通 CHECK，因为 CHECK 无法统计同表多行。
+
+### 5.6 `media_assets` - 媒体资源
+
+数据库只保存私有对象定位和元数据，不保存永久公开 URL。短时访问链接由后端按请求授权即时生成，有效期不得超过 5 分钟。
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | `uuid` | PK | 资源 ID |
+| `owner_id` | `uuid` | NOT NULL FK `users(id)` | 上传者 |
+| `bucket_name` | `varchar(64)` | NOT NULL | MinIO Bucket |
+| `object_key` | `varchar(512)` | NOT NULL | 随机化对象 Key |
+| `content_type` | `varchar(64)` | NOT NULL | 服务端识别的 MIME |
+| `size_bytes` | `bigint` | NOT NULL | 文件大小 |
+| `width` | `int` | NULL | 像素宽 |
+| `height` | `int` | NULL | 像素高 |
+| `sha256` | `char(64)` | NOT NULL | 内容指纹 |
+| `purpose` | `text` | NOT NULL | `AVATAR` / `SITE_IMAGE` |
+| `status` | `text` | NOT NULL DEFAULT `'TEMPORARY'` | 生命周期状态 |
+| 通用列 | - | - | `deleted_at` 标记数据库侧不可用，不等于对象已物理删除 |
+
+**索引：**
+
+```sql
+CREATE UNIQUE INDEX uk_media_assets_bucket_object
+    ON media_assets(bucket_name, object_key)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_media_assets_owner_purpose
+    ON media_assets(owner_id, purpose)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_media_assets_sha256
+    ON media_assets(sha256)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_media_assets_cleanup
+    ON media_assets(status, updated_at)
+    WHERE deleted_at IS NULL
+      AND status IN ('TEMPORARY', 'PENDING_DELETE');
+```
+
+**约束：**
+
+- `CHECK purpose IN ('AVATAR', 'SITE_IMAGE')`
+- `CHECK status IN ('TEMPORARY', 'ACTIVE', 'PENDING_DELETE', 'DELETED')`
+- `CHECK size_bytes > 0`
+- `CHECK width IS NULL OR width > 0`
+- `CHECK height IS NULL OR height > 0`
+- `CHECK content_type IN ('image/jpeg', 'image/png', 'image/webp')`
+- `CHECK sha256 ~ '^[0-9a-f]{64}$'`
+
+对象 Key 不得包含真实姓名、邮箱、手机号或原文件名。该规则由应用层生成随机 Key，并在保存前做字符串校验；数据库 CHECK 不负责复杂文本脱敏。
+
+### 5.7 `invite_codes` - 邀请码
+
+邀请码原文只在创建时显示一次。数据库只存可索引的确定性哈希，不存明文。
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | `uuid` | PK | 邀请码 ID |
+| `code_hash` | `char(64)` | NOT NULL | HMAC-SHA256 结果 |
+| `hash_algorithm` | `varchar(32)` | NOT NULL DEFAULT `'HMAC_SHA256'` | 哈希算法 |
+| `max_uses` | `int` | NOT NULL DEFAULT `1` | 次数上限 |
+| `used_count` | `int` | NOT NULL DEFAULT `0` | 已用次数 |
+| `expires_at` | `timestamptz` | NULL | 过期时间 |
+| `disabled` | `boolean` | NOT NULL DEFAULT `false` | 禁用状态 |
+| `disabled_at` | `timestamptz` | NULL | 禁用时间 |
+| `disabled_by` | `uuid` | NULL FK `users(id)` | 禁用管理员 |
+| `note` | `varchar(128)` | NULL | 内部备注，不含邀请码原文 |
+| 通用列 | - | - | `created_by` 必须是管理员用户 |
+
+**索引：**
+
+```sql
+CREATE UNIQUE INDEX uk_invite_codes_hash
+    ON invite_codes(code_hash)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_invite_codes_creator
+    ON invite_codes(created_by)
+    WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_invite_codes_active
+    ON invite_codes(disabled, expires_at)
+    WHERE deleted_at IS NULL;
+```
+
+**约束：**
+
+- `CHECK hash_algorithm = 'HMAC_SHA256'`
+- `CHECK code_hash ~ '^[0-9a-f]{64}$'`
+- `CHECK max_uses >= 1`
+- `CHECK used_count >= 0 AND used_count <= max_uses`
+- `CHECK disabled = false OR disabled_at IS NOT NULL`
+
+注册时使用事务内行锁或条件更新完成原子扣减：
+
+```sql
+UPDATE invite_codes
+SET used_count = used_count + 1
+WHERE id = :id
+  AND deleted_at IS NULL
+  AND disabled = false
+  AND (expires_at IS NULL OR expires_at > current_timestamp)
+  AND used_count < max_uses;
+```
+
+只有用户创建成功并进入 `PENDING` 后，才提交邀请码次数增加。注册失败必须回滚，不消耗次数。
+
+### 5.8 `admin_audit_logs` - 管理员业务审计日志
+
+该表记录管理员操作语义，便于后台追溯。它不是通用变更日志，不存完整数据镜像。
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | `uuid` | PK | 日志 ID |
+| `actor_id` | `uuid` | NOT NULL FK `users(id)` | 操作管理员 |
+| `actor_ip` | `inet` | NULL | 脱敏后的来源 IP 或网段 |
+| `target_type` | `text` | NOT NULL | 目标类型 |
+| `target_id` | `uuid` | NOT NULL | 目标对象 UUID |
+| `action` | `text` | NOT NULL | 操作 |
+| `reason_summary` | `varchar(200)` | NULL | 理由摘要 |
+| `metadata` | `jsonb` | NULL | 脱敏上下文 |
+| `created_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | 操作时间 |
+
+**索引：**
+
+```sql
+CREATE INDEX idx_admin_audit_logs_actor
+    ON admin_audit_logs(actor_id, created_at DESC);
+
+CREATE INDEX idx_admin_audit_logs_target
+    ON admin_audit_logs(target_type, target_id, created_at DESC);
+
+CREATE INDEX idx_admin_audit_logs_action
+    ON admin_audit_logs(action, created_at DESC);
+```
+
+**约束：**
+
+- `CHECK target_type IN ('USER', 'FOOD_MAP_PROFILE', 'INVITE_CODE', 'MEDIA_ASSET')`
+- `CHECK action IN ('APPROVE', 'REJECT', 'DISABLE', 'ENABLE', 'HIDE', 'RESTORE', 'INVITE_CREATE', 'INVITE_DISABLE', 'DELETE_REQUEST', 'MEDIA_DELETE')`
+
+写入前应用层必须脱敏，`reason_summary` 和 `metadata` 不得包含密码、邀请码原文、完整联系方式、登录邮箱、图片访问链接或 MinIO 对象 Key。该表只追加，不设 `updated_at`、`deleted_at`，并通过权限和触发器禁止 UPDATE/DELETE。
+
+---
+
+## 6. 关系图
+
+```mermaid
+erDiagram
+    users ||--o| food_map_profiles : "has"
+    users ||--o{ user_contacts : "owns"
+    users ||--o{ media_assets : "uploads"
+    users ||--o{ invite_codes : "creates"
+    users ||--o{ admin_audit_logs : "performs"
+    city_catalog ||--o{ food_map_profiles : "locates_by_city_code"
+    city_catalog ||--o{ users : "current_city_code"
+    food_map_profiles ||--o{ food_map_profile_tags : "tagged"
+    media_assets ||--o| users : "avatar_asset"
 ```
 
 ---
 
-## 9. 数据安全与隐私
+## 7. 可见性查询边界
 
-### 9.1 敏感字段加密
+### 7.1 同学录安全视图
 
-| 字段 | 加密方式 | 密钥来源 |
-|---|---|---|
-| `users.password_hash` | BCrypt / Argon2id（单向哈希） | 算法内置 |
-| `user_contacts.encrypted_value` | AES-256-GCM（应用层加密） | `CONTACT_ENCRYPTION_KEY` 环境变量 |
-| `invite_codes.code_hash` | SHA-256（带盐） | 算法内置 |
-| `users.email_normalized` | 不加密，但永不对外返回 | — |
-
-`user_contacts.encryption_key_id` 记录所用密钥版本，支持轮换：旧密钥保留用于解密历史数据，新写入用新密钥。密钥丢失时不得尝试记录或回显原文。
-
-### 9.2 行级安全（RLS）可选增强
-
-P0 不强制启用 RLS（由应用层 Service 统一过滤），但表结构预留 `owner_id` 等列。若未来引入多租户或更细粒度权限，可平滑切换到 RLS：
-
-```sql
-ALTER TABLE media_assets ENABLE ROW LEVEL SECURITY;
-CREATE POLICY media_owner_read ON media_assets
-    FOR SELECT USING (owner_id = current_setting('app.current_user_id')::uuid);
-```
-
-### 9.3 视图收敛可见性
-
-为防止 Repository 拼条件遗漏过滤，建议为高频对外查询建立视图：
+同学录查询必须先应用账号状态和资料展示开关，再返回经隐私处理后的字段。视图不能暴露隐藏真实姓名和隐藏头像 ID。
 
 ```sql
 CREATE VIEW v_directory_users AS
-SELECT id, nickname, real_name, current_city_code, current_status, bio,
-       avatar_asset_id, show_real_name, show_avatar
+SELECT
+    id,
+    nickname,
+    CASE WHEN show_real_name THEN real_name ELSE NULL END AS real_name,
+    current_city_code,
+    current_status,
+    bio,
+    CASE WHEN show_avatar THEN avatar_asset_id ELSE NULL END AS avatar_asset_id,
+    show_real_name,
+    show_avatar,
+    created_at,
+    updated_at
 FROM users
 WHERE deleted_at IS NULL
   AND account_status = 'ACTIVE'
   AND directory_visible = true;
 ```
 
-同学录查询必须基于此视图，确保过滤条件不可绕过。
+关键字搜索只能匹配该视图中允许展示的字段。隐藏真实姓名不得参与普通用户搜索匹配，避免通过搜索结果推断身份。
+
+### 7.2 蹭饭地图查询边界
+
+地图聚合和城市成员列表必须同时满足：
+
+1. 查看者为 `ACTIVE`；
+2. 资料所有者为 `ACTIVE`；
+3. `food_map_profiles.visible = true`；
+4. `food_map_profiles.moderation_status = 'NORMAL'`；
+5. `food_map_profiles.privacy_policy_version = 当前后端隐私文案版本`；
+6. 相关行 `deleted_at IS NULL`；
+7. 返回字段再按用户资料和联系方式开关白名单组装。
+
+因为“当前隐私文案版本”可能来自后端配置，数据库视图不强行固化版本号。实现时可使用参数化查询或后端 Repository 统一方法封装，不允许各 Controller 自行拼接条件。
 
 ---
 
-## 10. 迁移与版本管理
+## 8. 索引设计规范
 
-### 10.1 Flyway 迁移脚本命名
+1. 业务唯一性必须由数据库唯一索引保证，不依赖应用层提前查询。
+2. 所有外键列必须建索引，避免关联查询全表扫描。
+3. 对软删除表优先使用 `WHERE deleted_at IS NULL` 的部分索引。
+4. 高频读取路径可以用 `INCLUDE` 做覆盖索引，但上线前必须通过 `EXPLAIN (ANALYZE, BUFFERS)` 验证。
+5. 不设置机械的“JOIN 不超过 N 张表”硬限制；对外列表查询应保持可解释、可分页，并避免为了一个页面一次性拉取过多宽表字段。
+6. 已有唯一索引覆盖的字段不再重复建普通索引。
 
-```
-backend/src/main/resources/db/migration/
-├── V1__init_schema.sql              # P0 全部表 + 枚举 + 索引 + 触发器
-├── V2__seed_city_catalog.sql        # 城市目录种子数据
-├── V3__seed_first_admin.sql         # 首个管理员（占位，实际由启动脚本注入）
-└── V4__add_memories.sql             # P1 回忆墙表（开始 P1 时新增）
-```
-
-### 10.2 迁移规则
-
-1. **版本号单调递增**：`V1` → `V2` → ...，禁止跳号或回填。
-2. **不可变**：已发布的迁移脚本不得修改，需变更则新增 `V{n+1}`。
-3. **可重复执行**：DDL 使用 `CREATE TABLE IF NOT EXISTS`、`CREATE INDEX IF NOT EXISTS`。
-4. **配套测试**：每个迁移脚本在 `backend/src/test/resources/db/migration/` 下镜像一份 `V{n}__xxx.sql` 的契约测试，验证字段、约束、索引存在性。
-5. **回滚预案**：Flyway 社区版不支持自动回滚，每个迁移脚本顶部注释说明手工回滚步骤。
-
-### 10.3 V1 迁移范围
-
-`V1__init_schema.sql` 必须包含：
-
-- 创建 8 张 P0 表（`users`、`user_contacts`、`city_catalog`、`food_map_profiles`、`food_map_profile_tags`、`media_assets`、`invite_codes`、`admin_audit_logs`）
-- 创建 `audit` schema 与 `audit.logged_actions` 表
-- 所有 CHECK 约束、外键、唯一索引、普通索引、部分索引
-- `trg_set_updated_at()` 与各表触发器
-- `trg_soft_delete()` 与各业务表触发器
-- 审计触发器函数与挂载
-
-### 10.4 P1 演进（`memories` 表）
-
-回忆墙开始时新增 `V4__add_memories.sql`，结构：
-
-| 列 | 类型 | 说明 |
-|---|---|---|
-| `id` | `uuid` PK | |
-| `author_id` | `uuid` FK `users` | 作者 |
-| `content` | `varchar(2000)` | 正文 1–2000 字 |
-| `image_asset_id` | `uuid` FK `media_assets` NULL | 单张图片 |
-| `tag` | `text` | 单选预设标签 |
-| `status` | `text` | `NORMAL`/`HIDDEN`/`DELETED` |
-| 七元组 | — | |
-
-P0 即在 `media_assets.purpose` 与 `admin_audit_logs.target_type` 枚举中预留 `MEMORY_IMAGE` / `MEMORY` 值，P1 不需要修改既有表。
-
----
-
-## 11. 分页与查询规范
-
-### 11.1 keyset 分页（强制）
-
-所有列表接口使用 keyset（游标）分页，禁止 `OFFSET` 深分页（参考 PostgreSQL 性能最佳实践）：
+城市聚合的验证 SQL：
 
 ```sql
--- 第一页
-SELECT id, nickname, ...
-FROM v_directory_users
-WHERE created_at < current_timestamp  -- 或其他稳定排序键
-ORDER BY created_at DESC, id DESC
-LIMIT 21;  -- 多取 1 条判断是否有下一页
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT city_code, count(*) AS member_count
+FROM food_map_profiles
+WHERE deleted_at IS NULL
+  AND visible = true
+  AND moderation_status = 'NORMAL'
+  AND privacy_policy_version = :current_privacy_version
+GROUP BY city_code;
+```
 
--- 后续页（传入上一页最后一条的 created_at 与 id）
-SELECT id, nickname, ...
-FROM v_directory_users
+P0 数据规模较小，偶发 `Seq Scan` 不必过度恐慌；但城市聚合、城市成员列表、账号唯一校验、邀请码校验等核心路径必须有匹配索引，并在数据增长前复核执行计划。
+
+---
+
+## 9. 约束、删除与审计
+
+### 9.1 应用角色禁止物理删除
+
+普通应用数据库用户不授予业务表 `DELETE` 权限，并给关键表挂载阻断触发器：
+
+```sql
+CREATE OR REPLACE FUNCTION trg_block_physical_delete()
+RETURNS TRIGGER AS $$
+BEGIN
+    RAISE EXCEPTION 'Physical DELETE is not allowed on %. Use soft-delete workflow.',
+        TG_TABLE_NAME;
+END;
+$$ LANGUAGE plpgsql;
+```
+
+软删除由 Service 显式 `UPDATE deleted_at = current_timestamp` 完成。用户删除请求先即时隐藏账号和相关展示数据；真正的个人数据擦除由受控维护流程执行，需有单独权限、操作审计和备份保留策略说明。
+
+### 9.2 底层变更审计
+
+管理员业务审计写入 `admin_audit_logs`；底层数据变更审计可选写入 `audit.logged_actions`，用于安全取证。若启用，必须脱敏。
+
+```sql
+CREATE SCHEMA audit;
+
+CREATE TABLE audit.logged_actions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    schema_name text NOT NULL,
+    table_name text NOT NULL,
+    actor_user_id uuid NULL,
+    action char(1) NOT NULL,
+    original_data jsonb NULL,
+    new_data jsonb NULL,
+    created_at timestamptz NOT NULL DEFAULT current_timestamp,
+    CONSTRAINT ck_audit_logged_actions_action CHECK (action IN ('I', 'U', 'D'))
+);
+```
+
+脱敏要求：
+
+- 不记录原始 SQL 文本；
+- `users` 镜像移除 `password_hash`、`email_normalized`；
+- `user_contacts` 镜像移除 `encrypted_value`；
+- `invite_codes` 镜像移除 `code_hash`；
+- `media_assets` 镜像移除或哈希化 `object_key`；
+- `metadata` 中不得出现短时访问 URL、邀请码原文、完整联系方式或真实密钥。
+
+P0 可以先只落 `admin_audit_logs`，底层审计触发器在安全评估后启用；一旦启用，必须配套测试脱敏规则。
+
+---
+
+## 10. 数据安全与隐私
+
+| 数据 | 存储方式 | 对外返回规则 |
+|---|---|---|
+| 登录邮箱 | `users.email_normalized` 明文规范化存储 | 永不进入普通用户 DTO；管理员接口也仅在必要时脱敏展示 |
+| 密码 | BCrypt 或 Argon2id 哈希 | 永不返回 |
+| 联系方式 | `user_contacts.encrypted_value` 应用层 AES-256-GCM 加密 | 仅双方均为 `ACTIVE` 且用户主动开启时返回解密后的对应字段 |
+| 邀请码 | HMAC-SHA256 确定性哈希 | 创建时只显示一次，后续不返回原文 |
+| 对象 Key | 随机化字符串 | 不对前端持久暴露；读取时返回短时授权链接或受控下载响应 |
+| 审计日志 | 脱敏摘要和必要 UUID | 管理员可查，普通用户不可查 |
+
+联系方式加密密钥使用 `CONTACT_ENCRYPTION_KEY` 或等价密钥管理服务注入，并通过 `encryption_key_id` 支持轮换。邀请码哈希建议使用服务端 pepper，例如 `INVITE_CODE_PEPPER`，避免只靠无盐 SHA-256 被离线枚举。
+
+---
+
+## 11. Flyway 迁移与版本管理
+
+### 11.1 建议脚本拆分
+
+```text
+backend/src/main/resources/db/migration/
+├── V1__init_extensions_and_schema.sql
+├── V2__seed_city_catalog.sql
+└── V3__add_memories.sql              # P1 开始时再创建，编号以当时实际序号为准
+```
+
+`V1` 包含 P0 表、约束、索引、触发器函数和必要权限；`V2` 只放城市目录种子数据。首个管理员不得通过 SQL 文件硬编码创建，必须由后端启动时读取运行环境变量，在“系统尚无管理员”时一次性初始化。
+
+### 11.2 迁移规则
+
+1. 版本号单调递增，已合并发布的迁移脚本不得修改。
+2. 版本迁移应失败即暴露漂移，不用 `IF NOT EXISTS` 悄悄跳过。
+3. 种子数据使用可审计的 UPSERT 策略，并说明来源、版本和更新方式。
+4. 每个结构迁移顶部写明手工回滚思路；Flyway 社区版不依赖自动回滚。
+5. 迁移测试读取 `main/resources/db/migration` 中的真实脚本，不在 `test/resources` 复制一份，避免测试与生产迁移漂移。
+6. 由于 P0 DDL 使用 PostgreSQL 特性，迁移契约测试应使用 PostgreSQL 容器或真实 PostgreSQL 测试库；当前 H2 健康检查不能证明迁移脚本可执行。
+
+### 11.3 V1 最小范围
+
+`V1__init_extensions_and_schema.sql` 至少包含：
+
+- `CREATE EXTENSION IF NOT EXISTS pgcrypto`；
+- 8 张 P0 表：`city_catalog`、`users`、`user_contacts`、`food_map_profiles`、`food_map_profile_tags`、`media_assets`、`invite_codes`、`admin_audit_logs`；
+- 所有 CHECK 约束、外键、唯一索引、普通索引和部分索引；
+- `trg_set_updated_at()` 及业务表触发器；
+- `trg_block_physical_delete()` 及普通应用角色的 DELETE 阻断；
+- `v_directory_users` 视图；
+- 如启用底层审计，则包含 `audit` schema、脱敏函数和触发器。
+
+---
+
+## 12. 分页与查询规范
+
+### 12.1 P0 列表分页
+
+需求文档当前 API 以 `page` / `pageSize` 为外部契约。P0 目标规模不超过 1,000 名已验证用户，允许同学录和城市成员列表使用页码分页，但必须满足：
+
+1. `pageSize` 默认 20，最大 50；
+2. 排序稳定，至少包含 `updated_at DESC, id DESC` 或 `created_at DESC, id DESC`；
+3. 先应用可见性过滤，再搜索、排序和分页；
+4. 不返回“该用户存在但隐藏”等可被侧推的错误信息。
+
+### 12.2 游标分页适用场景
+
+管理员审计日志、未来回忆墙、未来大规模列表优先使用 keyset 游标分页：
+
+```sql
+SELECT id, action, created_at
+FROM admin_audit_logs
 WHERE (created_at, id) < (:last_created_at, :last_id)
 ORDER BY created_at DESC, id DESC
 LIMIT 21;
 ```
 
-**规则：**
+外部 API 若从页码分页迁移到游标分页，需要同步更新 `requirements.md`、接口文档、前端类型和验收用例。
 
-1. 排序键必须包含主键 `id` 作为 tiebreaker，避免翻页重复或遗漏。
-2. `page` 从 1 开始，`pageSize` 默认 20、最大 50。
-3. 前端拿到 `nextCursor`（base64 编码的 `(created_at, id)`），传回时解码。
+### 12.3 搜索与筛选
 
-### 11.2 搜索与筛选
-
-- 搜索结果**先应用可见性过滤**（视图已收敛），再匹配关键字。
-- 关键字匹配使用 `ILIKE '%keyword%'` + `pg_trgm` 扩展索引（P0 数据量 < 1000 可暂不引入，P1 评估）。
-- 禁止用搜索结果推断隐藏资料：未匹配不返回"该用户存在但隐藏"，只返回空结果。
+- 普通用户搜索只基于已过滤视图或等价 Repository 方法。
+- P0 数据量下可使用 `ILIKE`；如数据增长或搜索变慢，再引入 `pg_trgm` 扩展和对应索引。
+- 城市聚合接口支持状态、标签筛选；关键字只用于城市成员列表，不用于聚合接口。
 
 ---
 
-## 12. 性能预期与容量规划
+## 13. P1 演进：回忆墙
 
-### 12.1 容量基线
+回忆墙不进入 P0 交付。开始 P1 时新增独立模块和迁移，不把回忆职责塞进 `foodmap`、`user` 或 `media` 的现有逻辑里。
 
-依据 requirements §0.1，P0 预期规模不超过 1,000 名已验证用户。按此估算：
+P1 迁移需要：
 
-| 表 | 行数量级 | 单行均大小 | 表大小估计 |
-|---|---|---|---|
-| `users` | ~1,000 | ~1 KB | ~1 MB |
-| `user_contacts` | ~2,000 | ~0.5 KB | ~1 MB |
-| `food_map_profiles` | ~1,000 | ~0.5 KB | ~0.5 MB |
-| `food_map_profile_tags` | ~5,000 | ~0.1 KB | ~0.5 MB |
-| `media_assets` | ~3,000 | ~0.5 KB | ~1.5 MB |
-| `city_catalog` | ~400 | ~0.2 KB | ~0.1 MB |
-| `invite_codes` | ~500 | ~0.3 KB | ~0.15 MB |
-| `admin_audit_logs` | ~10,000/年 | ~0.5 KB | ~5 MB/年 |
+1. 新增 `memories` 表；
+2. 扩展 `media_assets.purpose` CHECK，加入 `MEMORY_IMAGE`；
+3. 扩展 `admin_audit_logs.target_type` CHECK，加入 `MEMORY`；
+4. 增加回忆标签、状态 CHECK；
+5. 增加作者删除、管理员隐藏、图片引用完整性和列表分页索引；
+6. 同步更新 `requirements.md`、`architecture.md`、API 文档、前后端类型和测试。
 
-总数据量在百 MB 量级，单机 PostgreSQL 完全胜任，无需分库分表。
+建议 `memories` 最小结构：
 
-### 12.2 查询性能目标
-
-依据 requirements §12.2，P95 响应时间 ≤ 800ms（不含地图 SDK 与图片下载）。索引设计应保证：
-
-| 查询场景 | 目标执行计划 | 预期耗时 |
+| 列 | 类型 | 说明 |
 |---|---|---|
-| 城市聚合 | `Index Only Scan` + `HashAggregate` | < 50ms |
-| 城市成员列表（分页） | `Index Scan` + `LIMIT` | < 100ms |
-| 同学录搜索 | `Bitmap Index Scan` + `Filter` | < 200ms |
-| 用户详情 | `Index Scan` by PK | < 10ms |
-| 管理员审计查询 | `Index Scan` by (actor, created_at) | < 100ms |
-
-### 12.3 索引膨胀监控
-
-- 关键表（`users`、`food_map_profiles`）每月跑 `pgstatindex` 检查索引膨胀率，超过 30% 触发 `REINDEX CONCURRENTLY`。
-- 软删除数据 12 个月后归档到 `*_archive` 表，避免主表膨胀。
+| `id` | `uuid` PK | 回忆 ID |
+| `author_id` | `uuid` FK `users(id)` | 作者 |
+| `content` | `varchar(2000)` | 正文 1-2000 字 |
+| `image_asset_id` | `uuid` FK `media_assets(id)` NULL | 单张图片 |
+| `tag` | `text` | 单选预设标签 |
+| `status` | `text` | `NORMAL` / `HIDDEN` / `DELETED` |
+| 通用列 | - | 基础审计列 |
 
 ---
 
-## 13. 备份与恢复
+## 14. 性能与容量基线
 
-### 13.1 备份策略
+依据 `requirements.md`，P0 预期不超过 1,000 名已验证用户。按此估算：
 
-| 类型 | 频率 | 保留 | 工具 |
+| 表 | 行数量级 | 说明 |
+|---|---:|---|
+| `users` | ~1,000 | 含待审核、拒绝、禁用账号会略高 |
+| `user_contacts` | ~2,000 | 每用户最多两类联系方式 |
+| `food_map_profiles` | ~1,000 | 每用户最多一条 |
+| `food_map_profile_tags` | ~5,000 | 每资料最多 5 个标签 |
+| `media_assets` | ~1,000-3,000 | P0 以头像和站点图为主 |
+| `city_catalog` | ~400 | 受控城市目录 |
+| `invite_codes` | ~500 | 视邀请策略而定 |
+| `admin_audit_logs` | ~10,000/年 | 管理操作审计 |
+
+单机 PostgreSQL 足以支撑 P0，无需分库分表。优化重点应放在正确索引、可见性过滤、图片私有授权和备份恢复，而不是提前引入复杂架构。
+
+---
+
+## 15. 备份、恢复与删除
+
+### 15.1 备份策略
+
+| 类型 | 频率 | 保留建议 | 工具 |
 |---|---|---|---|
-| 全量逻辑备份 | 每日 02:00 | 14 天 | `pg_dump --format=custom` |
-| WAL 归档 | 实时 | 7 天 | `pg_basebackup` + `archive_mode=on` |
-| MinIO 对象备份 | 每日 03:00 | 30 天 | `mc mirror` 到异地 Bucket |
+| PostgreSQL 逻辑备份 | 每日 | 14 天 | `pg_dump --format=custom` |
+| PostgreSQL 物理 / WAL 备份 | 视部署能力 | 7 天以上 | `pg_basebackup` + WAL 归档 |
+| MinIO 对象备份 | 每日 | 30 天 | `mc mirror` 或对象存储复制 |
 
-### 13.2 恢复演练
+上线前必须完成一次 PostgreSQL 与 MinIO 的完整恢复演练，并验证活动 `media_assets` 不指向不存在的对象。
 
-依据 requirements §13.2.13，上线前必须完成一次完整恢复演练：
+### 15.2 删除流程
 
-1. 恢复 PostgreSQL 到指定时间点（PITR）；
-2. 恢复 MinIO 对象；
-3. 验证业务记录不指向不存在的活动对象（`media_assets` 外键完整性）；
-4. 记录演练耗时与步骤到 `docs/` 下运维文档。
-
-### 13.3 删除流程
-
-依据 requirements §12.1.6，用户删除请求分两阶段：
-
-1. **即时隐藏**：`UPDATE users SET account_status = 'DELETED', deletion_requested_at = now()`，会话立即注销，同学录与地图资料过滤掉；
-2. **物理删除**：管理员按隐私流程在 30 天后执行，先清理 `media_assets` 标记 `PENDING_DELETE`，定时任务确认无引用后删 MinIO 对象，再删数据库记录。
+1. 用户发起删除请求后，立即写 `account_status = 'DELETED'`、`deletion_requested_at = now()`，并使其不再出现在同学录、地图和媒体授权中。
+2. 用户拥有的媒体记录标记为 `PENDING_DELETE` 或按用户选择进行保留/匿名化。
+3. 项目负责人确认隐私流程、备份保留期和等待期后，由受控维护任务执行最终擦除。
+4. 维护任务必须记录脱敏审计，且不得在数据库记录清理前无条件删除 MinIO 对象，避免悬挂引用。
 
 ---
 
-## 14. 参考资料
+## 16. 参考资料
 
-1. 阿里巴巴集团. Java 开发手册（嵩山版）· 五、MySQL 数据库. https://github.com/alibaba/p3c
-2. 冯若航. PostgreSQL 规约（2024 版）. https://vonng.com/pg/pg-convention/
-3. 美团技术团队. 索引的设计规范. https://mp.weixin.qq.com/s/86pc-I6SrryEkafeeu3WbA
-4. PostgreSQL Wiki. Audit Trigger. https://wiki.postgresql.org/wiki/Audit_trigger
-5. Rockdata. PostgreSQL 18: UUIDv7, 更优的主键标识列. https://www.rockdata.net/zh-cn/posts/uuid-v7-introduction/
-6. 字节跳动 BytePlus. RDS for PostgreSQL pg_uuidv7 扩展. https://docs.byteplus.com/zh-CN/docs/RDS_for_PG/pg_uuidv7
-7. 腾讯云开发 CloudBase. PG 模式存储权限管理. https://docs.cloudbase.net/storage/pg/data-permission
-8. Wener. Schema Design Notes. https://wener.me/notes/dev/design/schema
+1. 阿里巴巴集团. Java 开发手册（嵩山版）数据库篇. https://github.com/alibaba/p3c
+2. PostgreSQL 官方文档. Indexes, Constraints, Triggers, Row Security Policies. https://www.postgresql.org/docs/
+3. PostgreSQL Wiki. Audit Trigger. https://wiki.postgresql.org/wiki/Audit_trigger
+4. Vonng. PostgreSQL 规约. https://vonng.com/pg/pg-convention/
 
 ---
 
-## 15. 变更记录
+## 17. 变更记录
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
-| v1.0 | 2026-06-26 | 初版，覆盖 P0 全部 8 张表 + 枚举 + 索引 + 触发器 + 迁移 + P1 预留 |
+| v1.1 | 2026-06-26 | 审阅并修正主键、外键、索引、迁移、审计脱敏、分页与 P0/P1 边界问题 |
+| v1.0 | 2026-06-26 | 初版，覆盖 P0 表结构、枚举、索引、触发器、迁移与 P1 预留 |
