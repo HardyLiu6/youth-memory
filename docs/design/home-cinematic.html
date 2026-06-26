@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>青春档案馆 · 沉浸式首页</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Noto+Serif+SC:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#1a1410;
+  --ink-soft:#2a1f17;
+  --chestnut:#3d2817;
+  --film:#c46f3f;
+  --gold:#d4a574;
+  --gold-soft:#e8c9a0;
+  --cream:#f4e8d8;
+  --paper:#fffdf8;
+  --text:#f2ece2;
+  --text-mute:#a89c8c;
+  --text-dim:#6f655a;
+  --serif-en:'Cormorant Garamond',Georgia,serif;
+  --serif-cn:'Noto Serif SC','Songti SC',serif;
+  --sans:'Inter',-apple-system,sans-serif;
+  --ease:cubic-bezier(.22,.61,.36,1);
+  --ease-slow:cubic-bezier(.4,0,.2,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  font-family:var(--sans);background:var(--ink);color:var(--text);
+  overflow-x:hidden;-webkit-font-smoothing:antialiased;
+}
+
+/* 滚动进度条 */
+.progress{position:fixed;top:0;left:0;height:2px;width:0;z-index:100;
+  background:linear-gradient(90deg,var(--film),var(--gold));box-shadow:0 0 12px var(--film);transition:width .1s linear}
+
+/* 顶部导航（极简浮层） */
+.nav{position:fixed;top:0;left:0;right:0;z-index:50;display:flex;align-items:center;justify-content:space-between;
+  padding:24px 48px;transition:.4s var(--ease)}
+.nav.scrolled{padding:16px 48px;background:rgba(26,20,16,.85);backdrop-filter:blur(16px);border-bottom:1px solid rgba(196,111,63,.15)}
+.nav-brand{display:flex;align-items:center;gap:12px;cursor:pointer}
+.nav-brand .mk{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,var(--film),var(--gold));
+  display:flex;align-items:center;justify-content:center;font-family:var(--serif-cn);font-weight:700;font-size:17px;color:var(--ink);
+  box-shadow:0 4px 16px -2px rgba(196,111,63,.5)}
+.nav-brand b{font-family:var(--serif-cn);font-size:18px;font-weight:600;letter-spacing:.02em}
+.nav-brand span{font-family:var(--serif-en);font-style:italic;font-size:13px;color:var(--gold);margin-left:4px}
+.nav-links{display:flex;gap:36px}
+.nav-link{font-size:13px;font-weight:500;color:var(--text-mute);cursor:pointer;letter-spacing:.02em;position:relative;transition:.25s var(--ease)}
+.nav-link:hover{color:var(--gold)}
+.nav-link.active{color:var(--gold-soft)}
+.nav-link::after{content:"";position:absolute;left:0;bottom:-6px;width:0;height:1.5px;background:linear-gradient(90deg,var(--film),var(--gold));border-radius:1px;transition:.35s var(--ease)}
+.nav-link:hover::after,.nav-link.active::after{width:100%}
+/* 锚点指示器小圆点 */
+.nav-link-dot{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--gold);margin-right:8px;opacity:0;transition:.25s var(--ease);vertical-align:middle}
+.nav-link.active .nav-link-dot{opacity:1}
+.nav-cta{font-size:13px;font-weight:600;color:var(--ink);background:var(--gold);padding:10px 22px;border-radius:999px;cursor:pointer;
+  border:0;transition:.2s var(--ease);letter-spacing:.02em}
+.nav-cta:hover{background:var(--gold-soft);transform:translateY(-1px);box-shadow:0 8px 20px -4px rgba(212,165,116,.5)}
+
+/* ============ 幕1：Hero 开场 ============ */
+.act{position:relative;min-height:100vh;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.hero{min-height:100vh}
+.hero-bg{position:absolute;inset:0;z-index:1}
+.hero-bg img{width:100%;height:100%;object-fit:cover;animation:kenburns 24s var(--ease-slow) infinite alternate}
+@keyframes kenburns{0%{transform:scale(1.05) translate(0,0)}100%{transform:scale(1.18) translate(-2%,-3%)}}
+.hero-bg::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(180deg,rgba(26,20,16,.55) 0%,rgba(26,20,16,.3) 40%,rgba(26,20,16,.85) 100%)}
+.hero-bg::before{content:"";position:absolute;inset:0;z-index:2;
+  background:radial-gradient(ellipse at center,transparent 30%,rgba(26,20,16,.7) 100%);pointer-events:none}
+
+/* 胶片颗粒 */
+.grain{position:absolute;inset:0;z-index:3;pointer-events:none;opacity:.12;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.8'/%3E%3C/svg%3E")}
+
+.hero-content{position:relative;z-index:4;text-align:center;padding:0 24px;max-width:900px}
+.hero-eyebrow{font-family:var(--serif-en);font-style:italic;font-size:20px;color:var(--gold);
+  letter-spacing:.1em;margin-bottom:28px;opacity:0;animation:fadeUp 1s var(--ease) .3s forwards}
+.hero-eyebrow::before,.hero-eyebrow::after{content:"—";margin:0 14px;opacity:.6}
+.hero-title{font-family:var(--serif-cn);font-size:clamp(56px,9vw,128px);font-weight:700;line-height:1.02;
+  letter-spacing:.04em;color:var(--text);text-shadow:0 8px 40px rgba(0,0,0,.5)}
+.hero-title .line{display:block;overflow:hidden}
+.hero-title .line span{display:inline-block;transform:translateY(110%);animation:rise 1.2s var(--ease) forwards}
+.hero-title .line:nth-child(1) span{animation-delay:.5s}
+.hero-title .line:nth-child(2) span{animation-delay:.7s;color:var(--gold)}
+@keyframes rise{to{transform:none}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
+
+.hero-sub{font-family:var(--serif-en);font-style:italic;font-size:clamp(22px,2.4vw,32px);color:var(--gold-soft);
+  margin-top:24px;opacity:0;animation:fadeUp 1s var(--ease) 1s forwards}
+.hero-copy{font-size:15px;line-height:2;color:var(--text-mute);max-width:560px;margin:36px auto 0;
+  opacity:0;animation:fadeUp 1s var(--ease) 1.3s forwards}
+.hero-actions{display:flex;gap:18px;justify-content:center;margin-top:44px;
+  opacity:0;animation:fadeUp 1s var(--ease) 1.6s forwards}
+.btn-hero{font-size:14px;font-weight:600;padding:16px 38px;border-radius:999px;cursor:pointer;border:0;letter-spacing:.04em;transition:.25s var(--ease)}
+.btn-hero.primary{background:linear-gradient(135deg,var(--film),var(--gold));color:var(--ink);box-shadow:0 12px 32px -8px rgba(196,111,63,.6)}
+.btn-hero.primary:hover{transform:translateY(-2px) scale(1.02);box-shadow:0 18px 40px -8px rgba(196,111,63,.75)}
+.btn-hero.ghost{background:transparent;color:var(--text);border:1.5px solid rgba(244,232,216,.4)}
+.btn-hero.ghost:hover{border-color:var(--gold);color:var(--gold);background:rgba(212,165,116,.08)}
+
+.scroll-hint{position:absolute;bottom:36px;left:50%;transform:translateX(-50%);z-index:4;
+  display:flex;flex-direction:column;align-items:center;gap:10px;color:var(--text-mute);font-size:11px;letter-spacing:.2em;
+  opacity:0;animation:fadeUp 1s var(--ease) 2s forwards}
+.scroll-hint .line{width:1px;height:48px;background:linear-gradient(180deg,transparent,var(--gold));animation:scrollLine 2s ease-in-out infinite}
+@keyframes scrollLine{0%,100%{transform:scaleY(.3);transform-origin:top}50%{transform:scaleY(1);transform-origin:top}}
+
+/* ============ 幕2：数据（波浪轨迹 + sticky 锚定 + 对焦揭示） ============ */
+.act-data{position:relative;background:linear-gradient(180deg,var(--ink) 0%,var(--ink-soft) 100%);
+  height:calc(100vh + 700px);overflow:hidden}
+/* sticky 内容层：粘在视口顶部，滚动消耗额外 700px */
+.data-inner{position:sticky;top:0;height:100vh;display:flex;align-items:center;
+  padding:0 48px;overflow:hidden}
+/* 背景层：城市光点 + 等高线 */
+.data-bg-layer{position:absolute;inset:-15% -8%;z-index:0;opacity:.5;pointer-events:none}
+.data-bg-layer svg{width:100%;height:100%}
+/* 中景容器 */
+.data-wrap{position:relative;z-index:2;max-width:1200px;margin:0 auto;width:100%}
+.act-label{font-family:var(--serif-en);font-style:italic;font-size:16px;color:var(--film);letter-spacing:.15em;
+  text-transform:uppercase;margin-bottom:16px;display:flex;align-items:center;gap:14px}
+.act-label::before{content:"";width:40px;height:1px;background:var(--film)}
+.act-title{font-family:var(--serif-cn);font-size:clamp(36px,5vw,64px);font-weight:600;line-height:1.15;
+  margin-bottom:56px;max-width:700px}
+.act-title em{font-family:var(--serif-en);font-style:italic;color:var(--gold);font-weight:500}
+/* 波浪轨迹画布 */
+.data-wave{position:relative;height:460px;margin-top:24px}
+.data-wave>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;z-index:1}
+/* 渐变 stops 跟随主题色 */
+#waveGrad stop:nth-child(1){stop-color:var(--film)}
+#waveGrad stop:nth-child(2){stop-color:var(--gold)}
+#waveGrad stop:nth-child(3){stop-color:var(--film)}
+.wave-glow{fill:none;stroke:var(--gold);stroke-width:10;opacity:.12;filter:blur(8px)}
+/* 主波浪线：pathLength=1 归一化，dasharray=1，JS 直接设 dashoffset（0~1） */
+.wave-path{fill:none;stroke:url(#waveGrad);stroke-width:2;stroke-linecap:round;
+  stroke-dasharray:1;stroke-dashoffset:1}
+.wave-node{fill:var(--ink-soft);stroke:var(--gold);stroke-width:2;opacity:0;transition:opacity .5s var(--ease);r:6;transform-origin:center}
+.wave-node.on{opacity:1;animation:nodePulse .8s var(--ease) both}
+@keyframes nodePulse{
+  0%{transform:scale(1)}50%{transform:scale(2);filter:brightness(1.4)}100%{transform:scale(1)}
+}
+/* 数字单元格（绝对定位到波浪极值点，交替上下） */
+.data-cell{position:absolute;width:220px;text-align:center;z-index:2;
+  transform:translate(-50%,-50%)}
+.data-num-wrap{display:inline-block;filter:blur(var(--blur,26px));opacity:var(--op,0.08);
+  will-change:filter,opacity}
+.data-num-wrap.lit .data-num{animation:numGlow 1.5s var(--ease)}
+@keyframes numGlow{
+  0%{text-shadow:0 0 0 rgba(212,165,116,0)}
+  30%{text-shadow:0 0 28px 4px rgba(212,165,116,.65),0 0 64px 8px rgba(196,111,63,.28)}
+  100%{text-shadow:0 0 0 rgba(212,165,116,0)}
+}
+.data-num{font-family:var(--serif-en);font-size:clamp(48px,6vw,82px);font-weight:600;line-height:1;color:var(--gold);
+  display:flex;align-items:baseline;justify-content:center;gap:4px}
+.data-num .unit{font-size:.32em;color:var(--text-mute);font-weight:400}
+.data-label{font-family:var(--serif-cn);font-size:15px;color:var(--text);margin-top:12px;font-weight:500}
+.data-desc{font-size:12px;color:var(--text-dim);margin-top:6px;line-height:1.6}
+
+/* ============ 幕3：时光长廊（拍立得照片墙） ============ */
+.act-gallery{background:var(--ink);padding:140px 48px;overflow:hidden}
+.gallery-wrap{max-width:1280px;margin:0 auto}
+.gallery-intro{display:grid;grid-template-columns:1fr 1fr;gap:80px;align-items:end;margin-bottom:72px}
+.gallery-intro p{font-size:16px;line-height:2;color:var(--text-mute);max-width:480px}
+.gallery-intro p em{font-family:var(--serif-en);font-style:italic;color:var(--gold)}
+
+.polaroid-wall{position:relative;display:grid;grid-template-columns:repeat(4,1fr);gap:32px;padding:40px 0}
+.polaroid{background:var(--paper);padding:16px 16px 56px;box-shadow:0 20px 50px -12px rgba(0,0,0,.6);
+  transition:transform .5s var(--ease),box-shadow .5s var(--ease);cursor:pointer;position:relative}
+.polaroid:nth-child(1){transform:rotate(-3deg)}.polaroid:nth-child(2){transform:rotate(2deg)}
+.polaroid:nth-child(3){transform:rotate(-1.5deg)}.polaroid:nth-child(4){transform:rotate(2.5deg)}
+.polaroid:nth-child(5){transform:rotate(1.5deg)}.polaroid:nth-child(6){transform:rotate(-2deg)}
+.polaroid:nth-child(7){transform:rotate(3deg)}.polaroid:nth-child(8){transform:rotate(-2.5deg)}
+.polaroid:hover{transform:rotate(0) translateY(-12px) scale(1.04);box-shadow:0 36px 70px -12px rgba(0,0,0,.7);z-index:5}
+.polaroid .ph{width:100%;aspect-ratio:4/5;overflow:hidden;background:var(--chestnut)}
+.polaroid .ph img{width:100%;height:100%;object-fit:cover;filter:sepia(.15) saturate(.95) contrast(1.02);transition:.8s var(--ease)}
+.polaroid:hover .ph img{filter:sepia(0) saturate(1.05);transform:scale(1.06)}
+.polaroid .cap{position:absolute;left:16px;right:16px;bottom:16px;font-family:var(--serif-cn);font-size:14px;
+  color:var(--chestnut);font-weight:500;text-align:center;letter-spacing:.04em}
+.polaroid .cap small{display:block;font-family:var(--serif-en);font-style:italic;font-size:11px;color:var(--text-dim);margin-top:3px;font-weight:400}
+.polaroid .tape{position:absolute;top:-12px;left:50%;transform:translateX(-50%) rotate(-3deg);width:60px;height:24px;
+  background:rgba(212,165,116,.35);box-shadow:0 2px 8px rgba(0,0,0,.2)}
+
+/* ============ 幕4：蹭饭地图引子 ============ */
+.act-map{background:linear-gradient(180deg,var(--ink) 0%,var(--chestnut) 100%);padding:140px 48px;position:relative;overflow:hidden}
+.map-bg{position:absolute;inset:0;opacity:.15;z-index:0;
+  background:radial-gradient(circle at 70% 40%,rgba(196,111,63,.3),transparent 50%)}
+.map-wrap{max-width:1200px;margin:0 auto;position:relative;z-index:1;display:grid;grid-template-columns:1fr 1fr;gap:80px;align-items:center}
+.map-text .act-title{margin-bottom:32px}
+.map-text p{font-size:16px;line-height:2;color:var(--text-mute);margin-bottom:20px}
+.map-text p em{font-family:var(--serif-en);font-style:italic;color:var(--gold)}
+.map-cities{display:flex;flex-wrap:wrap;gap:12px;margin:32px 0}
+.map-city{font-family:var(--serif-cn);font-size:14px;color:var(--gold-soft);padding:8px 18px;
+  border:1px solid rgba(212,165,116,.3);border-radius:999px;background:rgba(212,165,116,.05);transition:.25s var(--ease)}
+.map-city:hover{border-color:var(--gold);background:rgba(212,165,116,.15);transform:translateY(-2px)}
+.map-city b{color:var(--gold);font-weight:600}
+
+.map-visual{position:relative;height:480px;border-radius:20px;overflow:hidden;
+  background:radial-gradient(circle at 50% 50%,var(--ink-soft),var(--ink));border:1px solid rgba(196,111,63,.2);
+  box-shadow:0 30px 80px -20px rgba(0,0,0,.7)}
+.map-visual svg{width:100%;height:100%}
+.map-pin{position:absolute;cursor:pointer;transform:translate(-50%,-100%);transition:.3s var(--ease)}
+.map-pin:hover{transform:translate(-50%,-110%) scale(1.1)}
+.map-pin .d{width:14px;height:14px;border-radius:50% 50% 50% 2px;background:var(--film);transform:rotate(-45deg);
+  box-shadow:0 0 16px var(--film);border:2px solid var(--gold)}
+.map-pin .b{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--gold);
+  padding:4px 12px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;border:1px solid rgba(212,165,116,.3);font-family:var(--serif-cn)}
+.map-pin.sel .d{width:18px;height:18px;background:var(--gold)}
+.map-pin.sel .b{background:var(--gold);color:var(--ink)}
+
+/* ============ 幕5：召唤 CTA ============ */
+.act-cta{background:var(--ink);padding:160px 48px;position:relative;overflow:hidden;text-align:center}
+.cta-bg{position:absolute;inset:0;z-index:0;opacity:.2}
+.cta-bg img{width:100%;height:100%;object-fit:cover;filter:sepia(.4)}
+.cta-bg::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 20%,var(--ink) 80%)}
+.cta-wrap{position:relative;z-index:1;max-width:760px;margin:0 auto}
+.cta-title{font-family:var(--serif-cn);font-size:clamp(40px,6vw,80px);font-weight:700;line-height:1.1;margin-bottom:28px}
+.cta-title em{font-family:var(--serif-en);font-style:italic;color:var(--gold);font-weight:600}
+.cta-copy{font-size:17px;line-height:2;color:var(--text-mute);margin-bottom:48px;font-family:var(--serif-cn)}
+.cta-actions{display:flex;gap:18px;justify-content:center;flex-wrap:wrap}
+
+/* 胶片齿孔结尾 */
+.film-end{height:32px;background:var(--ink);display:flex;justify-content:space-between;align-items:center;padding:0 8px}
+.film-end i{width:14px;height:10px;background:var(--chestnut);border-radius:2px}
+.footer{background:var(--ink);padding:48px;text-align:center;border-top:1px solid rgba(196,111,63,.15)}
+.footer p{font-family:var(--serif-en);font-style:italic;font-size:14px;color:var(--text-dim);letter-spacing:.04em}
+.footer .tags{margin-top:16px;font-size:11px;color:var(--text-dim);letter-spacing:.15em}
+.footer .tags span{margin:0 12px}
+
+/* 滚动揭示 */
+.reveal{opacity:0;transform:translateY(40px);transition:opacity 1s var(--ease),transform 1s var(--ease)}
+.reveal.in{opacity:1;transform:none}
+.reveal.d1{transition-delay:.1s}.reveal.d2{transition-delay:.2s}.reveal.d3{transition-delay:.3s}.reveal.d4{transition-delay:.4s}
+
+/* Tweaks */
+.tweaks{position:fixed;right:24px;bottom:24px;z-index:80}
+.tweaks-handle{width:46px;height:46px;border-radius:50%;background:var(--gold);color:var(--ink);
+  display:flex;align-items:center;justify-content:center;cursor:pointer;border:0;
+  box-shadow:0 8px 22px -4px rgba(212,165,116,.6);transition:.25s var(--ease)}
+.tweaks-handle:hover{transform:scale(1.08) rotate(30deg)}
+.tweaks-panel{position:absolute;right:0;bottom:56px;width:260px;background:rgba(26,20,16,.92);backdrop-filter:blur(20px);
+  border:1px solid rgba(196,111,63,.25);border-radius:16px;padding:20px;display:none}
+.tweaks.open .tweaks-panel{display:block;animation:fadeUp .3s var(--ease)}
+.tweaks h4{font-size:11px;letter-spacing:.1em;color:var(--gold);font-weight:600;text-transform:uppercase;margin-bottom:12px}
+.tweaks .swatch-row{display:flex;gap:10px;margin-top:10px}
+.tweaks .sw{width:30px;height:30px;border-radius:50%;cursor:pointer;border:2px solid transparent;transition:.15s}
+.tweaks .sw.on{border-color:var(--gold)}
+.tweaks .minirow{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--text);margin-top:14px}
+.tweaks .foot{font-size:10px;color:var(--text-dim);border-top:1px solid rgba(196,111,63,.2);padding-top:12px;margin-top:14px;line-height:1.6}
+.switch{width:42px;height:25px;border-radius:999px;background:var(--text-dim);position:relative;cursor:pointer;transition:.22s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;background:#fff;transition:.22s}
+.switch.on{background:var(--gold)}.switch.on::after{left:20px}
+
+@media (max-width:900px){
+  .nav{padding:16px 20px}.nav-links{display:none}
+  .data-wave{height:340px}
+  .data-cell{width:150px}
+  .gallery-intro,.map-wrap{grid-template-columns:1fr;gap:32px}
+  .polaroid-wall{grid-template-columns:repeat(2,1fr)}
+  .act{padding:80px 24px}.act-data,.act-gallery,.act-map,.act-cta{padding:80px 24px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+
+<nav class="nav" id="nav">
+  <div class="nav-brand">
+    <div class="mk">青</div>
+    <div><b>青春档案馆</b><span>Youth Memory</span></div>
+  </div>
+  <div class="nav-links">
+    <a class="nav-link active" data-anchor="hero"><span class="nav-link-dot"></span>开场</a>
+    <a class="nav-link" data-anchor="data"><span class="nav-link-dot"></span>足迹</a>
+    <a class="nav-link" data-anchor="gallery"><span class="nav-link-dot"></span>时光</a>
+    <a class="nav-link" data-anchor="map"><span class="nav-link-dot"></span>地图</a>
+    <a class="nav-link" data-anchor="cta"><span class="nav-link-dot"></span>加入</a>
+  </div>
+  <button class="nav-cta">快速开始</button>
+</nav>
+
+<!-- 幕1：Hero 开场 -->
+<section class="act hero">
+  <div class="hero-bg">
+    <img src="https://images.unsplash.com/photo-1523050854058-8df90110c9f1?w=1600&q=80" alt="毕业合影" onerror="this.src='https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=1600'">
+  </div>
+  <div class="grain"></div>
+  <div class="hero-content">
+    <div class="hero-eyebrow">Class of 2026 · 把大学存档</div>
+    <h1 class="hero-title">
+      <span class="line"><span>青春</span></span>
+      <span class="line"><span>档案馆</span></span>
+    </h1>
+    <div class="hero-sub">把大学存档，把未来连起来。</div>
+    <p class="hero-copy">保存毕业合影、班级回忆和城市近况。让可信同学在未来仍能温和地找到彼此——成员可信，城市级展示，隐私默认保护。</p>
+    <div class="hero-actions">
+      <button class="btn-hero primary">登录档案馆</button>
+      <button class="btn-hero ghost">注册（需邀请码）</button>
+    </div>
+  </div>
+  <div class="scroll-hint">SCROLL<div class="line"></div></div>
+</section>
+
+<!-- 幕2：数据（波浪轨迹 + sticky 锚定 + 对焦揭示） -->
+<section class="act act-data" id="actData">
+ <div class="data-inner">
+  <!-- 背景层：城市光点 + 等高线 -->
+  <div class="data-bg-layer">
+    <svg viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice">
+      <g fill="none" stroke="rgba(196,111,63,.14)" stroke-width="1">
+        <path d="M-20,140 C200,90 420,190 620,130 C820,80 1020,170 1240,120"/>
+        <path d="M-20,260 C200,210 420,310 620,250 C820,200 1020,290 1240,240"/>
+        <path d="M-20,390 C200,340 420,440 620,380 C820,330 1020,420 1240,370"/>
+        <path d="M-20,510 C200,460 420,560 620,500 C820,450 1020,540 1240,490"/>
+      </g>
+      <g>
+        <circle cx="160" cy="130" r="2.5" fill="rgba(212,165,116,.7)"/><circle cx="160" cy="130" r="7" fill="none" stroke="rgba(212,165,116,.22)"/>
+        <circle cx="380" cy="220" r="2.5" fill="rgba(212,165,116,.6)"/><circle cx="380" cy="220" r="7" fill="none" stroke="rgba(212,165,116,.2)"/>
+        <circle cx="620" cy="150" r="2.5" fill="rgba(212,165,116,.7)"/><circle cx="620" cy="150" r="7" fill="none" stroke="rgba(212,165,116,.22)"/>
+        <circle cx="860" cy="240" r="2.5" fill="rgba(212,165,116,.55)"/><circle cx="860" cy="240" r="7" fill="none" stroke="rgba(212,165,116,.18)"/>
+        <circle cx="1050" cy="180" r="2.5" fill="rgba(212,165,116,.6)"/><circle cx="1050" cy="180" r="7" fill="none" stroke="rgba(212,165,116,.2)"/>
+        <circle cx="280" cy="400" r="2.5" fill="rgba(212,165,116,.5)"/><circle cx="280" cy="400" r="7" fill="none" stroke="rgba(212,165,116,.16)"/>
+        <circle cx="540" cy="470" r="2.5" fill="rgba(212,165,116,.55)"/><circle cx="540" cy="470" r="7" fill="none" stroke="rgba(212,165,116,.18)"/>
+        <circle cx="780" cy="420" r="2.5" fill="rgba(212,165,116,.5)"/><circle cx="780" cy="420" r="7" fill="none" stroke="rgba(212,165,116,.16)"/>
+        <circle cx="980" cy="500" r="2.5" fill="rgba(212,165,116,.45)"/><circle cx="980" cy="500" r="7" fill="none" stroke="rgba(212,165,116,.14)"/>
+      </g>
+    </svg>
+  </div>
+  <div class="data-wrap">
+    <div class="act-label reveal">Chapter 02 · 同学的足迹</div>
+    <h2 class="act-title reveal d1">四年同窗，散落各处。<br><em>但从未走散。</em></h2>
+    <div class="data-wave" id="dataWave">
+      <svg viewBox="0 0 1000 460" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="waveGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%"/>
+            <stop offset="50%"/>
+            <stop offset="100%"/>
+          </linearGradient>
+        </defs>
+        <!-- 发光底层 -->
+        <path class="wave-glow" d="M0,230 C62,230 62,110 125,110 C188,110 312,350 375,350 C438,350 562,110 625,110 C688,110 812,350 875,350 C938,350 1000,230 1000,230"/>
+        <!-- 主波浪线 pathLength=1 归一化 -->
+        <path class="wave-path" pathLength="1" d="M0,230 C62,230 62,110 125,110 C188,110 312,350 375,350 C438,350 562,110 625,110 C688,110 812,350 875,350 C938,350 1000,230 1000,230"/>
+        <!-- 4 个节点（波峰波谷） -->
+        <circle class="wave-node" cx="125" cy="110"/>
+        <circle class="wave-node" cx="375" cy="350"/>
+        <circle class="wave-node" cx="625" cy="110"/>
+        <circle class="wave-node" cx="875" cy="350"/>
+      </svg>
+      <!-- 4 个数字交替分布在波峰(上)/波谷(下) -->
+      <div class="data-cell" style="left:12.5%;top:23.9%" data-focus="0.18">
+        <div class="data-num-wrap"><div class="data-num"><span data-count="248">0</span></div></div>
+        <div class="data-label">已验证同学</div>
+        <div class="data-desc">经过邀请与审核的<br>可信成员</div>
+      </div>
+      <div class="data-cell" style="left:37.5%;top:76.1%" data-focus="0.30">
+        <div class="data-num-wrap"><div class="data-num"><span data-count="31">0</span></div></div>
+        <div class="data-label">覆盖城市</div>
+        <div class="data-desc">从北到南<br>城市级定位</div>
+      </div>
+      <div class="data-cell" style="left:62.5%;top:23.9%" data-focus="0.42">
+        <div class="data-num-wrap"><div class="data-num"><span data-count="1420">0</span></div></div>
+        <div class="data-label">毕业回忆</div>
+        <div class="data-desc">文字与照片<br>共同书写</div>
+      </div>
+      <div class="data-cell" style="left:87.5%;top:76.1%" data-focus="0.54">
+        <div class="data-num-wrap"><div class="data-num"><span data-count="86">0</span><span class="unit">%</span></div></div>
+        <div class="data-label">资料完整度</div>
+        <div class="data-desc">同学们认真<br>维护着彼此</div>
+      </div>
+    </div>
+  </div>
+ </div>
+</section>
+
+<!-- 幕3：时光长廊 -->
+<section class="act act-gallery">
+  <div class="gallery-wrap">
+    <div class="act-label reveal">Chapter 03 · 时光长廊</div>
+    <div class="gallery-intro">
+      <h2 class="act-title reveal d1" style="margin:0">那些被时间<br><em>温柔挽留</em>的瞬间。</h2>
+      <p class="reveal d2">军训的汗水、社团的灯火、宿舍夜谈的笑声、毕业典礼上的拥抱……每一张照片都是一段<em>不愿被遗忘</em>的青春。在这里，它们不会沉入相册深处，而是被妥善存档，等你随时回来翻看。</p>
+    </div>
+    <div class="polaroid-wall">
+      <div class="polaroid reveal d1"><div class="tape"></div><div class="ph"><img src="https://images.unsplash.com/photo-1523050854058-8df90110c9f1?w=400&q=80" onerror="this.style.background='#3d2817'" alt=""></div><div class="cap">毕业合影<small>June 2026</small></div></div>
+      <div class="polaroid reveal d2"><div class="tape"></div><div class="ph"><img src="https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=400&q=80" onerror="this.style.background='#3d2817'" alt=""></div><div class="cap">军训日子<small>Sep 2022</small></div></div>
+      <div class="polaroid reveal d3"><div class="tape"></div><div class="ph"><img src="https://images.unsplash.com/photo-1562774053-701939374585?w=400&q=80" onerror="this.style.background='#3d2817'" alt=""></div><div class="cap">图书馆<small>2023 · 秋</small></div></div>
+      <div class="polaroid reveal d4"><div class="tape"></div><div class="ph"><img src="https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=400&q=80" onerror="this.style.background='#3d2817'" alt=""></div><div class="cap">社团活动<small>2024 · 春</small></div></div>
+      <div class="polaroid reveal d1"><div class="tape"></div><div class="ph"><img src="https://images.unsplash.com/photo-1554995207-c18c203602cb?w=400&q=80" onerror="this.style.background='#3d2817'" alt=""></div><div class="cap">宿舍夜谈<small>无数个夜晚</small></div></div>
+      <div class="polaroid reveal d2"><div class="tape"></div><div class="ph"><img src="https://images.unsplash.com/photo-1571260899304-425eee4c7efc?w=400&q=80" onerror="this.style.background='#3d2817'" alt=""></div><div class="cap">食堂记忆<small>四年味道</small></div></div>
+      <div class="polaroid reveal d3"><div class="tape"></div><div class="ph"><img src="https://images.unsplash.com/photo-1607237138185-eedd9c632b0b?w=400&q=80" onerror="this.style.background='#3d2817'" alt=""></div><div class="cap">操场晚风<small>2025 · 夏</small></div></div>
+      <div class="polaroid reveal d4"><div class="tape"></div><div class="ph"><img src="https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?w=400&q=80" onerror="this.style.background='#3d2817'" alt=""></div><div class="cap">毕业典礼<small>June 2026</small></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 幕4：蹭饭地图引子 -->
+<section class="act act-map">
+  <div class="map-bg"></div>
+  <div class="map-wrap">
+    <div class="map-text">
+      <div class="act-label reveal">Chapter 04 · 蹭饭地图</div>
+      <h2 class="act-title reveal d1">下一顿饭，<br><em>也许就从这里开始。</em></h2>
+      <p class="reveal d2">毕业后散落各城，但城市级的<em>约饭地图</em>让重逢变得简单。看看哪座城市有愿意联系的同学，一杯咖啡、一顿火锅，老同学的温度从未走远。</p>
+      <div class="map-cities reveal d3">
+        <div class="map-city">北京 <b>31</b></div>
+        <div class="map-city">上海 <b>24</b></div>
+        <div class="map-city">深圳 <b>18</b></div>
+        <div class="map-city">广州 <b>12</b></div>
+        <div class="map-city">成都 <b>14</b></div>
+        <div class="map-city">杭州 <b>9</b></div>
+        <div class="map-city">+ 25 座城市</div>
+      </div>
+      <button class="btn-hero primary reveal d4" style="margin-top:8px">打开蹭饭地图</button>
+    </div>
+    <div class="map-visual reveal d2">
+      <svg viewBox="0 0 400 480" preserveAspectRatio="xnone">
+        <g fill="none" stroke="rgba(212,165,116,.25)" stroke-width="1">
+          <path d="M-10,120 C80,80 160,140 240,100 C320,70 400,120 420,100"/>
+          <path d="M-10,200 C80,160 170,220 250,180 C330,150 400,200 420,180"/>
+          <path d="M-10,280 C80,240 170,300 250,260 C330,230 400,280 420,260"/>
+          <path d="M-10,360 C80,320 170,380 250,340 C330,310 400,360 420,340"/>
+        </g>
+        <g fill="none" stroke="rgba(196,111,63,.15)" stroke-width="0.5" stroke-dasharray="3 5">
+          <path d="M200,-10 L200,490"/><path d="M100,-10 L100,490"/><path d="M300,-10 L300,490"/>
+        </g>
+      </svg>
+      <div class="map-pin sel" style="left:74%;top:58%"><div class="b">上海 · 24</div><div class="d"></div></div>
+      <div class="map-pin" style="left:66%;top:48%"><div class="b">广州 · 12</div><div class="d"></div></div>
+      <div class="map-pin" style="left:80%;top:38%"><div class="b">北京 · 31</div><div class="d"></div></div>
+      <div class="map-pin" style="left:84%;top:32%"><div class="b">杭州 · 9</div><div class="d"></div></div>
+      <div class="map-pin" style="left:40%;top:44%"><div class="b">成都 · 14</div><div class="d"></div></div>
+      <div class="map-pin" style="left:34%;top:62%"><div class="b">昆明 · 5</div><div class="d"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 幕5：召唤 CTA -->
+<section class="act act-cta">
+  <div class="cta-bg"><img src="https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?w=1600&q=80" onerror="this.style.display='none'" alt=""></div>
+  <div class="cta-wrap">
+    <div class="act-label reveal" style="justify-content:center">Chapter 05 · 把未来连起来</div>
+    <h2 class="cta-title reveal d1">大学会结束，<br><em>但同窗不会。</em></h2>
+    <p class="cta-copy reveal d2">把那些来不及说完的话、那些没来得及赴的约，<br>都存进档案馆。下一个城市，下一顿饭，下一段路——<br>老同学，一直在。</p>
+    <div class="cta-actions reveal d3">
+      <button class="btn-hero primary">登录档案馆</button>
+      <button class="btn-hero ghost">注册（需邀请码）</button>
+    </div>
+  </div>
+</section>
+
+<div class="film-end"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+
+<footer class="footer">
+  <p>把大学存档，把未来连起来。</p>
+  <div class="tags"><span>成员可信</span>·<span>城市级展示</span>·<span>隐私默认保护</span></div>
+</footer>
+
+<!-- Tweaks -->
+<div class="tweaks" id="tweaks">
+  <button class="tweaks-handle" id="tweaksHandle"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="18" r="2" fill="currentColor"/></svg></button>
+  <div class="tweaks-panel">
+    <h4>暮光色调</h4>
+    <div class="swatch-row">
+      <div class="sw on" data-theme="amber" style="background:linear-gradient(135deg,#c46f3f,#d4a574)"></div>
+      <div class="sw" data-theme="emerald" style="background:linear-gradient(135deg,#6f8b68,#94b08c)"></div>
+      <div class="sw" data-theme="indigo" style="background:linear-gradient(135deg,#4f6f8f,#7fa0c0)"></div>
+      <div class="sw" data-theme="rose" style="background:linear-gradient(135deg,#a85a5a,#c98a8a)"></div>
+    </div>
+    <div class="minirow"><span>胶片颗粒</span><div class="switch on" id="grainSwitch"></div></div>
+    <div class="minirow"><span>Ken Burns 推进</span><div class="switch on" id="kbSwitch"></div></div>
+    <div class="foot">沉浸式首页 · 暮光暖色 + 摄影感 + 多幕叙事<br>下滑体验完整回忆之旅</div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const nav=document.getElementById('nav');
+  const progress=document.getElementById('progress');
+  const grain=document.querySelector('.grain');
+  const navLinks=document.querySelectorAll('.nav-link[data-anchor]');
+
+  /* ── 锚点导航：点击平滑滚动 + 活跃追踪 ── */
+  const sections=[];
+  navLinks.forEach(link=>{
+    const id=link.dataset.anchor;
+    const el=document.querySelector('.act-'+id)||document.querySelector('.act.'+id);
+    if(el)sections.push({id,el,link});
+  });
+
+  navLinks.forEach(link=>{
+    link.addEventListener('click',e=>{
+      e.preventDefault();
+      const target=sections.find(s=>s.id===link.dataset.anchor);
+      if(!target)return;
+      target.el.scrollIntoView({behavior:'smooth',block:'start'});
+      // 立即切换 active 态
+      navLinks.forEach(l=>l.classList.remove('active'));
+      link.classList.add('active');
+    });
+  });
+
+  // 滚动时自动更新活跃锚点
+  const activeIO=new IntersectionObserver(entries=>{
+    entries.forEach(e=>{
+      if(e.isIntersecting){
+        const s=sections.find(x=>x.el===e.target);
+        if(s){navLinks.forEach(l=>l.classList.remove('active'));s.link.classList.add('active');}
+      }
+    });
+  },{threshold:.25,rootMargin:'-15% 0px -55% 0px'});
+  sections.forEach(s=>activeIO.observe(s.el));
+
+  // 滚动：导航吸顶 + 进度条
+  window.addEventListener('scroll',()=>{
+    const st=window.scrollY,sh=document.body.scrollHeight-window.innerHeight;
+    nav.classList.toggle('scrolled',st>40);
+    progress.style.width=(sh>0?st/sh*100:0)+'%';
+  });
+
+  // 滚动揭示
+  const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}}),{threshold:.15});
+  document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+
+  // 数字计数函数（easeOutExpo，2.5s）—— 供对焦完成时调用
+  function startCount(el){
+    if(el.dataset.done)return;
+    el.dataset.done='1';
+    const target=+el.dataset.count;
+    const DURATION=2500,START=performance.now();
+    const tick=now=>{
+      const t=Math.min((now-START)/DURATION,1);
+      const ease=t===1?1:1-Math.pow(2,-10*t);
+      el.textContent=Math.floor(ease*target).toLocaleString();
+      if(t<1)requestAnimationFrame(tick);else{el.textContent=target.toLocaleString();}
+    };
+    requestAnimationFrame(tick);
+  }
+
+  /* ── 幕2：sticky 锚定 + 波浪绘制 + 对焦揭示 ──
+     CSS sticky 自动处理 pin/unpin，JS 只需根据容器
+     在视口中的位置计算 scrub 进度（0~1），零跳动。
+  ── */
+  (function(){
+    var el=document.getElementById('actData');
+    if(!el)return;
+    var cells=el.querySelectorAll('.data-cell');
+    var wavePath=el.querySelector('.wave-path');
+    var nodes=el.querySelectorAll('.wave-node');
+    var SCRUB_PX=700;
+    var ticking=false;
+
+    function update(){
+      ticking=false;
+      // rect.top：容器顶部相对视口。
+      // 当 rect.top <= 0（容器顶部到达视口顶部），sticky 开始生效。
+      // rect.top 从 0 → -SCRUB_PX，对应 scrub 0→1。
+      var rect=el.getBoundingClientRect();
+      var t=Math.max(0,Math.min(1,-rect.top/SCRUB_PX));
+
+      // 波浪绘制：0~0.6
+      var wp=t<0.6?t/0.6:1;
+      if(wavePath)wavePath.style.strokeDashoffset=(1-wp).toFixed(4);
+      // 节点逐个点亮
+      for(var i=0;i<nodes.length;i++){
+        nodes[i].classList.toggle('on',wp>=(i+1)/4-0.03);
+      }
+      // 数字对焦揭示
+      for(var j=0;j<cells.length;j++){
+        var c=cells[j],w=c.querySelector('.data-num-wrap');
+        var focus=parseFloat(c.dataset.focus)||0.25;
+        var local=Math.max(0,Math.min(1,(t-focus)/0.18));
+        w.style.setProperty('--blur',((1-local)*26).toFixed(2)+'px');
+        w.style.setProperty('--op',(0.08+local*0.92).toFixed(3));
+        if(local>=0.9&&!w.classList.contains('lit')){
+          w.classList.add('lit');
+          var num=w.querySelector('[data-count]');
+          if(num)startCount(num);
+        }
+        // 回退重置
+        if(local<0.3&&w.classList.contains('lit')){
+          w.classList.remove('lit');
+          var num2=w.querySelector('[data-count]');
+          if(num2){delete num2.dataset.done;num2.textContent='0';}
+        }
+      }
+    }
+    window.addEventListener('scroll',function(){if(!ticking){ticking=true;requestAnimationFrame(update);}},{passive:true});
+    update();
+  })();
+
+  // 地图标记
+  document.querySelectorAll('.map-pin').forEach(p=>p.addEventListener('click',()=>{
+    document.querySelectorAll('.map-pin').forEach(x=>x.classList.remove('sel'));
+    p.classList.add('sel');
+  }));
+
+  // Tweaks
+  const tw=document.getElementById('tweaks');
+  document.getElementById('tweaksHandle').addEventListener('click',e=>{e.stopPropagation();tw.classList.toggle('open');});
+  document.addEventListener('click',e=>{if(!e.target.closest('#tweaks'))tw.classList.remove('open');});
+  document.querySelectorAll('.tweaks .sw').forEach(s=>s.addEventListener('click',()=>{
+    document.querySelectorAll('.tweaks .sw').forEach(x=>x.classList.remove('on'));s.classList.add('on');
+    const t=s.dataset.theme;const root=document.documentElement;
+    const themes={
+      amber:['#c46f3f','#d4a574','#e8c9a0'],
+      emerald:['#6f8b68','#94b08c','#b8d0b0'],
+      indigo:['#4f6f8f','#7fa0c0','#a8c0d8'],
+      rose:['#a85a5a','#c98a8a','#e0b0b0']
+    };
+    const c=themes[t];if(c){root.style.setProperty('--film',c[0]);root.style.setProperty('--gold',c[1]);root.style.setProperty('--gold-soft',c[2]);}
+  }));
+  document.getElementById('grainSwitch').addEventListener('click',e=>{e.currentTarget.classList.toggle('on');grain.style.display=e.currentTarget.classList.contains('on')?'':'none';});
+  document.getElementById('kbSwitch').addEventListener('click',e=>{
+    e.currentTarget.classList.toggle('on');
+    const img=document.querySelector('.hero-bg img');
+    img.style.animation=e.currentTarget.classList.contains('on')?'':'none';
+  });
+})();
+</script>
+</body>
+</html>
