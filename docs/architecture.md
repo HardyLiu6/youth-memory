@@ -37,26 +37,27 @@ flowchart LR
 
 ```text
 youth-memory/
-├── .github/
-│   └── workflows/                 # CI 工作流
 ├── backend/                       # Spring Boot 服务
 │   ├── src/
 │   │   ├── main/
 │   │   │   ├── java/com/youthmemory/
-│   │   │   │   ├── common/
-│   │   │   │   ├── config/
-│   │   │   │   └── modules/
+│   │   │   │   ├── YouthMemoryApplication.java
+│   │   │   │   ├── common/            # 跨域能力（响应模型、错误码、异常处理）
+│   │   │   │   ├── config/            # Spring Security、CORS、MinIO、序列化
+│   │   │   │   └── modules/           # 业务域（按需创建子目录）
 │   │   │   │       ├── auth/
 │   │   │   │       ├── user/
 │   │   │   │       ├── foodmap/
 │   │   │   │       ├── media/
 │   │   │   │       └── admin/
 │   │   │   └── resources/
-│   │   │       └── db/migration/
+│   │   │       ├── application.yml
+│   │   │       └── db/migration/      # Flyway 版本化迁移
 │   │   └── test/
-│   │       └── java/com/youthmemory/
-│   ├── pom.xml
-│   └── Dockerfile                  # 后端镜像定义
+│   │       ├── java/com/youthmemory/
+│   │       └── resources/
+│   ├── pom.xml                    # Maven 构建文件
+│   └── Dockerfile                  # 后端镜像定义（待创建）
 ├── deploy/                        # 仅部署运行所需的配置与脚本
 │   ├── minio/
 │   ├── nginx/
@@ -64,7 +65,10 @@ youth-memory/
 │   └── scripts/
 ├── docs/                          # 产品、架构、接口与运行文档
 │   ├── architecture.md
-│   └── requirements.md
+│   ├── requirements.md
+│   └── superpowers/               # 实现计划与设计文档
+│       ├── plans/
+│       └── specs/
 ├── frontend/                      # uni-app + Vue 3 + TypeScript 客户端
 │   ├── src/
 │   │   ├── api/
@@ -87,10 +91,11 @@ youth-memory/
 │   │   ├── manifest.json
 │   │   ├── pages.json
 │   │   └── uni.scss                  # 全局 SCSS 变量与 uni-app 样式入口
-│   ├── package.json               # 初始化 uni-app 时新增
+│   ├── package.json
 │   ├── vite.config.ts
 │   ├── tsconfig.json
-│   └── Dockerfile                  # H5 构建与 Nginx 镜像定义
+│   └── Dockerfile                  # H5 构建与 Nginx 镜像定义（待创建）
+├── .cnb.yml                       # CNB CI 流水线（前端类型检查/单测/构建 + 后端 Maven 测试/打包）
 ├── .env.example                   # 仅变量名和安全占位符
 ├── .gitignore
 ├── docker-compose.dev.yml         # 本地开发覆盖配置
@@ -108,7 +113,7 @@ youth-memory/
 | `backend/` | API、鉴权、业务规则、数据访问、媒体授权 | 页面样式、前端构建产物、Compose 编排 |
 | `deploy/` | Nginx、PostgreSQL、MinIO 的运行配置及运维脚本 | Java/Vue 业务代码、机密值 |
 | `docs/` | 可版本化的产品、架构、API、数据库和部署说明 | 密码、私钥、真实成员数据、运行日志 |
-| `.github/workflows/` | CI 检查与镜像构建流程 | 部署环境的真实凭据 |
+| `.cnb.yml` | CNB CI 流水线（前端类型检查/单测/构建、后端 Maven 测试/打包、PR 检查） | 部署环境的真实凭据 |
 | 根目录 Compose 文件 | 服务编排、网络、volume 与环境变量引用 | 业务逻辑和硬编码密钥 |
 
 ## 5. 后端模块边界
@@ -202,9 +207,10 @@ youth-memory/
 ### 11.1 目录骨架
 
 - `frontend/src` 下的 `api`、`components`、`modules/{admin,auth,classmates,food-map,profile}`、`pages`、`platform/map`、`stores`、`types`、`utils`；
-- `backend/src/main/java/com/youthmemory` 下的 `common`、`config`、`modules/{admin,auth,foodmap,media,user}`；
+- `backend/src/main/java/com/youthmemory` 下的应用入口 `YouthMemoryApplication`，业务模块 `common`、`config`、`modules/{admin,auth,foodmap,media,user}` 随实现逐步创建；
 - `backend/src/main/resources/db/migration` 与 `backend/src/test/java/com/youthmemory`；
-- `deploy/{minio,nginx,postgres,scripts}` 与 `.github/workflows`。
+- `deploy/{minio,nginx,postgres,scripts}`；
+- `.cnb.yml` 定义前端与后端的 CI 流水线。
 
 Git 不记录空目录。创建目录骨架时会为无内容的叶目录放置 `.gitkeep`，仅用于保留结构；当真实文件进入该目录后可删除该占位文件。
 
@@ -216,11 +222,12 @@ Git 不记录空目录。创建目录骨架时会为无内容的叶目录放置 
 - `.env.example`：仅含变量名与安全占位符（对应需求文档 §11.2），真实 `.env` 由本地/部署创建且被忽略；
 - `docker-compose.yml`：单机运行基线，默认启动 `postgres` + `minio` 并带健康检查；`backend`/`frontend` 服务经 `--profile app` 启用，待对应 Dockerfile 就绪；
 - `docker-compose.dev.yml`：本地开发覆盖，附加 `pgadmin` 并暴露端口，不进入生产；
+- `.cnb.yml`：CNB CI 流水线，覆盖前端类型检查/单测/构建与后端 Maven 测试/打包，PR 含提交信息校验与覆盖率上报；
 - `README.md`：项目入口、启动与开发说明；
 - `AGENTS.md`：面向 AI 编程助手的项目级工作指引。
 
 ### 11.3 业务实现进度
 
 - `frontend/`：已初始化基础设施（API 客户端、类型系统、Pinia 状态、`platform/map` 适配层、路由、首页与 TabBar 占位页）。业务页面待在 `modules/` 逐步实现。
-- `backend/`：Spring Boot 骨架待初始化；Java 业务实现、数据库迁移与 `Dockerfile` 按模块逐步落地。
-- `backend`/`frontend` 的 `Dockerfile` 已初始化，`docker compose --profile app up -d --build` 可构建并启动应用容器；`postgres`/`minio` 仍可独立启动。
+- `backend/`：已初始化（Spring Boot 3.5 骨架、Maven 构建、Actuator 健康检查集成测试、Flyway 迁移目录占位、本机环境生成脚本）。业务模块待按本文 §5 逐步实现。
+- `backend`/`frontend` 的 `Dockerfile` 待对应模块初始化后创建，在此之前 `docker compose --profile app` 不可用，但 `postgres`/`minio` 可独立启动。

@@ -8,15 +8,16 @@
 
 ```
 youth-memory/
-├── backend/     # Spring Boot 服务
-├── deploy/      # Nginx / PostgreSQL / MinIO 运行配置与运维脚本
-├── docs/        # 产品、架构文档
-│   ├── requirements.md   # 需求文档
-│   └── architecture.md   # 宏观架构与目录规范
-├── frontend/    # uni-app + Vue 3 + TypeScript 客户端
-├── .github/workflows/    # CI 工作流
-├── .env.example          # 环境变量样例（仅占位符）
-├── docker-compose.yml    # 单机运行基线
+├── backend/               # Spring Boot 服务
+├── deploy/                # Nginx / PostgreSQL / MinIO 运行配置与运维脚本
+├── docs/                  # 产品、架构文档
+│   ├── requirements.md    # 需求文档
+│   ├── architecture.md    # 宏观架构与目录规范
+│   └── superpowers/       # 实现计划与设计文档
+├── frontend/              # uni-app + Vue 3 + TypeScript 客户端
+├── .cnb.yml               # CNB CI 流水线
+├── .env.example           # 环境变量样例（仅占位符）
+├── docker-compose.yml     # 单机运行基线
 └── docker-compose.dev.yml # 本地开发覆盖
 ```
 
@@ -27,7 +28,7 @@ youth-memory/
 | 层级 | 选型 |
 |---|---|
 | 前端 | uni-app + Vue 3 + TypeScript + Wot Design Uni + uni-ui + UnoCSS + SCSS（首发响应式 H5） |
-| 后端 | Spring Boot |
+| 后端 | Spring Boot 3.5 + Java 21 + Maven（REST API，`/api/v1` 前缀） |
 | 数据库 | PostgreSQL |
 | 对象存储 | MinIO（私有头像、回忆图片、站点资源） |
 | 地图 | 高德地图 JavaScript API（仅 H5 渲染，经 `platform/map` 适配层隔离） |
