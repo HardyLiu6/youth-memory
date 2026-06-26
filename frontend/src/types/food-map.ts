@@ -23,6 +23,9 @@ export type FoodTag =
 /** 地图资料管理员治理状态（与用户 visible 分离） */
 export type ModerationStatus = 'NORMAL' | 'HIDDEN';
 
+/** 地址暴露精度 */
+export type LocationPrecision = 'CITY' | 'DISTRICT' | 'PRECISE';
+
 /** 城市目录项 */
 export interface CityCatalogItem {
   cityCode: string;
@@ -49,6 +52,10 @@ export interface CityAggregation {
 /** 我的地图资料（GET /food-map/me） */
 export interface MyFoodMapProfile {
   cityCode?: string;
+  locationLat?: number;
+  locationLng?: number;
+  locationText?: string;
+  locationPrecision: LocationPrecision;
   availabilityStatus?: AvailabilityStatus;
   foodTags: FoodTag[];
   message?: string;
@@ -66,6 +73,10 @@ export interface FoodMapMember {
   realName?: string;
   avatarUrl?: string;
   cityCode: string;
+  /** 根据 owner 的 location_precision 返回：CITY 只返回 cityCode，DISTRICT 返回 locationText 到区级，PRECISE 返回经纬度 */
+  locationLat?: number;
+  locationLng?: number;
+  locationText?: string;
   availabilityStatus: AvailabilityStatus;
   foodTags: FoodTag[];
   message?: string;
@@ -83,6 +94,10 @@ export interface FoodMapOptions {
 /** 更新我的地图资料 */
 export interface UpdateFoodMapProfilePayload {
   cityCode: string;
+  locationLat?: number;
+  locationLng?: number;
+  locationText?: string;
+  locationPrecision?: LocationPrecision;
   availabilityStatus: AvailabilityStatus;
   foodTags: FoodTag[];
   message?: string;
