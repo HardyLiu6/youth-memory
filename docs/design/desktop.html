@@ -1,0 +1,1048 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1440, initial-scale=1" />
+<title>青春档案馆 · 桌面端系统界面</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ============ 设计令牌（对齐 frontend/src/styles/variables.scss） ============ */
+:root{
+  --ym-primary:#8b5e3c;
+  --ym-primary-soft:#a87a52;
+  --ym-primary-light:#f4e8d8;
+  --ym-bg:#f8f5ef;
+  --ym-bg-soft:#fbfaf7;
+  --ym-paper:#fffdf8;
+  --ym-film:#c46f3f;
+  --ym-campus-blue:#4f6f8f;
+  --ym-campus-green:#6f8b68;
+  --ym-text-main:#2f2a25;
+  --ym-text-sub:#8a8178;
+  --ym-text-light:#b6aaa0;
+  --ym-border-light:#ebe2d7;
+  --ym-radius-card:14px;
+  --ym-radius-img:11px;
+  --ym-shadow-card:0 6px 18px rgba(55,42,28,.08);
+  --ym-shadow-soft:0 14px 40px rgba(75,58,39,.10);
+  --ym-shadow-pin:0 4px 10px rgba(196,111,63,.30);
+  --nav-w:248px;
+  --content-max:1240px;
+  --display:'Noto Serif SC',Georgia,'Songti SC',serif;
+  --sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;
+}
+[data-theme="dark"]{
+  --ym-primary:#c79a6e; --ym-primary-soft:#d8b48c; --ym-primary-light:#3a2f24;
+  --ym-bg:#1b1713; --ym-bg-soft:#221d18; --ym-paper:#241f1a;
+  --ym-film:#d98a5c; --ym-campus-blue:#7fa0c0; --ym-campus-green:#94b08c;
+  --ym-text-main:#f2ece2; --ym-text-sub:#a89c8c; --ym-text-light:#6f655a;
+  --ym-border-light:#3a322a;
+  --ym-shadow-card:0 6px 20px rgba(0,0,0,.42);
+  --ym-shadow-soft:0 14px 36px rgba(0,0,0,.5);
+}
+[data-accent="film"]{ --ym-primary:#c46f3f; --ym-primary-light:#f6e4d6; }
+[data-accent="blue"]{ --ym-primary:#4f6f8f; --ym-primary-light:#e2eaf0; }
+[data-accent="green"]{ --ym-primary:#6f8b68; --ym-primary-light:#e8efe4; }
+
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  font-family:var(--sans);
+  color:var(--ym-text-main);
+  background:
+    radial-gradient(60% 50% at 12% 0%, #efe6d6 0%, transparent 55%),
+    radial-gradient(50% 60% at 100% 100%, #e7dcc9 0%, transparent 50%),
+    linear-gradient(160deg,#ede4d4,#dfd3bf);
+  min-height:100%;display:flex;align-items:center;justify-content:center;
+  padding:24px;
+  -webkit-font-smoothing:antialiased;
+}
+[data-theme="dark"] body{
+  background:
+    radial-gradient(60% 50% at 12% 0%, #2a221b 0%, transparent 55%),
+    radial-gradient(50% 60% at 100% 100%, #1f1812 0%, transparent 50%),
+    linear-gradient(160deg,#15110d,#0e0b08);
+}
+
+/* ============ 浏览器窗口框 ============ */
+.browser{
+  width:1440px;max-width:100%;
+  background:#1c1814;border-radius:14px;overflow:hidden;
+  box-shadow:0 40px 90px -20px rgba(40,28,16,.5),0 18px 40px -10px rgba(40,28,16,.35);
+}
+.browser-bar{
+  height:38px;background:#2a241e;display:flex;align-items:center;gap:10px;padding:0 14px;
+  border-bottom:1px solid #0d0b09;
+}
+.browser-bar .tl{display:flex;gap:7px}
+.browser-bar .tl i{width:12px;height:12px;border-radius:50%;display:block}
+.browser-bar .tl i:nth-child(1){background:#ff5f57}.browser-bar .tl i:nth-child(2){background:#febc2e}.browser-bar .tl i:nth-child(3){background:#28c840}
+.browser-bar .addr{
+  flex:1;max-width:560px;margin:0 auto;height:24px;border-radius:7px;
+  background:#0d0b09;display:flex;align-items:center;justify-content:center;gap:7px;
+  font-size:11px;color:#8a8178;
+}
+.browser-bar .addr svg{opacity:.6}
+.browser-bar .rt{width:54px;display:flex;gap:8px;opacity:.5}
+.browser-bar .rt i{width:12px;height:12px;border-radius:3px;background:#4a423a}
+
+.viewport{
+  display:flex;height:860px;
+  background:
+    radial-gradient(circle at 16% 6%, rgba(244,232,216,.7), transparent 32%),
+    linear-gradient(180deg,var(--ym-bg) 0%, var(--ym-bg-soft) 100%);
+}
+[data-theme="dark"] .viewport{background:linear-gradient(180deg,var(--ym-bg) 0%, var(--ym-bg-soft) 100%)}
+
+/* ============ 左侧导航 ============ */
+.sidenav{
+  width:var(--nav-w);flex-shrink:0;
+  display:flex;flex-direction:column;
+  background:rgba(255,253,248,.6);
+  border-right:1px solid var(--ym-border-light);
+  backdrop-filter:blur(10px);
+  padding:22px 16px;
+}
+[data-theme="dark"] .sidenav{background:rgba(36,31,26,.6)}
+.brand{display:flex;flex-direction:column;gap:6px;padding:0 8px 22px;border-bottom:1px solid var(--ym-border-light)}
+.brand .logo{display:flex;align-items:center;gap:9px}
+.brand .logo .mk{
+  width:32px;height:32px;border-radius:9px;background:var(--ym-primary);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-family:var(--display);font-weight:700;font-size:15px;
+}
+.brand .logo b{font-family:var(--display);font-size:17px;font-weight:700}
+.brand .tag{font-size:10px;color:var(--ym-text-light);letter-spacing:.06em;padding-left:41px}
+.filmstrip{height:10px;display:flex;justify-content:space-between;padding:14px 8px 18px;opacity:.4}
+.filmstrip i{width:7px;height:5px;background:var(--ym-text-sub);border-radius:1px}
+
+.nav-group{margin-bottom:8px}
+.nav-group .lbl{font-size:10px;letter-spacing:.08em;color:var(--ym-text-light);font-weight:700;text-transform:uppercase;padding:0 10px 8px}
+.nav-item{
+  display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;
+  font-size:13.5px;font-weight:500;color:var(--ym-text-sub);cursor:pointer;transition:.16s;margin-bottom:2px;
+}
+.nav-item:hover{background:rgba(139,94,60,.06);color:var(--ym-text-main)}
+.nav-item.active{background:var(--ym-primary);color:#fff;box-shadow:0 6px 16px -6px rgba(139,94,60,.55)}
+.nav-item .ic{width:18px;height:18px;flex-shrink:0}
+.nav-item .badge{margin-left:auto;font-size:10px;background:var(--ym-film);color:#fff;padding:1px 7px;border-radius:999px;font-weight:700}
+.nav-item.active .badge{background:rgba(255,255,255,.25)}
+
+.sidenav .spacer{flex:1}
+.nav-foot{padding:14px 10px 0;border-top:1px solid var(--ym-border-light)}
+.user-chip{display:flex;align-items:center;gap:10px;padding:8px;border-radius:10px;cursor:pointer}
+.user-chip:hover{background:rgba(139,94,60,.06)}
+.avatar{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--display);font-weight:700;color:#fff;flex-shrink:0;font-size:14px}
+.user-chip .ui{flex:1;min-width:0}
+.user-chip .ui b{font-size:13px;font-weight:600;display:block}
+.user-chip .ui span{font-size:10px;color:var(--ym-text-sub)}
+.user-chip .st{font-size:9px;color:var(--ym-primary);background:var(--ym-primary-light);padding:2px 7px;border-radius:999px;font-weight:600}
+
+/* ============ 主内容区 ============ */
+.main{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.main::before{ /* 右上角光晕（对齐 YmPage） */
+  content:"";position:absolute;top:-60px;right:-60px;width:240px;height:240px;border-radius:50%;
+  background:rgba(196,111,63,.10);filter:blur(10px);pointer-events:none;z-index:0;
+}
+.topbar{
+  height:60px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;
+  padding:0 32px;border-bottom:1px solid var(--ym-border-light);position:relative;z-index:2;
+  background:rgba(255,253,248,.5);backdrop-filter:blur(10px);
+}
+[data-theme="dark"] .topbar{background:rgba(36,31,26,.5)}
+.topbar .tb-left{display:flex;flex-direction:column;gap:2px}
+.topbar .crumb{font-size:11px;color:var(--ym-text-light)}
+.topbar .crumb b{color:var(--ym-text-sub);font-weight:500}
+.topbar .tb-title{font-family:var(--display);font-size:17px;font-weight:600}
+.topbar .tb-right{display:flex;align-items:center;gap:10px}
+.tb-btn{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ym-text-sub);background:var(--ym-paper);border:1px solid var(--ym-border-light);padding:7px 12px;border-radius:999px;cursor:pointer;font-weight:500}
+.tb-btn:hover{color:var(--ym-primary);border-color:var(--ym-primary)}
+
+.content{flex:1;overflow-y:auto;overflow-x:hidden;position:relative;z-index:1}
+.content::-webkit-scrollbar{width:8px}
+.content::-webkit-scrollbar-thumb{background:var(--ym-border-light);border-radius:4px}
+.screen{display:none;padding:28px 32px 48px;max-width:var(--content-max);margin:0 auto;width:100%}
+.screen.active{display:block;animation:fade .35s ease}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* ============ 通用组件 ============ */
+.eyebrow{display:inline-flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.08em;color:var(--ym-primary);background:var(--ym-primary-light);padding:5px 12px;border-radius:999px;font-weight:600}
+.display{font-family:var(--display);font-weight:700;color:var(--ym-text-main);letter-spacing:.01em}
+.muted{color:var(--ym-text-sub)}
+.tiny{font-size:11px;color:var(--ym-text-light)}
+.card{background:linear-gradient(145deg,rgba(255,253,248,.98),rgba(250,245,237,.95));border:1px solid var(--ym-border-light);border-radius:var(--ym-radius-card);box-shadow:var(--ym-shadow-card)}
+[data-theme="dark"] .card{background:linear-gradient(145deg,rgba(45,38,31,.98),rgba(36,31,26,.95))}
+.paper{background:var(--ym-paper);border:1px solid var(--ym-border-light);border-radius:var(--ym-radius-card)}
+
+.section-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.section-title{font-family:var(--display);font-size:16px;font-weight:600}
+.section-action{font-size:12px;color:var(--ym-primary);background:rgba(139,94,60,.10);padding:5px 12px;border-radius:999px;font-weight:600;cursor:pointer}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:44px;border-radius:999px;font-size:14px;font-weight:600;border:1.5px solid transparent;cursor:pointer;transition:.15s}
+.btn:active{transform:scale(.98)}
+.btn-primary{background:var(--ym-primary);color:#fff;box-shadow:0 8px 20px -6px rgba(139,94,60,.55)}
+.btn-ghost{background:transparent;color:var(--ym-primary);border-color:var(--ym-primary)}
+.btn-soft{background:var(--ym-primary-light);color:var(--ym-primary)}
+.btn-lg{height:50px;font-size:15px;padding:0 26px}
+
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:7px 13px;border-radius:999px;background:var(--ym-paper);border:1px solid var(--ym-border-light);color:var(--ym-text-sub);white-space:nowrap;cursor:pointer;transition:.16s;font-weight:500}
+.chip:hover{border-color:var(--ym-primary);color:var(--ym-primary)}
+.chip.active{background:var(--ym-primary);border-color:var(--ym-primary);color:#fff}
+.chip-dot{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.8}
+
+.stamp{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;letter-spacing:.04em;padding:4px 9px;border-radius:6px;border:1.2px dashed currentColor;transform:rotate(-1.5deg);background:rgba(255,253,248,.6)}
+.stamp::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+.stamp.open{color:var(--ym-film)}.stamp.limited{color:var(--ym-campus-blue)}.stamp.passing{color:var(--ym-text-sub)}
+
+.photo{position:relative;overflow:hidden;border-radius:var(--ym-radius-img);background:var(--ym-primary-light)}
+.photo img{width:100%;height:100%;object-fit:cover;display:block}
+.photo.fade::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 50%,rgba(47,42,37,.32));pointer-events:none}
+.photo-tag{position:absolute;left:14px;bottom:14px;font-size:12px;color:#fff;font-weight:600;text-shadow:0 1px 4px rgba(0,0,0,.5)}
+
+.row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px 0;border-bottom:1px solid var(--ym-border-light)}
+.row:last-child{border-bottom:0}
+.row .l{display:flex;flex-direction:column;gap:3px}
+.row .l b{font-size:13.5px;font-weight:600}
+.row .l span{font-size:12px;color:var(--ym-text-sub)}
+.switch{width:42px;height:25px;border-radius:999px;background:var(--ym-border-light);position:relative;cursor:pointer;transition:.22s;flex-shrink:0}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:.22s}
+.switch.on{background:var(--ym-primary)}.switch.on::after{left:20px}
+
+.tag-mini{font-size:10.5px;padding:3px 9px;border-radius:999px;background:var(--ym-primary-light);color:var(--ym-primary);border:1px solid var(--ym-border-light)}
+
+/* ============ 1. 公开首页（桌面 hero） ============ */
+.hero-grid{display:grid;grid-template-columns:1.05fr 1fr;gap:48px;align-items:center;padding:20px 0 10px}
+.hero-left .eyebrow{margin-bottom:18px}
+.hero-title{font-size:60px;line-height:1.05;font-family:var(--display);font-weight:700}
+.hero-sub{margin-top:14px;font-family:var(--display);font-size:22px;color:var(--ym-primary);font-weight:600}
+.hero-copy{margin-top:20px;font-size:15px;line-height:1.8;color:var(--ym-text-sub);max-width:440px}
+.hero-actions{margin-top:30px;display:flex;gap:14px}
+.hero-foot{margin-top:36px;display:flex;align-items:center;gap:18px;font-size:12px;color:var(--ym-text-light)}
+.hero-foot .dot{width:4px;height:4px;border-radius:50%;background:var(--ym-text-light)}
+.hero-foot b{color:var(--ym-primary);font-weight:600}
+.hero-right{position:relative}
+.hero-photo{height:440px;border-radius:18px;overflow:hidden;box-shadow:var(--ym-shadow-soft)}
+.hero-photo .photo-tag{font-family:var(--display);font-size:15px;left:22px;bottom:22px}
+.hero-strip{display:flex;gap:14px;margin-top:16px}
+.hero-strip .mini{flex:1;height:88px;border-radius:12px;overflow:hidden;position:relative}
+.hero-strip .mini .ph{font-family:var(--display);font-size:11px;color:#fff;font-weight:600;position:absolute;left:10px;bottom:8px;text-shadow:0 1px 3px rgba(0,0,0,.5)}
+
+.stats-row{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:42px}
+.stat-card{padding:22px 24px}
+.stat-card .n{font-family:var(--display);font-size:32px;font-weight:700;color:var(--ym-primary)}
+.stat-card .l{font-size:12px;color:var(--ym-text-sub);margin-top:4px}
+
+/* ============ 2. 蹭饭地图（桌面核心：左右分栏） ============ */
+.fm-toolbar{display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+.fm-toolbar .grp{display:flex;gap:8px;align-items:center}
+.fm-toolbar .grp .gl{font-size:11px;color:var(--ym-text-light);font-weight:600;margin-right:2px}
+.fm-search{display:flex;align-items:center;gap:8px;background:var(--ym-paper);border:1px solid var(--ym-border-light);border-radius:999px;padding:8px 14px;margin-left:auto;min-width:200px}
+.fm-search input{border:0;background:transparent;flex:1;font-size:13px;outline:none;color:var(--ym-text-main)}
+.fm-search input::placeholder{color:var(--ym-text-light)}
+
+.fm-split{display:grid;grid-template-columns:1.5fr 1fr;gap:20px;height:calc(100% - 70px);min-height:560px}
+.mapwrap{position:relative;border-radius:16px;overflow:hidden;border:1px solid var(--ym-border-light);
+  background:radial-gradient(80% 60% at 50% 40%, #f1ead9 0%, #e7dcc6 60%, #ddcfb4 100%)}
+[data-theme="dark"] .mapwrap{background:radial-gradient(80% 60% at 50% 40%, #2a241c 0%, #221d16 60%, #1a1610 100%)}
+.mapwrap svg.contour{position:absolute;inset:0;width:100%;height:100%;opacity:.5}
+.map-fallback-note{position:absolute;left:14px;top:14px;font-size:11px;color:var(--ym-text-sub);background:rgba(255,253,248,.85);padding:5px 11px;border-radius:999px;border:1px solid var(--ym-border-light)}
+.pin{position:absolute;transform:translate(-50%,-100%);cursor:pointer}
+.pin .dot{width:16px;height:16px;border-radius:50% 50% 50% 2px;background:var(--ym-film);transform:rotate(-45deg);box-shadow:var(--ym-shadow-pin);border:2px solid #fff}
+.pin .bub{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);background:#fff;border:1px solid var(--ym-border-light);border-radius:999px;padding:3px 9px;font-size:11px;font-weight:700;color:var(--ym-text-main);white-space:nowrap;box-shadow:var(--ym-shadow-card)}
+.pin.sel .dot{width:20px;height:20px;background:var(--ym-primary)}
+.pin.sel .bub{background:var(--ym-primary);color:#fff;border-color:var(--ym-primary);transform:translateX(-50%) scale(1.08)}
+.map-legend{position:absolute;right:14px;bottom:14px;background:rgba(255,253,248,.92);border:1px solid var(--ym-border-light);border-radius:10px;padding:9px 12px;font-size:11px;color:var(--ym-text-sub)}
+.map-legend .lg{display:flex;align-items:center;gap:6px}
+.map-legend .lg .d{width:8px;height:8px;border-radius:50% 50% 50% 1px;transform:rotate(-45deg)}
+.map-ctrl{position:absolute;right:14px;top:14px;display:flex;flex-direction:column;gap:6px}
+.map-ctrl button{width:34px;height:34px;border-radius:9px;background:rgba(255,253,248,.92);border:1px solid var(--ym-border-light);cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--ym-text-main)}
+
+/* 成员抽屉 */
+.members-drawer{display:flex;flex-direction:column;overflow:hidden}
+.drawer-head{padding:18px 20px;border-bottom:1px solid var(--ym-border-light)}
+.drawer-head .dt{display:flex;align-items:center;justify-content:space-between}
+.drawer-head .dt b{font-family:var(--display);font-size:18px;font-weight:600}
+.drawer-head .dm{font-size:11px;color:var(--ym-text-sub);margin-top:5px}
+.drawer-head .dm b{color:var(--ym-film);font-weight:700}
+.drawer-filters{display:flex;gap:7px;margin-top:12px;overflow-x:auto;scrollbar-width:none}
+.drawer-filters::-webkit-scrollbar{display:none}
+.drawer-list{flex:1;overflow-y:auto;padding:14px 16px}
+.drawer-list::-webkit-scrollbar{width:6px}.drawer-list::-webkit-scrollbar-thumb{background:var(--ym-border-light);border-radius:3px}
+.member{padding:15px;margin-bottom:12px}
+.member-top{display:flex;align-items:center;gap:11px}
+.member-top .av{width:42px;height:42px}
+.member-top .mi{flex:1;min-width:0}
+.member-top .mi b{font-size:14px;font-weight:600}
+.member-top .mi .ct{font-size:11px;color:var(--ym-text-sub);margin-top:2px}
+.member-msg{margin:11px 0 0;font-size:13px;line-height:1.6;color:var(--ym-text-sub)}
+.member-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.contact-row{display:flex;align-items:center;justify-content:space-between;margin-top:12px;padding:9px 12px;background:var(--ym-bg);border-radius:9px;border:1px dashed var(--ym-border-light)}
+.contact-row .cl{font-size:11.5px;color:var(--ym-text-sub)}
+.contact-row .cv{font-size:11.5px;font-weight:600;color:var(--ym-text-main)}
+.contact-row.locked .cv{color:var(--ym-text-light)}
+.stale{font-size:10px;color:var(--ym-film);background:rgba(196,111,63,.1);padding:3px 8px;border-radius:999px;font-weight:600;display:inline-flex;align-items:center;gap:4px;margin-top:8px}
+
+/* ============ 3. 城市成员（桌面：卡片网格） ============ */
+.cm-layout{display:grid;grid-template-columns:240px 1fr;gap:24px}
+.cm-side{display:flex;flex-direction:column;gap:14px}
+.cm-side .sf{padding:16px}
+.cm-side .sf .sg{font-size:11px;letter-spacing:.06em;color:var(--ym-text-light);font-weight:700;text-transform:uppercase;margin-bottom:10px}
+.cm-side .sf .opts{display:flex;flex-direction:column;gap:7px}
+.cm-side .sf .opt{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ym-text-sub);cursor:pointer;padding:6px 4px;border-radius:6px}
+.cm-side .sf .opt:hover{color:var(--ym-text-main)}
+.cm-side .sf .opt.on{color:var(--ym-primary);font-weight:600}
+.cm-side .sf .opt .d{width:9px;height:9px;border-radius:50% 50% 50% 1px;transform:rotate(-45deg);flex-shrink:0}
+.cm-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.cm-grid .member{margin:0}
+
+/* ============ 4. 我的蹭饭资料（桌面：分栏表单） ============ */
+.fmp-grid{display:grid;grid-template-columns:1fr 360px;gap:24px;align-items:start}
+.fmp-main{display:flex;flex-direction:column;gap:22px}
+.fmp-aside{position:sticky;top:0;display:flex;flex-direction:column;gap:16px}
+.field-card{padding:20px 22px}
+.field-card .fh{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.field-card .fh .ft{font-family:var(--display);font-size:15px;font-weight:600}
+.field-card .fh .fh-hint{font-size:11px;color:var(--ym-text-light)}
+.opt-list{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.opt{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;border:1.5px solid var(--ym-border-light);border-radius:12px;cursor:pointer;transition:.16s;background:var(--ym-paper)}
+.opt:hover{border-color:var(--ym-primary-soft)}
+.opt.on{border-color:var(--ym-primary);background:var(--ym-primary-light)}
+.opt .od{width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:700}
+.opt .ot b{font-size:13px;font-weight:600;display:block}
+.opt .ot span{font-size:11px;color:var(--ym-text-sub);display:block;margin-top:2px}
+.opt .chk{align-self:flex-end;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--ym-border-light);position:relative}
+.opt.on .chk{background:var(--ym-primary);border-color:var(--ym-primary)}
+.opt.on .chk::after{content:"";position:absolute;left:5px;top:2px;width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.taggrid{display:flex;flex-wrap:wrap;gap:8px}
+.textarea{width:100%;min-height:84px;border:1px solid var(--ym-border-light);border-radius:10px;padding:12px;font-size:13px;font-family:var(--sans);resize:none;background:var(--ym-paper);color:var(--ym-text-main)}
+.textarea:focus{outline:2px solid var(--ym-primary);border-color:var(--ym-primary)}
+.count{font-size:10px;color:var(--ym-text-light);text-align:right;margin-top:4px}
+.privacy{padding:18px;border:1px solid var(--ym-border-light);border-radius:12px;background:linear-gradient(135deg,rgba(244,232,216,.6),rgba(255,253,248,.4))}
+.privacy .pt{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;color:var(--ym-primary);margin-bottom:10px}
+.privacy .pb{font-size:12.5px;line-height:1.75;color:var(--ym-text-sub)}
+.consent{display:flex;align-items:flex-start;gap:9px;margin-top:13px;font-size:12.5px;color:var(--ym-text-main);cursor:pointer}
+.consent .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--ym-primary);flex-shrink:0;margin-top:1px;position:relative}
+.consent.on .box{background:var(--ym-primary)}
+.consent.on .box::after{content:"";position:absolute;left:5px;top:1px;width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.preview-card{padding:20px}
+.preview-card .ph{font-size:11px;color:var(--ym-text-light);letter-spacing:.06em;font-weight:700;text-transform:uppercase;margin-bottom:14px}
+.preview-card .pm{padding:14px;border:1px solid var(--ym-border-light);border-radius:10px;background:var(--ym-bg)}
+
+/* ============ 5. 同学录（桌面：侧栏 + 网格） ============ */
+.cl-layout{display:grid;grid-template-columns:280px 1fr;gap:24px}
+.cl-side{display:flex;flex-direction:column;gap:14px}
+.cl-search{display:flex;align-items:center;gap:9px;padding:11px 14px;border-radius:999px;background:var(--ym-paper);border:1px solid var(--ym-border-light)}
+.cl-search input{border:0;background:transparent;flex:1;font-size:13px;outline:none;color:var(--ym-text-main)}
+.cl-search input::placeholder{color:var(--ym-text-light)}
+.cl-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.cl-card{padding:16px;cursor:pointer;transition:.16s}
+.cl-card:hover{transform:translateY(-2px);box-shadow:var(--ym-shadow-soft)}
+.cl-card .top{display:flex;align-items:center;gap:11px}
+.cl-card .top .av{width:42px;height:42px}
+.cl-card .top b{font-size:14px;font-weight:600}
+.cl-card .top .ct{font-size:11px;color:var(--ym-text-sub);margin-top:2px}
+.cl-card .meta{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+.hidden-dot{font-size:10px;color:var(--ym-text-light);background:var(--ym-bg);padding:3px 8px;border-radius:999px;border:1px solid var(--ym-border-light)}
+
+/* ============ 6. 我的（桌面：分栏） ============ */
+.me-grid{display:grid;grid-template-columns:300px 1fr;gap:24px;align-items:start}
+.me-hero-card{padding:24px;text-align:center}
+.me-hero-card .av{width:72px;height:72px;font-size:28px;margin:0 auto 14px}
+.me-hero-card b{font-family:var(--display);font-size:20px;font-weight:700;display:block}
+.me-hero-card .st{font-size:11px;color:var(--ym-primary);background:var(--ym-primary-light);padding:4px 12px;border-radius:999px;display:inline-block;margin-top:8px;font-weight:600}
+.me-hero-card .bio{font-size:12px;color:var(--ym-text-sub);margin-top:14px;line-height:1.7}
+.me-cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.me-card{padding:6px 20px}
+.me-link{display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--ym-border-light);cursor:pointer}
+.me-link:last-child{border-bottom:0}
+.me-link .l{display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:500}
+.me-link .lic{width:30px;height:30px;border-radius:8px;background:var(--ym-primary-light);color:var(--ym-primary);display:flex;align-items:center;justify-content:center}
+.admin-entry{margin-top:0;padding:16px;display:flex;align-items:center;justify-content:space-between;background:linear-gradient(135deg,rgba(196,111,63,.12),rgba(139,94,60,.06));border:1px solid rgba(196,111,63,.25);border-radius:12px;cursor:pointer}
+.admin-entry .l{display:flex;align-items:center;gap:10px}
+.admin-entry b{font-size:14px;font-weight:600;color:var(--ym-film)}
+.admin-entry span{font-size:11px;color:var(--ym-text-sub);display:block;margin-top:2px}
+
+/* ============ 外部 Dock + Tweaks ============ */
+.external{position:fixed;left:24px;bottom:24px;display:flex;flex-direction:column;gap:8px;z-index:80}
+.external button{font-size:11px;font-weight:600;padding:7px 13px;border-radius:999px;cursor:pointer;background:rgba(255,253,248,.92);border:1px solid var(--ym-border-light);color:var(--ym-text-sub);transition:.16s;backdrop-filter:blur(8px)}
+.external button.on{background:var(--ym-primary);color:#fff;border-color:var(--ym-primary)}
+.external button:hover{transform:translateX(2px)}
+
+.tweaks{position:fixed;right:24px;bottom:24px;z-index:80;font-family:var(--sans)}
+.tweaks-handle{width:46px;height:46px;border-radius:50%;background:var(--ym-primary);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 8px 22px -4px rgba(139,94,60,.6);border:0}
+.tweaks-panel{position:absolute;right:0;bottom:56px;width:240px;background:var(--ym-paper);border:1px solid var(--ym-border-light);border-radius:14px;box-shadow:var(--ym-shadow-soft);padding:16px;display:none}
+.tweaks.open .tweaks-panel{display:block}
+.tweaks h4{margin:0 0 4px;font-size:11px;letter-spacing:.08em;color:var(--ym-text-sub);font-weight:700;text-transform:uppercase}
+.tweaks .tg{margin-bottom:14px}
+.tweaks .swatch-row{display:flex;gap:8px;margin-top:8px}
+.tweaks .sw{width:28px;height:28px;border-radius:50%;cursor:pointer;border:2px solid transparent;transition:.15s}
+.tweaks .sw.on{border-color:var(--ym-text-main)}
+.tweaks .minirow{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--ym-text-main);margin-top:8px}
+.tweaks .foot{font-size:10px;color:var(--ym-text-light);border-top:1px solid var(--ym-border-light);padding-top:10px;margin-top:4px;line-height:1.5}
+
+.hint-banner{position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:70;font-size:11px;color:var(--ym-text-sub);background:rgba(255,253,248,.92);border:1px solid var(--ym-border-light);padding:7px 14px;border-radius:999px;backdrop-filter:blur(8px);box-shadow:var(--ym-shadow-card)}
+
+@media (max-width:1200px){
+  .browser{width:100%}
+  .hero-grid,.fm-split,.fmp-grid,.me-grid,.cl-layout,.cm-layout{grid-template-columns:1fr}
+  .cl-grid,.cm-grid{grid-template-columns:repeat(2,1fr)}
+  .me-cols{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="hint-banner">桌面端 · 响应式 H5 宽屏适配（≥1200px）· 左侧导航替代底部 TabBar</div>
+
+<div class="browser" id="browser">
+  <!-- 浏览器 chrome -->
+  <div class="browser-bar">
+    <div class="tl"><i></i><i></i><i></i></div>
+    <div class="addr">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>
+      youth-memory.cnb.cool
+    </div>
+    <div class="rt"><i></i><i></i></div>
+  </div>
+
+  <div class="viewport">
+    <!-- ============ 左侧导航 ============ -->
+    <aside class="sidenav">
+      <div class="brand">
+        <div class="logo"><div class="mk">青</div><b>青春档案馆</b></div>
+        <div class="tag">把大学存档，把未来连起来</div>
+      </div>
+      <div class="filmstrip"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+
+      <div class="nav-group">
+        <div class="lbl">主导航</div>
+        <div class="nav-item" data-go="home">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>
+          首页
+        </div>
+        <div class="nav-item active" data-go="foodmap">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+          蹭饭地图
+          <span class="badge">18</span>
+        </div>
+        <div class="nav-item" data-go="citymembers">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M15 20c0-2.5 1.5-4.6 3.6-5.5"/></svg>
+          城市成员
+        </div>
+        <div class="nav-item" data-go="myfoodmap">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9M16 4l4 4-12 12H4v-4z"/></svg>
+          我的蹭饭资料
+        </div>
+        <div class="nav-item" data-go="classmates">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.6"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+          同学录
+        </div>
+        <div class="nav-item" data-go="me">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.6"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+          我的
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="nav-foot">
+        <div class="user-chip" data-go="me">
+          <div class="avatar" style="background:var(--ym-film)">林</div>
+          <div class="ui"><b>林同学</b><span>已验证</span></div>
+          <span class="st">ACTIVE</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ============ 主内容 ============ -->
+    <main class="main">
+      <div class="topbar">
+        <div class="tb-left">
+          <div class="crumb">青春档案馆 / <b id="crumb">蹭饭地图</b></div>
+          <div class="tb-title" id="tbTitle">蹭饭地图</div>
+        </div>
+        <div class="tb-right">
+          <div class="tb-btn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+            搜索同学
+          </div>
+          <div class="tb-btn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>
+            隐私已确认
+          </div>
+        </div>
+      </div>
+
+      <div class="content">
+        <!-- ============ 屏 1：公开首页 ============ -->
+        <section class="screen" data-screen="home">
+          <div class="hero-grid">
+            <div class="hero-left">
+              <span class="eyebrow">青春纪念册 · 2026 届</span>
+              <h1 class="hero-title">青春档案馆</h1>
+              <div class="hero-sub">把大学存档，把未来连起来。</div>
+              <p class="hero-copy">保存毕业合影、班级回忆和城市近况，让可信同学在未来仍能温和地找到彼此。成员可信、城市级展示、隐私默认保护。</p>
+              <div class="hero-actions">
+                <button class="btn btn-primary btn-lg">登录</button>
+                <button class="btn btn-ghost btn-lg">注册（需邀请码）</button>
+              </div>
+              <div class="hero-foot">
+                <span>成员可信</span><span class="dot"></span>
+                <span>城市级展示</span><span class="dot"></span>
+                <span><b>隐私默认保护</b></span>
+              </div>
+            </div>
+            <div class="hero-right">
+              <div class="hero-photo">
+                <div class="photo fade" style="height:440px">
+                  <img src="https://images.unsplash.com/photo-1523050854058-8df90110c9f1?w=900&q=80" alt="毕业合影" onerror="this.style.display='none'">
+                  <div class="photo-tag">毕业合影 · 摄于六月操场</div>
+                </div>
+              </div>
+              <div class="hero-strip">
+                <div class="mini photo fade" style="background:linear-gradient(135deg,#a98e6e,#8b6f52)"><div class="ph">军训</div></div>
+                <div class="mini photo fade" style="background:linear-gradient(135deg,#6f8b68,#557049)"><div class="ph">社团</div></div>
+                <div class="mini photo fade" style="background:linear-gradient(135deg,#4f6f8f,#3a5670)"><div class="ph">毕业典礼</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="stats-row">
+            <div class="card stat-card"><div class="n">248</div><div class="l">已验证同学</div></div>
+            <div class="card stat-card"><div class="n">31</div><div class="l">覆盖城市</div></div>
+            <div class="card stat-card"><div class="n">1,420</div><div class="l">毕业回忆</div></div>
+          </div>
+        </section>
+
+        <!-- ============ 屏 2：蹭饭地图（桌面核心：左右分栏） ============ -->
+        <section class="screen active" data-screen="foodmap">
+          <div class="fm-toolbar">
+            <div class="grp">
+              <span class="gl">状态</span>
+              <span class="chip active"><span class="chip-dot"></span>全部</span>
+              <span class="chip">欢迎约饭</span>
+              <span class="chip">建议提前联系</span>
+              <span class="chip">路过可问</span>
+            </div>
+            <div class="grp">
+              <span class="gl">标签</span>
+              <span class="chip active">不限</span>
+              <span class="chip">咖啡</span>
+              <span class="chip">火锅</span>
+              <span class="chip">city walk</span>
+            </div>
+            <div class="fm-search">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ym-text-light)" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+              <input placeholder="搜索城市" />
+            </div>
+          </div>
+
+          <div class="fm-split">
+            <!-- 地图 -->
+            <div class="mapwrap">
+              <div class="map-fallback-note">示意图 · 高德底图加载后替换</div>
+              <svg class="contour" viewBox="0 0 600 560" preserveAspectRatio="none">
+                <g fill="none" stroke="#b89a73" stroke-width="1" opacity=".5">
+                  <path d="M-10,140 C100,90 220,160 360,110 C460,75 560,140 620,110"/>
+                  <path d="M-10,230 C120,180 240,250 380,200 C480,170 560,230 620,205"/>
+                  <path d="M-10,320 C100,270 230,340 370,290 C480,260 560,320 620,300"/>
+                  <path d="M-10,410 C120,360 250,430 390,380 C490,355 560,415 620,395"/>
+                  <path d="M-10,500 C100,450 240,520 380,470 C480,440 560,505 620,485"/>
+                </g>
+                <g fill="none" stroke="#9c7f5a" stroke-width="0.6" opacity=".3" stroke-dasharray="3 5">
+                  <path d="M300,-10 L300,570"/><path d="M150,-10 L150,570"/><path d="M450,-10 L450,570"/>
+                  <path d="M-10,140 L620,140"/><path d="M-10,280 L620,280"/><path d="M-10,420 L620,420"/>
+                </g>
+              </svg>
+              <div class="pin sel" style="left:74%;top:58%" data-city="上海">
+                <div class="bub">上海 · 24</div><div class="dot"></div>
+              </div>
+              <div class="pin" style="left:66%;top:50%" data-city="广州"><div class="bub">广州 · 12</div><div class="dot"></div></div>
+              <div class="pin" style="left:80%;top:42%" data-city="北京"><div class="bub">北京 · 31</div><div class="dot"></div></div>
+              <div class="pin" style="left:84%;top:36%" data-city="杭州"><div class="bub">杭州 · 9</div><div class="dot"></div></div>
+              <div class="pin" style="left:44%;top:46%" data-city="成都"><div class="bub">成都 · 14</div><div class="dot"></div></div>
+              <div class="pin" style="left:38%;top:64%" data-city="昆明"><div class="bub">昆明 · 5</div><div class="dot"></div></div>
+              <div class="pin" style="left:52%;top:30%" data-city="西安"><div class="bub">西安 · 8</div><div class="dot"></div></div>
+              <div class="map-legend">
+                <div class="lg"><span class="d" style="background:var(--ym-film)"></span>开放约饭</div>
+                <div class="lg" style="margin-top:5px"><span class="d" style="background:var(--ym-primary)"></span>当前选中</div>
+              </div>
+              <div class="map-ctrl">
+                <button title="放大"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
+                <button title="缩小"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/></svg></button>
+                <button title="定位"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+              </div>
+            </div>
+
+            <!-- 成员抽屉（同屏） -->
+            <div class="card members-drawer">
+              <div class="drawer-head">
+                <div class="dt"><b>上海</b><span class="section-action" style="font-size:11px">城市列表</span></div>
+                <div class="dm">24 位同学 · <b>15</b> 可约饭 · <b>9</b> 咖啡 · 资料更新于 3 天前</div>
+                <div class="drawer-filters">
+                  <span class="chip active">全部</span><span class="chip">欢迎约饭</span><span class="chip">咖啡</span><span class="chip">周末饭局</span>
+                </div>
+              </div>
+              <div class="drawer-list">
+                <div class="member">
+                  <div class="member-top">
+                    <div class="avatar" style="background:var(--ym-film)">林</div>
+                    <div class="mi"><b>林同学</b><div class="ct">上海 · 浦东</div></div>
+                    <span class="stamp open">欢迎约饭</span>
+                  </div>
+                  <div class="member-msg">刚搬到上海，周末基本都有空，咖啡和火锅都欢迎约，提前一天说一声就行。</div>
+                  <div class="member-tags"><span class="tag-mini">咖啡</span><span class="tag-mini">火锅</span><span class="tag-mini">city walk</span></div>
+                  <div class="contact-row"><div class="cl">微信（对方已公开）</div><div class="cv">lin_***_2026</div></div>
+                </div>
+                <div class="member">
+                  <div class="member-top">
+                    <div class="avatar" style="background:var(--ym-campus-blue)">陈</div>
+                    <div class="mi"><b>陈同学</b><div class="ct">上海 · 徐汇</div></div>
+                    <span class="stamp limited">建议提前联系</span>
+                  </div>
+                  <div class="member-msg">工作日较忙，周末可以约饭，prefer 提前一周协调时间。</div>
+                  <div class="member-tags"><span class="tag-mini">周末饭局</span></div>
+                  <div class="contact-row locked"><div class="cl">联系方式</div><div class="cv">对方未公开</div></div>
+                  <div class="stale">⏱ 资料较久未更新（&gt;12 个月）</div>
+                </div>
+                <div class="member">
+                  <div class="member-top">
+                    <div class="avatar" style="background:var(--ym-campus-green)">周</div>
+                    <div class="mi"><b>周同学</b><div class="ct">上海 · 静安</div></div>
+                    <span class="stamp passing">路过可问</span>
+                  </div>
+                  <div class="member-msg">常出差，不一定在，路过可以问问。</div>
+                  <div class="member-tags"><span class="tag-mini">奶茶</span><span class="tag-mini">city walk</span></div>
+                </div>
+                <div class="member">
+                  <div class="member-top">
+                    <div class="avatar" style="background:var(--ym-primary)">吴</div>
+                    <div class="mi"><b>吴同学</b><div class="ct">上海 · 长宁</div></div>
+                    <span class="stamp open">欢迎约饭</span>
+                  </div>
+                  <div class="member-msg">欢迎来长宁约咖啡，工作日午休也行。</div>
+                  <div class="member-tags"><span class="tag-mini">咖啡</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ 屏 3：城市成员（桌面：侧栏 + 网格） ============ -->
+        <section class="screen" data-screen="citymembers">
+          <div class="cm-layout">
+            <div class="cm-side">
+              <div class="card sf">
+                <div class="sg">城市</div>
+                <div class="opts">
+                  <div class="opt on"><span class="d" style="background:var(--ym-campus-blue)"></span>上海 · 24</div>
+                  <div class="opt"><span class="d" style="background:var(--ym-film)"></span>北京 · 31</div>
+                  <div class="opt"><span class="d" style="background:var(--ym-campus-green)"></span>成都 · 14</div>
+                  <div class="opt"><span class="d" style="background:var(--ym-primary)"></span>深圳 · 18</div>
+                  <div class="opt"><span class="d" style="background:var(--ym-text-sub)"></span>广州 · 12</div>
+                </div>
+              </div>
+              <div class="card sf">
+                <div class="sg">状态</div>
+                <div class="opts">
+                  <div class="opt on"><span class="d" style="background:var(--ym-film)"></span>欢迎约饭</div>
+                  <div class="opt"><span class="d" style="background:var(--ym-campus-blue)"></span>建议提前联系</div>
+                  <div class="opt"><span class="d" style="background:var(--ym-text-sub)"></span>路过可问</div>
+                </div>
+              </div>
+              <div class="card sf">
+                <div class="sg">标签</div>
+                <div class="opts">
+                  <div class="opt on">咖啡</div>
+                  <div class="opt">火锅</div>
+                  <div class="opt">city walk</div>
+                  <div class="opt">周末饭局</div>
+                </div>
+              </div>
+            </div>
+            <div>
+              <div class="section-head"><div class="section-title">上海 · 24 位同学</div><span class="tiny">第 1 页 · 共 2 页 · 已应用可见性过滤</span></div>
+              <div class="cm-grid">
+                <div class="card member">
+                  <div class="member-top">
+                    <div class="avatar" style="background:var(--ym-film)">林</div>
+                    <div class="mi"><b>林同学</b><div class="ct">上海 · 浦东</div></div>
+                    <span class="stamp open">欢迎约饭</span>
+                  </div>
+                  <div class="member-msg">刚搬到上海，周末基本都有空，咖啡和火锅都欢迎约。</div>
+                  <div class="member-tags"><span class="tag-mini">咖啡</span><span class="tag-mini">火锅</span></div>
+                  <div class="contact-row"><div class="cl">微信（已公开）</div><div class="cv">lin_***_2026</div></div>
+                </div>
+                <div class="card member">
+                  <div class="member-top">
+                    <div class="avatar" style="background:var(--ym-campus-blue)">陈</div>
+                    <div class="mi"><b>陈同学</b><div class="ct">上海 · 徐汇</div></div>
+                    <span class="stamp limited">建议提前联系</span>
+                  </div>
+                  <div class="member-msg">工作日较忙，周末可以约饭，提前一周协调。</div>
+                  <div class="member-tags"><span class="tag-mini">周末饭局</span></div>
+                  <div class="contact-row locked"><div class="cl">联系方式</div><div class="cv">对方未公开</div></div>
+                </div>
+                <div class="card member">
+                  <div class="member-top">
+                    <div class="avatar" style="background:var(--ym-campus-green)">周</div>
+                    <div class="mi"><b>周同学</b><div class="ct">上海 · 静安</div></div>
+                    <span class="stamp passing">路过可问</span>
+                  </div>
+                  <div class="member-msg">常出差，不一定在，路过可以问问。</div>
+                  <div class="member-tags"><span class="tag-mini">奶茶</span></div>
+                </div>
+                <div class="card member">
+                  <div class="member-top">
+                    <div class="avatar" style="background:var(--ym-primary)">吴</div>
+                    <div class="mi"><b>吴同学</b><div class="ct">上海 · 长宁</div></div>
+                    <span class="stamp open">欢迎约饭</span>
+                  </div>
+                  <div class="member-msg">欢迎来长宁约咖啡，工作日午休也行。</div>
+                  <div class="member-tags"><span class="tag-mini">咖啡</span></div>
+                  <div class="contact-row"><div class="cl">微信（已公开）</div><div class="cv">wu_***_2026</div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ 屏 4：我的蹭饭资料（桌面：分栏表单 + 预览） ============ -->
+        <section class="screen" data-screen="myfoodmap">
+          <div class="fmp-grid">
+            <div class="fmp-main">
+              <div class="card field-card">
+                <div class="fh"><div class="ft">所在城市</div><span class="fh-hint">不采集精确位置</span></div>
+                <div style="display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--ym-border-light);border-radius:10px;background:var(--ym-paper)">
+                  <div style="width:38px;height:38px;border-radius:9px;background:var(--ym-primary-light);color:var(--ym-primary);display:flex;align-items:center;justify-content:center">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                  </div>
+                  <div style="flex:1"><b style="font-size:15px;font-weight:600">上海</b><div class="tiny" style="margin-top:2px">城市中心点 · city_code 已校验</div></div>
+                  <span class="section-action" style="font-size:11px">更换</span>
+                </div>
+              </div>
+
+              <div class="card field-card">
+                <div class="fh"><div class="ft">约饭状态</div></div>
+                <div class="opt-list">
+                  <div class="opt on"><div class="od" style="background:var(--ym-film)">饭</div><div class="ot"><b>欢迎约饭</b><span>可主动联系</span></div><div class="chk"></div></div>
+                  <div class="opt"><div class="od" style="background:var(--ym-campus-blue)">约</div><div class="ot"><b>建议提前联系</b><span>需提前协调</span></div><div class="chk"></div></div>
+                  <div class="opt"><div class="od" style="background:var(--ym-text-sub)">问</div><div class="ot"><b>路过可问</b><span>不保证有空</span></div><div class="chk"></div></div>
+                </div>
+              </div>
+
+              <div class="card field-card">
+                <div class="fh"><div class="ft">标签</div><span class="fh-hint">最多 5 个</span></div>
+                <div class="taggrid">
+                  <span class="chip active">咖啡</span><span class="chip active">火锅</span><span class="chip active">city walk</span>
+                  <span class="chip">奶茶</span><span class="chip">烧烤</span><span class="chip">食堂记忆</span><span class="chip">周末饭局</span><span class="chip">其他</span>
+                </div>
+              </div>
+
+              <div class="card field-card">
+                <div class="fh"><div class="ft">留言</div><span class="fh-hint">不得含联系方式或精确地址</span></div>
+                <textarea class="textarea" maxlength="120">刚搬到上海，周末基本都有空，咖啡和火锅都欢迎约，提前一天说一声就行。</textarea>
+                <div class="count">36 / 120</div>
+              </div>
+            </div>
+
+            <div class="fmp-aside">
+              <div class="card field-card">
+                <div class="fh"><div class="ft">地图展示</div></div>
+                <div class="row" style="padding:0;border:0">
+                  <div class="l"><b>在蹭饭地图上展示我</b><span>关闭后立即从聚合与列表移除</span></div>
+                  <div class="switch on" id="visToggle"></div>
+                </div>
+              </div>
+
+              <div class="privacy">
+                <div class="pt">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>
+                  隐私确认 · 版本 v2
+                </div>
+                <div class="pb">加入后，已验证同学可以看到你选择的城市、约饭状态和主动公开的资料。系统不会获取实时定位，也不会展示精确地址。可随时关闭地图展示。</div>
+                <label class="consent on" id="consent">
+                  <span class="box"></span>
+                  <span>我已了解并同意仅展示城市级位置信息。</span>
+                </label>
+              </div>
+
+              <div class="card preview-card">
+                <div class="ph">卡片预览（他人视角）</div>
+                <div class="pm">
+                  <div class="member-top">
+                    <div class="avatar" style="background:var(--ym-film);width:38px;height:38px;font-size:13px">林</div>
+                    <div class="mi"><b style="font-size:13px">林同学</b><div class="ct">上海</div></div>
+                    <span class="stamp open" style="font-size:10px">欢迎约饭</span>
+                  </div>
+                  <div class="member-msg" style="font-size:12px;margin-top:9px">刚搬到上海，周末基本都有空...</div>
+                  <div class="member-tags" style="margin-top:8px"><span class="tag-mini">咖啡</span><span class="tag-mini">火锅</span></div>
+                </div>
+              </div>
+
+              <button class="btn btn-primary btn-lg" style="width:100%">保存资料</button>
+              <button class="btn btn-ghost" style="width:100%;color:var(--ym-text-sub);border-color:var(--ym-border-light)">退出蹭饭地图</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ 屏 5：同学录（桌面：侧栏 + 网格） ============ -->
+        <section class="screen" data-screen="classmates">
+          <div class="cl-layout">
+            <div class="cl-side">
+              <div class="cl-search">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ym-text-sub)" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+                <input placeholder="搜索昵称 / 真实姓名" />
+              </div>
+              <div class="card sf" style="padding:16px">
+                <div class="sg" style="font-size:11px;letter-spacing:.06em;color:var(--ym-text-light);font-weight:700;text-transform:uppercase;margin-bottom:10px">城市</div>
+                <div class="opts" style="display:flex;flex-direction:column;gap:7px">
+                  <div class="opt on" style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ym-primary);font-weight:600;cursor:pointer">全部</div>
+                  <div class="opt" style="font-size:12.5px;color:var(--ym-text-sub);cursor:pointer">上海 · 24</div>
+                  <div class="opt" style="font-size:12.5px;color:var(--ym-text-sub);cursor:pointer">北京 · 31</div>
+                  <div class="opt" style="font-size:12.5px;color:var(--ym-text-sub);cursor:pointer">深圳 · 18</div>
+                  <div class="opt" style="font-size:12.5px;color:var(--ym-text-sub);cursor:pointer">成都 · 14</div>
+                </div>
+              </div>
+              <div class="card sf" style="padding:16px">
+                <div class="sg" style="font-size:11px;letter-spacing:.06em;color:var(--ym-text-light);font-weight:700;text-transform:uppercase;margin-bottom:10px">状态</div>
+                <div style="display:flex;flex-direction:column;gap:7px">
+                  <div class="opt" style="font-size:12.5px;color:var(--ym-text-sub);cursor:pointer">不限</div>
+                  <div class="opt" style="font-size:12.5px;color:var(--ym-text-sub);cursor:pointer">欢迎约饭</div>
+                  <div class="opt" style="font-size:12.5px;color:var(--ym-text-sub);cursor:pointer">建议提前联系</div>
+                </div>
+              </div>
+            </div>
+            <div>
+              <div class="section-head"><div class="section-title">同学录 · 248 位</div><span class="tiny">已应用可见性过滤 · 第 1 页 / 共 13 页</span></div>
+              <div class="cl-grid">
+                <div class="card cl-card">
+                  <div class="top"><div class="avatar" style="background:var(--ym-film)">林</div><div><b>林同学</b><div class="ct">上海 · 欢迎约饭</div></div></div>
+                  <div class="meta"><span class="tag-mini">咖啡</span><span class="tag-mini">火锅</span></div>
+                </div>
+                <div class="card cl-card">
+                  <div class="top"><div class="avatar" style="background:var(--ym-campus-blue)">陈</div><div><b>陈同学</b><div class="ct">上海 · 建议提前联系</div></div></div>
+                  <div class="meta"><span class="tag-mini">周末饭局</span></div>
+                </div>
+                <div class="card cl-card">
+                  <div class="top"><div class="avatar" style="background:var(--ym-campus-green)">周</div><div><b>周同学</b><div class="ct">上海 · 路过可问</div></div></div>
+                  <div class="meta"><span class="tag-mini">奶茶</span></div>
+                </div>
+                <div class="card cl-card">
+                  <div class="top"><div class="avatar" style="background:var(--ym-primary)">吴</div><div><b>吴同学</b><div class="ct">上海 · 欢迎约饭</div></div></div>
+                  <div class="meta"><span class="tag-mini">咖啡</span></div>
+                </div>
+                <div class="card cl-card">
+                  <div class="top"><div class="avatar" style="background:var(--ym-text-light)">同</div><div><b>同学</b><div class="ct">北京</div></div></div>
+                  <div class="meta"><span class="hidden-dot">资料未公开</span></div>
+                </div>
+                <div class="card cl-card">
+                  <div class="top"><div class="avatar" style="background:var(--ym-film)">郑</div><div><b>郑同学</b><div class="ct">深圳 · 欢迎约饭</div></div></div>
+                  <div class="meta"><span class="tag-mini">烧烤</span><span class="tag-mini">city walk</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ 屏 6：我的（桌面：分栏） ============ -->
+        <section class="screen" data-screen="me">
+          <div class="me-grid">
+            <div>
+              <div class="card me-hero-card">
+                <div class="avatar" style="background:var(--ym-film)">林</div>
+                <b>林同学</b>
+                <div><span class="st">已验证 · ACTIVE</span></div>
+                <div class="bio">2026 届 · 计算机科学与技术<br>当前城市：上海</div>
+              </div>
+              <div class="admin-entry" style="margin-top:16px">
+                <div class="l">
+                  <div class="lic" style="background:rgba(196,111,63,.18);color:var(--ym-film)">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>
+                  </div>
+                  <div><b>管理后台</b><span>审核 · 邀请码 · 地图治理 · 审计</span></div>
+                </div>
+                <span style="color:var(--ym-film)">›</span>
+              </div>
+            </div>
+
+            <div class="me-cols">
+              <div>
+                <div class="section-head"><div class="section-title">我的资料</div><span class="section-action" data-go="myfoodmap">蹭饭资料</span></div>
+                <div class="card me-card">
+                  <div class="row"><div class="l"><b>昵称</b><span>林同学</span></div><span class="tiny">编辑</span></div>
+                  <div class="row"><div class="l"><b>真实姓名</b><span>仅审核可见</span></div><div class="switch"></div></div>
+                  <div class="row"><div class="l"><b>头像</b><span>开启后仅验证用户可见</span></div><div class="switch on"></div></div>
+                  <div class="row"><div class="l"><b>当前城市</b><span>与地图城市可不同</span></div><span class="tiny">上海</span></div>
+                </div>
+                <div class="section-head" style="margin-top:24px"><div class="section-title">联系方式</div><span class="section-action">添加</span></div>
+                <div class="card me-card">
+                  <div class="row"><div class="l"><b>微信</b><span>lin_***_2026</span></div><div class="switch on"></div></div>
+                  <div class="row"><div class="l"><b>联系邮箱</b><span>与登录邮箱分离</span></div><div class="switch"></div></div>
+                </div>
+              </div>
+              <div>
+                <div class="section-head"><div class="section-title">展示设置</div></div>
+                <div class="card me-card">
+                  <div class="row"><div class="l"><b>出现在同学录</b><span>directory_visible</span></div><div class="switch on"></div></div>
+                  <div class="row"><div class="l"><b>出现在蹭饭地图</b><span>food_map.visible</span></div><div class="switch on"></div></div>
+                  <div class="row"><div class="l"><b>展示真实姓名</b><span>show_real_name</span></div><div class="switch"></div></div>
+                  <div class="row"><div class="l"><b>展示头像</b><span>show_avatar</span></div><div class="switch on"></div></div>
+                </div>
+                <div class="section-head" style="margin-top:24px"><div class="section-title">账号</div></div>
+                <div class="card me-card">
+                  <div class="me-link"><div class="l"><div class="lic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg></div>隐私设置</div><span class="tiny">›</span></div>
+                  <div class="me-link"><div class="l"><div class="lic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></div>登录与令牌</div><span class="tiny">≤2h 有效</span></div>
+                  <div class="me-link"><div class="l"><div class="lic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 17l5-5-5-5M21 12H9M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/></svg></div>退出登录</div><span class="tiny">仅清除本地令牌</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- 外部 Dock -->
+<div class="external" id="dock">
+  <button class="on" data-go="foodmap">蹭饭地图</button>
+  <button data-go="home">公开首页</button>
+  <button data-go="citymembers">城市成员</button>
+  <button data-go="myfoodmap">我的蹭饭资料</button>
+  <button data-go="classmates">同学录</button>
+  <button data-go="me">我的</button>
+</div>
+
+<!-- Tweaks -->
+<div class="tweaks" id="tweaks">
+  <button class="tweaks-handle" id="tweaksHandle" title="Tweaks">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="18" r="2" fill="currentColor"/></svg>
+  </button>
+  <div class="tweaks-panel">
+    <div class="tg">
+      <h4>主题色</h4>
+      <div class="swatch-row">
+        <div class="sw on" data-accent="default" style="background:#8b5e3c"></div>
+        <div class="sw" data-accent="film" style="background:#c46f3f"></div>
+        <div class="sw" data-accent="blue" style="background:#4f6f8f"></div>
+        <div class="sw" data-accent="green" style="background:#6f8b68"></div>
+      </div>
+    </div>
+    <div class="tg">
+      <h4>外观</h4>
+      <div class="minirow"><span>暖色暗黑模式</span><div class="switch" id="darkSwitch"></div></div>
+    </div>
+    <div class="foot">桌面端 · 响应式 H5 宽屏适配（≥1200px）<br>设计令牌对齐 frontend/src/styles/variables.scss</div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const screens = document.querySelectorAll('.screen');
+  const navItems = document.querySelectorAll('.nav-item');
+  const dockBtns = document.querySelectorAll('#dock button');
+  const titles = {home:'首页',foodmap:'蹭饭地图',citymembers:'城市成员',myfoodmap:'我的蹭饭资料',classmates:'同学录',me:'我的'};
+
+  function show(name){
+    screens.forEach(s => s.classList.toggle('active', s.dataset.screen === name));
+    navItems.forEach(n => n.classList.toggle('active', n.dataset.go === name));
+    dockBtns.forEach(b => b.classList.toggle('on', b.dataset.go === name));
+    document.getElementById('tbTitle').textContent = titles[name] || '';
+    document.getElementById('crumb').textContent = titles[name] || '';
+    const c = document.querySelector('.content'); if(c) c.scrollTop = 0;
+  }
+
+  document.body.addEventListener('click', e => {
+    const go = e.target.closest('[data-go]');
+    if(go && go.dataset.go){ show(go.dataset.go); }
+  });
+
+  // 地图标记点选
+  document.querySelectorAll('.pin').forEach(p => {
+    p.addEventListener('click', () => {
+      document.querySelectorAll('.pin').forEach(x => x.classList.remove('sel'));
+      p.classList.add('sel');
+    });
+  });
+
+  // 状态/选项单选（同组）
+  document.querySelectorAll('.opt-list').forEach(list => {
+    list.querySelectorAll('.opt').forEach(o => {
+      o.addEventListener('click', () => {
+        list.querySelectorAll('.opt').forEach(x => x.classList.remove('on'));
+        o.classList.add('on');
+      });
+    });
+  });
+
+  // 筛选 chip 单选（同组）
+  document.querySelectorAll('.fm-toolbar .grp, .drawer-filters').forEach(grp => {
+    grp.querySelectorAll('.chip').forEach(c => {
+      c.addEventListener('click', () => {
+        grp.querySelectorAll('.chip').forEach(x => x.classList.remove('active'));
+        c.classList.add('active');
+      });
+    });
+  });
+
+  // 标签多选
+  document.querySelector('[data-screen="myfoodmap"] .taggrid')?.addEventListener('click', e => {
+    const c = e.target.closest('.chip'); if(!c) return;
+    c.classList.toggle('active');
+  });
+
+  // 侧栏选项单选
+  document.querySelectorAll('.cm-side .opts, .cl-side .opts').forEach(opts => {
+    opts.querySelectorAll('.opt').forEach(o => {
+      o.addEventListener('click', () => {
+        opts.querySelectorAll('.opt').forEach(x => x.classList.remove('on'));
+        o.classList.add('on');
+      });
+    });
+  });
+
+  // 同意勾选 + 可见性开关联动
+  const consent = document.getElementById('consent');
+  const vis = document.getElementById('visToggle');
+  consent?.addEventListener('click', () => {
+    consent.classList.toggle('on');
+    if(consent.classList.contains('on')) vis.classList.add('on');
+  });
+  vis?.addEventListener('click', () => vis.classList.toggle('on'));
+
+  // 通用开关
+  document.querySelectorAll('.switch').forEach(s => {
+    if(s.id) return;
+    s.addEventListener('click', () => s.classList.toggle('on'));
+  });
+
+  // Tweaks
+  const tw = document.getElementById('tweaks');
+  document.getElementById('tweaksHandle').addEventListener('click', e => {
+    e.stopPropagation(); tw.classList.toggle('open');
+  });
+  document.addEventListener('click', e => {
+    if(!e.target.closest('#tweaks')) tw.classList.remove('open');
+  });
+  document.querySelectorAll('.tweaks .sw').forEach(s => {
+    s.addEventListener('click', () => {
+      document.querySelectorAll('.tweaks .sw').forEach(x => x.classList.remove('on'));
+      s.classList.add('on');
+      const a = s.dataset.accent;
+      const browser = document.getElementById('browser');
+      ['default','film','blue','green'].forEach(x => browser.removeAttribute('data-accent'));
+      if(a !== 'default') browser.setAttribute('data-accent', a);
+    });
+  });
+  const darkSw = document.getElementById('darkSwitch');
+  darkSw.addEventListener('click', () => {
+    darkSw.classList.toggle('on');
+    const dark = darkSw.classList.contains('on');
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : '');
+  });
+})();
+</script>
+</body>
+</html>
