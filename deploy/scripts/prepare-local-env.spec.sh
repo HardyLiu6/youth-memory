@@ -13,7 +13,11 @@ trap cleanup EXIT
 "${project_root}/deploy/scripts/prepare-local-env.sh" --output "${target_file}"
 
 test -f "${target_file}"
-test "$(stat -c '%a' "${target_file}")" = "600"
+if [ "$(uname)" = "Darwin" ]; then
+  test "$(stat -f '%Lp' "${target_file}")" = "600"
+else
+  test "$(stat -c '%a' "${target_file}")" = "600"
+fi
 grep -qx 'POSTGRES_HOST=localhost' "${target_file}"
 
 for variable_name in \
