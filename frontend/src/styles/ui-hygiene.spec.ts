@@ -9,12 +9,13 @@ function readProjectFile(path: string) {
 }
 
 describe('frontend dependency and Sass hygiene', () => {
-  it('keeps Vite pinned to the uni-app plugin peer version', () => {
+  it('keeps Vite on a security-patched 5.2.x compatible with the uni-app plugin', () => {
     const pkg = JSON.parse(readProjectFile('package.json')) as {
       devDependencies: Record<string, string>
     }
 
-    expect(pkg.devDependencies.vite).toBe('5.2.8')
+    // CVE-2024-45811 修复版本 5.2.14，与 @dcloudio/vite-plugin-uni 的 peerDep 5.2.8 同属 5.2.x 补丁序列
+    expect(pkg.devDependencies.vite).toBe('5.2.14')
   })
 
   it('uses Sass module syntax for project-authored global styles', () => {
