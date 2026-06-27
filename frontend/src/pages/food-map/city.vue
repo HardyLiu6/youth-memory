@@ -14,7 +14,7 @@
       <view class="cm-filter-group">
         <view
           :class="['cm-chip', { active: !statusFilter }]"
-          @tap="handleStatusFilter('')"
+          @tap="setStatusFilter('')"
         >
           全部
         </view>
@@ -22,7 +22,7 @@
           v-for="status in statusOptions"
           :key="status"
           :class="['cm-chip', { active: statusFilter === status }]"
-          @tap="handleStatusFilter(status)"
+          @tap="setStatusFilter(status)"
         >
           {{ getAvailabilityLabel(status) }}
         </view>
@@ -104,7 +104,7 @@
             v-for="contact in member.contacts"
             :key="contact.id"
             :class="['cm-contact-row', { locked: !contact.maskedValue }]"
-            @tap="handleContactTap(member.userId, contact)"
+            @tap="contact.maskedValue ? revealContact(member.userId, contact.contactType) : null"
           >
             <view class="cm-contact-label">
               {{ getContactTypeLabel(contact.contactType) }}
@@ -154,7 +154,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import {
@@ -163,7 +163,7 @@ import {
 } from '@/modules/food-map/config'
 import { isStale, formatRelativeTime } from '@/utils'
 import { userApi } from '@/api'
-import type { AvailabilityStatus, FoodTag, ContactType, UserContact } from '@/types'
+import type { AvailabilityStatus, FoodTag, ContactType } from '@/types'
 
 const {
   members,
@@ -176,6 +176,8 @@ const {
   selectedCity,
   statusFilter,
   tagFilter,
+  setStatusFilter,
+  setTagFilter,
   cities,
 } = useFoodMap()
 
@@ -207,19 +209,8 @@ onMounted(() => {
   }
 })
 
-onBeforeUnmount(() => {
-  Object.values(revealTimers.value).forEach(clearTimeout)
-})
-
-function handleStatusFilter(status: AvailabilityStatus | '') {
-  statusFilter.value = status
-  if (cityCode.value) {
-    loadMembers(cityCode.value, true)
-  }
-}
-
 function toggleTagFilter(tag: FoodTag | '') {
-  tagFilter.value = tagFilter.value === tag ? '' : tag
+  setTagFilter(tagFilter.value === tag ? '' : tag as FoodTag)
   if (cityCode.value) {
     loadMembers(cityCode.value, true)
   }
@@ -259,12 +250,6 @@ function getAvatarColor(name: string): string {
     hash = name.charCodeAt(i) + ((hash << 5) - hash)
   }
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length]
-}
-
-function handleContactTap(userId: string, contact: UserContact) {
-  if (contact.maskedValue) {
-    revealContact(userId, contact.contactType)
-  }
 }
 
 async function revealContact(userId: string, contactType: ContactType) {
