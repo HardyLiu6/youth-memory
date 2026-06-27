@@ -27,7 +27,7 @@
   - name: type-check
     script: cd frontend && pnpm type-check
   - name: unit-test
-    script: cd frontend && pnpm test:run
+    script: cd frontend && pnpm test:coverage
 
 # ── 后端检查步骤（PR 与 push 共用） ────────────────────────────
 .backend-checks: &backend-checks

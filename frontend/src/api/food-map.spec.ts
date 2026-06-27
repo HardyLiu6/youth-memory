@@ -1,0 +1,147 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+// Mock the request module
+vi.mock('./request', () => ({
+  http: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+  },
+}))
+
+// Mock storage utils
+vi.mock('@/utils', () => ({
+  getToken: vi.fn(() => 'fake-token'),
+  setToken: vi.fn(),
+  clearToken: vi.fn(),
+  isTokenExpired: vi.fn(() => false),
+}))
+
+// Mock uni
+;(globalThis as Record<string, unknown>).uni = {
+  getStorageSync: () => '',
+  setStorageSync: () => {},
+  removeStorageSync: () => {},
+  getSystemInfoSync: () => ({ statusBarHeight: 0 }),
+}
+
+import { foodMapApi } from '@/api/food-map'
+import { http } from './request'
+
+describe('foodMapApi', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  describe('listCities', () => {
+    it('should call GET /cities', async () => {
+      const mockCities = [{ cityCode: 'BJ', cityName: '北京' }] as never
+      vi.mocked(http.get).mockResolvedValue(mockCities)
+
+      const result = await foodMapApi.listCities()
+
+      expect(http.get).toHaveBeenCalledWith('/cities')
+      expect(result).toEqual(mockCities)
+    })
+  })
+
+  describe('listCityAggregations', () => {
+    it('should call GET /food-map/cities with params', async () => {
+      const mockCities = [{ cityCode: 'BJ', visibleMemberCount: 5 }] as never
+      vi.mocked(http.get).mockResolvedValue(mockCities)
+
+      await foodMapApi.listCityAggregations({ status: 'OPEN_TO_MEET', tag: 'COFFEE' })
+
+      expect(http.get).toHaveBeenCalledWith('/food-map/cities', { status: 'OPEN_TO_MEET', tag: 'COFFEE' })
+    })
+
+    it('should call GET /food-map/cities with undefined params', async () => {
+      vi.mocked(http.get).mockResolvedValue([] as never)
+
+      await foodMapApi.listCityAggregations({})
+
+      expect(http.get).toHaveBeenCalledWith('/food-map/cities', {})
+    })
+  })
+
+  describe('listMembers', () => {
+    it('should call GET /food-map/members with cityCode and params', async () => {
+      const mockData = { items: [], total: 0, page: 1, pageSize: 20 } as never
+      vi.mocked(http.get).mockResolvedValue(mockData)
+
+      await foodMapApi.listMembers('BJ', {
+        page: 1,
+        pageSize: 20,
+        status: 'OPEN_TO_MEET',
+        tag: 'COFFEE',
+      })
+
+      expect(http.get).toHaveBeenCalledWith('/food-map/members', {
+        cityCode: 'BJ',
+        page: 1,
+        pageSize: 20,
+        status: 'OPEN_TO_MEET',
+        tag: 'COFFEE',
+      })
+    })
+
+    it('should call GET /food-map/members with keyword', async () => {
+      vi.mocked(http.get).mockResolvedValue({ items: [], total: 0 } as never)
+
+      await foodMapApi.listMembers('SH', {
+        page: 1,
+        pageSize: 10,
+        keyword: 'Alice',
+      })
+
+      expect(http.get).toHaveBeenCalledWith('/food-map/members', {
+        cityCode: 'SH',
+        page: 1,
+        pageSize: 10,
+        keyword: 'Alice',
+      })
+    })
+  })
+
+  describe('getMyProfile', () => {
+    it('should call GET /food-map/me', async () => {
+      const mockProfile = { visible: true } as never
+      vi.mocked(http.get).mockResolvedValue(mockProfile)
+
+      const result = await foodMapApi.getMyProfile()
+
+      expect(http.get).toHaveBeenCalledWith('/food-map/me')
+      expect(result).toEqual(mockProfile)
+    })
+  })
+
+  describe('updateMyProfile', () => {
+    it('should call PUT /food-map/me with payload', async () => {
+      const mockProfile = { visible: true } as never
+      vi.mocked(http.put).mockResolvedValue(mockProfile)
+      const payload = { cityCode: 'BJ', visible: true } as never
+
+      const result = await foodMapApi.updateMyProfile(payload)
+
+      expect(http.put).toHaveBeenCalledWith('/food-map/me', payload)
+      expect(result).toEqual(mockProfile)
+    })
+  })
+
+  describe('getOptions', () => {
+    it('should call GET /food-map/options', async () => {
+      const mockOptions = {
+        availabilityStatuses: ['OPEN_TO_MEET'],
+        foodTags: ['COFFEE'],
+        privacyPolicyVersion: 'v1',
+        privacyPolicyText: 'text',
+      } as never
+      vi.mocked(http.get).mockResolvedValue(mockOptions)
+
+      const result = await foodMapApi.getOptions()
+
+      expect(http.get).toHaveBeenCalledWith('/food-map/options')
+      expect(result).toEqual(mockOptions)
+    })
+  })
+})

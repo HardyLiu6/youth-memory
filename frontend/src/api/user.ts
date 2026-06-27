@@ -1,5 +1,7 @@
 import { http } from './request';
 import type {
+  ContactRevealResponse,
+  ContactType,
   DirectoryUser,
   MyProfile,
   PageData,
@@ -23,6 +25,8 @@ export const userApi = {
       keyword?: string;
       cityCode?: string;
       currentStatus?: string;
+      className?: string;
+      graduationYear?: number;
     },
   ) {
     return http.get<PageData<DirectoryUser>>('/users', {
@@ -31,10 +35,19 @@ export const userApi = {
       keyword: params.keyword,
       cityCode: params.cityCode,
       currentStatus: params.currentStatus,
+      className: params.className,
+      graduationYear: params.graduationYear,
     });
   },
   /** 经隐私过滤的用户详情 */
   getDetail(userId: string) {
     return http.get<DirectoryUser>(`/users/${userId}`);
+  },
+  /** 查看目标用户某联系方式的明文 */
+  revealContact(userId: string, contactType: ContactType) {
+    return http.post<ContactRevealResponse>(
+      `/users/${userId}/contacts/reveal`,
+      { contactType },
+    );
   },
 };

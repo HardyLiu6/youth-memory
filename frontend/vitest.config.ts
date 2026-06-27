@@ -12,5 +12,23 @@ export default defineConfig({
     globals: true,
     include: ['src/**/*.{spec,test}.ts'],
     setupFiles: ['./vitest.setup.ts'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'lcov'],
+      reportsDirectory: './coverage',
+      include: ['src/**/*.ts'],
+      exclude: [
+        'src/**/*.spec.ts',
+        'src/**/*.test.ts',
+        'src/**/*.d.ts',
+        'src/types/**',
+        'src/platform/map/types.ts',
+        'src/platform/map/index.ts',
+        'src/main.ts',
+        'src/stores/index.ts',
+        'src/api/index.ts',
+        'src/utils/index.ts',
+      ],
+    },
   },
 })
