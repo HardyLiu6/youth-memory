@@ -226,7 +226,7 @@ function goFoodMapProfile() {
 }
 
 function goAdmin() {
-  uni.showToast({ title: '管理后台开发中', icon: 'none' })
+  uni.navigateTo({ url: '/pages/admin/index' })
 }
 
 function onLogout() {

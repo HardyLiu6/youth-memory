@@ -201,8 +201,8 @@ function getAvatarText(nickname?: string, realName?: string): string {
 }
 
 function goDetail(_user: DirectoryUser) {
-  // 用户详情页可后续实现
-  uni.showToast({ title: '详情页开发中', icon: 'none' })
+  // 用户详情页待后续实现
+  uni.showToast({ title: '详情页待实现', icon: 'none' })
 }
 </script>
 

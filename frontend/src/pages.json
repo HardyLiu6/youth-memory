@@ -76,6 +76,13 @@
         "navigationBarTitleText": "等待审核",
         "navigationStyle": "custom"
       }
+    },
+    {
+      "path": "pages/admin/index",
+      "style": {
+        "navigationBarTitleText": "管理后台",
+        "navigationStyle": "custom"
+      }
     }
   ],
   "globalStyle": {
