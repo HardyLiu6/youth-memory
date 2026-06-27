@@ -1,8 +1,9 @@
 import { defineConfig } from "vite";
-import uni from "@dcloudio/vite-plugin-uni";
 
 // https://vitejs.dev/config/
 export default defineConfig(async ({ mode }) => {
+  const uniPlugin = (await import("@dcloudio/vite-plugin-uni")).default;
+  const uni = (uniPlugin as any).default ?? uniPlugin;
   const UnoCSS = (await import("unocss/vite")).default;
   const isTest = mode === 'test' || process.env.VITEST === 'true';
 
@@ -22,6 +23,7 @@ export default defineConfig(async ({ mode }) => {
       },
     },
     server: {
+      host: '0.0.0.0',
       hmr: isTest ? false : undefined,
       ws: isTest ? false : undefined,
       headers: {

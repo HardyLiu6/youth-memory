@@ -1,4 +1,4 @@
-<template>
+ou<template>
   <view class="me-page">
     <YmNavbar />
 
@@ -149,12 +149,15 @@
         令牌有效期 ≤ 2 小时 · 禁用立即生效
       </view>
     </template>
+
+    <YmTabBar :active="2" />
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
+import YmTabBar from '@/components/ym-tab-bar/ym-tab-bar.vue'
 import YmSectionTitle from '@/components/ym-section-title/ym-section-title.vue'
 import { useProfile } from '@/modules/profile/use-profile'
 import { useAuthStore } from '@/stores/auth'
@@ -245,7 +248,7 @@ function onLogout() {
 <style lang="scss" scoped>
 .me-page {
   min-height: 100vh;
-  padding: 0 36rpx 48rpx;
+  padding: 0 36rpx 220rpx;
 }
 
 /* Hero */
@@ -274,6 +277,7 @@ function onLogout() {
 }
 
 .me-hero-name {
+  font-family: var(--display);
   font-size: 40rpx;
   font-weight: 700;
   color: var(--ym-text-main);

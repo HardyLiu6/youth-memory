@@ -66,11 +66,35 @@
 
     <!-- 地图视图 -->
     <view v-if="viewMode === 'map'" class="fm-mapwrap">
-      <view v-if="!mapAvailable" class="fm-map-fallback">
-        <view class="fm-map-note">地图暂不可用，城市列表仍可使用</view>
-        <wd-button size="small" plain @click="setViewMode('list')">
-          切换到城市列表
-        </wd-button>
+      <!-- 地图 SDK 不可用时的示意图层（对齐原型：等高线 + 城市 pin） -->
+      <view v-if="!mapAvailable" class="fm-map-schematic">
+        <view class="fm-map-note">示意图 · 高德底图加载后替换</view>
+        <image
+          src="/static/logo.png"
+          mode="aspectFit"
+          class="fm-map-bg"
+        />
+        <!-- 城市标记 -->
+        <view
+          v-for="(city, idx) in schematicPins"
+          :key="city.cityCode"
+          :class="['fm-pin', { sel: selectedPinIdx === idx }]"
+          :style="{ left: city.left + '%', top: city.top + '%' }"
+          @tap="onPinTap(idx, city)"
+        >
+          <view class="fm-pin-bub">{{ city.cityName }} · {{ city.visibleMemberCount }}</view>
+          <view class="fm-pin-dot" />
+        </view>
+        <view class="fm-map-legend">
+          <view class="fm-legend-row">
+            <view class="fm-legend-dot" style="background: var(--ym-film)" />
+            <text>开放约饭</text>
+          </view>
+          <view class="fm-legend-row">
+            <view class="fm-legend-dot fm-legend-selected" />
+            <text>当前选中</text>
+          </view>
+        </view>
       </view>
       <view v-else id="foodMapContainer" class="fm-map-container">
         <view class="fm-map-placeholder">
@@ -141,12 +165,15 @@
       <text class="fm-bottom-text">我的蹭饭资料</text>
       <view class="fm-bottom-arrow">›</view>
     </view>
+
+    <YmTabBar :active="0" />
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
+import YmTabBar from '@/components/ym-tab-bar/ym-tab-bar.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import {
   AVAILABILITY_STATUS_CONFIG,
@@ -189,10 +216,21 @@ const tagOptions = ref<FoodTag[]>([
   'OTHER',
 ])
 
+const selectedPinIdx = ref(0)
+
+// 示意图层的城市标记位置（按经纬度大致映射到示意区域）
+const schematicPins = ref<Array<CityAggregation & { left: number; top: number }>>([])
+
 let renderer: MapRenderer | null = null
 
 onMounted(async () => {
   await loadCities()
+  // 生成示意图层 pin 位置（按经纬度映射到示意区域）
+  schematicPins.value = cities.value.map((c) => ({
+    ...c,
+    left: clamp(((c.longitude - 95) / 35) * 100, 8, 92),
+    top: clamp(((45 - c.latitude) / 25) * 100, 12, 88),
+  }))
   await initMap()
 })
 
@@ -200,6 +238,16 @@ onUnmounted(() => {
   renderer?.destroy()
   renderer = null
 })
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v))
+}
+
+function onPinTap(idx: number, city: CityAggregation & { left: number; top: number }) {
+  selectedPinIdx.value = idx
+  selectCity(city)
+  goCityMembers(city)
+}
 
 async function initMap() {
   const container = document.getElementById('foodMapContainer')
@@ -258,7 +306,7 @@ function goMyProfile() {
 <style lang="scss" scoped>
 .fm-page {
   min-height: 100vh;
-  padding: 0 36rpx 200rpx;
+  padding: 0 36rpx 320rpx;
 }
 
 .fm-head {
@@ -269,6 +317,7 @@ function goMyProfile() {
 }
 
 .fm-title {
+  font-family: var(--display);
   font-size: 48rpx;
   font-weight: 700;
   color: var(--ym-text-main);
@@ -392,6 +441,84 @@ function goMyProfile() {
   padding: 32rpx;
   text-align: center;
   background: var(--ym-bg);
+}
+
+/* 示意图层（地图不可用时，对齐原型等高线 + pin 标记） */
+.fm-map-schematic {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background:
+    radial-gradient(80% 60% at 50% 40%, #f1ead9 0%, #e7dcc6 60%, #ddcfb4 100%);
+  overflow: hidden;
+}
+
+.fm-map-schematic::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      transparent 0,
+      transparent 38rpx,
+      rgba(184, 154, 115, 0.18) 38rpx,
+      rgba(184, 154, 115, 0.18) 39rpx
+    ),
+    repeating-linear-gradient(
+      90deg,
+      transparent 0,
+      transparent 38rpx,
+      rgba(156, 127, 90, 0.1) 38rpx,
+      rgba(156, 127, 90, 0.1) 39rpx
+    );
+}
+
+/* 城市标记 pin */
+.fm-pin {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  z-index: 2;
+}
+
+.fm-pin-dot {
+  width: 28rpx;
+  height: 28rpx;
+  border-radius: 50% 50% 50% 2rpx;
+  background: var(--ym-film);
+  transform: rotate(-45deg);
+  box-shadow: var(--ym-shadow-pin);
+  border: 4rpx solid #fff;
+}
+
+.fm-pin-bub {
+  position: absolute;
+  left: 50%;
+  bottom: 40rpx;
+  transform: translateX(-50%);
+  padding: 4rpx 14rpx;
+  font-size: 20rpx;
+  font-weight: 700;
+  color: var(--ym-text-main);
+  white-space: nowrap;
+  background: #fff;
+  border: 1rpx solid var(--ym-border-light);
+  border-radius: 999rpx;
+  box-shadow: var(--ym-shadow-card);
+}
+
+.fm-pin.sel .fm-pin-dot {
+  width: 36rpx;
+  height: 36rpx;
+  background: var(--ym-primary);
+}
+
+.fm-pin.sel .fm-pin-bub {
+  background: var(--ym-primary);
+  color: #fff;
+  border-color: var(--ym-primary);
+  transform: translateX(-50%) scale(1.08);
 }
 
 .fm-map-note {
@@ -531,7 +658,7 @@ function goMyProfile() {
   position: fixed;
   left: 36rpx;
   right: 36rpx;
-  bottom: 180rpx;
+  bottom: 200rpx;
   display: flex;
   align-items: center;
   gap: 20rpx;

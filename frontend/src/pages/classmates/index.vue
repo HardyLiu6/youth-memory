@@ -118,12 +118,15 @@
         第 {{ page }} 页 · 共 {{ Math.ceil(total / 20) }} 页 · 已应用可见性过滤
       </view>
     </template>
+
+    <YmTabBar :active="1" />
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
+import YmTabBar from '@/components/ym-tab-bar/ym-tab-bar.vue'
 import { useClassmates } from '@/modules/classmates/use-classmates'
 import { getStatusLabel, getStatusColor } from '@/modules/classmates/config'
 import type { CurrentStatus, DirectoryUser } from '@/types'
@@ -209,7 +212,7 @@ function goDetail(_user: DirectoryUser) {
 <style lang="scss" scoped>
 .cl-page {
   min-height: 100vh;
-  padding: 0 36rpx 48rpx;
+  padding: 0 36rpx 220rpx;
 }
 
 .cl-head {
@@ -217,6 +220,7 @@ function goDetail(_user: DirectoryUser) {
 }
 
 .cl-title {
+  font-family: var(--display);
   font-size: 48rpx;
   font-weight: 700;
   color: var(--ym-text-main);

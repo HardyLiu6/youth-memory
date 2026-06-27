@@ -1,4 +1,4 @@
-<template>
+ra<template>
   <view class="cm-page">
     <YmNavbar :title="cityName" show-back />
 
@@ -284,6 +284,7 @@ async function revealContact(userId: string, contactType: ContactType) {
 }
 
 .cm-head-title {
+  font-family: var(--display);
   font-size: 38rpx;
   font-weight: 600;
   color: var(--ym-text-main);

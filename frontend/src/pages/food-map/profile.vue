@@ -1,4 +1,4 @@
-<template>
+n'h<template>
   <view class="fmp-page">
     <YmNavbar title="我的蹭饭资料" show-back />
 
@@ -390,6 +390,7 @@ function onExit() {
 }
 
 .fmp-section-title {
+  font-family: var(--display);
   font-size: 32rpx;
   font-weight: 600;
   color: var(--ym-text-main);

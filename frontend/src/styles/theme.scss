@@ -2,23 +2,61 @@
 
 :root,
 page {
-  --ym-primary: #8b5e3c;
-  --ym-primary-light: #f4e8d8;
-  --ym-bg: #f8f5ef;
-  --ym-bg-soft: #fbfaf7;
-  --ym-paper: #fffdf8;
-  --ym-film: #c46f3f;
-  --ym-campus-blue: #4f6f8f;
-  --ym-campus-green: #6f8b68;
-  --ym-text-main: #2f2a25;
-  --ym-text-sub: #8a8178;
-  --ym-text-light: #b6aaa0;
-  --ym-border-light: #ebe2d7;
-  --ym-radius-card: 24rpx;
-  --ym-shadow-card: 0 12rpx 36rpx rgba(55, 42, 28, 0.08);
+  /* 主色 */
+  --ym-primary: #{$ym-primary};
+  --ym-primary-soft: #a87a52;
+  --ym-primary-light: #{$ym-primary-light};
+  --ym-bg: #{$ym-bg};
+  --ym-bg-soft: #{$ym-bg-soft};
+  --ym-paper: #{$ym-paper};
+  --ym-film: #{$ym-film};
+  --ym-campus-blue: #{$ym-campus-blue};
+  --ym-campus-green: #{$ym-campus-green};
 
+  /* 文字 */
+  --ym-text-main: #{$ym-text-main};
+  --ym-text-sub: #{$ym-text-sub};
+  --ym-text-light: #{$ym-text-light};
+
+  /* 边框 */
+  --ym-border-light: #{$ym-border-light};
+
+  /* 圆角 */
+  --ym-radius-card: 24rpx;
+  --ym-radius-img: 22rpx;
+
+  /* 阴影 */
+  --ym-shadow-card: 0 12rpx 36rpx rgba(55, 42, 28, 0.08);
+  --ym-shadow-soft: 0 20rpx 60rpx rgba(75, 58, 39, 0.1);
+  --ym-shadow-pin: 0 8rpx 20rpx rgba(196, 111, 63, 0.3);
+
+  /* 字体 */
+  --display: 'Noto Serif SC', Georgia, 'Songti SC', 'STSong', 'SimSun', serif;
+  --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+
+  /* Wot Design 主题覆写 */
   --wot-color-theme: var(--ym-primary);
   --wot-button-primary-bg-color: var(--ym-primary);
   --wot-button-primary-border-color: var(--ym-primary);
   --wot-card-radius: var(--ym-radius-card);
+}
+
+/* 暖色暗黑（保留档案馆温度，非 GitHub 黑） */
+[data-theme='dark'],
+page[data-theme='dark'] {
+  --ym-primary: #c79a6e;
+  --ym-primary-soft: #d8b48c;
+  --ym-primary-light: #3a2f24;
+  --ym-bg: #1b1713;
+  --ym-bg-soft: #221d18;
+  --ym-paper: #241f1a;
+  --ym-film: #d98a5c;
+  --ym-campus-blue: #7fa0c0;
+  --ym-campus-green: #94b08c;
+  --ym-text-main: #f2ece2;
+  --ym-text-sub: #a89c8c;
+  --ym-text-light: #6f655a;
+  --ym-border-light: #3a322a;
+  --ym-shadow-card: 0 12rpx 40rpx rgba(0, 0, 0, 0.42);
+  --ym-shadow-soft: 0 28rpx 72rpx rgba(0, 0, 0, 0.5);
 }

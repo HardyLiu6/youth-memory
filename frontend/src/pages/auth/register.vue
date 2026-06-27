@@ -202,6 +202,7 @@ function goLogin() {
 
 .auth-title {
   margin-top: 20rpx;
+  font-family: var(--display);
   font-size: 52rpx;
   font-weight: 700;
   line-height: 1.12;
@@ -210,7 +211,9 @@ function goLogin() {
 
 .auth-subtitle {
   margin-top: 12rpx;
+  font-family: var(--display);
   font-size: 28rpx;
+  font-weight: 600;
   color: var(--ym-primary);
 }
 
