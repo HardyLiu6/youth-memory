@@ -1,9 +1,11 @@
 <template>
-  <YmPage>
+  <view class="home-page">
+    <YmNavbar />
     <view class="home-hero ym-animate-rise">
-      <view class="home-eyebrow">
-        <wd-tag type="primary" plain>青春纪念册</wd-tag>
+      <view class="home-filmstrip">
+        <view v-for="i in 18" :key="i" class="home-filmstrip-hole" />
       </view>
+      <view class="home-eyebrow">青春纪念册 · 2026</view>
       <view class="home-title">青春档案馆</view>
       <view class="home-subtitle">把大学存档，把未来连起来。</view>
       <view class="home-copy">
@@ -11,57 +13,42 @@
       </view>
     </view>
 
-    <YmSectionTitle
-      title="今日回忆"
-      subtitle="先用一张卡片确认组件、主题和 UnoCSS shortcuts 都已接入"
-    />
-
-    <YmMemoryCard
-      title="毕业合影留在这里"
-      description="那天的风、操场边的树影、还有毕业照里没来得及说完的话，都会慢慢沉淀成班级共同的档案。"
-      image-url="/static/logo.png"
-      meta="2026 · 班级回忆"
-      highlight="示例"
-      :tags="['毕业合影', '班级回忆', '照片优先']"
-    />
-
-    <YmSectionTitle title="下一步" subtitle="业务页面逐步接入真实 API 前，先保留明确的空状态" />
-
-    <YmEmpty
-      title="回忆墙暂未开放"
-      description="一期先完成资料、同学录与蹭饭地图闭环，回忆墙会在后续版本独立实现。"
-      action-text="看看蹭饭地图"
-      @action="goFoodMap"
-    />
+    <view class="home-photo ym-photo-mask" @tap="goFoodMap">
+      <image
+        src="/static/logo.png"
+        mode="aspectFill"
+        class="home-photo-img"
+      />
+      <view class="home-photo-tag">毕业合影 · 摄于六月操场</view>
+    </view>
 
     <view class="home-actions">
-      <wd-button type="primary" block custom-class="home-action-button" @click="goLogin">
+      <wd-button type="primary" block custom-class="home-action-btn" @click="goLogin">
         登录
       </wd-button>
-      <wd-button block plain custom-class="home-action-button" @click="goRegister">
-        注册
+      <wd-button block plain custom-class="home-action-btn" @click="goRegister">
+        注册（需邀请码）
+      </wd-button>
+      <wd-button block custom-class="home-action-btn home-action-soft" @click="goFoodMap">
+        先逛逛蹭饭地图
       </wd-button>
     </view>
 
     <view class="home-footer">
-      成员可信 · 城市级展示 · 隐私默认保护
+      成员可信 · 城市级展示 · <text class="home-footer-bold">隐私默认保护</text>
     </view>
-  </YmPage>
+  </view>
 </template>
 
 <script setup lang="ts">
-import YmEmpty from '@/components/ym-empty/ym-empty.vue'
-import YmMemoryCard from '@/components/ym-memory-card/ym-memory-card.vue'
-import YmPage from '@/components/ym-page/ym-page.vue'
-import YmSectionTitle from '@/components/ym-section-title/ym-section-title.vue'
+import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
 
 function goLogin() {
-  // 登录页将在 auth 模块实现
-  uni.showToast({ title: '登录功能开发中', icon: 'none' });
+  uni.navigateTo({ url: '/pages/auth/login' })
 }
 
 function goRegister() {
-  uni.showToast({ title: '注册功能开发中', icon: 'none' });
+  uni.navigateTo({ url: '/pages/auth/register' })
 }
 
 function goFoodMap() {
@@ -70,51 +57,118 @@ function goFoodMap() {
 </script>
 
 <style lang="scss" scoped>
+.home-page {
+  min-height: 100vh;
+  padding: 0 36rpx 48rpx;
+}
+
 .home-hero {
-  padding: 56rpx 8rpx 18rpx;
+  padding: 28rpx 4rpx 8rpx;
+}
+
+.home-filmstrip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 28rpx;
+  padding: 0 8rpx;
+  opacity: 0.55;
+}
+
+.home-filmstrip-hole {
+  width: 18rpx;
+  height: 12rpx;
+  background: var(--ym-text-sub);
+  border-radius: 3rpx;
 }
 
 .home-eyebrow {
-  display: flex;
-  margin-bottom: 24rpx;
+  display: inline-block;
+  margin-top: 12rpx;
+  padding: 10rpx 24rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ym-primary);
+  background: var(--ym-primary-light);
+  border-radius: 999rpx;
 }
 
 .home-title {
-  font-size: 56rpx;
+  margin-top: 28rpx;
+  font-size: 76rpx;
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1.08;
   color: var(--ym-text-main);
 }
 
 .home-subtitle {
-  margin-top: 14rpx;
-  font-size: 30rpx;
+  margin-top: 20rpx;
+  font-size: 34rpx;
+  font-weight: 600;
   color: var(--ym-primary);
 }
 
 .home-copy {
-  max-width: 620rpx;
+  max-width: 600rpx;
   margin-top: 28rpx;
   font-size: 28rpx;
-  line-height: 1.75;
+  line-height: 1.7;
   color: var(--ym-text-sub);
+}
+
+.home-photo {
+  position: relative;
+  height: 340rpx;
+  margin-top: 40rpx;
+  border-radius: 22rpx;
+  overflow: hidden;
+  background: linear-gradient(135deg, #cbb89a, #a98e6e);
+}
+
+.home-photo-img {
+  width: 100%;
+  height: 100%;
+}
+
+.home-photo-tag {
+  position: absolute;
+  left: 20rpx;
+  bottom: 20rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 1rpx 8rpx rgba(0, 0, 0, 0.4);
 }
 
 .home-actions {
   display: grid;
-  gap: 20rpx;
-  margin-top: 36rpx;
+  gap: 24rpx;
+  margin-top: 44rpx;
 }
 
-:deep(.home-action-button) {
-  height: 88rpx;
+:deep(.home-action-btn) {
+  height: 96rpx;
   border-radius: 999rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+:deep(.home-action-soft) {
+  background: var(--ym-primary-light) !important;
+  color: var(--ym-primary) !important;
 }
 
 .home-footer {
-  padding: 42rpx 0 28rpx;
-  font-size: 24rpx;
-  color: var(--ym-text-light);
+  margin-top: 52rpx;
   text-align: center;
+  font-size: 22rpx;
+  color: var(--ym-text-light);
+  letter-spacing: 0.04em;
+}
+
+.home-footer-bold {
+  color: var(--ym-primary);
+  font-weight: 600;
 }
 </style>
