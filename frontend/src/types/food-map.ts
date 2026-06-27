@@ -3,6 +3,8 @@
  * 对应需求文档 §5.3 蹭饭地图、§8.4/§8.5 数据模型
  */
 
+import type { UserContact } from './user';
+
 /** 约饭状态 */
 export type AvailabilityStatus =
   | 'OPEN_TO_MEET'
@@ -80,6 +82,8 @@ export interface FoodMapMember {
   availabilityStatus: AvailabilityStatus;
   foodTags: FoodTag[];
   message?: string;
+  /** 联系方式返回脱敏值，查看明文需单独请求 */
+  contacts?: UserContact[];
   updatedAt: string;
 }
 
