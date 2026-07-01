@@ -1,0 +1,1376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>青春档案馆 · 登录注册原型(桌面端优先)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700;900&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --ym-primary: #8b5e3c;
+    --ym-primary-soft: #a87a52;
+    --ym-primary-light: #f4e8d8;
+    --ym-bg: #f8f5ef;
+    --ym-bg-soft: #fbfaf7;
+    --ym-paper: #fffdf8;
+    --ym-film: #c46f3f;
+    --ym-campus-blue: #4f6f8f;
+    --ym-campus-green: #6f8b68;
+    --ym-text-main: #2f2a25;
+    --ym-text-sub: #8a8178;
+    --ym-text-light: #b6aaa0;
+    --ym-border-light: #ebe2d7;
+    --ym-danger: #b5543c;
+    --ym-success: #6f8b68;
+
+    --hero-bg-1: #2a2018;
+    --hero-bg-2: #3a2a1f;
+    --hero-text: #f2ece2;
+    --hero-text-sub: #b8a890;
+    --hero-border: rgba(244, 232, 216, 0.14);
+
+    --display: 'Noto Serif SC', Georgia, 'Songti SC', 'STSong', 'SimSun', serif;
+    --sans: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+
+    --radius-card: 14px;
+    --radius-input: 10px;
+    --radius-pill: 999px;
+
+    --shadow-card: 0 8px 24px rgba(55, 42, 28, 0.08);
+    --shadow-soft: 0 16px 48px rgba(75, 58, 39, 0.12);
+    --shadow-pin: 0 4px 12px rgba(196, 111, 63, 0.3);
+
+    --ease-warm: cubic-bezier(0.32, 0.72, 0.28, 1);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+
+  body {
+    font-family: var(--sans);
+    color: var(--ym-text-main);
+    background: var(--ym-bg);
+    min-height: 100vh;
+    overflow: hidden;
+  }
+
+  .app {
+    display: grid;
+    grid-template-columns: 1.1fr 0.9fr;
+    height: 100vh;
+    width: 100%;
+  }
+
+  .hero {
+    position: relative;
+    background:
+      radial-gradient(120% 80% at 20% 10%, rgba(196, 111, 63, 0.18), transparent 55%),
+      radial-gradient(100% 70% at 90% 100%, rgba(139, 94, 60, 0.25), transparent 50%),
+      linear-gradient(155deg, var(--hero-bg-2) 0%, var(--hero-bg-1) 100%);
+    color: var(--hero-text);
+    display: flex;
+    flex-direction: column;
+    padding: 56px 64px;
+    overflow: hidden;
+  }
+
+  .hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.5;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.95 0 0 0 0 0.88 0 0 0 0 0.76 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .hero::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 28px;
+    background:
+      repeating-linear-gradient(90deg, transparent 0 22px, rgba(196, 111, 63, 0.35) 22px 34px);
+    -webkit-mask: linear-gradient(180deg, #000 0 12px, transparent 12px 28px);
+            mask: linear-gradient(180deg, #000 0 12px, transparent 12px 28px);
+    opacity: 0.6;
+  }
+
+  .hero-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: relative;
+    z-index: 2;
+    margin-top: 8px;
+  }
+
+  .hero-logo {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .hero-stamp {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    border: 1.5px solid var(--ym-primary-soft);
+    color: var(--ym-primary-light);
+    display: grid;
+    place-items: center;
+    font-family: var(--display);
+    font-weight: 900;
+    font-size: 18px;
+    letter-spacing: 1px;
+    position: relative;
+    background: rgba(196, 111, 63, 0.08);
+  }
+  .hero-stamp::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    border: 1px dashed rgba(244, 232, 216, 0.35);
+  }
+  .hero-logo-text {
+    line-height: 1.3;
+  }
+  .hero-logo-text .cn {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 16px;
+    color: var(--hero-text);
+    letter-spacing: 0.05em;
+  }
+  .hero-logo-text .en {
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    color: var(--hero-text-sub);
+    margin-top: 2px;
+  }
+
+  .hero-edition {
+    font-family: var(--display);
+    font-size: 11px;
+    letter-spacing: 0.25em;
+    color: var(--hero-text-sub);
+    padding: 6px 14px;
+    border: 1px solid var(--hero-border);
+    border-radius: var(--radius-pill);
+  }
+
+  .hero-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    position: relative;
+    z-index: 2;
+    max-width: 520px;
+  }
+
+  .hero-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--display);
+    font-size: 13px;
+    letter-spacing: 0.18em;
+    color: var(--ym-film);
+    margin-bottom: 28px;
+  }
+  .hero-eyebrow .line {
+    width: 36px;
+    height: 1px;
+    background: var(--ym-film);
+    opacity: 0.6;
+  }
+
+  .hero-title {
+    font-family: var(--display);
+    font-weight: 900;
+    font-size: clamp(48px, 5.2vw, 76px);
+    line-height: 1.08;
+    color: var(--hero-text);
+    letter-spacing: 0.02em;
+    margin-bottom: 24px;
+  }
+  .hero-title .accent {
+    color: var(--ym-film);
+    font-style: italic;
+    font-weight: 700;
+  }
+
+  .hero-tagline {
+    font-family: var(--display);
+    font-weight: 500;
+    font-size: clamp(18px, 1.6vw, 22px);
+    line-height: 1.7;
+    color: var(--hero-text);
+    opacity: 0.92;
+    margin-bottom: 28px;
+    border-left: 2px solid var(--ym-film);
+    padding-left: 18px;
+  }
+
+  .hero-desc {
+    font-size: 14px;
+    line-height: 1.9;
+    color: var(--hero-text-sub);
+    max-width: 440px;
+  }
+
+  .hero-foot {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    gap: 36px;
+    padding-top: 32px;
+    border-top: 1px solid var(--hero-border);
+  }
+  .hero-foot-item {
+    line-height: 1.4;
+  }
+  .hero-foot-item .k {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 22px;
+    color: var(--ym-film);
+    margin-bottom: 4px;
+  }
+  .hero-foot-item .v {
+    font-size: 12px;
+    color: var(--hero-text-sub);
+    letter-spacing: 0.05em;
+  }
+
+  .hero-status {
+    position: absolute;
+    bottom: 56px;
+    right: 64px;
+    z-index: 2;
+    text-align: right;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.4s var(--ease-warm), transform 0.4s var(--ease-warm);
+    pointer-events: none;
+  }
+  .hero-status.show { opacity: 1; transform: translateY(0); }
+  .hero-status .label {
+    font-family: var(--display);
+    font-size: 11px;
+    letter-spacing: 0.25em;
+    color: var(--hero-text-sub);
+    margin-bottom: 6px;
+  }
+  .hero-status .val {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 18px;
+    color: var(--ym-film);
+  }
+
+  .panel {
+    position: relative;
+    background:
+      radial-gradient(100% 60% at 100% 0%, rgba(244, 232, 216, 0.6), transparent 55%),
+      linear-gradient(170deg, var(--ym-bg) 0%, var(--ym-bg-soft) 100%);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .panel::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.35;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.55 0 0 0 0 0.42 0 0 0 0 0.28 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .panel-nav {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 28px 40px 0;
+    flex-shrink: 0;
+  }
+  .panel-tab {
+    border: 0;
+    background: transparent;
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ym-text-light);
+    cursor: pointer;
+    padding: 10px 16px;
+    border-radius: var(--radius-pill);
+    transition: all 0.24s var(--ease-warm);
+    position: relative;
+  }
+  .panel-tab:hover { color: var(--ym-text-sub); }
+  .panel-tab.active {
+    color: var(--ym-primary);
+    background: var(--ym-paper);
+    box-shadow: var(--shadow-card);
+    font-weight: 700;
+  }
+
+  .panel-scroll {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    position: relative;
+    z-index: 2;
+  }
+  .panel-scroll::-webkit-scrollbar { width: 6px; }
+  .panel-scroll::-webkit-scrollbar-thumb { background: var(--ym-border-light); border-radius: 3px; }
+
+  .view {
+    display: none;
+    flex-direction: column;
+    max-width: 440px;
+    margin: 0 auto;
+    padding: 36px 40px 56px;
+    width: 100%;
+    animation: viewIn 0.42s var(--ease-warm);
+  }
+  .view.active { display: flex; }
+  @keyframes viewIn {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .view-head { margin-bottom: 26px; }
+  .view-eyebrow {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 12px;
+    letter-spacing: 0.18em;
+    color: var(--ym-film);
+    margin-bottom: 12px;
+  }
+  .view-title {
+    font-family: var(--display);
+    font-weight: 900;
+    font-size: 30px;
+    line-height: 1.2;
+    color: var(--ym-text-main);
+    margin-bottom: 10px;
+    letter-spacing: 0.01em;
+  }
+  .view-sub {
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--ym-text-sub);
+  }
+
+  /* 步骤指示器 */
+  .stepper {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 28px;
+    padding: 12px 16px;
+    background: rgba(255, 253, 248, 0.7);
+    border: 1px solid var(--ym-border-light);
+    border-radius: var(--radius-pill);
+    box-shadow: var(--shadow-card);
+  }
+  .stepper-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--ym-text-light);
+    transition: color 0.24s;
+  }
+  .stepper-item.active {
+    color: var(--ym-primary);
+    font-weight: 600;
+  }
+  .stepper-item.done {
+    color: var(--ym-success);
+  }
+  .stepper-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 700;
+    font-family: var(--display);
+    border: 1.5px solid currentColor;
+  }
+  .stepper-item.active .stepper-num {
+    background: var(--ym-primary);
+    border-color: var(--ym-primary);
+    color: #fffdf8;
+  }
+  .stepper-item.done .stepper-num {
+    background: var(--ym-success);
+    border-color: var(--ym-success);
+    color: #fffdf8;
+  }
+  .stepper-divider {
+    width: 32px;
+    height: 1px;
+    background: var(--ym-border-light);
+  }
+
+  .form { display: flex; flex-direction: column; gap: 18px; }
+
+  .field-group-label {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 12px;
+    color: var(--ym-primary-soft);
+    letter-spacing: 0.1em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 6px 0 -4px;
+  }
+  .field-group-label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, var(--ym-border-light), transparent);
+  }
+
+  .field { position: relative; }
+  .field-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ym-text-main);
+    margin-bottom: 7px;
+  }
+  .field-label .req { color: var(--ym-film); margin-left: 3px; }
+  .field-label .opt {
+    font-size: 11px;
+    color: var(--ym-text-light);
+    font-weight: 400;
+    margin-left: 6px;
+  }
+
+  .field-control {
+    position: relative;
+    display: flex;
+    align-items: center;
+    background: var(--ym-paper);
+    border: 1.5px solid var(--ym-border-light);
+    border-radius: var(--radius-input);
+    transition: border-color 0.24s var(--ease-warm), box-shadow 0.24s var(--ease-warm);
+  }
+  .field-control:focus-within {
+    border-color: var(--ym-primary-soft);
+    box-shadow: 0 0 0 4px rgba(139, 94, 60, 0.1);
+  }
+  .field-control.error {
+    border-color: var(--ym-danger);
+    box-shadow: 0 0 0 4px rgba(181, 84, 60, 0.08);
+  }
+  .field-control.success {
+    border-color: var(--ym-success);
+  }
+
+  .field-icon {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    margin-left: 14px;
+    color: var(--ym-text-light);
+    transition: color 0.24s;
+  }
+  .field-control:focus-within .field-icon { color: var(--ym-primary); }
+
+  .field-input {
+    flex: 1;
+    border: 0;
+    background: transparent;
+    padding: 13px 14px 13px 10px;
+    font-size: 15px;
+    font-family: var(--sans);
+    color: var(--ym-text-main);
+    outline: none;
+    min-width: 0;
+  }
+  .field-input::placeholder { color: var(--ym-text-light); }
+
+  .field-toggle {
+    flex-shrink: 0;
+    width: 38px;
+    height: 100%;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    color: var(--ym-text-light);
+    display: grid;
+    place-items: center;
+    transition: color 0.2s;
+  }
+  .field-toggle:hover { color: var(--ym-primary); }
+  .field-toggle svg { width: 18px; height: 18px; }
+
+  .send-code-btn {
+    flex-shrink: 0;
+    border: 0;
+    background: linear-gradient(135deg, var(--ym-film), #d6804f);
+    color: #fffdf8;
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 700;
+    padding: 0 16px;
+    height: 44px;
+    margin: 4px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: opacity 0.2s, transform 0.18s var(--ease-warm);
+    white-space: nowrap;
+  }
+  .send-code-btn:hover { opacity: 0.9; }
+  .send-code-btn:active { transform: scale(0.96); }
+  .send-code-btn:disabled {
+    background: var(--ym-border-light);
+    color: var(--ym-text-light);
+    cursor: not-allowed;
+    opacity: 1;
+  }
+
+  .field-hint {
+    font-size: 12px;
+    color: var(--ym-text-light);
+    margin-top: 6px;
+    padding-left: 2px;
+    line-height: 1.5;
+  }
+  .field-hint.danger { color: var(--ym-danger); }
+  .field-hint.success { color: var(--ym-success); }
+
+  .field-row { display: flex; gap: 12px; }
+  .field-row .field { flex: 1; }
+
+  .invite-control {
+    background:
+      repeating-linear-gradient(45deg, rgba(196, 111, 63, 0.04), rgba(196, 111, 63, 0.04) 8px, transparent 8px, transparent 16px),
+      var(--ym-paper);
+    border-color: var(--ym-primary-light);
+  }
+
+  .pwd-strength { display: flex; gap: 4px; margin-top: 8px; }
+  .pwd-strength span {
+    flex: 1; height: 3px; border-radius: 2px;
+    background: var(--ym-border-light); transition: background 0.3s;
+  }
+  .pwd-strength.s1 span:nth-child(1) { background: var(--ym-danger); }
+  .pwd-strength.s2 span:nth-child(-n+2) { background: var(--ym-film); }
+  .pwd-strength.s3 span { background: var(--ym-success); }
+  .pwd-strength-label { font-size: 11px; color: var(--ym-text-light); margin-top: 4px; }
+
+  .match-hint { font-size: 11px; margin-top: 4px; }
+  .match-hint.ok { color: var(--ym-success); }
+  .match-hint.no { color: var(--ym-text-light); }
+
+  .btn {
+    border: 0;
+    border-radius: var(--radius-input);
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 15px;
+    cursor: pointer;
+    transition: transform 0.18s var(--ease-warm), box-shadow 0.24s, background 0.24s, opacity 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 14px 20px;
+    width: 100%;
+  }
+  .btn:active { transform: scale(0.985); }
+
+  .btn-primary {
+    background: linear-gradient(135deg, var(--ym-primary), var(--ym-primary-soft));
+    color: #fffdf8;
+    box-shadow: 0 8px 20px -6px rgba(139, 94, 60, 0.45);
+  }
+  .btn-primary:hover { box-shadow: 0 12px 26px -6px rgba(139, 94, 60, 0.55); }
+  .btn-primary:disabled {
+    background: var(--ym-text-light); box-shadow: none; cursor: not-allowed; opacity: 0.6;
+  }
+
+  .btn-ghost {
+    background: transparent; color: var(--ym-primary);
+    border: 1.5px solid var(--ym-border-light);
+  }
+  .btn-ghost:hover { background: var(--ym-primary-light); border-color: var(--ym-primary-soft); }
+
+  .btn-film {
+    background: var(--ym-film); color: #fffdf8;
+    box-shadow: 0 8px 20px -6px rgba(196, 111, 63, 0.45);
+  }
+
+  .btn-row { display: flex; gap: 12px; }
+  .btn-row .btn { flex: 1; }
+
+  .switch-link {
+    text-align: center; font-size: 13px; color: var(--ym-text-sub);
+    margin-top: 22px; line-height: 1.6;
+  }
+  .switch-link a {
+    color: var(--ym-primary); font-weight: 600; text-decoration: none;
+    border-bottom: 1px solid var(--ym-primary-light); padding-bottom: 1px;
+    transition: border-color 0.2s;
+  }
+  .switch-link a:hover { border-color: var(--ym-primary); }
+
+  .trust-note {
+    display: flex; gap: 10px; align-items: flex-start;
+    padding: 13px 14px;
+    background: rgba(244, 232, 216, 0.5);
+    border: 1px solid var(--ym-primary-light);
+    border-radius: var(--radius-input);
+    margin-top: 6px;
+  }
+  .trust-note svg { flex-shrink: 0; width: 16px; height: 16px; color: var(--ym-primary); margin-top: 1px; }
+  .trust-note p { font-size: 12px; line-height: 1.6; color: var(--ym-text-sub); }
+
+  .pending-illus {
+    display: flex; flex-direction: column; align-items: center; padding: 12px 0 20px;
+  }
+  .pending-ring {
+    width: 96px; height: 96px; border-radius: 50%;
+    border: 3px solid var(--ym-border-light);
+    border-top-color: var(--ym-primary);
+    display: grid; place-items: center; position: relative;
+    animation: spinSlow 3.2s linear infinite; margin-bottom: 20px;
+  }
+  .pending-ring svg { width: 36px; height: 36px; color: var(--ym-primary); animation: spinSlow 3.2s linear infinite reverse; }
+  @keyframes spinSlow { to { transform: rotate(360deg); } }
+
+  .pending-card {
+    background: linear-gradient(145deg, rgba(255, 253, 248, 0.98), rgba(250, 245, 237, 0.95));
+    border: 1px solid var(--ym-border-light);
+    border-radius: var(--radius-card);
+    padding: 18px;
+    box-shadow: var(--shadow-card);
+    margin-bottom: 14px;
+  }
+  .pending-card h4 {
+    font-family: var(--display); font-weight: 700; font-size: 13px;
+    color: var(--ym-primary-soft); margin-bottom: 12px; letter-spacing: 0.06em;
+  }
+  .pending-info { display: flex; flex-direction: column; gap: 9px; }
+  .pending-info-row { display: flex; justify-content: space-between; font-size: 13px; line-height: 1.5; }
+  .pending-info-row .k { color: var(--ym-text-light); }
+  .pending-info-row .v { color: var(--ym-text-main); font-weight: 500; }
+
+  .step-list { display: flex; flex-direction: column; gap: 14px; margin-top: 4px; }
+  .step { display: flex; gap: 14px; align-items: flex-start; }
+  .step-dot {
+    flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 12px; font-weight: 700; font-family: var(--display);
+  }
+  .step.done .step-dot { background: var(--ym-success); color: #fffdf8; }
+  .step.now .step-dot { background: var(--ym-primary); color: #fffdf8; box-shadow: 0 0 0 4px rgba(139,94,60,0.12); }
+  .step.todo .step-dot { background: var(--ym-bg); color: var(--ym-text-light); border: 1.5px solid var(--ym-border-light); }
+  .step-text .t { font-size: 14px; font-weight: 600; color: var(--ym-text-main); margin-bottom: 2px; }
+  .step-text .d { font-size: 12px; color: var(--ym-text-sub); line-height: 1.5; }
+
+  .reject-banner {
+    display: flex; gap: 12px; align-items: flex-start;
+    background: rgba(181, 84, 60, 0.06);
+    border: 1px solid rgba(181, 84, 60, 0.2);
+    border-radius: var(--radius-input);
+    padding: 15px; margin-bottom: 20px;
+  }
+  .reject-banner svg { flex-shrink: 0; width: 20px; height: 20px; color: var(--ym-danger); margin-top: 1px; }
+  .reject-banner .rt { font-size: 13px; font-weight: 700; color: var(--ym-danger); margin-bottom: 4px; }
+  .reject-banner .rd { font-size: 12px; color: var(--ym-text-sub); line-height: 1.6; }
+
+  .btn.loading { pointer-events: none; opacity: 0.85; }
+  .btn.loading .btn-label { opacity: 0; position: relative; }
+  .btn.loading .btn-label::after {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    width: 18px; height: 18px; margin: -9px 0 0 -9px;
+    border: 2px solid rgba(255,253,248,0.4); border-top-color: #fffdf8;
+    border-radius: 50%; animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .toast {
+    position: fixed; left: 50%; top: 32px;
+    transform: translateX(-50%) translateY(-20px);
+    background: rgba(47, 42, 37, 0.92); color: #fffdf8;
+    font-size: 13px; padding: 10px 18px; border-radius: var(--radius-pill);
+    opacity: 0; pointer-events: none;
+    transition: all 0.3s var(--ease-warm);
+    z-index: 200; white-space: nowrap; box-shadow: var(--shadow-soft);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .tweaks { position: fixed; right: 24px; bottom: 24px; z-index: 100; font-family: var(--sans); }
+  .tweaks-toggle {
+    width: 48px; height: 48px; border-radius: 50%; border: 0;
+    background: linear-gradient(135deg, var(--ym-primary), var(--ym-primary-soft));
+    color: #fffdf8; cursor: pointer;
+    box-shadow: 0 8px 24px -4px rgba(139, 94, 60, 0.5);
+    display: grid; place-items: center;
+    transition: transform 0.3s var(--ease-warm);
+  }
+  .tweaks-toggle:hover { transform: rotate(60deg); }
+  .tweaks-toggle svg { width: 22px; height: 22px; }
+
+  .tweaks-panel {
+    position: absolute; right: 0; bottom: 60px; width: 248px;
+    background: var(--ym-paper); border: 1px solid var(--ym-border-light);
+    border-radius: 16px; box-shadow: var(--shadow-soft); padding: 18px;
+    display: none;
+  }
+  .tweaks.open .tweaks-panel { display: block; animation: viewIn 0.3s var(--ease-warm); }
+
+  .tweaks-title {
+    font-family: var(--display); font-weight: 700; font-size: 13px;
+    letter-spacing: 0.1em; color: var(--ym-primary);
+    margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--ym-border-light);
+  }
+  .tweaks-label {
+    font-size: 11px; font-weight: 600; color: var(--ym-text-sub);
+    letter-spacing: 0.05em; margin-bottom: 8px; margin-top: 6px;
+  }
+  .tweaks-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tweaks-tab {
+    border: 1px solid var(--ym-border-light); background: var(--ym-bg);
+    color: var(--ym-text-sub); border-radius: 8px; padding: 9px 6px;
+    font-size: 12px; font-weight: 500; cursor: pointer;
+    transition: all 0.2s; font-family: var(--sans);
+  }
+  .tweaks-tab:hover { border-color: var(--ym-primary-soft); }
+  .tweaks-tab.active { background: var(--ym-primary); color: #fffdf8; border-color: var(--ym-primary); }
+  .tweaks-hint {
+    font-size: 11px; color: var(--ym-text-light); line-height: 1.5;
+    margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ym-border-light);
+  }
+
+  @media (max-width: 880px) {
+    body { overflow: auto; }
+    .app { grid-template-columns: 1fr; height: auto; min-height: 100vh; }
+    .hero { padding: 28px 28px 32px; min-height: 200px; }
+    .hero::after { height: 18px; }
+    .hero-body { justify-content: flex-start; max-width: 100%; }
+    .hero-title { font-size: 38px; margin-bottom: 14px; }
+    .hero-tagline { font-size: 16px; margin-bottom: 16px; }
+    .hero-desc { display: none; }
+    .hero-foot { display: none; }
+    .hero-status { bottom: 20px; right: 28px; }
+    .panel { min-height: 60vh; }
+    .view { padding: 32px 28px 48px; }
+    .stepper { gap: 8px; padding: 10px 12px; }
+    .stepper-divider { width: 16px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <aside class="hero">
+    <div class="hero-top">
+      <div class="hero-logo">
+        <div class="hero-stamp">档</div>
+        <div class="hero-logo-text">
+          <div class="cn">青春档案馆</div>
+          <div class="en">YOUTH MEMORY</div>
+        </div>
+      </div>
+      <div class="hero-edition">VOL. 2026</div>
+    </div>
+
+    <div class="hero-body">
+      <div class="hero-eyebrow"><span class="line"></span>毕业纪念 · 城市联系</div>
+      <h1 class="hero-title">把大学<span class="accent">存档</span>，<br/>把未来<span class="accent">连起来</span>。</h1>
+      <p class="hero-tagline">面向毕业同学的轻量级纪念与联系平台。经过审核的同学，自愿以城市级信息加入"蹭饭地图"。</p>
+      <p class="hero-desc">其他已验证同学据此建立联系，并随时可撤回展示。成员可信、城市级展示、低维护成本——这是属于你们这一届的毕业回忆与联系空间。</p>
+    </div>
+
+    <div class="hero-foot">
+      <div class="hero-foot-item"><div class="k">邀请制</div><div class="v">可信成员边界</div></div>
+      <div class="hero-foot-item"><div class="k">城市级</div><div class="v">隐私默认保护</div></div>
+      <div class="hero-foot-item"><div class="k">响应式 H5</div><div class="v">首发平台</div></div>
+    </div>
+
+    <div class="hero-status" id="heroStatus">
+      <div class="label" id="heroStatusLabel">CURRENT</div>
+      <div class="val" id="heroStatusVal">登录</div>
+    </div>
+  </aside>
+
+  <main class="panel">
+    <nav class="panel-nav">
+      <button class="panel-tab active" data-target="login">登录</button>
+      <button class="panel-tab" data-target="register">注册</button>
+      <button class="panel-tab" data-target="pending">审核中</button>
+      <button class="panel-tab" data-target="rejected">未通过</button>
+    </nav>
+
+    <div class="panel-scroll">
+
+      <!-- 登录视图 -->
+      <section class="view active" data-view="login">
+        <div class="view-head">
+          <div class="view-eyebrow">SIGN IN</div>
+          <h2 class="view-title">欢迎回来</h2>
+          <p class="view-sub">用同学身份重新打开这本纪念册。</p>
+        </div>
+
+        <form class="form" onsubmit="return false">
+          <div class="field">
+            <label class="field-label">登录邮箱<span class="req">*</span></label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+              <input class="field-input" type="email" placeholder="name@university.edu.cn" value="linxia@university.edu.cn" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label">密码<span class="req">*</span></label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+              <input class="field-input" id="loginPwd" type="password" placeholder="至少 12 位" value="••••••••••••" />
+              <button type="button" class="field-toggle" onclick="togglePwd('loginPwd', this)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <button class="btn btn-primary" onclick="simulate(this, 1400, '登录成功')">
+            <span class="btn-label">进入档案馆</span>
+          </button>
+        </form>
+
+        <div class="trust-note">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6l8-4z"/></svg>
+          <p>登录邮箱仅用于身份认证，不会出现在同学录、地图或公开页面。</p>
+        </div>
+
+        <p class="switch-link">还没有账号？<a href="#" onclick="switchView('register');return false">凭邀请码注册</a></p>
+      </section>
+
+      <!-- 注册: 步骤1 创建账号 -->
+      <section class="view" data-view="register-step1">
+        <div class="view-head">
+          <div class="view-eyebrow">REGISTER</div>
+          <h2 class="view-title">创建账号</h2>
+          <p class="view-sub">凭邀请码加入档案馆，开始建立同学身份。</p>
+        </div>
+
+        <div class="stepper">
+          <div class="stepper-item active" data-step="1">
+            <div class="stepper-num">1</div>
+            <span>创建账号</span>
+          </div>
+          <div class="stepper-divider"></div>
+          <div class="stepper-item" data-step="2">
+            <div class="stepper-num">2</div>
+            <span>完善资料</span>
+          </div>
+        </div>
+
+        <form class="form" onsubmit="return false">
+          <div class="field">
+            <label class="field-label">邀请码<span class="req">*</span></label>
+            <div class="field-control invite-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8l9-5 9 5-9 5-9-5z"/><path d="M7 10v5c0 1.5 2.5 3 5 3s5-1.5 5-3v-5"/><path d="M21 8v6"/></svg>
+              <input class="field-input" id="regInvite" type="text" placeholder="向管理员索取" value="YM-2026-XK7Q" style="letter-spacing:1px;font-weight:600;color:var(--ym-primary)" />
+            </div>
+            <p class="field-hint">邀请码仅在创建时显示一次，校验有效期与剩余次数。</p>
+          </div>
+
+          <div class="field">
+            <label class="field-label">登录邮箱<span class="req">*</span></label>
+            <div class="field-control" id="emailControl">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+              <input class="field-input" id="regEmail" type="email" placeholder="仅作登录账号，不公开" oninput="checkEmail()" />
+            </div>
+            <p class="field-hint" id="emailHint">邮箱验证码用于防止机器人注册，管理员仍需人工审核。</p>
+          </div>
+
+          <div class="field">
+            <label class="field-label">邮箱验证码<span class="req">*</span></label>
+            <div class="field-control" id="codeControl">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 6h18v12H3z"/><path d="M3 6l9 7 9-7"/></svg>
+              <input class="field-input" id="regCode" type="text" inputmode="numeric" maxlength="6" placeholder="6 位数字" oninput="checkCode()" style="letter-spacing:4px;font-weight:600" />
+              <button type="button" class="send-code-btn" id="sendCodeBtn" onclick="sendVerifyCode()">发送验证码</button>
+            </div>
+            <p class="field-hint" id="codeHint">同一邮箱每分钟最多请求 1 次，验证码 5 分钟内有效。</p>
+          </div>
+
+          <div class="field">
+            <label class="field-label">设置密码<span class="req">*</span></label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+              <input class="field-input" id="regPwd" type="password" placeholder="至少 12 位" oninput="updateStrength(this.value);checkMatch()" />
+              <button type="button" class="field-toggle" onclick="togglePwd('regPwd', this)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+            <div class="pwd-strength" id="pwdStrength"><span></span><span></span><span></span></div>
+            <p class="pwd-strength-label" id="pwdLabel">建议混合大小写字母、数字与符号</p>
+          </div>
+
+          <div class="field">
+            <label class="field-label">确认密码<span class="req">*</span></label>
+            <div class="field-control" id="confirmControl">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+              <input class="field-input" id="regConfirm" type="password" placeholder="再次输入密码" oninput="checkMatch()" />
+              <button type="button" class="field-toggle" onclick="togglePwd('regConfirm', this)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+            <p class="match-hint no" id="matchHint">两次输入的密码需一致</p>
+          </div>
+
+          <button class="btn btn-primary" style="margin-top:6px" onclick="goToStep2()">
+            <span class="btn-label">继续完善资料</span>
+          </button>
+        </form>
+
+        <p class="switch-link">已有账号？<a href="#" onclick="switchView('login');return false">直接登录</a></p>
+      </section>
+
+      <!-- 注册: 步骤2 完善资料 -->
+      <section class="view" data-view="register-step2">
+        <div class="view-head">
+          <div class="view-eyebrow">REGISTER</div>
+          <h2 class="view-title">完善资料</h2>
+          <p class="view-sub">这些信息用于管理员审核同学身份。</p>
+        </div>
+
+        <div class="stepper">
+          <div class="stepper-item done" data-step="1">
+            <div class="stepper-num">✓</div>
+            <span>创建账号</span>
+          </div>
+          <div class="stepper-divider"></div>
+          <div class="stepper-item active" data-step="2">
+            <div class="stepper-num">2</div>
+            <span>完善资料</span>
+          </div>
+        </div>
+
+        <form class="form" onsubmit="return false">
+          <div class="field">
+            <label class="field-label">真实姓名<span class="req">*</span></label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>
+              <input class="field-input" type="text" placeholder="仅管理员审核可见，默认不展示" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label">昵称<span class="opt">选填</span></label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>
+              <input class="field-input" type="text" placeholder="未填时展示脱敏姓名或“同学”" />
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label">毕业年份<span class="opt">选填</span></label>
+              <div class="field-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 9l9-4 9 4-9 4-9-4z"/><path d="M7 11v5c0 1.5 2.5 3 5 3s5-1.5 5-3v-5"/></svg>
+                <input class="field-input" type="text" placeholder="如 2026" />
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">班级<span class="opt">选填</span></label>
+              <div class="field-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 4v16"/></svg>
+                <input class="field-input" type="text" placeholder="如 计算机2班" />
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label">专业<span class="opt">选填</span></label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19V6a2 2 0 0 1 2-2h9l5 5v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 13h8M8 17h5"/></svg>
+              <input class="field-input" type="text" placeholder="审核辅助信息" />
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-ghost" onclick="switchRegisterStep(1)">
+              <span class="btn-label">返回</span>
+            </button>
+            <button class="btn btn-primary" onclick="simulate(this, 1600, '已提交，等待审核', 'pending')">
+              <span class="btn-label">提交注册申请</span>
+            </button>
+          </div>
+        </form>
+
+        <div class="trust-note">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6l8-4z"/></svg>
+          <p>真实姓名仅用于审核，默认不在同学录展示。联系方式需登录后单独填写，与登录邮箱分离。</p>
+        </div>
+      </section>
+
+      <!-- 审核中视图 -->
+      <section class="view" data-view="pending">
+        <div class="view-head">
+          <div class="view-eyebrow">PENDING REVIEW</div>
+          <h2 class="view-title">审核中</h2>
+          <p class="view-sub">你的注册已提交，管理员确认同学身份后即可进入。</p>
+        </div>
+
+        <div class="pending-illus">
+          <div class="pending-ring">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          </div>
+        </div>
+
+        <div class="pending-card">
+          <h4>已提交信息</h4>
+          <div class="pending-info">
+            <div class="pending-info-row"><span class="k">真实姓名</span><span class="v">林&nbsp;*</span></div>
+            <div class="pending-info-row"><span class="k">毕业年份</span><span class="v">2026</span></div>
+            <div class="pending-info-row"><span class="k">班级</span><span class="v">计算机2班</span></div>
+            <div class="pending-info-row"><span class="k">提交时间</span><span class="v">2026-07-01 18:42</span></div>
+            <div class="pending-info-row"><span class="k">当前状态</span><span class="v" style="color:var(--ym-film)">等待审核</span></div>
+          </div>
+        </div>
+
+        <div class="pending-card">
+          <h4>接下来</h4>
+          <div class="step-list">
+            <div class="step done">
+              <div class="step-dot">✓</div>
+              <div class="step-text"><div class="t">提交注册</div><div class="d">邀请码已核销，账号已创建</div></div>
+            </div>
+            <div class="step now">
+              <div class="step-dot">2</div>
+              <div class="step-text"><div class="t">管理员审核</div><div class="d">通常在 1–2 个工作日内完成</div></div>
+            </div>
+            <div class="step todo">
+              <div class="step-dot">3</div>
+              <div class="step-text"><div class="t">审核通过</div><div class="d">登录后完善资料与蹭饭地图</div></div>
+            </div>
+          </div>
+        </div>
+
+        <button class="btn btn-ghost" onclick="showToast('审核期间可暂不操作')">刷新状态</button>
+        <p class="switch-link" style="margin-top:18px"><a href="#" onclick="switchView('login');return false">返回登录</a></p>
+      </section>
+
+      <!-- 审核未通过视图 -->
+      <section class="view" data-view="rejected">
+        <div class="view-head">
+          <div class="view-eyebrow">REJECTED · 可重新提交</div>
+          <h2 class="view-title">审核未通过</h2>
+          <p class="view-sub">别担心，修改资料后可以重新提交审核。</p>
+        </div>
+
+        <div class="reject-banner">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><path d="M12 8v5M12 16h.01"/></svg>
+          <div>
+            <div class="rt">管理员备注</div>
+            <div class="rd">毕业年份与班级信息不完整，且邀请码来源待核实。请补充真实信息后重新提交。</div>
+          </div>
+        </div>
+
+        <form class="form" onsubmit="return false">
+          <div class="field">
+            <label class="field-label">真实姓名<span class="req">*</span></label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>
+              <input class="field-input" type="text" value="林夏" />
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label">毕业年份<span class="req">*</span></label>
+              <div class="field-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 9l9-4 9 4-9 4-9-4z"/><path d="M7 11v5c0 1.5 2.5 3 5 3s5-1.5 5-3v-5"/></svg>
+                <input class="field-input" type="text" placeholder="如 2026" />
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">班级<span class="req">*</span></label>
+              <div class="field-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 4v16"/></svg>
+                <input class="field-input" type="text" placeholder="如 计算机2班" />
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label">专业<span class="opt">选填</span></label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19V6a2 2 0 0 1 2-2h9l5 5v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 13h8M8 17h5"/></svg>
+              <input class="field-input" type="text" placeholder="审核辅助信息" />
+            </div>
+          </div>
+
+          <button class="btn btn-film" style="margin-top:6px" onclick="simulate(this, 1400, '已重新提交', 'pending')">
+            <span class="btn-label">修改并重新提交</span>
+          </button>
+        </form>
+
+        <div class="trust-note">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6l8-4z"/></svg>
+          <p>登录邮箱不可更改；如需更换账号请联系管理员。</p>
+        </div>
+        <p class="switch-link"><a href="#" onclick="switchView('login');return false">返回登录</a></p>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<div class="tweaks" id="tweaks">
+  <button class="tweaks-toggle" onclick="document.getElementById('tweaks').classList.toggle('open')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/><circle cx="12" cy="12" r="4"/></svg>
+  </button>
+  <div class="tweaks-panel">
+    <div class="tweaks-title">TWEAKS</div>
+    <div class="tweaks-label">准入流程状态</div>
+    <div class="tweaks-tabs">
+      <button class="tweaks-tab active" data-target="login">登录</button>
+      <button class="tweaks-tab" data-target="register">注册</button>
+      <button class="tweaks-tab" data-target="pending">审核中</button>
+      <button class="tweaks-tab" data-target="rejected">未通过</button>
+    </div>
+    <div class="tweaks-label" style="margin-top:14px">快速验证</div>
+    <div class="tweaks-tabs" style="grid-template-columns:1fr">
+      <button class="tweaks-tab" onclick="triggerError()">触发字段错误态</button>
+    </div>
+    <p class="tweaks-hint">桌面端优先布局。注册已拆为“创建账号”与“完善资料”两步。窄屏(≤880px)自动折叠。</p>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const statusMap = {
+    login: { label: 'SIGNING IN', val: '登录' },
+    register: { label: 'REGISTERING', val: '注册' },
+    pending: { label: 'UNDER REVIEW', val: '审核中' },
+    rejected: { label: 'REJECTED', val: '未通过' }
+  };
+
+  let registerStep = 1;
+
+  function switchView(name) {
+    if (name === 'register') {
+      registerStep = 1;
+      name = 'register-step1';
+    }
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === name));
+    document.querySelectorAll('.panel-tab').forEach(t => t.classList.toggle('active', name.startsWith('register') ? t.dataset.target === 'register' : t.dataset.target === name));
+    document.querySelectorAll('.tweaks-tab[data-target]').forEach(t => t.classList.toggle('active', name.startsWith('register') ? t.dataset.target === 'register' : t.dataset.target === name));
+    document.querySelector('.panel-scroll').scrollTop = 0;
+    const rootName = name.startsWith('register') ? 'register' : name;
+    const hs = document.getElementById('heroStatus');
+    document.getElementById('heroStatusLabel').textContent = statusMap[rootName].label;
+    document.getElementById('heroStatusVal').textContent = statusMap[rootName].val;
+    hs.classList.add('show');
+  }
+
+  document.querySelectorAll('.panel-tab').forEach(t => t.addEventListener('click', () => switchView(t.dataset.target)));
+  document.querySelectorAll('.tweaks-tab[data-target]').forEach(t => t.addEventListener('click', () => switchView(t.dataset.target)));
+
+  function switchRegisterStep(step) {
+    registerStep = step;
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === 'register-step' + step));
+    document.querySelectorAll('.stepper-item').forEach(item => {
+      const s = Number(item.dataset.step);
+      item.classList.remove('active', 'done');
+      if (s < step) item.classList.add('done');
+      if (s === step) item.classList.add('active');
+    });
+    document.querySelector('.panel-scroll').scrollTop = 0;
+  }
+
+  function goToStep2() {
+    const email = document.getElementById('regEmail').value;
+    const code = document.getElementById('regCode').value;
+    const pwd = document.getElementById('regPwd').value;
+    const confirm = document.getElementById('regConfirm').value;
+    const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!re.test(email)) { showToast('请填写正确的邮箱'); return; }
+    if (!/^\d{6}$/.test(code)) { showToast('请输入 6 位邮箱验证码'); return; }
+    if (pwd.length < 12) { showToast('密码至少 12 位'); return; }
+    if (pwd !== confirm) { showToast('两次输入密码不一致'); return; }
+    switchRegisterStep(2);
+  }
+
+  function togglePwd(id, btn) {
+    const inp = document.getElementById(id);
+    const showing = inp.type === 'text';
+    inp.type = showing ? 'password' : 'text';
+    btn.innerHTML = showing
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 3l18 18M10.5 10.7a3 3 0 0 0 4.2 4.2M9.9 5.1A10 10 0 0 1 22 12c-1 1.8-2.3 3.3-3.8 4.4M6.1 6.2C3.7 7.7 2 10 2 12c1 1.8 2.4 3.4 4.1 4.6"/></svg>';
+  }
+
+  function updateStrength(v) {
+    const bar = document.getElementById('pwdStrength');
+    const label = document.getElementById('pwdLabel');
+    let score = 0;
+    if (v.length >= 12) score++;
+    if (/[A-Z]/.test(v) && /[a-z]/.test(v)) score++;
+    if (/\d/.test(v) && /[^A-Za-z0-9]/.test(v)) score++;
+    bar.className = 'pwd-strength' + (score ? ' s' + score : '');
+    const labels = ['建议混合大小写字母、数字与符号', '密码偏弱，建议增加长度或符号', '密码强度中等', '密码强度良好'];
+    label.textContent = labels[score];
+    label.style.color = ['var(--ym-text-light)', 'var(--ym-danger)', 'var(--ym-film)', 'var(--ym-success)'][score];
+  }
+
+  function checkMatch() {
+    const pwd = document.getElementById('regPwd').value;
+    const confirm = document.getElementById('regConfirm').value;
+    const hint = document.getElementById('matchHint');
+    const ctrl = document.getElementById('confirmControl');
+    if (!confirm) {
+      hint.textContent = '两次输入的密码需一致';
+      hint.className = 'match-hint no';
+      ctrl.classList.remove('success', 'error');
+      return;
+    }
+    if (pwd === confirm) {
+      hint.textContent = '密码一致';
+      hint.className = 'match-hint ok';
+      ctrl.classList.add('success');
+      ctrl.classList.remove('error');
+    } else {
+      hint.textContent = '两次输入的密码不一致';
+      hint.className = 'match-hint no';
+      ctrl.classList.add('error');
+      ctrl.classList.remove('success');
+    }
+  }
+
+  function checkEmail() {
+    const email = document.getElementById('regEmail').value;
+    const ctrl = document.getElementById('emailControl');
+    const hint = document.getElementById('emailHint');
+    const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!email) {
+      ctrl.classList.remove('success', 'error');
+      hint.textContent = '邮箱验证码用于防止机器人注册，管理员仍需人工审核。';
+      hint.className = 'field-hint';
+      return;
+    }
+    if (re.test(email)) {
+      ctrl.classList.add('success');
+      ctrl.classList.remove('error');
+      hint.textContent = '邮箱格式正确';
+      hint.className = 'field-hint success';
+    } else {
+      ctrl.classList.add('error');
+      ctrl.classList.remove('success');
+      hint.textContent = '邮箱格式不正确';
+      hint.className = 'field-hint danger';
+    }
+  }
+
+  let codeTimer = null;
+  function sendVerifyCode() {
+    const email = document.getElementById('regEmail').value;
+    const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!re.test(email)) {
+      showToast('请先填写正确的邮箱');
+      document.getElementById('regEmail').focus();
+      return;
+    }
+    const btn = document.getElementById('sendCodeBtn');
+    btn.disabled = true;
+    let left = 60;
+    btn.textContent = left + 's 后重发';
+    showToast('验证码已发送至 ' + email);
+    codeTimer = setInterval(() => {
+      left--;
+      if (left <= 0) {
+        clearInterval(codeTimer);
+        btn.disabled = false;
+        btn.textContent = '发送验证码';
+      } else {
+        btn.textContent = left + 's 后重发';
+      }
+    }, 1000);
+  }
+
+  function checkCode() {
+    const code = document.getElementById('regCode').value;
+    const ctrl = document.getElementById('codeControl');
+    const hint = document.getElementById('codeHint');
+    ctrl.classList.remove('success', 'error');
+    if (!code) {
+      hint.textContent = '同一邮箱每分钟最多请求 1 次，验证码 5 分钟内有效。';
+      hint.className = 'field-hint';
+      return;
+    }
+    if (code.length === 6 && /^\d{6}$/.test(code)) {
+      ctrl.classList.add('success');
+      hint.textContent = '验证码格式正确';
+      hint.className = 'field-hint success';
+    } else {
+      ctrl.classList.add('error');
+      hint.textContent = '请输入 6 位数字验证码';
+      hint.className = 'field-hint danger';
+    }
+  }
+
+  function simulate(btn, ms, toastMsg, nextView) {
+    btn.classList.add('loading');
+    setTimeout(() => {
+      btn.classList.remove('loading');
+      if (toastMsg) showToast(toastMsg);
+      if (nextView) setTimeout(() => switchView(nextView), 600);
+    }, ms);
+  }
+
+  let toastTimer;
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+  }
+
+  function triggerError() {
+    const ctrl = document.querySelector('.view.active .field-control');
+    if (ctrl) {
+      ctrl.classList.add('error');
+      let hint = ctrl.parentElement.querySelector('.field-hint');
+      if (!hint) {
+        hint = document.createElement('p');
+        hint.className = 'field-hint';
+        ctrl.parentElement.appendChild(hint);
+      }
+      hint.classList.add('danger');
+      hint.textContent = '该字段格式有误，请检查后重试';
+      setTimeout(() => {
+        ctrl.classList.remove('error');
+        hint.classList.remove('danger');
+      }, 2600);
+    }
+  }
+
+  updateStrength(document.getElementById('regPwd').value);
+  document.getElementById('heroStatus').classList.add('show');
+</script>
+
+</body>
+</html>

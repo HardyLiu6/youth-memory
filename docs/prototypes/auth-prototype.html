@@ -1,0 +1,1158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>青春档案馆 · 登录注册原型</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700;900&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+  /* ============ 设计令牌（复用项目 variables/theme） ============ */
+  :root {
+    --ym-primary: #8b5e3c;
+    --ym-primary-soft: #a87a52;
+    --ym-primary-light: #f4e8d8;
+    --ym-bg: #f8f5ef;
+    --ym-bg-soft: #fbfaf7;
+    --ym-paper: #fffdf8;
+    --ym-film: #c46f3f;
+    --ym-campus-blue: #4f6f8f;
+    --ym-campus-green: #6f8b68;
+    --ym-text-main: #2f2a25;
+    --ym-text-sub: #8a8178;
+    --ym-text-light: #b6aaa0;
+    --ym-border-light: #ebe2d7;
+    --ym-danger: #b5543c;
+    --ym-success: #6f8b68;
+
+    --display: 'Noto Serif SC', Georgia, 'Songti SC', 'STSong', 'SimSun', serif;
+    --sans: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+
+    --radius-card: 12px;
+    --radius-img: 11px;
+    --radius-input: 10px;
+    --radius-pill: 999px;
+
+    --shadow-card: 0 6px 18px rgba(55, 42, 28, 0.08);
+    --shadow-soft: 0 10px 30px rgba(75, 58, 39, 0.1);
+    --shadow-pin: 0 4px 10px rgba(196, 111, 63, 0.3);
+
+    --ease-warm: cubic-bezier(0.32, 0.72, 0.28, 1);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; }
+
+  body {
+    font-family: var(--sans);
+    color: var(--ym-text-main);
+    background:
+      radial-gradient(120% 80% at 16% 0%, rgba(244, 232, 216, 0.9), transparent 55%),
+      radial-gradient(120% 90% at 100% 100%, rgba(231, 220, 201, 0.7), transparent 50%),
+      linear-gradient(160deg, var(--ym-bg) 0%, var(--ym-bg-soft) 100%);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 40px 20px;
+    overflow-x: hidden;
+  }
+
+  /* 纸张噪点纹理 */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.4;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.55 0 0 0 0 0.42 0 0 0 0 0.28 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    z-index: 0;
+  }
+
+  .stage {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 64px;
+  }
+
+  /* ============ 左侧品牌叙事（桌面端） ============ */
+  .brand {
+    max-width: 360px;
+    display: none;
+  }
+  @media (min-width: 980px) {
+    .brand { display: block; }
+  }
+
+  .brand-stamp {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    border: 2px solid var(--ym-primary);
+    color: var(--ym-primary);
+    display: grid;
+    place-items: center;
+    font-family: var(--display);
+    font-weight: 900;
+    font-size: 22px;
+    letter-spacing: 2px;
+    margin-bottom: 28px;
+    position: relative;
+    background: rgba(255, 253, 248, 0.6);
+  }
+  .brand-stamp::after {
+    content: '';
+    position: absolute;
+    inset: 5px;
+    border-radius: 50%;
+    border: 1px dashed var(--ym-primary-soft);
+    opacity: 0.5;
+  }
+
+  .brand-title {
+    font-family: var(--display);
+    font-weight: 900;
+    font-size: 40px;
+    line-height: 1.2;
+    color: var(--ym-text-main);
+    margin-bottom: 18px;
+    letter-spacing: 0.02em;
+  }
+
+  .brand-tagline {
+    font-family: var(--display);
+    font-weight: 500;
+    font-size: 18px;
+    color: var(--ym-primary);
+    line-height: 1.7;
+    margin-bottom: 24px;
+  }
+
+  .brand-desc {
+    font-size: 14px;
+    line-height: 1.85;
+    color: var(--ym-text-sub);
+  }
+
+  .brand-meta {
+    margin-top: 36px;
+    padding-top: 24px;
+    border-top: 1px solid var(--ym-border-light);
+    display: flex;
+    gap: 28px;
+  }
+  .brand-meta-item {
+    font-size: 12px;
+    color: var(--ym-text-light);
+  }
+  .brand-meta-item strong {
+    display: block;
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 22px;
+    color: var(--ym-primary);
+    margin-bottom: 2px;
+  }
+
+  /* ============ 手机外框 ============ */
+  .phone {
+    width: 390px;
+    height: 800px;
+    background: #1a1612;
+    border-radius: 52px;
+    padding: 12px;
+    box-shadow:
+      0 50px 100px -20px rgba(55, 42, 28, 0.35),
+      0 30px 60px -30px rgba(55, 42, 28, 0.3),
+      inset 0 0 0 2px rgba(255, 255, 255, 0.06);
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .phone::before {
+    content: '';
+    position: absolute;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 120px;
+    height: 32px;
+    background: #000;
+    border-radius: 20px;
+    z-index: 20;
+  }
+
+  .screen {
+    width: 100%;
+    height: 100%;
+    border-radius: 42px;
+    overflow: hidden;
+    background:
+      radial-gradient(120% 60% at 50% 0%, rgba(244, 232, 216, 0.7), transparent 60%),
+      linear-gradient(170deg, var(--ym-bg) 0%, var(--ym-bg-soft) 100%);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .screen-scroll {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+  .screen-scroll::-webkit-scrollbar { width: 0; }
+
+  /* ============ 状态栏 ============ */
+  .statusbar {
+    height: 50px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 0 28px 6px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ym-text-main);
+    flex-shrink: 0;
+  }
+  .statusbar .icons { display: flex; gap: 5px; align-items: center; }
+
+  /* ============ 屏幕内容容器 ============ */
+  .view {
+    display: none;
+    flex-direction: column;
+    min-height: 100%;
+    padding: 8px 26px 36px;
+    animation: viewIn 0.42s var(--ease-warm);
+  }
+  .view.active { display: flex; }
+
+  @keyframes viewIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ============ 视图头部 ============ */
+  .view-head {
+    padding-top: 18px;
+    margin-bottom: 28px;
+  }
+
+  .archive-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.15em;
+    color: var(--ym-primary);
+    margin-bottom: 22px;
+  }
+  .archive-mark .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ym-film);
+    box-shadow: var(--shadow-pin);
+  }
+
+  .view-title {
+    font-family: var(--display);
+    font-weight: 900;
+    font-size: 30px;
+    line-height: 1.25;
+    color: var(--ym-text-main);
+    margin-bottom: 10px;
+    letter-spacing: 0.01em;
+  }
+
+  .view-sub {
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--ym-text-sub);
+  }
+
+  /* ============ 表单 ============ */
+  .form { display: flex; flex-direction: column; gap: 18px; }
+
+  .field-group-label {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--ym-primary-soft);
+    letter-spacing: 0.08em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 0 -4px;
+  }
+  .field-group-label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, var(--ym-border-light), transparent);
+  }
+
+  .field {
+    position: relative;
+  }
+
+  .field-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ym-text-main);
+    margin-bottom: 8px;
+  }
+  .field-label .req { color: var(--ym-film); margin-left: 3px; }
+  .field-label .opt {
+    font-size: 11px;
+    color: var(--ym-text-light);
+    font-weight: 400;
+    margin-left: 6px;
+  }
+
+  .field-control {
+    position: relative;
+    display: flex;
+    align-items: center;
+    background: var(--ym-paper);
+    border: 1.5px solid var(--ym-border-light);
+    border-radius: var(--radius-input);
+    transition: border-color 0.24s var(--ease-warm), box-shadow 0.24s var(--ease-warm), background 0.24s;
+  }
+  .field-control:focus-within {
+    border-color: var(--ym-primary-soft);
+    box-shadow: 0 0 0 4px rgba(139, 94, 60, 0.1);
+  }
+  .field-control.error {
+    border-color: var(--ym-danger);
+    box-shadow: 0 0 0 4px rgba(181, 84, 60, 0.08);
+  }
+
+  .field-icon {
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    margin-left: 14px;
+    color: var(--ym-text-light);
+    transition: color 0.24s;
+  }
+  .field-control:focus-within .field-icon { color: var(--ym-primary); }
+
+  .field-input {
+    flex: 1;
+    border: 0;
+    background: transparent;
+    padding: 14px 14px 14px 10px;
+    font-size: 15px;
+    font-family: var(--sans);
+    color: var(--ym-text-main);
+    outline: none;
+    min-width: 0;
+  }
+  .field-input::placeholder { color: var(--ym-text-light); }
+
+  .field-toggle {
+    flex-shrink: 0;
+    width: 38px;
+    height: 100%;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    color: var(--ym-text-light);
+    display: grid;
+    place-items: center;
+    transition: color 0.2s;
+  }
+  .field-toggle:hover { color: var(--ym-primary); }
+  .field-toggle svg { width: 18px; height: 18px; }
+
+  .field-hint {
+    font-size: 12px;
+    color: var(--ym-text-light);
+    margin-top: 6px;
+    padding-left: 2px;
+    line-height: 1.5;
+  }
+  .field-hint.danger { color: var(--ym-danger); }
+
+  .field-row { display: flex; gap: 12px; }
+  .field-row .field { flex: 1; }
+
+  /* 邀请码特殊样式 */
+  .invite-control {
+    background:
+      repeating-linear-gradient(45deg, rgba(196, 111, 63, 0.04), rgba(196, 111, 63, 0.04) 8px, transparent 8px, transparent 16px),
+      var(--ym-paper);
+    border-color: var(--ym-primary-light);
+  }
+
+  /* 密码强度 */
+  .pwd-strength {
+    display: flex;
+    gap: 4px;
+    margin-top: 8px;
+  }
+  .pwd-strength span {
+    flex: 1;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--ym-border-light);
+    transition: background 0.3s;
+  }
+  .pwd-strength.s1 span:nth-child(1) { background: var(--ym-danger); }
+  .pwd-strength.s2 span:nth-child(-n+2) { background: var(--ym-film); }
+  .pwd-strength.s3 span { background: var(--ym-success); }
+  .pwd-strength-label {
+    font-size: 11px;
+    color: var(--ym-text-light);
+    margin-top: 4px;
+  }
+
+  /* ============ 按钮 ============ */
+  .btn {
+    border: 0;
+    border-radius: var(--radius-input);
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 15px;
+    cursor: pointer;
+    transition: transform 0.18s var(--ease-warm), box-shadow 0.24s, background 0.24s, opacity 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 15px 20px;
+    width: 100%;
+  }
+  .btn:active { transform: scale(0.985); }
+
+  .btn-primary {
+    background: linear-gradient(135deg, var(--ym-primary), var(--ym-primary-soft));
+    color: #fffdf8;
+    box-shadow: 0 8px 20px -6px rgba(139, 94, 60, 0.45);
+  }
+  .btn-primary:hover { box-shadow: 0 12px 26px -6px rgba(139, 94, 60, 0.55); }
+  .btn-primary:disabled {
+    background: var(--ym-text-light);
+    box-shadow: none;
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  .btn-ghost {
+    background: transparent;
+    color: var(--ym-primary);
+    border: 1.5px solid var(--ym-border-light);
+  }
+  .btn-ghost:hover { background: var(--ym-primary-light); border-color: var(--ym-primary-soft); }
+
+  .btn-film {
+    background: var(--ym-film);
+    color: #fffdf8;
+    box-shadow: 0 8px 20px -6px rgba(196, 111, 63, 0.45);
+  }
+
+  .btn-row { display: flex; gap: 12px; }
+  .btn-row .btn { flex: 1; }
+
+  /* ============ 切换链接 ============ */
+  .switch-link {
+    text-align: center;
+    font-size: 13px;
+    color: var(--ym-text-sub);
+    margin-top: 22px;
+    line-height: 1.6;
+  }
+  .switch-link a {
+    color: var(--ym-primary);
+    font-weight: 600;
+    text-decoration: none;
+    border-bottom: 1px solid var(--ym-primary-light);
+    padding-bottom: 1px;
+    transition: border-color 0.2s;
+  }
+  .switch-link a:hover { border-color: var(--ym-primary); }
+
+  /* 信任提示 */
+  .trust-note {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 14px 14px;
+    background: rgba(244, 232, 216, 0.5);
+    border: 1px solid var(--ym-primary-light);
+    border-radius: var(--radius-input);
+    margin-top: 8px;
+  }
+  .trust-note svg {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    color: var(--ym-primary);
+    margin-top: 1px;
+  }
+  .trust-note p {
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--ym-text-sub);
+  }
+
+  /* ============ 审核中视图 ============ */
+  .pending-illus {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 30px 0 24px;
+  }
+  .pending-ring {
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    border: 3px solid var(--ym-border-light);
+    border-top-color: var(--ym-primary);
+    display: grid;
+    place-items: center;
+    position: relative;
+    animation: spinSlow 3.2s linear infinite;
+    margin-bottom: 28px;
+  }
+  .pending-ring svg { width: 44px; height: 44px; color: var(--ym-primary); animation: spinSlow 3.2s linear infinite reverse; }
+  @keyframes spinSlow { to { transform: rotate(360deg); } }
+
+  .pending-card {
+    background: linear-gradient(145deg, rgba(255, 253, 248, 0.98), rgba(250, 245, 237, 0.95));
+    border: 1px solid var(--ym-border-light);
+    border-radius: var(--radius-card);
+    padding: 20px;
+    box-shadow: var(--shadow-card);
+    margin-bottom: 18px;
+  }
+  .pending-card h4 {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--ym-primary-soft);
+    margin-bottom: 12px;
+    letter-spacing: 0.05em;
+  }
+  .pending-info {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .pending-info-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .pending-info-row .k { color: var(--ym-text-light); }
+  .pending-info-row .v { color: var(--ym-text-main); font-weight: 500; }
+
+  .step-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 6px;
+  }
+  .step {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+  }
+  .step-dot {
+    flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    font-family: var(--display);
+  }
+  .step.done .step-dot { background: var(--ym-success); color: #fffdf8; }
+  .step.now .step-dot { background: var(--ym-primary); color: #fffdf8; box-shadow: 0 0 0 4px rgba(139,94,60,0.12); }
+  .step.todo .step-dot { background: var(--ym-bg); color: var(--ym-text-light); border: 1.5px solid var(--ym-border-light); }
+  .step-text .t { font-size: 14px; font-weight: 600; color: var(--ym-text-main); margin-bottom: 2px; }
+  .step-text .d { font-size: 12px; color: var(--ym-text-sub); line-height: 1.5; }
+
+  /* ============ 审核未通过视图 ============ */
+  .reject-banner {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    background: rgba(181, 84, 60, 0.06);
+    border: 1px solid rgba(181, 84, 60, 0.2);
+    border-radius: var(--radius-input);
+    padding: 16px;
+    margin-bottom: 22px;
+  }
+  .reject-banner svg { flex-shrink: 0; width: 20px; height: 20px; color: var(--ym-danger); margin-top: 1px; }
+  .reject-banner .rt { font-size: 13px; font-weight: 700; color: var(--ym-danger); margin-bottom: 4px; }
+  .reject-banner .rd { font-size: 12px; color: var(--ym-text-sub); line-height: 1.6; }
+
+  /* ============ 底部安全区 ============ */
+  .home-indicator {
+    width: 134px;
+    height: 5px;
+    background: var(--ym-text-main);
+    border-radius: 3px;
+    margin: 0 auto 8px;
+    opacity: 0.85;
+    flex-shrink: 0;
+  }
+
+  /* ============ 胶片侧边装饰 ============ */
+  .film-edge {
+    position: absolute;
+    left: 0;
+    top: 90px;
+    bottom: 60px;
+    width: 22px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-around;
+    align-items: center;
+    pointer-events: none;
+    opacity: 0.18;
+  }
+  .film-edge span {
+    width: 10px;
+    height: 14px;
+    background: var(--ym-film);
+    border-radius: 2px;
+  }
+
+  /* ============ Tweaks 面板 ============ */
+  .tweaks {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 100;
+    font-family: var(--sans);
+  }
+  .tweaks-toggle {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    border: 0;
+    background: linear-gradient(135deg, var(--ym-primary), var(--ym-primary-soft));
+    color: #fffdf8;
+    cursor: pointer;
+    box-shadow: 0 8px 24px -4px rgba(139, 94, 60, 0.5);
+    display: grid;
+    place-items: center;
+    transition: transform 0.3s var(--ease-warm);
+  }
+  .tweaks-toggle:hover { transform: rotate(60deg); }
+  .tweaks-toggle svg { width: 22px; height: 22px; }
+
+  .tweaks-panel {
+    position: absolute;
+    right: 0;
+    bottom: 60px;
+    width: 248px;
+    background: var(--ym-paper);
+    border: 1px solid var(--ym-border-light);
+    border-radius: 16px;
+    box-shadow: var(--shadow-soft);
+    padding: 18px;
+    display: none;
+  }
+  .tweaks.open .tweaks-panel { display: block; animation: viewIn 0.3s var(--ease-warm); }
+
+  .tweaks-title {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.1em;
+    color: var(--ym-primary);
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--ym-border-light);
+  }
+
+  .tweaks-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ym-text-sub);
+    letter-spacing: 0.05em;
+    margin-bottom: 8px;
+    margin-top: 6px;
+  }
+
+  .tweaks-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .tweaks-tab {
+    border: 1px solid var(--ym-border-light);
+    background: var(--ym-bg);
+    color: var(--ym-text-sub);
+    border-radius: 8px;
+    padding: 9px 6px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-family: var(--sans);
+  }
+  .tweaks-tab:hover { border-color: var(--ym-primary-soft); }
+  .tweaks-tab.active {
+    background: var(--ym-primary);
+    color: #fffdf8;
+    border-color: var(--ym-primary);
+  }
+
+  .tweaks-hint {
+    font-size: 11px;
+    color: var(--ym-text-light);
+    line-height: 1.5;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ym-border-light);
+  }
+
+  /* 加载态 */
+  .btn.loading { pointer-events: none; opacity: 0.85; }
+  .btn.loading .btn-label { opacity: 0; position: relative; }
+  .btn.loading .btn-label::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 18px;
+    height: 18px;
+    margin: -9px 0 0 -9px;
+    border: 2px solid rgba(255,253,248,0.4);
+    border-top-color: #fffdf8;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* toast */
+  .toast {
+    position: absolute;
+    left: 50%;
+    top: 70px;
+    transform: translateX(-50%) translateY(-20px);
+    background: rgba(47, 42, 37, 0.92);
+    color: #fffdf8;
+    font-size: 13px;
+    padding: 10px 18px;
+    border-radius: var(--radius-pill);
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.3s var(--ease-warm);
+    z-index: 50;
+    white-space: nowrap;
+    box-shadow: var(--shadow-soft);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <!-- 左侧品牌叙事（桌面） -->
+  <aside class="brand">
+    <div class="brand-stamp">档</div>
+    <h1 class="brand-title">青春档案馆</h1>
+    <p class="brand-tagline">把大学存档，<br/>把未来连起来。</p>
+    <p class="brand-desc">
+      面向毕业同学的轻量级纪念与联系平台。经过审核的同学，自愿以城市级信息加入"蹭饭地图"，其他已验证同学据此建立联系，并随时可撤回展示。
+    </p>
+    <div class="brand-meta">
+      <div class="brand-meta-item"><strong>邀请制</strong>可信成员边界</div>
+      <div class="brand-meta-item"><strong>城市级</strong>隐私默认保护</div>
+      <div class="brand-meta-item"><strong>H5</strong>响应式首发</div>
+    </div>
+  </aside>
+
+  <!-- 手机外框 -->
+  <div class="phone">
+    <div class="screen">
+      <div class="film-edge">
+        <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+
+      <div class="statusbar">
+        <span>9:41</span>
+        <span class="icons">
+          <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="0.5"/><rect x="4.5" y="5" width="3" height="6" rx="0.5"/><rect x="9" y="3" width="3" height="8" rx="0.5"/><rect x="13.5" y="0" width="3" height="11" rx="0.5"/></svg>
+          <svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M1 4 C 4 1, 12 1, 15 4" /><path d="M3.5 6.5 C 5.5 4.8, 10.5 4.8, 12.5 6.5" /><path d="M6 9 C 7 8.2, 9 8.2, 10 9" /></svg>
+          <svg width="26" height="12" viewBox="0 0 26 12" fill="none"><rect x="0.5" y="0.5" width="22" height="11" rx="3" stroke="currentColor" fill="none" opacity="0.4"/><rect x="2" y="2" width="19" height="8" rx="1.5" fill="currentColor"/><rect x="23.5" y="3.5" width="2" height="5" rx="1" fill="currentColor" opacity="0.4"/></svg>
+        </span>
+      </div>
+
+      <div class="screen-scroll">
+
+        <!-- ============ 登录视图 ============ -->
+        <section class="view active" data-view="login">
+          <div class="view-head">
+            <div class="archive-mark"><span class="dot"></span>青春档案馆 · YOUTH MEMORY</div>
+            <h2 class="view-title">欢迎回来</h2>
+            <p class="view-sub">用同学身份重新打开这本纪念册。</p>
+          </div>
+
+          <form class="form" onsubmit="return false">
+            <div class="field">
+              <label class="field-label">登录邮箱<span class="req">*</span></label>
+              <div class="field-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+                <input class="field-input" type="email" placeholder="name@university.edu.cn" value="linxia@university.edu.cn" />
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="field-label">密码<span class="req">*</span></label>
+              <div class="field-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                <input class="field-input" id="loginPwd" type="password" placeholder="至少 12 位" value="••••••••••••" />
+                <button type="button" class="field-toggle" onclick="togglePwd('loginPwd', this)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <button class="btn btn-primary" onclick="simulate(this, 1400, '登录成功')">
+              <span class="btn-label">进入档案馆</span>
+            </button>
+          </form>
+
+          <div class="trust-note">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6l8-4z"/></svg>
+            <p>登录邮箱仅用于身份认证，不会出现在同学录、地图或公开页面。</p>
+          </div>
+
+          <p class="switch-link">还没有账号？<a href="#" onclick="switchView('register');return false">凭邀请码注册</a></p>
+        </section>
+
+        <!-- ============ 注册视图 ============ -->
+        <section class="view" data-view="register">
+          <div class="view-head">
+            <div class="archive-mark"><span class="dot"></span>青春档案馆 · YOUTH MEMORY</div>
+            <h2 class="view-title">加入档案馆</h2>
+            <p class="view-sub">凭邀请码注册，提交后由管理员审核通过即可加入。</p>
+          </div>
+
+          <form class="form" onsubmit="return false">
+
+            <div class="field-group-label">邀请凭证</div>
+            <div class="field">
+              <label class="field-label">邀请码<span class="req">*</span></label>
+              <div class="field-control invite-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8l9-5 9 5-9 5-9-5z"/><path d="M7 10v5c0 1.5 2.5 3 5 3s5-1.5 5-3v-5"/><path d="M21 8v6"/></svg>
+                <input class="field-input" type="text" placeholder="向管理员索取" value="YM-2026-XK7Q" style="letter-spacing:1px;font-weight:600;color:var(--ym-primary)" />
+              </div>
+              <p class="field-hint">邀请码仅在创建时显示一次，校验有效期与剩余次数。</p>
+            </div>
+
+            <div class="field-group-label">登录凭证</div>
+            <div class="field">
+              <label class="field-label">登录邮箱<span class="req">*</span></label>
+              <div class="field-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+                <input class="field-input" type="email" placeholder="仅作登录账号，不公开" />
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="field-label">设置密码<span class="req">*</span></label>
+              <div class="field-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                <input class="field-input" id="regPwd" type="password" placeholder="至少 12 位" oninput="updateStrength(this.value)" />
+                <button type="button" class="field-toggle" onclick="togglePwd('regPwd', this)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+              <div class="pwd-strength" id="pwdStrength"><span></span><span></span><span></span></div>
+              <p class="pwd-strength-label" id="pwdLabel">建议混合大小写字母、数字与符号</p>
+            </div>
+
+            <div class="field-group-label">审核资料</div>
+            <div class="field">
+              <label class="field-label">真实姓名<span class="req">*</span></label>
+              <div class="field-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>
+                <input class="field-input" type="text" placeholder="仅管理员审核可见，默认不展示" />
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="field-label">昵称<span class="opt">选填</span></label>
+              <div class="field-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>
+                <input class="field-input" type="text" placeholder="未填时展示脱敏姓名或"同学"" />
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label class="field-label">毕业年份<span class="opt">选填</span></label>
+                <div class="field-control">
+                  <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 9l9-4 9 4-9 4-9-4z"/><path d="M7 11v5c0 1.5 2.5 3 5 3s5-1.5 5-3v-5"/></svg>
+                  <input class="field-input" type="text" placeholder="如 2026" />
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label">班级<span class="opt">选填</span></label>
+                <div class="field-control">
+                  <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 4v16"/></svg>
+                  <input class="field-input" type="text" placeholder="如 计算机2班" />
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="field-label">专业<span class="opt">选填</span></label>
+              <div class="field-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19V6a2 2 0 0 1 2-2h9l5 5v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 13h8M8 17h5"/></svg>
+                <input class="field-input" type="text" placeholder="审核辅助信息" />
+              </div>
+            </div>
+
+            <button class="btn btn-primary" style="margin-top:6px" onclick="simulate(this, 1600, '已提交，等待审核', 'pending')">
+              <span class="btn-label">提交注册申请</span>
+            </button>
+          </form>
+
+          <div class="trust-note">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6l8-4z"/></svg>
+            <p>真实姓名仅用于审核，默认不在同学录展示。联系方式需登录后单独填写，与登录邮箱分离。</p>
+          </div>
+
+          <p class="switch-link">已有账号？<a href="#" onclick="switchView('login');return false">直接登录</a></p>
+        </section>
+
+        <!-- ============ 审核中视图 ============ -->
+        <section class="view" data-view="pending">
+          <div class="view-head">
+            <div class="archive-mark"><span class="dot"></span>青春档案馆 · YOUTH MEMORY</div>
+            <h2 class="view-title">审核中</h2>
+            <p class="view-sub">你的注册已提交，管理员确认同学身份后即可进入。</p>
+          </div>
+
+          <div class="pending-illus">
+            <div class="pending-ring">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            </div>
+          </div>
+
+          <div class="pending-card">
+            <h4>已提交信息</h4>
+            <div class="pending-info">
+              <div class="pending-info-row"><span class="k">真实姓名</span><span class="v">林&nbsp;*</span></div>
+              <div class="pending-info-row"><span class="k">毕业年份</span><span class="v">2026</span></div>
+              <div class="pending-info-row"><span class="k">班级</span><span class="v">计算机2班</span></div>
+              <div class="pending-info-row"><span class="k">提交时间</span><span class="v">2026-07-01 18:42</span></div>
+              <div class="pending-info-row"><span class="k">当前状态</span><span class="v" style="color:var(--ym-film)">等待审核</span></div>
+            </div>
+          </div>
+
+          <div class="pending-card">
+            <h4>接下来</h4>
+            <div class="step-list">
+              <div class="step done">
+                <div class="step-dot">✓</div>
+                <div class="step-text"><div class="t">提交注册</div><div class="d">邀请码已核销，账号已创建</div></div>
+              </div>
+              <div class="step now">
+                <div class="step-dot">2</div>
+                <div class="step-text"><div class="t">管理员审核</div><div class="d">通常在 1–2 个工作日内完成</div></div>
+              </div>
+              <div class="step todo">
+                <div class="step-dot">3</div>
+                <div class="step-text"><div class="t">审核通过</div><div class="d">登录后完善资料与蹭饭地图</div></div>
+              </div>
+            </div>
+          </div>
+
+          <button class="btn btn-ghost" onclick="showToast('审核期间可暂不操作')">刷新状态</button>
+          <p class="switch-link" style="margin-top:18px"><a href="#" onclick="switchView('login');return false">返回登录</a></p>
+        </section>
+
+        <!-- ============ 审核未通过视图 ============ -->
+        <section class="view" data-view="rejected">
+          <div class="view-head">
+            <div class="archive-mark"><span class="dot"></span>青春档案馆 · YOUTH MEMORY</div>
+            <h2 class="view-title">审核未通过</h2>
+            <p class="view-sub">别担心，修改资料后可以重新提交审核。</p>
+          </div>
+
+          <div class="reject-banner">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><path d="M12 8v5M12 16h.01"/></svg>
+            <div>
+              <div class="rt">管理员备注</div>
+              <div class="rd">毕业年份与班级信息不完整，且邀请码来源待核实。请补充真实信息后重新提交。</div>
+            </div>
+          </div>
+
+          <form class="form" onsubmit="return false">
+            <div class="field">
+              <label class="field-label">真实姓名<span class="req">*</span></label>
+              <div class="field-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>
+                <input class="field-input" type="text" value="林夏" />
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label class="field-label">毕业年份<span class="req">*</span></label>
+                <div class="field-control">
+                  <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 9l9-4 9 4-9 4-9-4z"/><path d="M7 11v5c0 1.5 2.5 3 5 3s5-1.5 5-3v-5"/></svg>
+                  <input class="field-input" type="text" placeholder="如 2026" />
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label">班级<span class="req">*</span></label>
+                <div class="field-control">
+                  <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 4v16"/></svg>
+                  <input class="field-input" type="text" placeholder="如 计算机2班" />
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="field-label">专业<span class="opt">选填</span></label>
+              <div class="field-control">
+                <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19V6a2 2 0 0 1 2-2h9l5 5v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 13h8M8 17h5"/></svg>
+                <input class="field-input" type="text" placeholder="审核辅助信息" />
+              </div>
+            </div>
+
+            <button class="btn btn-film" style="margin-top:6px" onclick="simulate(this, 1400, '已重新提交', 'pending')">
+              <span class="btn-label">修改并重新提交</span>
+            </button>
+          </form>
+
+          <div class="trust-note">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6l8-4z"/></svg>
+            <p>登录邮箱不可更改；如需更换账号请联系管理员。</p>
+          </div>
+          <p class="switch-link"><a href="#" onclick="switchView('login');return false">返回登录</a></p>
+        </section>
+
+      </div>
+
+      <div class="home-indicator"></div>
+      <div class="toast" id="toast"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ Tweaks 面板 ============ -->
+<div class="tweaks" id="tweaks">
+  <button class="tweaks-toggle" onclick="document.getElementById('tweaks').classList.toggle('open')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/><circle cx="12" cy="12" r="4"/></svg>
+  </button>
+  <div class="tweaks-panel">
+    <div class="tweaks-title">TWEAKS</div>
+    <div class="tweaks-label">准入流程状态</div>
+    <div class="tweaks-tabs">
+      <button class="tweaks-tab active" data-target="login">登录</button>
+      <button class="tweaks-tab" data-target="register">注册</button>
+      <button class="tweaks-tab" data-target="pending">审核中</button>
+      <button class="tweaks-tab" data-target="rejected">未通过</button>
+    </div>
+    <div class="tweaks-label" style="margin-top:14px">快速验证</div>
+    <div class="tweaks-tabs" style="grid-template-columns:1fr">
+      <button class="tweaks-tab" onclick="triggerError()">触发字段错误态</button>
+    </div>
+    <p class="tweaks-hint">原型仅用于演示视觉与交互，未连接后端。所有状态可在准入闭环中流转。</p>
+  </div>
+</div>
+
+<script>
+  /* 视图切换 */
+  function switchView(name) {
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === name));
+    document.querySelectorAll('.tweaks-tab[data-target]').forEach(t => t.classList.toggle('active', t.dataset.target === name));
+    document.querySelector('.screen-scroll').scrollTop = 0;
+  }
+  document.querySelectorAll('.tweaks-tab[data-target]').forEach(t => {
+    t.addEventListener('click', () => switchView(t.dataset.target));
+  });
+
+  /* 密码可见切换 */
+  function togglePwd(id, btn) {
+    const inp = document.getElementById(id);
+    const showing = inp.type === 'text';
+    inp.type = showing ? 'password' : 'text';
+    btn.innerHTML = showing
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 3l18 18M10.5 10.7a3 3 0 0 0 4.2 4.2M9.9 5.1A10 10 0 0 1 22 12c-1 1.8-2.3 3.3-3.8 4.4M6.1 6.2C3.7 7.7 2 10 2 12c1 1.8 2.4 3.4 4.1 4.6"/></svg>';
+  }
+
+  /* 密码强度 */
+  function updateStrength(v) {
+    const bar = document.getElementById('pwdStrength');
+    const label = document.getElementById('pwdLabel');
+    let score = 0;
+    if (v.length >= 12) score++;
+    if (/[A-Z]/.test(v) && /[a-z]/.test(v)) score++;
+    if (/\d/.test(v) && /[^A-Za-z0-9]/.test(v)) score++;
+    bar.className = 'pwd-strength' + (score ? ' s' + score : '');
+    const labels = ['建议混合大小写字母、数字与符号', '密码偏弱，建议增加长度或符号', '密码强度中等', '密码强度良好'];
+    label.textContent = labels[score];
+    label.style.color = ['var(--ym-text-light)', 'var(--ym-danger)', 'var(--ym-film)', 'var(--ym-success)'][score];
+  }
+
+  /* 按钮模拟加载 */
+  function simulate(btn, ms, toastMsg, nextView) {
+    btn.classList.add('loading');
+    setTimeout(() => {
+      btn.classList.remove('loading');
+      if (toastMsg) showToast(toastMsg);
+      if (nextView) setTimeout(() => switchView(nextView), 600);
+    }, ms);
+  }
+
+  /* toast */
+  let toastTimer;
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+  }
+
+  /* 错误态演示 */
+  function triggerError() {
+    const ctrl = document.querySelector('.view.active .field-control');
+    if (ctrl) {
+      ctrl.classList.add('error');
+      let hint = ctrl.parentElement.querySelector('.field-hint');
+      if (!hint) {
+        hint = document.createElement('p');
+        hint.className = 'field-hint danger';
+        ctrl.parentElement.appendChild(hint);
+      }
+      hint.classList.add('danger');
+      hint.textContent = '该字段格式有误，请检查后重试';
+      setTimeout(() => {
+        ctrl.classList.remove('error');
+        hint.classList.remove('danger');
+      }, 2600);
+    }
+  }
+
+  /* 初始化密码强度 */
+  updateStrength(document.getElementById('regPwd').value);
+</script>
+
+</body>
+</html>
