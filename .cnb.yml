@@ -34,6 +34,29 @@
   - name: maven-test
     script: mvn -f backend/pom.xml test -B
 
+# ── 云原生开发环境：启动时自动安装前后端依赖 ──────────────────────
+# 触发：仓库页面点击「云原生开发」按钮（任意分支）。
+# 镜像见 .ide/Dockerfile（同时内置 Node 20 + pnpm 与 JDK 21 + Maven）。
+# 文档：https://docs.cnb.cool/zh/workspaces/custom-dev-env.html
+$:
+  vscode:
+    - name: dev-env
+      docker:
+        build: .ide/Dockerfile
+        services:
+          - vscode
+          - docker
+      stages:
+        - name: enable-corepack
+          script: corepack enable
+        - name: install-frontend-deps
+          script: cd frontend && pnpm install
+        - name: install-backend-deps
+          script: mvn -B -f backend/pom.xml dependency:resolve
+      endStages:
+        - name: notify-env-stopped
+          script: echo "开发环境已停止"
+
 # 匹配 main 分支
 main:
   # 推送：前端 CI（类型检查 + 单测 + 构建）与后端 CI（Maven 测试 + 打包）并行
