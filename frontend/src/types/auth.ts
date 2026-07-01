@@ -36,6 +36,7 @@ export interface RegisterPayload {
   realName: string;
   nickname?: string;
   email: string;
+  emailVerifyCode: string;
   password: string;
   inviteCode: string;
   className?: string;
@@ -46,4 +47,11 @@ export interface RegisterPayload {
 export interface LoginPayload {
   email: string;
   password: string;
+}
+
+/** 发送邮箱验证码请求 */
+export interface SendVerifyCodePayload {
+  email: string;
+  /** 区分场景：注册 / 重新提交审核 */
+  purpose?: 'REGISTER' | 'REAPPLY';
 }

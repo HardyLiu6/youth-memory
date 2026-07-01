@@ -166,6 +166,7 @@ describe('useAuthStore', () => {
       const payload = {
         realName: '张三',
         email: 'test@test.com',
+        emailVerifyCode: '123456',
         password: 'password123456',
         inviteCode: 'ABC123',
       }
