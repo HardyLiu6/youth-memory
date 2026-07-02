@@ -43,6 +43,7 @@ $:
     - name: dev-env
       docker:
         build: .ide/Dockerfile
+        workdir: /workspace
         services:
           - vscode
           - docker

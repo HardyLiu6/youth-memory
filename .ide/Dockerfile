@@ -33,3 +33,6 @@ RUN corepack enable
 ENV LANG=C.UTF-8
 ENV LANGUAGE=C.UTF-8
 ENV LC_ALL=C.UTF-8
+
+# 设置工作目录，确保 CodeBuddy 能正确定位项目根目录与 .codebuddy/skills/
+WORKDIR /workspace
