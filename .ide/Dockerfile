@@ -8,6 +8,8 @@
 #     自带 OpenJDK 21 与 Maven，JAVA_HOME 已由基础镜像配置好；
 #   - 在此之上通过 NodeSource 安装 Node 20，并启用 corepack 以支持 pnpm
 #     （pnpm 版本由 frontend/package.json 的 packageManager 字段锁定）。
+#   - 安装 code-server 以支持单容器模式（无需额外 sidecar 容器），
+#     并安装推荐 VSCode 插件（含 coding-copilot，CodeBuddy Skills 依赖）。
 #
 # 文档：https://docs.cnb.cool/zh/workspaces/custom-dev-env.html
 
@@ -28,6 +30,18 @@ RUN apt-get update \
 
 # 启用 corepack：执行 pnpm 时会按 packageManager 字段自动下载对应版本
 RUN corepack enable
+
+# 安装 code-server 与推荐 VSCode 插件（单容器模式）
+# coding-copilot 插件是 CodeBuddy 识别 .codebuddy/skills/ 中技能的关键依赖
+RUN curl -fsSL https://code-server.dev/install.sh | sh \
+    && code-server --install-extension cnbcool.cnb-welcome \
+    && code-server --install-extension redhat.vscode-yaml \
+    && code-server --install-extension dbaeumer.vscode-eslint \
+    && code-server --install-extension waderyan.gitblame \
+    && code-server --install-extension mhutchie.git-graph \
+    && code-server --install-extension donjayamanne.githistory \
+    && code-server --install-extension tencent-cloud.coding-copilot \
+    && echo done
 
 # 字符集：支持命令行输入中文
 ENV LANG=C.UTF-8
