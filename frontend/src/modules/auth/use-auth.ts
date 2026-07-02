@@ -156,7 +156,7 @@ export function useAuth() {
 
   function redirectByStatus(acc: CurrentAccount) {
     if (acc.accountStatus === 'ACTIVE') {
-      uni.switchTab({ url: '/pages/food-map/index' })
+      uni.reLaunch({ url: '/pages/dashboard/index' })
     } else if (acc.accountStatus === 'PENDING') {
       uni.redirectTo({ url: '/pages/auth/pending' })
     } else if (acc.accountStatus === 'REJECTED') {

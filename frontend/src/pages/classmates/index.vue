@@ -1,410 +1,474 @@
 <template>
-  <view class="cl-page">
-    <YmNavbar />
+  <view class="page">
+    <YmTopnav active="classmates" />
 
-    <view class="cl-head">
-      <view class="cl-title">同学录</view>
-    </view>
-
-    <!-- 搜索框 -->
-    <view class="cl-search">
-      <view class="cl-search-icon">
-        <wd-icon name="search" size="16px" />
-      </view>
-      <input
-        v-model="keyword"
-        class="cl-search-input"
-        placeholder="搜索昵称 / 真实姓名（需对方公开）"
-        confirm-type="search"
-        @confirm="onSearch"
-      />
-      <view v-if="keyword" class="cl-search-clear" @tap="clearKeyword">
-        <wd-icon name="close" size="14px" />
-      </view>
-    </view>
-
-    <!-- 筛选 -->
-    <scroll-view scroll-x class="cl-filters" :show-scrollbar="false">
-      <view class="cl-filter-group">
-        <view
-          :class="['cl-chip', { active: !cityCode }]"
-          @tap="setCityFilter('')"
-        >
-          全部城市
-        </view>
-        <view
-          v-for="city in cityChips"
-          :key="city.value"
-          :class="['cl-chip', { active: cityCode === city.value }]"
-          @tap="setCityFilter(city.value)"
-        >
-          {{ city.label }}
-        </view>
-      </view>
-    </scroll-view>
-
-    <scroll-view scroll-x class="cl-filters cl-filters-2" :show-scrollbar="false">
-      <view class="cl-filter-group">
-        <view
-          :class="['cl-chip', { active: !currentStatus }]"
-          @tap="setStatusFilter('')"
-        >
-          不限状态
-        </view>
-        <view
-          v-for="status in statusOptions"
-          :key="status"
-          :class="['cl-chip', { active: currentStatus === status }]"
-          @tap="setStatusFilter(status)"
-        >
-          {{ getStatusLabel(status as CurrentStatus) }}
-        </view>
-      </view>
-    </scroll-view>
-
-    <!-- 列表 -->
-    <template v-if="loading && users.length === 0">
-      <view class="cl-loading-hint">加载中…</view>
-    </template>
-    <template v-else-if="error">
-      <view class="cl-error-hint">{{ error }}</view>
-    </template>
-    <template v-else-if="users.length === 0">
-      <view class="cl-empty">
-        <view class="cl-empty-mark">空</view>
-        <view class="cl-empty-text">没有找到匹配的同学</view>
-      </view>
-    </template>
-    <template v-else>
-      <view class="cl-list-card">
-        <view
-          v-for="user in users"
-          :key="user.userId"
-          class="cl-row"
-          @tap="goDetail(user)"
-        >
-          <view
-            class="cl-avatar"
-            :style="{ background: getAvatarColor(user.nickname || user.realName || '同') }"
-          >
-            {{ getAvatarText(user.nickname, user.realName) }}
+    <view class="screen">
+      <view class="page-head">
+        <view class="ph-left">
+          <view class="breadcrumb">
+            <view class="crumb current"><text>同学录</text></view>
           </view>
-          <view class="cl-info">
-            <view class="cl-name">{{ user.nickname || user.realName || '同学' }}</view>
-            <view class="cl-meta">
-              <text v-if="user.currentCityCode">{{ getCityLabel(user.currentCityCode) }}</text>
-              <text v-if="user.currentCityCode && user.currentStatus"> · </text>
-              <text v-if="user.currentStatus" :style="{ color: getStatusColor(user.currentStatus) }">
-                {{ getStatusLabel(user.currentStatus) }}
-              </text>
-              <text v-if="!user.currentCityCode && !user.currentStatus" class="cl-meta-hidden">
-                资料未公开
-              </text>
+          <text class="h1">同学录</text>
+        </view>
+      </view>
+
+      <view class="cl-layout">
+        <!-- 侧边筛选 -->
+        <view class="cl-side">
+          <view class="cl-search">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ym-text-sub)" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+            <input
+              class="cl-input"
+              placeholder="搜索昵称 / 真实姓名"
+              :value="keyword"
+              confirm-type="search"
+              @confirm="onSearch"
+              @input="onKeywordInput"
+            />
+          </view>
+
+          <view class="card sf">
+            <text class="sg">城市</text>
+            <view class="opts">
+              <view
+                v-for="c in cityFilterOptions"
+                :key="c.value"
+                class="opt"
+                :class="{ on: cityCode === c.value }"
+                @tap="cls.setCityFilter(c.value)"
+              >
+                <text>{{ c.label }}</text>
+              </view>
             </view>
           </view>
-          <view class="cl-arrow">›</view>
+
+          <view class="card sf">
+            <text class="sg">班级</text>
+            <view class="opts">
+              <view
+                v-for="cn in classOptions"
+                :key="cn"
+                class="opt"
+                :class="{ on: className === cn }"
+                @tap="cls.setClassNameFilter(className === cn ? '' : cn)"
+              >
+                <text>{{ cn === '' ? '不限' : cn }}</text>
+              </view>
+            </view>
+          </view>
+
+          <view class="card sf">
+            <text class="sg">状态</text>
+            <view class="opts">
+              <view
+                v-for="s in statusFilterOptions"
+                :key="s.value"
+                class="opt"
+                :class="{ on: currentStatus === s.value }"
+                @tap="cls.setStatusFilter(s.value)"
+              >
+                <view v-if="s.value" class="d" :style="{ background: s.color }" />
+                <text>{{ s.label }}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <!-- 主区 -->
+        <view>
+          <view class="section-head">
+            <text class="section-title">{{ total || displayUsers.length }} 位同学</text>
+            <text class="tiny">已应用可见性过滤 · 第 {{ page }} 页</text>
+          </view>
+
+          <view v-if="loading && displayUsers.length === 0" class="loading-tip">加载中...</view>
+          <view v-else-if="displayUsers.length === 0" class="loading-tip">暂无同学</view>
+
+          <view class="cl-grid">
+            <view
+              v-for="u in displayUsers"
+              :key="u.userId"
+              class="card cl-card hover"
+              @tap="onUserTap(u)"
+            >
+              <view class="top">
+                <view class="avatar av" :style="{ background: userColor(u) }">{{ userInitial(u) }}</view>
+                <view>
+                  <text class="u-name">{{ userName(u) }}</text>
+                  <text class="u-ct">{{ userMeta(u) }}</text>
+                </view>
+              </view>
+              <view class="meta">
+                <text v-if="userStatusLabel(u)" class="tag-mini">{{ userStatusLabel(u) }}</text>
+                <text v-if="!u.nickname && !u.realName" class="hidden-dot">资料未公开</text>
+              </view>
+            </view>
+          </view>
+
+          <view v-if="hasMore" class="load-more" @tap="cls.loadMore()">加载更多 ›</view>
         </view>
       </view>
-
-      <view
-        v-if="hasMore"
-        class="cl-load-more"
-        @tap="loadMore"
-      >
-        <text v-if="loading">加载中…</text>
-        <text v-else>加载更多</text>
-      </view>
-      <view v-else class="cl-list-end">
-        第 {{ page }} 页 · 共 {{ Math.ceil(total / 20) }} 页 · 已应用可见性过滤
-      </view>
-    </template>
-
-    <YmTabBar :active="1" />
+    </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
-import YmTabBar from '@/components/ym-tab-bar/ym-tab-bar.vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useClassmates } from '@/modules/classmates/use-classmates'
-import { getStatusLabel, getStatusColor } from '@/modules/classmates/config'
-import type { CurrentStatus, DirectoryUser } from '@/types'
+import { CURRENT_STATUS_CONFIG, getStatusLabel } from '@/modules/classmates/config'
+import type { DirectoryUser, CurrentStatus } from '@/types'
 
+const cls = useClassmates()
 const {
   users,
   loading,
-  error,
-  page,
   total,
+  page,
   hasMore,
   keyword,
   cityCode,
   currentStatus,
-  search,
-  loadMore,
-  setKeyword,
-  setCityFilter,
-  setStatusFilter,
-} = useClassmates()
+  className,
+} = cls
 
-const cityChips = ref([
-  { label: '北京', value: 'beijing' },
-  { label: '上海', value: 'shanghai' },
-  { label: '深圳', value: 'shenzhen' },
-  { label: '广州', value: 'guangzhou' },
-  { label: '成都', value: 'chengdu' },
-])
-
-const statusOptions = ref<CurrentStatus[]>([
-  'WORKING',
-  'POSTGRADUATE',
-  'OVERSEAS',
-  'JOB_SEEKING',
-  'FREELANCE',
-  'OTHER',
-])
-
-onMounted(() => {
-  search(true)
-})
-
-function onSearch() {
-  search(true)
-}
-
-function clearKeyword() {
-  setKeyword('')
-  search(true)
-}
-
-function getCityLabel(code: string): string {
-  const city = cityChips.value.find((c) => c.value === code)
-  return city?.label || code
-}
-
-const AVATAR_COLORS = [
-  'var(--ym-film)',
-  'var(--ym-campus-blue)',
-  'var(--ym-campus-green)',
-  'var(--ym-primary)',
+const cityFilterOptions = [
+  { label: '全部', value: '' },
+  { label: '上海 · 24', value: 'shanghai' },
+  { label: '北京 · 31', value: 'beijing' },
+  { label: '深圳 · 18', value: 'shenzhen' },
+  { label: '成都 · 14', value: 'chengdu' },
+]
+const classOptions = ['', '计科1班', '计科2班', '软工1班']
+const statusFilterOptions = [
+  { label: '不限', value: '', color: 'var(--ym-text-sub)' },
+  { label: '工作中', value: 'WORKING', color: 'var(--ym-film)' },
+  { label: '读研', value: 'POSTGRADUATE', color: 'var(--ym-campus-blue)' },
+  { label: '海外', value: 'OVERSEAS', color: 'var(--ym-campus-green)' },
 ]
 
-function getAvatarColor(name: string): string {
-  let hash = 0
-  for (let i = 0; i < name.length; i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash)
+const mockUsers: DirectoryUser[] = [
+  { userId: 'u1', nickname: '林同学', className: '计科1班', currentCityCode: 'shanghai', currentStatus: 'WORKING', bio: '' },
+  { userId: 'u2', nickname: '陈同学', className: '计科2班', currentCityCode: 'shanghai', currentStatus: 'WORKING' },
+  { userId: 'u3', nickname: '周同学', className: '软工1班', currentCityCode: 'shanghai', currentStatus: 'FREELANCE' },
+  { userId: 'u4', nickname: '吴同学', className: '计科1班', currentCityCode: 'shanghai', currentStatus: 'WORKING' },
+  { userId: 'u5', nickname: '', className: '软工1班', currentCityCode: 'beijing' },
+  { userId: 'u6', nickname: '郑同学', className: '计科1班', currentCityCode: 'shenzhen', currentStatus: 'JOB_SEEKING' },
+]
+
+const displayUsers = computed(() => (users.value.length > 0 ? users.value : mockUsers))
+
+function userName(u: DirectoryUser) {
+  return u.nickname || u.realName || '同学'
+}
+function userInitial(u: DirectoryUser) {
+  return userName(u).charAt(0)
+}
+function userColor(u: DirectoryUser) {
+  const colors = ['var(--ym-film)', 'var(--ym-campus-blue)', 'var(--ym-campus-green)', 'var(--ym-primary)']
+  return colors[userName(u).charCodeAt(0) % colors.length]
+}
+function userMeta(u: DirectoryUser) {
+  const parts = []
+  if (u.className) parts.push(u.className)
+  const cityMap: Record<string, string> = { shanghai: '上海', beijing: '北京', shenzhen: '深圳', chengdu: '成都' }
+  const city = u.currentCityCode ? cityMap[u.currentCityCode] || u.currentCityCode : ''
+  if (city) parts.push(city)
+  return parts.join(' · ') || '—'
+}
+function userStatusLabel(u: DirectoryUser) {
+  return u.currentStatus ? getStatusLabel(u.currentStatus as CurrentStatus) : ''
+}
+
+function onKeywordInput(e: any) {
+  cls.setKeyword(e?.detail?.value || '')
+}
+function onSearch() {
+  cls.search(true)
+}
+
+function onUserTap(u: DirectoryUser) {
+  uni.showToast({ title: '同学详情待实现', icon: 'none' })
+}
+
+onMounted(() => {
+  // 从 topnav 搜索跳转携带 keyword
+  const pages = getCurrentPages()
+  const cur = pages[pages.length - 1] as any
+  const kw = cur?.options?.keyword
+  if (kw) {
+    cls.setKeyword(decodeURIComponent(kw))
   }
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length]
-}
-
-function getAvatarText(nickname?: string, realName?: string): string {
-  const name = nickname || realName || '同'
-  return name.charAt(0) || '同'
-}
-
-function goDetail(_user: DirectoryUser) {
-  // 用户详情页待后续实现
-  uni.showToast({ title: '详情页待实现', icon: 'none' })
-}
+  cls.search(true)
+})
 </script>
 
 <style lang="scss" scoped>
-.cl-page {
+.page {
   min-height: 100vh;
-  padding: 0 36rpx 220rpx;
+  background: radial-gradient(50% 40% at 8% 0%, #efe6d6 0%, transparent 55%),
+    radial-gradient(45% 50% at 100% 100%, #e7dcc9 0%, transparent 50%),
+    linear-gradient(165deg, #ece3d3, #ddd0bb);
 }
 
-.cl-head {
-  padding: 16rpx 0 20rpx;
+.screen {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 32px 40px 48px;
+  position: relative;
+  z-index: 1;
+  animation: screenIn 0.5s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+@keyframes screenIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
 }
 
-.cl-title {
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.ph-left {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.h1 {
   font-family: var(--display);
-  font-size: 48rpx;
+  font-size: 30px;
   font-weight: 700;
   color: var(--ym-text-main);
 }
 
-/* 搜索框 */
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.55);
+  backdrop-filter: blur(14px) saturate(1.6);
+  border: 1px solid rgba(139, 94, 60, 0.1);
+  color: var(--ym-text-sub);
+}
+.crumb.current {
+  color: var(--ym-primary);
+  font-weight: 600;
+  background: rgba(244, 232, 216, 0.7);
+  border-color: rgba(139, 94, 60, 0.22);
+}
+
+.cl-layout {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 24px;
+}
+.cl-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
 .cl-search {
   display: flex;
   align-items: center;
-  gap: 18rpx;
-  padding: 22rpx 28rpx;
+  gap: 9px;
+  padding: 11px 14px;
+  border-radius: 999px;
   background: var(--ym-paper);
-  border: 1rpx solid var(--ym-border-light);
-  border-radius: 999rpx;
+  border: 1px solid var(--ym-border-faint);
+  transition: 0.2s;
 }
-
-.cl-search-icon {
-  color: var(--ym-text-sub);
-  flex-shrink: 0;
+.cl-search:focus-within {
+  border-color: var(--ym-primary);
+  box-shadow: 0 0 0 3px rgba(139, 94, 60, 0.12);
 }
-
-.cl-search-input {
+.cl-input {
+  border: 0;
+  background: transparent;
   flex: 1;
-  font-size: 26rpx;
+  font-size: 13px;
+  outline: none;
   color: var(--ym-text-main);
 }
-
-.cl-search-clear {
-  padding: 8rpx;
+.cl-input::placeholder {
   color: var(--ym-text-light);
-  flex-shrink: 0;
 }
 
-/* 筛选 */
-.cl-filters {
-  white-space: nowrap;
-  margin-top: 20rpx;
-}
-
-.cl-filters-2 {
-  margin-top: 12rpx;
-}
-
-.cl-filter-group {
-  display: inline-flex;
-  gap: 14rpx;
-}
-
-.cl-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 14rpx 26rpx;
-  font-size: 24rpx;
-  font-weight: 500;
-  color: var(--ym-text-sub);
+.card {
   background: var(--ym-paper);
-  border: 1rpx solid var(--ym-border-light);
-  border-radius: 999rpx;
-  white-space: nowrap;
+  border: 1px solid var(--ym-border-faint);
+  border-radius: 18px;
+  box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 8px 24px -8px rgba(55, 42, 28, 0.1);
+}
+.sf {
+  padding: 18px;
+}
+.sg {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ym-text-light);
+  font-weight: 600;
+  text-transform: uppercase;
+  margin-bottom: 11px;
+  display: block;
+}
+.opts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.opt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12.5px;
+  color: var(--ym-text-sub);
+  cursor: pointer;
+  padding: 7px 8px;
+  border-radius: 8px;
+  transition: 0.16s;
+}
+.opt:hover {
+  color: var(--ym-text-main);
+  background: rgba(139, 94, 60, 0.05);
+}
+.opt.on {
+  color: var(--ym-primary);
+  font-weight: 600;
+  background: var(--ym-primary-light);
+}
+.opt .d {
+  width: 9px;
+  height: 9px;
+  border-radius: 50% 50% 50% 1px;
+  transform: rotate(-45deg);
   flex-shrink: 0;
 }
 
-.cl-chip.active {
-  background: var(--ym-primary);
-  border-color: var(--ym-primary);
-  color: #fff;
-}
-
-/* 列表 */
-.cl-list-card {
-  margin-top: 24rpx;
-  padding: 0 28rpx;
-  background: linear-gradient(145deg, rgba(255, 253, 248, 0.98), rgba(250, 245, 237, 0.95));
-  border: 1rpx solid var(--ym-border-light);
-  border-radius: 24rpx;
-  box-shadow: 0 12rpx 36rpx rgba(55, 42, 28, 0.08);
-}
-
-.cl-row {
+.section-head {
   display: flex;
   align-items: center;
-  gap: 24rpx;
-  padding: 26rpx 0;
-  border-bottom: 1rpx solid var(--ym-border-light);
+  justify-content: space-between;
+  margin-bottom: 16px;
 }
-
-.cl-row:last-child {
-  border-bottom: 0;
-}
-
-.cl-avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 80rpx;
-  height: 80rpx;
-  font-size: 34rpx;
-  font-weight: 700;
-  color: #fff;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.cl-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.cl-name {
-  font-size: 28rpx;
+.section-title {
+  font-family: var(--display);
+  font-size: 16px;
   font-weight: 600;
   color: var(--ym-text-main);
 }
-
-.cl-meta {
-  margin-top: 6rpx;
-  font-size: 22rpx;
-  color: var(--ym-text-sub);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7rpx;
-}
-
-.cl-meta-hidden {
-  font-size: 20rpx;
+.tiny {
+  font-size: 11px;
   color: var(--ym-text-light);
-  background: var(--ym-bg);
-  padding: 4rpx 12rpx;
-  border-radius: 999rpx;
-  border: 1rpx solid var(--ym-border-light);
 }
-
-.cl-arrow {
-  color: var(--ym-text-light);
-  font-size: 32rpx;
-}
-
-/* 加载更多 */
-.cl-load-more {
-  padding: 28rpx 0;
+.loading-tip {
   text-align: center;
-  font-size: 26rpx;
-  color: var(--ym-primary);
-}
-
-.cl-list-end {
-  padding: 28rpx 0;
-  text-align: center;
-  font-size: 22rpx;
+  font-size: 13px;
   color: var(--ym-text-light);
+  padding: 40px 0;
 }
 
-/* 空状态 */
-.cl-empty {
+.cl-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+.cl-card {
+  padding: 18px;
+  cursor: pointer;
+  transition: transform 0.3s, box-shadow 0.3s;
+}
+.cl-card.hover:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 4px 8px rgba(55, 42, 28, 0.06), 0 28px 60px -16px rgba(75, 58, 39, 0.22);
+}
+.cl-card .top {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 20rpx;
-  padding: 80rpx 40rpx;
-  text-align: center;
+  gap: 11px;
 }
-
-.cl-empty-mark {
+.avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 96rpx;
-  height: 96rpx;
-  font-size: 28rpx;
-  color: var(--ym-primary);
+  font-family: var(--display);
+  font-weight: 700;
+  color: #fff;
+  flex-shrink: 0;
+  font-size: 14px;
+}
+.u-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ym-text-main);
+  display: block;
+}
+.u-ct {
+  font-size: 11px;
+  color: var(--ym-text-sub);
+  margin-top: 2px;
+  display: block;
+}
+.meta {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-top: 13px;
+}
+.tag-mini {
+  font-size: 10.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
   background: var(--ym-primary-light);
-  border-radius: 50%;
+  color: var(--ym-primary);
+  border: 1px solid var(--ym-border-faint);
+}
+.hidden-dot {
+  font-size: 10px;
+  color: var(--ym-text-light);
+  background: var(--ym-bg-soft);
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ym-border-faint);
 }
 
-.cl-empty-text {
-  font-size: 26rpx;
-  color: var(--ym-text-sub);
-}
-
-.cl-loading-hint,
-.cl-error-hint {
-  padding: 60rpx 0;
+.load-more {
   text-align: center;
-  font-size: 26rpx;
-  color: var(--ym-text-sub);
+  font-size: 13px;
+  color: var(--ym-primary);
+  font-weight: 600;
+  padding: 18px 0;
+  cursor: pointer;
+}
+
+@media (max-width: 1100px) {
+  .cl-layout {
+    grid-template-columns: 1fr;
+  }
+  .cl-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .screen {
+    padding: 20px 16px 40px;
+  }
+}
+@media (max-width: 640px) {
+  .cl-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

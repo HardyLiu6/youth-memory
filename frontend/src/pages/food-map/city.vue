@@ -1,554 +1,557 @@
-ra<template>
-  <view class="cm-page">
-    <YmNavbar :title="cityName" show-back />
+<template>
+  <view class="page">
+    <YmTopnav active="foodmap" />
 
-    <view class="cm-head-info">
-      <view class="cm-head-title">{{ cityName }}</view>
-      <view class="cm-head-meta" v-if="cityInfo">
-        {{ cityInfo.visibleMemberCount }} 位同学 · {{ cityInfo.openToMeetCount }} 可约饭
+    <view class="screen">
+      <view class="breadcrumb">
+        <view class="crumb" @tap="goFoodMap">
+          <svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+          <text>蹭饭地图</text>
+        </view>
+        <text class="crumb-sep">›</text>
+        <view class="crumb current"><text>{{ cityName }} · {{ totalCount }} 位同学</text></view>
+      </view>
+
+      <view class="page-head">
+        <text class="h1">{{ cityName }}</text>
+        <view class="ph-right">
+          <text class="tiny">{{ openCount }} 可约饭 · 更新于 3 天前</text>
+        </view>
+      </view>
+
+      <view class="cm-layout">
+        <!-- 侧边筛选 -->
+        <view class="cm-side">
+          <view class="card sf">
+            <text class="sg">状态</text>
+            <view class="opts">
+              <view
+                v-for="s in statusOptions"
+                :key="s.value"
+                class="opt"
+                :class="{ on: localStatus === s.value }"
+                @tap="setLocalStatus(s.value)"
+              >
+                <view v-if="s.value" class="d" :style="{ background: s.dot }" />
+                <text>{{ s.label }}</text>
+              </view>
+            </view>
+          </view>
+          <view class="card sf">
+            <text class="sg">标签</text>
+            <view class="opts">
+              <view
+                v-for="t in tagOptions"
+                :key="t.value"
+                class="opt"
+                :class="{ on: localTag === t.value }"
+                @tap="setLocalTag(t.value)"
+              >
+                <text>{{ t.label }}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <!-- 成员网格 -->
+        <view>
+          <view v-if="loading && displayMembers.length === 0" class="loading-tip">加载中...</view>
+          <view v-else-if="displayMembers.length === 0" class="loading-tip">暂无同学</view>
+          <view class="cm-grid">
+            <view v-for="m in displayMembers" :key="m.userId" class="card member hover">
+              <view class="member-top">
+                <view class="avatar av" :style="{ background: memberColor(m) }">{{ memberInitial(m) }}</view>
+                <view class="mi">
+                  <text class="mi-b">{{ memberName(m) }}</text>
+                  <text class="mi-ct">{{ cityName }}</text>
+                </view>
+                <view class="stamp" :class="stampClass(m.availabilityStatus)">{{ statusLabel(m.availabilityStatus) }}</view>
+              </view>
+              <text v-if="m.message" class="member-msg">{{ m.message }}</text>
+              <view v-if="memberTags(m).length" class="member-tags">
+                <text v-for="t in memberTags(m)" :key="t" class="tag-mini">{{ t }}</text>
+              </view>
+              <view v-if="m.contacts && m.contacts.length" class="contact-row" :class="{ locked: !hasVisibleContact(m) }">
+                <text class="cl">{{ contactLabel(m.contacts[0]) }}</text>
+                <view class="cv">
+                  <text>{{ contactDisplay(m) }}</text>
+                  <view v-if="!revealed[m.userId] && hasVisibleContact(m)" class="reveal-btn" @tap.stop="revealContact(m)">查看</view>
+                </view>
+              </view>
+              <view v-if="m.updatedAt && isStale(m.updatedAt)" class="stale">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+                <text>资料较久未更新</text>
+              </view>
+            </view>
+          </view>
+
+          <view v-if="hasMore" class="load-more" @tap="loadMore()">加载更多 ›</view>
+        </view>
       </view>
     </view>
-
-    <!-- 筛选 -->
-    <scroll-view scroll-x class="cm-filters" :show-scrollbar="false">
-      <view class="cm-filter-group">
-        <view
-          :class="['cm-chip', { active: !statusFilter }]"
-          @tap="setStatusFilter('')"
-        >
-          全部
-        </view>
-        <view
-          v-for="status in statusOptions"
-          :key="status"
-          :class="['cm-chip', { active: statusFilter === status }]"
-          @tap="setStatusFilter(status)"
-        >
-          {{ getAvailabilityLabel(status) }}
-        </view>
-        <view
-          :class="['cm-chip', { active: tagFilter === 'COFFEE' }]"
-          @tap="toggleTagFilter('COFFEE')"
-        >
-          咖啡
-        </view>
-        <view
-          :class="['cm-chip', { active: tagFilter === 'WEEKEND_MEAL' }]"
-          @tap="toggleTagFilter('WEEKEND_MEAL')"
-        >
-          周末饭局
-        </view>
-      </view>
-    </scroll-view>
-
-    <!-- 成员列表 -->
-    <template v-if="membersLoading && members.length === 0">
-      <view class="cm-loading-hint">加载中…</view>
-    </template>
-    <template v-else-if="membersError">
-      <view class="cm-error-hint">{{ membersError }}</view>
-    </template>
-    <template v-else-if="members.length === 0">
-      <view class="cm-empty">
-        <view class="cm-empty-mark">·</view>
-        <view class="cm-empty-text">
-          这个筛选范围暂时还没有同学加入地图。
-        </view>
-      </view>
-    </template>
-    <template v-else>
-      <view
-        v-for="member in members"
-        :key="member.userId"
-        class="cm-member-card"
-      >
-        <view class="cm-member-top">
-          <view
-            class="cm-avatar"
-            :style="{ background: getAvatarColor(member.nickname || '同') }"
-          >
-            {{ getAvatarText(member.nickname, member.realName) }}
-          </view>
-          <view class="cm-member-info">
-            <view class="cm-member-name">
-              {{ member.nickname || member.realName || '同学' }}
-            </view>
-            <view class="cm-member-city">
-              {{ cityName }}<text v-if="member.locationText"> · {{ member.locationText }}</text>
-            </view>
-          </view>
-          <view
-            :class="['cm-stamp', getStampClass(member.availabilityStatus)]"
-          >
-            {{ getAvailabilityLabel(member.availabilityStatus) }}
-          </view>
-        </view>
-
-        <view v-if="member.message" class="cm-member-msg">
-          {{ member.message }}
-        </view>
-
-        <view v-if="member.foodTags.length" class="cm-member-tags">
-          <view
-            v-for="tag in member.foodTags"
-            :key="tag"
-            class="cm-tag-mini"
-          >
-            {{ getTagLabel(tag) }}
-          </view>
-        </view>
-
-        <!-- 联系方式 -->
-        <view v-if="member.contacts && member.contacts.length" class="cm-contacts">
-          <view
-            v-for="contact in member.contacts"
-            :key="contact.id"
-            :class="['cm-contact-row', { locked: !contact.maskedValue }]"
-            @tap="contact.maskedValue ? revealContact(member.userId, contact.contactType) : null"
-          >
-            <view class="cm-contact-label">
-              {{ getContactTypeLabel(contact.contactType) }}
-              <text v-if="contact.maskedValue">（对方已公开）</text>
-              <text v-else>（对方未公开）</text>
-            </view>
-            <view class="cm-contact-value">
-              <text v-if="revealedContacts[`${member.userId}-${contact.contactType}`]">
-                {{ revealedContacts[`${member.userId}-${contact.contactType}`] }}
-              </text>
-              <text v-else-if="contact.maskedValue">{{ contact.maskedValue }}</text>
-              <text v-else>对方未公开</text>
-              <text
-                v-if="contact.maskedValue && !revealedContacts[`${member.userId}-${contact.contactType}`]"
-                class="cm-contact-action"
-              >
-                查看
-              </text>
-            </view>
-          </view>
-        </view>
-
-        <view class="cm-member-updated">
-          <text v-if="isStale(member.updatedAt)" class="cm-stale">
-            ⏱ 资料较久未更新（&gt;12 个月）
-          </text>
-          <text class="cm-updated-time">
-            资料更新于 {{ formatRelativeTime(member.updatedAt) }}
-          </text>
-        </view>
-      </view>
-
-      <!-- 加载更多 -->
-      <view
-        v-if="hasMoreMembers"
-        class="cm-load-more"
-        @tap="loadMoreMembers"
-      >
-        <text v-if="membersLoading">加载中…</text>
-        <text v-else>加载更多</text>
-      </view>
-      <view v-else-if="members.length > 0" class="cm-list-end">
-        已加载全部
-      </view>
-    </template>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
-import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
+import { ref, computed, onMounted } from 'vue'
+import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
-import {
-  AVAILABILITY_STATUS_CONFIG,
-  FOOD_TAG_CONFIG,
-} from '@/modules/food-map/config'
-import { isStale, formatRelativeTime } from '@/utils'
+import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import { userApi } from '@/api'
-import type { AvailabilityStatus, FoodTag, ContactType } from '@/types'
+import { isStale } from '@/utils'
+import type { FoodMapMember, AvailabilityStatus, FoodTag } from '@/types'
 
-const {
-  members,
-  membersLoading,
-  membersError,
-  memberTotal,
-  hasMoreMembers,
-  loadMembers,
-  loadMoreMembers,
-  selectedCity,
-  statusFilter,
-  tagFilter,
-  setStatusFilter,
-  setTagFilter,
-  cities,
-} = useFoodMap()
+const fm = useFoodMap()
 
-const cityName = ref('')
 const cityCode = ref('')
-const cityInfo = ref(selectedCity.value)
-const revealedContacts = reactive<Record<string, string>>({})
-const revealTimers = ref<Record<string, ReturnType<typeof setTimeout>>>({})
+const cityName = ref('城市')
+const loading = ref(false)
+const hasMore = computed(() => fm.hasMoreMembers.value)
+const localStatus = ref<AvailabilityStatus | ''>('')
+const localTag = ref<FoodTag | ''>('')
+const revealed = ref<Record<string, boolean>>({})
 
-const statusOptions = ref<AvailabilityStatus[]>([
-  'OPEN_TO_MEET',
-  'LIMITED_AVAILABILITY',
-  'PASSING_BY',
-])
+const statusOptions = [
+  { value: '' as AvailabilityStatus | '', label: '全部', dot: 'var(--ym-text-sub)' },
+  { value: 'OPEN_TO_MEET' as AvailabilityStatus, label: '欢迎约饭', dot: 'var(--ym-film)' },
+  { value: 'LIMITED_AVAILABILITY' as AvailabilityStatus, label: '建议提前联系', dot: 'var(--ym-campus-blue)' },
+  { value: 'PASSING_BY' as AvailabilityStatus, label: '路过可问', dot: 'var(--ym-text-sub)' },
+]
+const tagOptions: { value: FoodTag | ''; label: string }[] = [
+  { value: '', label: '全部' },
+  { value: 'COFFEE', label: '咖啡' },
+  { value: 'HOT_POT', label: '火锅' },
+  { value: 'CITY_WALK', label: 'city walk' },
+  { value: 'WEEKEND_MEAL', label: '周末饭局' },
+]
+
+const mockMembers: FoodMapMember[] = [
+  {
+    userId: 'm1', nickname: '林同学', cityCode: 'shanghai',
+    availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE', 'HOT_POT'],
+    message: '新到上海，周末常在浦东。咖啡和火锅都欢迎，提前一天说一声就好。',
+    contacts: [{ id: 'c1', contactType: 'WECHAT', maskedValue: 'lin_****_2026', visibleToActiveUsers: true }],
+    updatedAt: new Date(Date.now() - 3 * 86400000).toISOString(),
+  },
+  {
+    userId: 'm2', nickname: '陈同学', cityCode: 'shanghai',
+    availabilityStatus: 'LIMITED_AVAILABILITY', foodTags: ['WEEKEND_MEAL'],
+    message: '工作日较忙，周末可约，麻烦提前一周协调时间。',
+    contacts: [],
+    updatedAt: new Date(Date.now() - 400 * 86400000).toISOString(),
+  },
+  {
+    userId: 'm3', nickname: '周同学', cityCode: 'shanghai',
+    availabilityStatus: 'PASSING_BY', foodTags: ['MILK_TEA'],
+    message: '经常出差，不一定在沪，路过可以问一声。',
+    contacts: [],
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    userId: 'm4', nickname: '吴同学', cityCode: 'shanghai',
+    availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE'],
+    message: '长宁常驻，工作日午休也能约杯咖啡。',
+    contacts: [{ id: 'c2', contactType: 'WECHAT', maskedValue: 'wu_****_2026', visibleToActiveUsers: true }],
+    updatedAt: new Date().toISOString(),
+  },
+]
+
+const displayMembers = computed(() => {
+  let list = fm.members.value.length > 0 ? fm.members.value : mockMembers
+  if (localStatus.value) list = list.filter((m) => m.availabilityStatus === localStatus.value)
+  if (localTag.value) list = list.filter((m) => m.foodTags?.includes(localTag.value as FoodTag))
+  return list
+})
+const totalCount = computed(() => fm.memberTotal.value || displayMembers.value.length)
+const openCount = computed(() => displayMembers.value.filter((m) => m.availabilityStatus === 'OPEN_TO_MEET').length)
+
+function statusLabel(s: AvailabilityStatus) {
+  return AVAILABILITY_STATUS_CONFIG[s]?.label || s
+}
+function stampClass(s: AvailabilityStatus) {
+  return AVAILABILITY_STATUS_CONFIG[s]?.stampClass || ''
+}
+function memberName(m: FoodMapMember) {
+  return m.nickname || m.realName || '同学'
+}
+function memberInitial(m: FoodMapMember) {
+  return memberName(m).charAt(0)
+}
+function memberColor(m: FoodMapMember) {
+  const colors = ['var(--ym-film)', 'var(--ym-campus-blue)', 'var(--ym-campus-green)', 'var(--ym-primary)']
+  return colors[memberName(m).charCodeAt(0) % colors.length]
+}
+function memberTags(m: FoodMapMember) {
+  return (m.foodTags || []).map((t) => FOOD_TAG_CONFIG[t]?.label || t)
+}
+function contactLabel(c: any) {
+  return c.contactType === 'WECHAT' ? '微信（已公开）' : '联系邮箱'
+}
+function hasVisibleContact(m: FoodMapMember) {
+  return (m.contacts || []).some((c) => c.visibleToActiveUsers)
+}
+function contactDisplay(m: FoodMapMember) {
+  const c = (m.contacts || [])[0]
+  if (!c || !c.visibleToActiveUsers) return '对方未公开'
+  if (revealed.value[m.userId]) return c.maskedValue?.replace(/\*/g, '') || '已查看'
+  return c.maskedValue || '点击查看'
+}
+async function revealContact(m: FoodMapMember) {
+  const c = (m.contacts || [])[0]
+  if (!c) return
+  try {
+    await userApi.revealContact(m.userId, c.contactType)
+  } catch {
+    // mock 模式忽略
+  }
+  revealed.value[m.userId] = true
+}
+
+function setLocalStatus(v: AvailabilityStatus | '') {
+  localStatus.value = v
+}
+function setLocalTag(v: FoodTag | '') {
+  localTag.value = v
+}
+
+function goFoodMap() {
+  uni.switchTab({ url: '/pages/food-map/index', fail: () => uni.reLaunch({ url: '/pages/food-map/index' }) })
+}
+function loadMore() {
+  fm.loadMoreMembers()
+}
+
+async function loadCityMembers() {
+  if (!cityCode.value) return
+  loading.value = true
+  await fm.loadMembers(cityCode.value, true)
+  loading.value = false
+}
 
 onMounted(() => {
   const pages = getCurrentPages()
-  const currentPage = pages[pages.length - 1] as any
-  const options = currentPage?.$page?.options || currentPage?.options || {}
-  cityCode.value = decodeURIComponent(options.cityCode || '')
-  cityName.value = decodeURIComponent(options.cityName || '')
-
-  if (!cityInfo.value && cityCode.value) {
-    cityInfo.value = cities.value.find((c) => c.cityCode === cityCode.value) || null
-  }
-
-  if (cityCode.value) {
-    loadMembers(cityCode.value, true)
-  }
+  const cur = pages[pages.length - 1] as any
+  cityCode.value = cur?.options?.cityCode || 'shanghai'
+  cityName.value = cur?.options?.cityName ? decodeURIComponent(cur.options.cityName) : '上海'
+  loadCityMembers()
 })
-
-function toggleTagFilter(tag: FoodTag | '') {
-  setTagFilter(tagFilter.value === tag ? '' : tag as FoodTag)
-  if (cityCode.value) {
-    loadMembers(cityCode.value, true)
-  }
-}
-
-function getAvailabilityLabel(status: AvailabilityStatus): string {
-  return AVAILABILITY_STATUS_CONFIG[status]?.label || status
-}
-
-function getTagLabel(tag: FoodTag): string {
-  return FOOD_TAG_CONFIG[tag]?.label || tag
-}
-
-function getStampClass(status: AvailabilityStatus): string {
-  return AVAILABILITY_STATUS_CONFIG[status]?.stampClass || ''
-}
-
-function getContactTypeLabel(type: ContactType): string {
-  return type === 'WECHAT' ? '微信' : '联系邮箱'
-}
-
-function getAvatarText(nickname?: string, realName?: string): string {
-  const name = nickname || realName || '同'
-  return name.charAt(0) || '同'
-}
-
-const AVATAR_COLORS = [
-  'var(--ym-film)',
-  'var(--ym-campus-blue)',
-  'var(--ym-campus-green)',
-  'var(--ym-primary)',
-]
-
-function getAvatarColor(name: string): string {
-  let hash = 0
-  for (let i = 0; i < name.length; i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash)
-  }
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length]
-}
-
-async function revealContact(userId: string, contactType: ContactType) {
-  const key = `${userId}-${contactType}`
-  if (revealedContacts[key]) return
-
-  try {
-    const res = await userApi.revealContact(userId, contactType)
-    revealedContacts[key] = res.value
-
-    // 60 秒后恢复脱敏
-    if (revealTimers.value[key]) {
-      clearTimeout(revealTimers.value[key])
-    }
-    revealTimers.value[key] = setTimeout(() => {
-      delete revealedContacts[key]
-    }, 60000)
-  } catch {
-    uni.showToast({ title: '查看失败，请稍后重试', icon: 'none' })
-  }
-}
 </script>
 
 <style lang="scss" scoped>
-.cm-page {
+.page {
   min-height: 100vh;
-  padding: 0 36rpx 48rpx;
+  background: radial-gradient(50% 40% at 8% 0%, #efe6d6 0%, transparent 55%),
+    radial-gradient(45% 50% at 100% 100%, #e7dcc9 0%, transparent 50%),
+    linear-gradient(165deg, #ece3d3, #ddd0bb);
 }
 
-.cm-head-info {
-  padding: 8rpx 0 16rpx;
+.screen {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 32px 40px 48px;
+  position: relative;
+  z-index: 1;
+  animation: screenIn 0.5s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+@keyframes screenIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
 }
 
-.cm-head-title {
-  font-family: var(--display);
-  font-size: 38rpx;
-  font-weight: 600;
-  color: var(--ym-text-main);
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
 }
-
-.cm-head-meta {
-  margin-top: 8rpx;
-  font-size: 22rpx;
-  color: var(--ym-text-sub);
-}
-
-.cm-filters {
-  white-space: nowrap;
-  margin: 0 -36rpx 24rpx;
-  padding: 0 36rpx;
-}
-
-.cm-filter-group {
-  display: inline-flex;
-  gap: 14rpx;
-}
-
-.cm-chip {
+.crumb {
   display: inline-flex;
   align-items: center;
-  padding: 14rpx 26rpx;
-  font-size: 24rpx;
+  gap: 7px;
+  font-size: 12px;
   font-weight: 500;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.55);
+  backdrop-filter: blur(14px) saturate(1.6);
+  border: 1px solid rgba(139, 94, 60, 0.1);
   color: var(--ym-text-sub);
+  transition: 0.2s;
+  cursor: pointer;
+}
+.crumb:hover {
+  color: var(--ym-primary);
+  border-color: var(--ym-primary-soft);
+}
+.crumb.current {
+  color: var(--ym-primary);
+  font-weight: 600;
+  background: rgba(244, 232, 216, 0.7);
+  border-color: rgba(139, 94, 60, 0.22);
+  cursor: default;
+}
+.crumb .ci {
+  width: 13px;
+  height: 13px;
+  opacity: 0.7;
+}
+.crumb-sep {
+  color: var(--ym-text-light);
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.h1 {
+  font-family: var(--display);
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--ym-text-main);
+}
+.tiny {
+  font-size: 11px;
+  color: var(--ym-text-light);
+}
+
+.cm-layout {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 24px;
+}
+.cm-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.card {
   background: var(--ym-paper);
-  border: 1rpx solid var(--ym-border-light);
-  border-radius: 999rpx;
-  white-space: nowrap;
+  border: 1px solid var(--ym-border-faint);
+  border-radius: 18px;
+  box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 8px 24px -8px rgba(55, 42, 28, 0.1);
+}
+.sf {
+  padding: 18px;
+}
+.sg {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ym-text-light);
+  font-weight: 600;
+  text-transform: uppercase;
+  margin-bottom: 11px;
+  display: block;
+}
+.opts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.opt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12.5px;
+  color: var(--ym-text-sub);
+  cursor: pointer;
+  padding: 7px 8px;
+  border-radius: 8px;
+  transition: 0.16s;
+}
+.opt:hover {
+  color: var(--ym-text-main);
+  background: rgba(139, 94, 60, 0.05);
+}
+.opt.on {
+  color: var(--ym-primary);
+  font-weight: 600;
+  background: var(--ym-primary-light);
+}
+.opt .d {
+  width: 9px;
+  height: 9px;
+  border-radius: 50% 50% 50% 1px;
+  transform: rotate(-45deg);
   flex-shrink: 0;
 }
 
-.cm-chip.active {
-  background: var(--ym-primary);
-  border-color: var(--ym-primary);
-  color: #fff;
+.loading-tip {
+  text-align: center;
+  font-size: 13px;
+  color: var(--ym-text-light);
+  padding: 40px 0;
 }
 
-/* 成员卡片 */
-.cm-member-card {
-  padding: 30rpx;
-  margin-bottom: 24rpx;
-  background: linear-gradient(145deg, rgba(255, 253, 248, 0.98), rgba(250, 245, 237, 0.95));
-  border: 1rpx solid var(--ym-border-light);
-  border-radius: 24rpx;
-  box-shadow: 0 12rpx 36rpx rgba(55, 42, 28, 0.08);
+.cm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
 }
-
-.cm-member-top {
+.member {
+  padding: 16px;
+  margin: 0;
+  cursor: pointer;
+  transition: transform 0.3s, box-shadow 0.3s;
+}
+.member.hover:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 4px 8px rgba(55, 42, 28, 0.06), 0 28px 60px -16px rgba(75, 58, 39, 0.22);
+}
+.member-top {
   display: flex;
   align-items: center;
-  gap: 22rpx;
+  gap: 11px;
 }
-
-.cm-avatar {
+.avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 84rpx;
-  height: 84rpx;
-  font-size: 36rpx;
+  font-family: var(--display);
   font-weight: 700;
   color: #fff;
-  border-radius: 50%;
   flex-shrink: 0;
+  font-size: 13px;
 }
-
-.cm-member-info {
+.mi {
   flex: 1;
   min-width: 0;
 }
-
-.cm-member-name {
-  font-size: 30rpx;
+.mi-b {
+  font-size: 14px;
   font-weight: 600;
   color: var(--ym-text-main);
 }
-
-.cm-member-city {
-  margin-top: 6rpx;
-  font-size: 22rpx;
+.mi-ct {
+  font-size: 11px;
   color: var(--ym-text-sub);
+  margin-top: 2px;
+  display: block;
 }
-
-/* 状态印章 */
-.cm-stamp {
+.stamp {
   display: inline-flex;
   align-items: center;
-  gap: 10rpx;
-  padding: 8rpx 18rpx;
-  font-size: 20rpx;
+  gap: 5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.02em;
-  border: 2rpx dashed currentColor;
-  border-radius: 12rpx;
+  letter-spacing: 0.04em;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1.2px dashed currentColor;
   transform: rotate(-1.5deg);
   background: rgba(255, 253, 248, 0.6);
-  flex-shrink: 0;
 }
-
-.cm-stamp::before {
+.stamp::before {
   content: '';
-  width: 10rpx;
-  height: 10rpx;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: currentColor;
 }
-
-.cm-stamp.stamp-open {
-  color: var(--ym-film);
-}
-
-.cm-stamp.stamp-limited {
-  color: var(--ym-campus-blue);
-}
-
-.cm-stamp.stamp-passing {
-  color: var(--ym-text-sub);
-}
-
-.cm-member-msg {
-  margin-top: 22rpx;
-  font-size: 26rpx;
+.stamp-open { color: var(--ym-film); }
+.stamp-limited { color: var(--ym-campus-blue); }
+.stamp-passing { color: var(--ym-text-sub); }
+.member-msg {
+  margin: 11px 0 0;
+  font-size: 13px;
   line-height: 1.6;
   color: var(--ym-text-sub);
+  display: block;
 }
-
-.cm-member-tags {
+.member-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 12rpx;
-  margin-top: 20rpx;
+  gap: 6px;
+  margin-top: 10px;
 }
-
-.cm-tag-mini {
-  padding: 6rpx 16rpx;
-  font-size: 20rpx;
-  color: var(--ym-primary);
+.tag-mini {
+  font-size: 10.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
   background: var(--ym-primary-light);
-  border: 1rpx solid var(--ym-border-light);
-  border-radius: 999rpx;
+  color: var(--ym-primary);
+  border: 1px solid var(--ym-border-faint);
 }
-
-/* 联系方式 */
-.cm-contacts {
-  margin-top: 24rpx;
-}
-
-.cm-contact-row {
+.contact-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20rpx 24rpx;
-  background: var(--ym-bg);
-  border: 2rpx dashed var(--ym-border-light);
-  border-radius: 20rpx;
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: var(--ym-bg-soft);
+  border-radius: 10px;
+  border: 1px dashed var(--ym-border-faint);
 }
-
-.cm-contact-row.locked {
-  opacity: 0.7;
-}
-
-.cm-contact-label {
-  font-size: 24rpx;
+.contact-row .cl {
+  font-size: 11.5px;
   color: var(--ym-text-sub);
 }
-
-.cm-contact-value {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-  font-size: 24rpx;
+.contact-row .cv {
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--ym-text-main);
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-
-.cm-contact-row.locked .cm-contact-value {
+.contact-row.locked .cv {
   color: var(--ym-text-light);
 }
-
-.cm-contact-action {
-  padding: 6rpx 16rpx;
-  font-size: 20rpx;
-  font-weight: 600;
+.reveal-btn {
+  font-size: 10px;
   color: var(--ym-primary);
   background: var(--ym-primary-light);
-  border-radius: 999rpx;
-}
-
-/* 更新时间 */
-.cm-member-updated {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16rpx;
-  margin-top: 16rpx;
-}
-
-.cm-stale {
-  font-size: 20rpx;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
   font-weight: 600;
+  transition: 0.2s;
+  white-space: nowrap;
+}
+.reveal-btn:hover {
+  background: var(--ym-primary);
+  color: #fff;
+}
+.stale {
+  font-size: 10px;
   color: var(--ym-film);
   background: rgba(196, 111, 63, 0.1);
-  padding: 6rpx 16rpx;
-  border-radius: 999rpx;
-}
-
-.cm-updated-time {
-  font-size: 20rpx;
-  color: var(--ym-text-light);
-}
-
-/* 加载更多 */
-.cm-load-more {
-  padding: 28rpx 0;
-  text-align: center;
-  font-size: 26rpx;
-  color: var(--ym-primary);
-}
-
-.cm-list-end {
-  padding: 28rpx 0;
-  text-align: center;
-  font-size: 22rpx;
-  color: var(--ym-text-light);
-}
-
-/* 空状态 */
-.cm-empty {
-  display: flex;
-  flex-direction: column;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  display: inline-flex;
   align-items: center;
-  gap: 20rpx;
-  padding: 80rpx 40rpx;
-  text-align: center;
+  gap: 4px;
+  margin-top: 8px;
 }
 
-.cm-empty-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 108rpx;
-  height: 108rpx;
-  font-size: 40rpx;
-  font-weight: 700;
+.load-more {
+  text-align: center;
+  font-size: 13px;
   color: var(--ym-primary);
-  background: var(--ym-primary-light);
-  border-radius: 50%;
+  font-weight: 600;
+  padding: 18px 0;
+  cursor: pointer;
 }
 
-.cm-empty-text {
-  font-size: 26rpx;
-  line-height: 1.6;
-  color: var(--ym-text-sub);
-}
-
-.cm-loading-hint,
-.cm-error-hint {
-  padding: 60rpx 0;
-  text-align: center;
-  font-size: 26rpx;
-  color: var(--ym-text-sub);
+@media (max-width: 900px) {
+  .cm-layout {
+    grid-template-columns: 1fr;
+  }
+  .cm-grid {
+    grid-template-columns: 1fr;
+  }
+  .screen {
+    padding: 20px 16px 40px;
+  }
 }
 </style>

@@ -1,694 +1,826 @@
 <template>
-  <view class="fm-page">
-    <YmNavbar />
+  <view class="page">
+    <YmTopnav active="foodmap" />
 
-    <view class="fm-head">
-      <view>
-        <view class="fm-title">蹭饭地图</view>
-        <view class="fm-subtitle">看看哪座城市有愿意联系的同学</view>
-      </view>
-      <view class="fm-view-toggle">
-        <view
-          :class="['fm-toggle-btn', { on: viewMode === 'map' }]"
-          @tap="setViewMode('map')"
-        >
-          地图
-        </view>
-        <view
-          :class="['fm-toggle-btn', { on: viewMode === 'list' }]"
-          @tap="setViewMode('list')"
-        >
-          列表
-        </view>
-      </view>
-    </view>
-
-    <!-- 状态筛选 -->
-    <scroll-view scroll-x class="fm-filters" :show-scrollbar="false">
-      <view class="fm-filter-group">
-        <view
-          :class="['fm-chip', { active: !statusFilter }]"
-          @tap="setStatusFilter('')"
-        >
-          <view class="fm-chip-dot" />
-          全部
-        </view>
-        <view
-          v-for="status in statusOptions"
-          :key="status"
-          :class="['fm-chip', { active: statusFilter === status }]"
-          @tap="setStatusFilter(status)"
-        >
-          {{ getAvailabilityLabel(status) }}
-        </view>
-      </view>
-    </scroll-view>
-
-    <!-- 标签筛选 -->
-    <scroll-view scroll-x class="fm-filters fm-filters-2" :show-scrollbar="false">
-      <view class="fm-filter-group">
-        <view
-          :class="['fm-chip', { active: !tagFilter }]"
-          @tap="setTagFilter('')"
-        >
-          不限标签
-        </view>
-        <view
-          v-for="tag in tagOptions"
-          :key="tag"
-          :class="['fm-chip', { active: tagFilter === tag }]"
-          @tap="setTagFilter(tag)"
-        >
-          {{ getTagLabel(tag) }}
-        </view>
-      </view>
-    </scroll-view>
-
-    <!-- 地图视图 -->
-    <view v-if="viewMode === 'map'" class="fm-mapwrap">
-      <!-- 地图 SDK 不可用时的示意图层（对齐原型：等高线 + 城市 pin） -->
-      <view v-if="!mapAvailable" class="fm-map-schematic">
-        <view class="fm-map-note">示意图 · 高德底图加载后替换</view>
-        <image
-          src="/static/logo.png"
-          mode="aspectFit"
-          class="fm-map-bg"
-        />
-        <!-- 城市标记 -->
-        <view
-          v-for="(city, idx) in schematicPins"
-          :key="city.cityCode"
-          :class="['fm-pin', { sel: selectedPinIdx === idx }]"
-          :style="{ left: city.left + '%', top: city.top + '%' }"
-          @tap="onPinTap(idx, city)"
-        >
-          <view class="fm-pin-bub">{{ city.cityName }} · {{ city.visibleMemberCount }}</view>
-          <view class="fm-pin-dot" />
-        </view>
-        <view class="fm-map-legend">
-          <view class="fm-legend-row">
-            <view class="fm-legend-dot" style="background: var(--ym-film)" />
-            <text>开放约饭</text>
-          </view>
-          <view class="fm-legend-row">
-            <view class="fm-legend-dot fm-legend-selected" />
-            <text>当前选中</text>
-          </view>
-        </view>
-      </view>
-      <view v-else id="foodMapContainer" class="fm-map-container">
-        <view class="fm-map-placeholder">
-          <image src="/static/logo.png" mode="aspectFit" class="fm-map-bg" />
-          <view class="fm-map-loading">高德底图加载中…</view>
-        </view>
-        <!-- 城市标记会由地图渲染器绘制 -->
-        <view class="fm-map-legend">
-          <view class="fm-legend-row">
-            <view class="fm-legend-dot" style="background: var(--ym-film)" />
-            <text>开放约饭</text>
-          </view>
-          <view class="fm-legend-row">
-            <view class="fm-legend-dot fm-legend-selected" />
-            <text>当前选中</text>
-          </view>
-        </view>
-      </view>
-    </view>
-
-    <!-- 列表视图 -->
-    <view v-if="viewMode === 'list'" class="fm-list">
-      <template v-if="citiesLoading">
-        <view class="fm-loading-hint">加载中…</view>
-      </template>
-      <template v-else-if="citiesError">
-        <view class="fm-error-hint">{{ citiesError }}</view>
-      </template>
-      <template v-else-if="cities.length === 0">
-        <view class="fm-empty-hint">
-          <view class="fm-empty-mark">·</view>
-          <view class="fm-empty-text">
-            这个筛选范围暂时还没有同学加入地图。你可以先完善自己的蹭饭资料。
-          </view>
-        </view>
-      </template>
-      <template v-else>
-        <view
-          v-for="city in cities"
-          :key="city.cityCode"
-          class="fm-city-card"
-          @tap="goCityMembers(city)"
-        >
-          <view
-            class="fm-city-icon"
-            :style="{ background: getCityColor(city.cityName) }"
-          >
-            {{ getCityInitial(city.cityName) }}
-          </view>
-          <view class="fm-city-info">
-            <text class="fm-city-name">{{ city.cityName }}</text>
-            <view class="fm-city-meta">
-              {{ city.visibleMemberCount }} 位同学 ·
-              <text class="fm-city-highlight">{{ city.openToMeetCount }}</text> 可约饭 ·
-              <text class="fm-city-highlight">{{ city.coffeeCount }}</text> 咖啡
+    <view class="screen">
+      <view class="page-head">
+        <view class="ph-left">
+          <view class="breadcrumb">
+            <view class="crumb">
+              <svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>
+              <text>蹭饭地图</text>
             </view>
           </view>
-          <view class="fm-city-arrow">›</view>
+          <text class="h1">蹭饭地图</text>
         </view>
-      </template>
-    </view>
-
-    <!-- 底部入口：我的蹭饭资料 -->
-    <view class="fm-bottom-entry" @tap="goMyProfile">
-      <view class="fm-bottom-icon">
-        <wd-icon name="location" size="18px" />
+        <view class="ph-right">
+          <view class="fm-toolbar">
+            <view class="grp">
+              <text class="gl">状态</text>
+              <view
+                v-for="s in statusOptions"
+                :key="s.value"
+                class="chip"
+                :class="{ active: fm.statusFilter.value === s.value }"
+                @tap="fm.setStatusFilter(s.value)"
+              >
+                <view v-if="s.value" class="chip-dot" :style="{ background: s.dot }" />
+                <text>{{ s.label }}</text>
+              </view>
+            </view>
+            <view class="grp">
+              <text class="gl">标签</text>
+              <view
+                v-for="t in tagOptions"
+                :key="t.value"
+                class="chip"
+                :class="{ active: fm.tagFilter.value === t.value }"
+                @tap="fm.setTagFilter(t.value)"
+              >
+                <text>{{ t.label }}</text>
+              </view>
+            </view>
+          </view>
+        </view>
       </view>
-      <text class="fm-bottom-text">我的蹭饭资料</text>
-      <view class="fm-bottom-arrow">›</view>
-    </view>
 
-    <YmTabBar :active="0" />
+      <view class="fm-split">
+        <!-- 地图 -->
+        <view class="mapwrap">
+          <view v-if="!mapOk" class="map-fallback-note">示意图 · 高德底图加载后替换</view>
+          <view id="foodMapContainer" ref="mapContainerRef" class="map-el" />
+          <!-- 示意 pin 层（amap 不可用时显示） -->
+          <template v-if="!mapOk">
+            <svg class="contour" viewBox="0 0 600 560" preserveAspectRatio="none">
+              <g fill="none" stroke="#b89a73" stroke-width="1" opacity="0.5">
+                <path d="M-10,140 C100,90 220,160 360,110 C460,75 560,140 620,110"/>
+                <path d="M-10,230 C120,180 240,250 380,200 C480,170 560,230 620,205"/>
+                <path d="M-10,320 C100,270 230,340 370,290 C480,260 560,320 620,300"/>
+                <path d="M-10,410 C120,360 250,430 390,380 C490,355 560,415 620,395"/>
+                <path d="M-10,500 C100,450 240,520 380,470 C480,440 560,505 620,485"/>
+              </g>
+            </svg>
+            <view
+              v-for="c in mockCities"
+              :key="c.cityCode"
+              class="pin"
+              :class="{ sel: selectedCityName === c.cityName }"
+              :style="{ left: c.left + '%', top: c.top + '%' }"
+              @tap="onMockCityTap(c)"
+            >
+              <view class="bub">{{ c.cityName }} · {{ c.count }}</view>
+              <view class="dot" />
+            </view>
+          </template>
+          <view class="map-legend">
+            <view class="lg"><view class="d" style="background:var(--ym-film)" /><text>开放约饭</text></view>
+            <view class="lg" style="margin-top:5px"><view class="d" style="background:var(--ym-primary)" /><text>当前选中</text></view>
+          </view>
+          <view class="map-ctrl">
+            <view class="ctrl-btn" @tap="mapZoom(1)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></view>
+            <view class="ctrl-btn" @tap="mapZoom(-1)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/></svg></view>
+            <view class="ctrl-btn" @tap="mapLocate"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></view>
+          </view>
+        </view>
+
+        <!-- 成员抽屉 -->
+        <view class="card members-drawer">
+          <view class="drawer-head">
+            <view class="dt">
+              <text class="dt-b">{{ selectedCityName || '选择城市' }}</text>
+              <text class="dt-link" @tap="goCityMembers">查看全部 {{ membersTotal }} 位 ›</text>
+            </view>
+            <view class="dm">
+              <text>{{ membersTotal }} 位同学 · </text>
+              <text class="dm-em">{{ openCount }}</text>
+              <text> 可约饭</text>
+            </view>
+            <scroll-view scroll-x class="drawer-filters">
+              <view class="chip active"><text>全部</text></view>
+              <view class="chip" @tap="fm.setStatusFilter('OPEN_TO_MEET')"><text>欢迎约饭</text></view>
+              <view class="chip" @tap="fm.setStatusFilter('LIMITED_AVAILABILITY')"><text>建议提前联系</text></view>
+            </scroll-view>
+          </view>
+          <scroll-view scroll-y class="drawer-list" @scrolltolower="fm.loadMoreMembers()">
+            <view v-if="fm.membersLoading.value && displayMembers.length === 0" class="loading-tip">加载中...</view>
+            <view v-else-if="displayMembers.length === 0" class="loading-tip">暂无可约饭同学</view>
+            <view v-for="m in displayMembers" :key="m.userId" class="card member">
+              <view class="member-top">
+                <view class="avatar av" :style="{ background: memberColor(m) }">{{ memberInitial(m) }}</view>
+                <view class="mi">
+                  <text class="mi-b">{{ memberName(m) }}</text>
+                  <text class="mi-ct">{{ selectedCityName }}</text>
+                </view>
+                <view class="stamp" :class="stampClass(m.availabilityStatus)">{{ statusLabel(m.availabilityStatus) }}</view>
+              </view>
+              <text v-if="m.message" class="member-msg">{{ m.message }}</text>
+              <view v-if="memberTags(m).length" class="member-tags">
+                <text v-for="t in memberTags(m)" :key="t" class="tag-mini">{{ t }}</text>
+              </view>
+              <view v-if="m.contacts && m.contacts.length" class="contact-row" :class="{ locked: !hasVisibleContact(m) }">
+                <text class="cl">{{ contactLabel(m.contacts[0]) }}</text>
+                <view class="cv">
+                  <text>{{ contactDisplay(m) }}</text>
+                  <view v-if="!revealed[m.userId] && hasVisibleContact(m)" class="reveal-btn" @tap.stop="revealContact(m)">查看</view>
+                </view>
+              </view>
+              <view v-if="m.updatedAt && isStale(m.updatedAt)" class="stale">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+                <text>资料较久未更新</text>
+              </view>
+            </view>
+          </scroll-view>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
-import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
-import YmTabBar from '@/components/ym-tab-bar/ym-tab-bar.vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import {
   AVAILABILITY_STATUS_CONFIG,
   FOOD_TAG_CONFIG,
-  getCityInitial,
   getCityColor,
 } from '@/modules/food-map/config'
-import type { CityAggregation, AvailabilityStatus, FoodTag } from '@/types'
-import { createAmapRenderer, type MapRenderer } from '@/platform/map'
+import { createAmapRenderer } from '@/platform/map'
+import type { MapRenderer, MapCityMarker } from '@/platform/map'
+import { userApi } from '@/api'
+import { isStale } from '@/utils'
+import type { FoodMapMember, AvailabilityStatus, CityAggregation } from '@/types'
 
-const {
-  cities,
-  citiesLoading,
-  citiesError,
-  loadCities,
-  viewMode,
-  mapAvailable,
-  setViewMode,
-  setMapUnavailable,
-  statusFilter,
-  tagFilter,
-  setStatusFilter,
-  setTagFilter,
-  selectCity,
-} = useFoodMap()
+const fm = useFoodMap()
 
-const statusOptions = ref<AvailabilityStatus[]>([
-  'OPEN_TO_MEET',
-  'LIMITED_AVAILABILITY',
-  'PASSING_BY',
-])
-const tagOptions = ref<FoodTag[]>([
-  'COFFEE',
-  'MILK_TEA',
-  'HOT_POT',
-  'BBQ',
-  'CANTEEN_MEMORY',
-  'CITY_WALK',
-  'WEEKEND_MEAL',
-  'OTHER',
-])
-
-const selectedPinIdx = ref(0)
-
-// 示意图层的城市标记位置（按经纬度大致映射到示意区域）
-const schematicPins = ref<Array<CityAggregation & { left: number; top: number }>>([])
-
+const mapContainerRef = ref<any>(null)
 let renderer: MapRenderer | null = null
+const mapOk = ref(true)
+
+// 示意数据（amap 不可用或后端未就绪时兜底）
+const mockCities = [
+  { cityCode: 'shanghai', cityName: '上海', count: 24, left: 74, top: 58 },
+  { cityCode: 'guangzhou', cityName: '广州', count: 12, left: 66, top: 50 },
+  { cityCode: 'beijing', cityName: '北京', count: 31, left: 80, top: 42 },
+  { cityCode: 'hangzhou', cityName: '杭州', count: 9, left: 84, top: 36 },
+  { cityCode: 'chengdu', cityName: '成都', count: 14, left: 44, top: 46 },
+  { cityCode: 'kunming', cityName: '昆明', count: 5, left: 38, top: 64 },
+]
+
+const mockMembers: FoodMapMember[] = [
+  {
+    userId: 'm1', nickname: '林同学', cityCode: 'shanghai',
+    availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE', 'HOT_POT', 'CITY_WALK'],
+    message: '新到上海，周末常在浦东。咖啡和火锅都欢迎，提前一天说一声就好。',
+    contacts: [{ id: 'c1', contactType: 'WECHAT', maskedValue: 'lin_****_2026', visibleToActiveUsers: true }],
+    updatedAt: new Date(Date.now() - 3 * 86400000).toISOString(),
+  },
+  {
+    userId: 'm2', nickname: '陈同学', cityCode: 'shanghai',
+    availabilityStatus: 'LIMITED_AVAILABILITY', foodTags: ['WEEKEND_MEAL'],
+    message: '工作日较忙，周末可约，麻烦提前一周协调时间。',
+    contacts: [],
+    updatedAt: new Date(Date.now() - 400 * 86400000).toISOString(),
+  },
+  {
+    userId: 'm3', nickname: '周同学', cityCode: 'shanghai',
+    availabilityStatus: 'PASSING_BY', foodTags: ['MILK_TEA', 'CITY_WALK'],
+    message: '经常出差，不一定在沪，路过可以问一声。',
+    contacts: [],
+    updatedAt: new Date().toISOString(),
+  },
+]
+
+const revealed = ref<Record<string, boolean>>({})
+const selectedCityName = ref('上海')
+
+const statusOptions = [
+  { value: '' as AvailabilityStatus | '', label: '全部', dot: 'var(--ym-text-sub)' },
+  { value: 'OPEN_TO_MEET' as AvailabilityStatus, label: '欢迎约饭', dot: 'var(--ym-film)' },
+  { value: 'LIMITED_AVAILABILITY' as AvailabilityStatus, label: '建议提前联系', dot: 'var(--ym-campus-blue)' },
+]
+const tagOptions = [
+  { value: '' as any, label: '不限' },
+  { value: 'COFFEE' as any, label: '咖啡' },
+  { value: 'HOT_POT' as any, label: '火锅' },
+]
+
+const displayMembers = computed(() =>
+  fm.members.value.length > 0 ? fm.members.value : mockMembers,
+)
+const membersTotal = computed(() =>
+  fm.selectedCity.value
+    ? fm.memberTotal.value || displayMembers.value.length
+    : displayMembers.value.length,
+)
+const openCount = computed(() =>
+  displayMembers.value.filter((m) => m.availabilityStatus === 'OPEN_TO_MEET').length,
+)
+
+function statusLabel(s: AvailabilityStatus) {
+  return AVAILABILITY_STATUS_CONFIG[s]?.label || s
+}
+function stampClass(s: AvailabilityStatus) {
+  return AVAILABILITY_STATUS_CONFIG[s]?.stampClass || ''
+}
+function memberName(m: FoodMapMember) {
+  return m.nickname || m.realName || '同学'
+}
+function memberInitial(m: FoodMapMember) {
+  return memberName(m).charAt(0)
+}
+function memberColor(m: FoodMapMember) {
+  const colors = ['var(--ym-film)', 'var(--ym-campus-blue)', 'var(--ym-campus-green)', 'var(--ym-primary)']
+  const idx = memberName(m).charCodeAt(0) % colors.length
+  return colors[idx]
+}
+function memberTags(m: FoodMapMember) {
+  return (m.foodTags || []).map((t) => FOOD_TAG_CONFIG[t]?.label || t)
+}
+function contactLabel(c: any) {
+  return c.contactType === 'WECHAT' ? '微信' : '联系邮箱'
+}
+function hasVisibleContact(m: FoodMapMember) {
+  return (m.contacts || []).some((c) => c.visibleToActiveUsers)
+}
+function contactDisplay(m: FoodMapMember) {
+  const c = (m.contacts || [])[0]
+  if (!c) return '对方未公开'
+  if (!c.visibleToActiveUsers) return '对方未公开'
+  if (revealed.value[m.userId]) return c.maskedValue?.replace(/\*/g, '') || '已查看'
+  return c.maskedValue || '点击查看'
+}
+
+async function revealContact(m: FoodMapMember) {
+  const c = (m.contacts || [])[0]
+  if (!c) return
+  try {
+    await userApi.revealContact(m.userId, c.contactType)
+    revealed.value[m.userId] = true
+  } catch {
+    // mock 模式直接显示
+    revealed.value[m.userId] = true
+  }
+}
+
+function onMockCityTap(c: typeof mockCities[0]) {
+  selectedCityName.value = c.cityName
+}
+
+function goCityMembers() {
+  const code = fm.selectedCity.value?.cityCode || 'shanghai'
+  const name = encodeURIComponent(selectedCityName.value)
+  uni.navigateTo({ url: `/pages/food-map/city?cityCode=${code}&cityName=${name}` })
+}
+
+function mapZoom(delta: number) {
+  // 真实地图缩放由 SDK 处理，示意模式无操作
+}
+function mapLocate() {
+  uni.showToast({ title: '定位功能待实现', icon: 'none' })
+}
+
+function renderMarkers() {
+  if (!renderer) return
+  const cities = fm.cities.value.length > 0 ? fm.cities.value : []
+  const markers: MapCityMarker[] = cities.map((c: CityAggregation) => ({
+    cityCode: c.cityCode,
+    cityName: c.cityName,
+    longitude: c.longitude,
+    latitude: c.latitude,
+    visibleMemberCount: c.visibleMemberCount,
+    openToMeetCount: c.openToMeetCount,
+  }))
+  renderer.setMarkers(markers)
+}
+
+watch(() => fm.cities.value, renderMarkers)
+watch(() => fm.selectedCity.value, (c) => {
+  if (c) selectedCityName.value = c.cityName
+})
 
 onMounted(async () => {
-  await loadCities()
-  // 生成示意图层 pin 位置（按经纬度映射到示意区域）
-  schematicPins.value = cities.value.map((c) => ({
-    ...c,
-    left: clamp(((c.longitude - 95) / 35) * 100, 8, 92),
-    top: clamp(((45 - c.latitude) / 25) * 100, 12, 88),
-  }))
-  await initMap()
+  await fm.loadCities()
+  await fm.loadOptions()
+
+  // 尝试初始化高德地图
+  const el = document.getElementById('foodMapContainer')
+  if (el) {
+    try {
+      const { renderer: r, result } = await createAmapRenderer(el)
+      if (r && result === 'ok') {
+        renderer = r
+        r.onCitySelect((e) => {
+          const city = fm.cities.value.find((c) => c.cityCode === e.cityCode)
+          if (city) fm.selectCity(city)
+        })
+        renderMarkers()
+        mapOk.value = true
+      } else {
+        mapOk.value = false
+      }
+    } catch {
+      mapOk.value = false
+    }
+  } else {
+    mapOk.value = false
+  }
+
+  // 默认选中第一个城市
+  if (fm.cities.value.length > 0 && !fm.selectedCity.value) {
+    fm.selectCity(fm.cities.value[0])
+  } else if (fm.cities.value.length === 0) {
+    // mock 模式
+    selectedCityName.value = '上海'
+  }
 })
 
 onUnmounted(() => {
   renderer?.destroy()
-  renderer = null
 })
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v))
-}
-
-function onPinTap(idx: number, city: CityAggregation & { left: number; top: number }) {
-  selectedPinIdx.value = idx
-  selectCity(city)
-  goCityMembers(city)
-}
-
-async function initMap() {
-  const container = document.getElementById('foodMapContainer')
-  if (!container) return
-
-  const { renderer: r, result } = await createAmapRenderer(container)
-  if (result === 'ok' && r) {
-    renderer = r
-    r.onCitySelect((event) => {
-      const city = cities.value.find((c) => c.cityCode === event.cityCode)
-      if (city) {
-        selectCity(city)
-        goCityMembers(city)
-      }
-    })
-    updateMarkers()
-  } else {
-    setMapUnavailable()
-  }
-}
-
-function updateMarkers() {
-  if (!renderer) return
-  renderer.setMarkers(
-    cities.value.map((c) => ({
-      cityCode: c.cityCode,
-      cityName: c.cityName,
-      longitude: c.longitude,
-      latitude: c.latitude,
-      visibleMemberCount: c.visibleMemberCount,
-      openToMeetCount: c.openToMeetCount,
-    })),
-  )
-}
-
-function getAvailabilityLabel(status: AvailabilityStatus): string {
-  return AVAILABILITY_STATUS_CONFIG[status]?.label || status
-}
-
-function getTagLabel(tag: FoodTag): string {
-  return FOOD_TAG_CONFIG[tag]?.label || tag
-}
-
-function goCityMembers(city: CityAggregation) {
-  selectCity(city)
-  uni.navigateTo({
-    url: `/pages/food-map/city?cityCode=${encodeURIComponent(city.cityCode)}&cityName=${encodeURIComponent(city.cityName)}`,
-  })
-}
-
-function goMyProfile() {
-  uni.navigateTo({ url: '/pages/food-map/profile' })
-}
 </script>
 
 <style lang="scss" scoped>
-.fm-page {
+.page {
   min-height: 100vh;
-  padding: 0 36rpx 320rpx;
+  background: radial-gradient(50% 40% at 8% 0%, #efe6d6 0%, transparent 55%),
+    radial-gradient(45% 50% at 100% 100%, #e7dcc9 0%, transparent 50%),
+    linear-gradient(165deg, #ece3d3, #ddd0bb);
 }
 
-.fm-head {
+.screen {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 32px 40px 48px;
+  position: relative;
+  z-index: 1;
+  animation: screenIn 0.5s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+@keyframes screenIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+.page-head {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
-  padding: 16rpx 0 24rpx;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+  gap: 16px;
 }
-
-.fm-title {
+.ph-left {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.h1 {
   font-family: var(--display);
-  font-size: 48rpx;
+  font-size: 30px;
   font-weight: 700;
   color: var(--ym-text-main);
 }
 
-.fm-subtitle {
-  margin-top: 6rpx;
-  font-size: 22rpx;
-  color: var(--ym-text-sub);
-}
-
-.fm-view-toggle {
+/* 面包屑 */
+.breadcrumb {
   display: flex;
-  padding: 6rpx;
-  background: var(--ym-paper);
-  border: 1rpx solid var(--ym-border-light);
-  border-radius: 999rpx;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
-
-.fm-toggle-btn {
-  padding: 14rpx 28rpx;
-  font-size: 24rpx;
-  font-weight: 600;
-  color: var(--ym-text-sub);
-  border-radius: 999rpx;
-}
-
-.fm-toggle-btn.on {
-  background: var(--ym-primary);
-  color: #fff;
-}
-
-.fm-filters {
-  white-space: nowrap;
-  margin-bottom: 16rpx;
-}
-
-.fm-filters-2 {
-  margin-top: -8rpx;
-}
-
-.fm-filter-group {
-  display: inline-flex;
-  gap: 14rpx;
-  padding: 4rpx 0;
-}
-
-.fm-chip {
+.crumb {
   display: inline-flex;
   align-items: center;
-  gap: 10rpx;
-  padding: 14rpx 26rpx;
-  font-size: 24rpx;
+  gap: 7px;
+  font-size: 12px;
   font-weight: 500;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.55);
+  backdrop-filter: blur(14px) saturate(1.6);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  border: 1px solid rgba(139, 94, 60, 0.1);
   color: var(--ym-text-sub);
-  background: var(--ym-paper);
-  border: 1rpx solid var(--ym-border-light);
-  border-radius: 999rpx;
-  white-space: nowrap;
-  flex-shrink: 0;
+  transition: 0.2s;
+}
+.crumb:hover {
+  color: var(--ym-primary);
+  border-color: var(--ym-primary-soft);
+}
+.crumb .ci {
+  width: 13px;
+  height: 13px;
+  opacity: 0.7;
 }
 
-.fm-chip.active {
+/* 工具栏 */
+.fm-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.grp {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.gl {
+  font-size: 11px;
+  color: var(--ym-text-light);
+  font-weight: 600;
+  margin-right: 2px;
+  letter-spacing: 0.04em;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: var(--ym-paper);
+  border: 1px solid var(--ym-border-faint);
+  color: var(--ym-text-sub);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: 0.18s;
+  font-weight: 500;
+}
+.chip:hover {
+  border-color: var(--ym-primary-soft);
+  color: var(--ym-text-main);
+  transform: translateY(-1px);
+}
+.chip.active {
   background: var(--ym-primary);
   border-color: var(--ym-primary);
   color: #fff;
+  box-shadow: 0 4px 12px -3px rgba(139, 94, 60, 0.45);
 }
-
-.fm-chip-dot {
-  width: 12rpx;
-  height: 12rpx;
+.chip-dot {
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: currentColor;
-  opacity: 0.8;
+  opacity: 0.85;
 }
 
-/* 地图 */
-.fm-mapwrap {
-  height: 600rpx;
-  margin-top: 8rpx;
-  border-radius: 32rpx;
-  overflow: hidden;
-  border: 1rpx solid var(--ym-border-light);
+/* 双栏布局 */
+.fm-split {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 20px;
+  height: 560px;
 }
 
-.fm-map-container {
+.mapwrap {
   position: relative;
-  width: 100%;
-  height: 100%;
-}
-
-.fm-map-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  background: radial-gradient(80% 60% at 50% 40%, #f1ead9, #e7dcc6 60%, #ddcfb4 100%);
-}
-
-.fm-map-bg {
-  width: 120rpx;
-  height: 120rpx;
-  opacity: 0.3;
-}
-
-.fm-map-loading {
-  margin-top: 16rpx;
-  font-size: 22rpx;
-  color: var(--ym-text-sub);
-}
-
-.fm-map-fallback {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 20rpx;
-  height: 100%;
-  padding: 32rpx;
-  text-align: center;
-  background: var(--ym-bg);
-}
-
-/* 示意图层（地图不可用时，对齐原型等高线 + pin 标记） */
-.fm-map-schematic {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  background:
-    radial-gradient(80% 60% at 50% 40%, #f1ead9 0%, #e7dcc6 60%, #ddcfb4 100%);
+  border-radius: 18px;
   overflow: hidden;
+  border: 1px solid var(--ym-border-faint);
+  box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 8px 24px -8px rgba(55, 42, 28, 0.1);
+  background: radial-gradient(80% 60% at 50% 40%, #f1ead9 0%, #e7dcc6 60%, #ddcfb4 100%);
 }
-
-.fm-map-schematic::before {
-  content: '';
+.map-el {
   position: absolute;
   inset: 0;
-  pointer-events: none;
-  background-image:
-    repeating-linear-gradient(
-      0deg,
-      transparent 0,
-      transparent 38rpx,
-      rgba(184, 154, 115, 0.18) 38rpx,
-      rgba(184, 154, 115, 0.18) 39rpx
-    ),
-    repeating-linear-gradient(
-      90deg,
-      transparent 0,
-      transparent 38rpx,
-      rgba(156, 127, 90, 0.1) 38rpx,
-      rgba(156, 127, 90, 0.1) 39rpx
-    );
+  width: 100%;
+  height: 100%;
 }
-
-/* 城市标记 pin */
-.fm-pin {
+.contour {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.5;
+}
+.map-fallback-note {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  font-size: 11px;
+  color: var(--ym-text-sub);
+  background: rgba(255, 253, 248, 0.88);
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ym-border-faint);
+  z-index: 3;
+}
+.pin {
   position: absolute;
   transform: translate(-50%, -100%);
+  cursor: pointer;
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
   z-index: 2;
 }
-
-.fm-pin-dot {
-  width: 28rpx;
-  height: 28rpx;
-  border-radius: 50% 50% 50% 2rpx;
+.pin:hover {
+  transform: translate(-50%, -104%);
+}
+.pin .dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50% 50% 50% 2px;
   background: var(--ym-film);
   transform: rotate(-45deg);
-  box-shadow: var(--ym-shadow-pin);
-  border: 4rpx solid #fff;
+  box-shadow: 0 4px 10px rgba(196, 111, 63, 0.3);
+  border: 2px solid #fff;
 }
-
-.fm-pin-bub {
+.pin .bub {
   position: absolute;
   left: 50%;
-  bottom: 40rpx;
+  bottom: 24px;
   transform: translateX(-50%);
-  padding: 4rpx 14rpx;
-  font-size: 20rpx;
+  background: #fff;
+  border: 1px solid var(--ym-border-light);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--ym-text-main);
   white-space: nowrap;
-  background: #fff;
-  border: 1rpx solid var(--ym-border-light);
-  border-radius: 999rpx;
-  box-shadow: var(--ym-shadow-card);
+  box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 8px 24px -8px rgba(55, 42, 28, 0.1);
 }
-
-.fm-pin.sel .fm-pin-dot {
-  width: 36rpx;
-  height: 36rpx;
+.pin.sel .dot {
+  width: 20px;
+  height: 20px;
   background: var(--ym-primary);
 }
-
-.fm-pin.sel .fm-pin-bub {
+.pin.sel .bub {
   background: var(--ym-primary);
   color: #fff;
   border-color: var(--ym-primary);
   transform: translateX(-50%) scale(1.08);
 }
-
-.fm-map-note {
-  font-size: 26rpx;
-  color: var(--ym-text-sub);
-}
-
-.fm-map-legend {
+.map-legend {
   position: absolute;
-  right: 20rpx;
-  bottom: 20rpx;
-  padding: 14rpx 18rpx;
-  background: rgba(255, 253, 248, 0.9);
-  border: 1rpx solid var(--ym-border-light);
-  border-radius: 20rpx;
-  font-size: 20rpx;
+  right: 14px;
+  bottom: 14px;
+  background: rgba(255, 253, 248, 0.94);
+  border: 1px solid var(--ym-border-faint);
+  border-radius: 11px;
+  padding: 10px 13px;
+  font-size: 11px;
   color: var(--ym-text-sub);
+  z-index: 3;
 }
-
-.fm-legend-row {
+.map-legend .lg {
   display: flex;
   align-items: center;
-  gap: 10rpx;
+  gap: 6px;
 }
-
-.fm-legend-row + .fm-legend-row {
-  margin-top: 8rpx;
-}
-
-.fm-legend-dot {
-  width: 16rpx;
-  height: 16rpx;
-  border-radius: 50% 50% 50% 2rpx;
+.map-legend .lg .d {
+  width: 8px;
+  height: 8px;
+  border-radius: 50% 50% 50% 1px;
   transform: rotate(-45deg);
 }
-
-.fm-legend-selected {
-  background: var(--ym-primary);
-}
-
-/* 列表 */
-.fm-list {
-  margin-top: 8rpx;
-}
-
-.fm-city-card {
+.map-ctrl {
+  position: absolute;
+  right: 14px;
+  top: 14px;
   display: flex;
-  align-items: center;
-  gap: 26rpx;
-  padding: 28rpx;
-  margin-bottom: 20rpx;
-  background: linear-gradient(145deg, rgba(255, 253, 248, 0.98), rgba(250, 245, 237, 0.95));
-  border: 1rpx solid var(--ym-border-light);
-  border-radius: 24rpx;
-  box-shadow: 0 12rpx 36rpx rgba(55, 42, 28, 0.08);
+  flex-direction: column;
+  gap: 6px;
+  z-index: 3;
 }
-
-.fm-city-icon {
+.ctrl-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(255, 253, 248, 0.94);
+  border: 1px solid var(--ym-border-faint);
+  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 84rpx;
-  height: 84rpx;
-  border-radius: 22rpx;
-  font-size: 30rpx;
-  font-weight: 700;
-  color: #fff;
-  flex-shrink: 0;
+  color: var(--ym-text-main);
+  transition: 0.2s;
+}
+.ctrl-btn:hover {
+  color: var(--ym-primary);
+  border-color: var(--ym-primary);
+  transform: scale(1.05);
 }
 
-.fm-city-info {
-  flex: 1;
-  min-width: 0;
+/* 成员抽屉 */
+.card {
+  background: var(--ym-paper);
+  border: 1px solid var(--ym-border-faint);
+  border-radius: 18px;
+  box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 8px 24px -8px rgba(55, 42, 28, 0.1);
 }
-
-.fm-city-name {
-  font-size: 30rpx;
+.members-drawer {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.drawer-head {
+  padding: 20px 22px;
+  border-bottom: 1px solid var(--ym-border-faint);
+}
+.drawer-head .dt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.dt-b {
+  font-family: var(--display);
+  font-size: 19px;
   font-weight: 600;
   color: var(--ym-text-main);
 }
-
-.fm-city-meta {
-  margin-top: 6rpx;
-  font-size: 22rpx;
-  color: var(--ym-text-sub);
+.dt-link {
+  font-size: 11px;
+  color: var(--ym-primary);
+  background: rgba(139, 94, 60, 0.1);
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-weight: 600;
+  cursor: pointer;
 }
-
-.fm-city-highlight {
+.drawer-head .dm {
+  font-size: 11.5px;
+  color: var(--ym-text-sub);
+  margin-top: 6px;
+}
+.dm-em {
   color: var(--ym-film);
   font-weight: 700;
 }
-
-.fm-city-arrow {
-  color: var(--ym-text-light);
-  font-size: 32rpx;
-}
-
-/* 空状态 */
-.fm-empty-hint {
+.drawer-filters {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 20rpx;
-  padding: 60rpx 40rpx;
-  text-align: center;
+  gap: 7px;
+  margin-top: 13px;
+  white-space: nowrap;
 }
-
-.fm-empty-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 108rpx;
-  height: 108rpx;
-  font-size: 40rpx;
-  font-weight: 700;
-  color: var(--ym-primary);
-  background: var(--ym-primary-light);
-  border-radius: 50%;
-}
-
-.fm-empty-text {
-  font-size: 26rpx;
-  line-height: 1.6;
-  color: var(--ym-text-sub);
-}
-
-.fm-loading-hint,
-.fm-error-hint {
-  padding: 60rpx 0;
-  text-align: center;
-  font-size: 26rpx;
-  color: var(--ym-text-sub);
-}
-
-/* 底部入口 */
-.fm-bottom-entry {
-  position: fixed;
-  left: 36rpx;
-  right: 36rpx;
-  bottom: 200rpx;
-  display: flex;
-  align-items: center;
-  gap: 20rpx;
-  padding: 24rpx 28rpx;
-  background: linear-gradient(135deg, rgba(139, 94, 60, 0.08), rgba(196, 111, 63, 0.04));
-  border: 1rpx solid rgba(139, 94, 60, 0.15);
-  border-radius: 24rpx;
-  box-shadow: 0 8rpx 24rpx rgba(55, 42, 28, 0.06);
-}
-
-.fm-bottom-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 60rpx;
-  height: 60rpx;
-  color: var(--ym-primary);
-  background: var(--ym-primary-light);
-  border-radius: 16rpx;
-}
-
-.fm-bottom-text {
+.drawer-list {
   flex: 1;
-  font-size: 28rpx;
+  padding: 14px 16px;
+  box-sizing: border-box;
+}
+.loading-tip {
+  text-align: center;
+  font-size: 12px;
+  color: var(--ym-text-light);
+  padding: 24px 0;
+}
+.member {
+  padding: 16px;
+  margin-bottom: 12px;
+}
+.member-top {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--display);
+  font-weight: 700;
+  color: #fff;
+  flex-shrink: 0;
+  font-size: 13px;
+}
+.mi {
+  flex: 1;
+  min-width: 0;
+}
+.mi-b {
+  font-size: 14px;
   font-weight: 600;
   color: var(--ym-text-main);
 }
-
-.fm-bottom-arrow {
+.mi-ct {
+  font-size: 11px;
+  color: var(--ym-text-sub);
+  margin-top: 2px;
+  display: block;
+}
+.stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1.2px dashed currentColor;
+  transform: rotate(-1.5deg);
+  background: rgba(255, 253, 248, 0.6);
+}
+.stamp::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.stamp-open {
+  color: var(--ym-film);
+}
+.stamp-limited {
+  color: var(--ym-campus-blue);
+}
+.stamp-passing {
+  color: var(--ym-text-sub);
+}
+.member-msg {
+  margin: 11px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ym-text-sub);
+  display: block;
+}
+.member-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.tag-mini {
+  font-size: 10.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--ym-primary-light);
   color: var(--ym-primary);
-  font-size: 32rpx;
+  border: 1px solid var(--ym-border-faint);
+}
+.contact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: var(--ym-bg-soft);
+  border-radius: 10px;
+  border: 1px dashed var(--ym-border-faint);
+}
+.contact-row .cl {
+  font-size: 11.5px;
+  color: var(--ym-text-sub);
+}
+.contact-row .cv {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ym-text-main);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.contact-row.locked .cv {
+  color: var(--ym-text-light);
+}
+.reveal-btn {
+  font-size: 10px;
+  color: var(--ym-primary);
+  background: var(--ym-primary-light);
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-weight: 600;
+  transition: 0.2s;
+  white-space: nowrap;
+}
+.reveal-btn:hover {
+  background: var(--ym-primary);
+  color: #fff;
+}
+.stale {
+  font-size: 10px;
+  color: var(--ym-film);
+  background: rgba(196, 111, 63, 0.1);
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+@media (max-width: 1100px) {
+  .fm-split {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .mapwrap {
+    height: 360px;
+  }
+  .members-drawer {
+    max-height: 500px;
+  }
+  .drawer-list {
+    max-height: 400px;
+  }
+  .screen {
+    padding: 20px 16px 40px;
+  }
 }
 </style>
