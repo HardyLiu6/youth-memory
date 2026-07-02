@@ -47,8 +47,8 @@
       <view class="fm-split">
         <!-- 地图 -->
         <view class="mapwrap">
-          <view v-if="!mapOk" class="map-fallback-note">示意图 · 高德底图加载后替换</view>
-          <view id="foodMapContainer" ref="mapContainerRef" class="map-el" />
+          <view v-if="!mapOk" class="map-fallback-note">高德地图加载失败 · 请检查 Key 配置</view>
+          <view class="map-el" id="foodMapContainer" ref="mapContainerRef"></view>
           <!-- 示意 pin 层（amap 不可用时显示） -->
           <template v-if="!mapOk">
             <svg class="contour" viewBox="0 0 600 560" preserveAspectRatio="none">
@@ -61,12 +61,12 @@
               </g>
             </svg>
             <view
-              v-for="c in mockCities"
+              v-for="c in fallbackCities"
               :key="c.cityCode"
               class="pin"
               :class="{ sel: selectedCityName === c.cityName }"
               :style="{ left: c.left + '%', top: c.top + '%' }"
-              @tap="onMockCityTap(c)"
+              @tap="onFallbackCityTap(c)"
             >
               <view class="bub">{{ c.cityName }} · {{ c.count }}</view>
               <view class="dot" />
@@ -101,35 +101,37 @@
               <view class="chip" @tap="fm.setStatusFilter('LIMITED_AVAILABILITY')"><text>建议提前联系</text></view>
             </scroll-view>
           </view>
-          <scroll-view scroll-y class="drawer-list" @scrolltolower="fm.loadMoreMembers()">
-            <view v-if="fm.membersLoading.value && displayMembers.length === 0" class="loading-tip">加载中...</view>
-            <view v-else-if="displayMembers.length === 0" class="loading-tip">暂无可约饭同学</view>
-            <view v-for="m in displayMembers" :key="m.userId" class="card member">
-              <view class="member-top">
-                <view class="avatar av" :style="{ background: memberColor(m) }">{{ memberInitial(m) }}</view>
-                <view class="mi">
-                  <text class="mi-b">{{ memberName(m) }}</text>
-                  <text class="mi-ct">{{ selectedCityName }}</text>
+          <view class="drawer-list-wrap">
+            <scroll-view scroll-y class="drawer-list" @scrolltolower="fm.loadMoreMembers()">
+              <view v-if="fm.membersLoading.value && displayMembers.length === 0" class="loading-tip">加载中...</view>
+              <view v-else-if="displayMembers.length === 0" class="loading-tip">暂无可约饭同学</view>
+              <view v-for="m in displayMembers" :key="m.userId" class="card member">
+                <view class="member-top">
+                  <view class="avatar av" :style="{ background: memberColor(m) }">{{ memberInitial(m) }}</view>
+                  <view class="mi">
+                    <text class="mi-b">{{ memberName(m) }}</text>
+                    <text class="mi-ct">{{ selectedCityName }}</text>
+                  </view>
+                  <view class="stamp" :class="stampClass(m.availabilityStatus)">{{ statusLabel(m.availabilityStatus) }}</view>
                 </view>
-                <view class="stamp" :class="stampClass(m.availabilityStatus)">{{ statusLabel(m.availabilityStatus) }}</view>
-              </view>
-              <text v-if="m.message" class="member-msg">{{ m.message }}</text>
-              <view v-if="memberTags(m).length" class="member-tags">
-                <text v-for="t in memberTags(m)" :key="t" class="tag-mini">{{ t }}</text>
-              </view>
-              <view v-if="m.contacts && m.contacts.length" class="contact-row" :class="{ locked: !hasVisibleContact(m) }">
-                <text class="cl">{{ contactLabel(m.contacts[0]) }}</text>
-                <view class="cv">
-                  <text>{{ contactDisplay(m) }}</text>
-                  <view v-if="!revealed[m.userId] && hasVisibleContact(m)" class="reveal-btn" @tap.stop="revealContact(m)">查看</view>
+                <text v-if="m.message" class="member-msg">{{ m.message }}</text>
+                <view v-if="memberTags(m).length" class="member-tags">
+                  <text v-for="t in memberTags(m)" :key="t" class="tag-mini">{{ t }}</text>
+                </view>
+                <view v-if="m.contacts && m.contacts.length" class="contact-row" :class="{ locked: !hasVisibleContact(m) }">
+                  <text class="cl">{{ contactLabel(m.contacts[0]) }}</text>
+                  <view class="cv">
+                    <text>{{ contactDisplay(m) }}</text>
+                    <view v-if="!revealed[m.userId] && hasVisibleContact(m)" class="reveal-btn" @tap.stop="revealContact(m)">查看</view>
+                  </view>
+                </view>
+                <view v-if="m.updatedAt && isStale(m.updatedAt)" class="stale">
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+                  <text>资料较久未更新</text>
                 </view>
               </view>
-              <view v-if="m.updatedAt && isStale(m.updatedAt)" class="stale">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
-                <text>资料较久未更新</text>
-              </view>
-            </view>
-          </scroll-view>
+            </scroll-view>
+          </view>
         </view>
       </view>
     </view>
@@ -137,7 +139,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import {
@@ -157,40 +159,6 @@ const mapContainerRef = ref<any>(null)
 let renderer: MapRenderer | null = null
 const mapOk = ref(true)
 
-// 示意数据（amap 不可用或后端未就绪时兜底）
-const mockCities = [
-  { cityCode: 'shanghai', cityName: '上海', count: 24, left: 74, top: 58 },
-  { cityCode: 'guangzhou', cityName: '广州', count: 12, left: 66, top: 50 },
-  { cityCode: 'beijing', cityName: '北京', count: 31, left: 80, top: 42 },
-  { cityCode: 'hangzhou', cityName: '杭州', count: 9, left: 84, top: 36 },
-  { cityCode: 'chengdu', cityName: '成都', count: 14, left: 44, top: 46 },
-  { cityCode: 'kunming', cityName: '昆明', count: 5, left: 38, top: 64 },
-]
-
-const mockMembers: FoodMapMember[] = [
-  {
-    userId: 'm1', nickname: '林同学', cityCode: 'shanghai',
-    availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE', 'HOT_POT', 'CITY_WALK'],
-    message: '新到上海，周末常在浦东。咖啡和火锅都欢迎，提前一天说一声就好。',
-    contacts: [{ id: 'c1', contactType: 'WECHAT', maskedValue: 'lin_****_2026', visibleToActiveUsers: true }],
-    updatedAt: new Date(Date.now() - 3 * 86400000).toISOString(),
-  },
-  {
-    userId: 'm2', nickname: '陈同学', cityCode: 'shanghai',
-    availabilityStatus: 'LIMITED_AVAILABILITY', foodTags: ['WEEKEND_MEAL'],
-    message: '工作日较忙，周末可约，麻烦提前一周协调时间。',
-    contacts: [],
-    updatedAt: new Date(Date.now() - 400 * 86400000).toISOString(),
-  },
-  {
-    userId: 'm3', nickname: '周同学', cityCode: 'shanghai',
-    availabilityStatus: 'PASSING_BY', foodTags: ['MILK_TEA', 'CITY_WALK'],
-    message: '经常出差，不一定在沪，路过可以问一声。',
-    contacts: [],
-    updatedAt: new Date().toISOString(),
-  },
-]
-
 const revealed = ref<Record<string, boolean>>({})
 const selectedCityName = ref('上海')
 
@@ -205,9 +173,7 @@ const tagOptions = [
   { value: 'HOT_POT' as any, label: '火锅' },
 ]
 
-const displayMembers = computed(() =>
-  fm.members.value.length > 0 ? fm.members.value : mockMembers,
-)
+const displayMembers = computed(() => fm.members.value)
 const membersTotal = computed(() =>
   fm.selectedCity.value
     ? fm.memberTotal.value || displayMembers.value.length
@@ -263,9 +229,60 @@ async function revealContact(m: FoodMapMember) {
   }
 }
 
-function onMockCityTap(c: typeof mockCities[0]) {
-  selectedCityName.value = c.cityName
+async function ensureMapContainer(): Promise<HTMLElement | null> {
+  const containerId = 'foodMapContainer'
+  const wrapperSelector = '.mapwrap'
+
+  // 1. 优先使用 Vue ref（uni-app H5 中 ref 可能返回组件实例，需取 $el）
+  const refVal = mapContainerRef.value
+  const refEl =
+    refVal instanceof HTMLElement
+      ? refVal
+      : refVal?.$el instanceof HTMLElement
+        ? refVal.$el
+        : null
+  if (refEl) {
+    if (!refEl.id) refEl.id = containerId
+    return refEl
+  }
+
+  // 2. 回退到 querySelector（id 在 uni-app 编译后可能不在 DOM 上）
+  const byId = document.getElementById(containerId)
+  if (byId) return byId
+
+  const byQuery = document.querySelector(`[id="${containerId}"]`)
+  if (byQuery) return byQuery as HTMLElement
+
+  // 3. 等待 .mapwrap 渲染完成并动态创建容器
+  for (let i = 0; i < 100; i++) {
+    const wrapper = document.querySelector(wrapperSelector)
+    if (wrapper) {
+      const el = document.createElement('div')
+      el.id = containerId
+      el.className = 'map-el'
+      wrapper.appendChild(el)
+      return el
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  return null
 }
+
+function onFallbackCityTap(c: { cityCode: string; cityName: string; count: number }) {
+  selectedCityName.value = c.cityName
+  const city = fm.cities.value.find((x) => x.cityCode === c.cityCode)
+  if (city) fm.selectCity(city)
+}
+
+/** 高德地图不可用时的示意 pin 位置（百分比定位） */
+const fallbackCities = [
+  { cityCode: 'shanghai', cityName: '上海', count: 24, left: 84, top: 50 },
+  { cityCode: 'guangzhou', cityName: '广州', count: 12, left: 73, top: 67 },
+  { cityCode: 'beijing', cityName: '北京', count: 31, left: 78, top: 30 },
+  { cityCode: 'hangzhou', cityName: '杭州', count: 9, left: 85, top: 48 },
+  { cityCode: 'chengdu', cityName: '成都', count: 14, left: 48, top: 52 },
+  { cityCode: 'kunming', cityName: '昆明', count: 5, left: 42, top: 70 },
+]
 
 function goCityMembers() {
   const code = fm.selectedCity.value?.cityCode || 'shanghai'
@@ -302,9 +319,12 @@ watch(() => fm.selectedCity.value, (c) => {
 onMounted(async () => {
   await fm.loadCities()
   await fm.loadOptions()
+  await nextTick() // 确保 Vue 渲染周期完成
+  // uni-app H5 的 DOM 挂载可能滞后于 nextTick，再延迟一帧确保元素已进入 document
+  await new Promise((resolve) => setTimeout(resolve, 0))
 
   // 尝试初始化高德地图
-  const el = document.getElementById('foodMapContainer')
+  const el = await ensureMapContainer()
   if (el) {
     try {
       const { renderer: r, result } = await createAmapRenderer(el)
@@ -343,12 +363,19 @@ onUnmounted(() => {
 <style lang="scss" scoped>
 .page {
   min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
   background: radial-gradient(50% 40% at 8% 0%, #efe6d6 0%, transparent 55%),
     radial-gradient(45% 50% at 100% 100%, #e7dcc9 0%, transparent 50%),
     linear-gradient(165deg, #ece3d3, #ddd0bb);
 }
 
 .screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
   max-width: 1280px;
   margin: 0 auto;
   padding: 32px 40px 48px;
@@ -471,7 +498,8 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: 1.55fr 1fr;
   gap: 20px;
-  height: 560px;
+  flex: 1;
+  min-height: 560px;
 }
 
 .mapwrap {
@@ -614,6 +642,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-height: 0;
 }
 .drawer-head {
   padding: 20px 22px;
@@ -654,10 +683,22 @@ onUnmounted(() => {
   margin-top: 13px;
   white-space: nowrap;
 }
-.drawer-list {
+.drawer-list-wrap {
   flex: 1;
+  overflow: hidden;
+  position: relative;
+  min-height: 0;
+}
+.drawer-list {
+  position: absolute;
+  inset: 0;
   padding: 14px 16px;
   box-sizing: border-box;
+}
+/* 确保 uni-app H5 中 scroll-view 内部滚动层也有显式高度 */
+.drawer-list :deep(.uni-scroll-view),
+.drawer-list :deep(.uni-scroll-view-view) {
+  height: 100% !important;
 }
 .loading-tip {
   text-align: center;
@@ -809,6 +850,7 @@ onUnmounted(() => {
   .fm-split {
     grid-template-columns: 1fr;
     height: auto;
+    flex: none;
   }
   .mapwrap {
     height: 360px;
@@ -816,11 +858,64 @@ onUnmounted(() => {
   .members-drawer {
     max-height: 500px;
   }
+  .drawer-list-wrap {
+    max-height: 400px;
+  }
   .drawer-list {
     max-height: 400px;
   }
   .screen {
     padding: 20px 16px 40px;
   }
+}
+
+/* 高德地图自定义城市标记样式 */
+:deep(.amap-city-pin) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+}
+:deep(.amap-city-bub) {
+  background: #fff;
+  border: 1px solid var(--ym-border-faint, #ebe2d7);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #2f2a25;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 8px 24px -8px rgba(55, 42, 28, 0.1);
+  margin-bottom: 2px;
+}
+:deep(.amap-city-dot) {
+  width: 16px;
+  height: 16px;
+  border-radius: 50% 50% 50% 2px;
+  background: #b6aaa0;
+  transform: rotate(-45deg);
+  box-shadow: 0 4px 10px rgba(55, 42, 28, 0.2);
+  border: 2px solid #fff;
+}
+:deep(.amap-city-dot.open) {
+  background: var(--ym-film, #c46f3f);
+  box-shadow: 0 4px 10px rgba(196, 111, 63, 0.3);
+}
+:deep(.amap-city-pin:hover .amap-city-bub) {
+  background: var(--ym-primary, #8b5e3c);
+  color: #fff;
+  border-color: var(--ym-primary, #8b5e3c);
+}
+:deep(.amap-city-label-sel) {
+  background: var(--ym-primary, #8b5e3c);
+  color: #fff;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+:deep(.amap-maps) {
+  border-radius: 18px;
 }
 </style>

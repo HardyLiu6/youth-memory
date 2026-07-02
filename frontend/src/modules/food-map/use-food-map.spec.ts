@@ -104,25 +104,28 @@ describe('useFoodMap composable', () => {
       expect(citiesError.value).toBe('')
     })
 
-    it('should handle ApiError', async () => {
+    it('should handle ApiError and fallback to mock data', async () => {
       vi.mocked(foodMapApi.listCityAggregations).mockRejectedValue(
         new ApiError('VALIDATION_ERROR', '参数错误', 400),
       )
 
-      const { loadCities, citiesError, citiesLoading } = useFoodMap()
+      const { loadCities, citiesError, citiesLoading, cities } = useFoodMap()
       await loadCities()
 
+      // API 失败时回退到 mock 数据，cities 有值
+      expect(cities.value.length).toBeGreaterThan(0)
       expect(citiesError.value).toBe('参数错误')
       expect(citiesLoading.value).toBe(false)
     })
 
-    it('should handle non-ApiError', async () => {
+    it('should handle non-ApiError and fallback to mock data', async () => {
       vi.mocked(foodMapApi.listCityAggregations).mockRejectedValue(new Error('network'))
 
-      const { loadCities, citiesError } = useFoodMap()
+      const { loadCities, citiesError, cities } = useFoodMap()
       await loadCities()
 
-      expect(citiesError.value).toBe('加载城市数据失败')
+      expect(cities.value.length).toBeGreaterThan(0)
+      expect(citiesError.value).toBe('后端未就绪，已使用演示数据')
     })
 
     it('should pass status and tag filters', async () => {
@@ -189,25 +192,28 @@ describe('useFoodMap composable', () => {
       expect(members.value).toHaveLength(2)
     })
 
-    it('should handle ApiError', async () => {
+    it('should handle ApiError and fallback to mock data', async () => {
       vi.mocked(foodMapApi.listMembers).mockRejectedValue(
         new ApiError('FORBIDDEN', '无权访问', 403),
       )
 
-      const { loadMembers, membersError, membersLoading } = useFoodMap()
+      const { loadMembers, membersError, membersLoading, members } = useFoodMap()
       await loadMembers('BJ')
 
+      // API 失败时回退到 mock 成员
+      expect(members.value.length).toBeGreaterThan(0)
       expect(membersError.value).toBe('无权访问')
       expect(membersLoading.value).toBe(false)
     })
 
-    it('should handle non-ApiError', async () => {
+    it('should handle non-ApiError and fallback to mock data', async () => {
       vi.mocked(foodMapApi.listMembers).mockRejectedValue(new Error('network'))
 
-      const { loadMembers, membersError } = useFoodMap()
+      const { loadMembers, membersError, members } = useFoodMap()
       await loadMembers('BJ')
 
-      expect(membersError.value).toBe('加载成员列表失败')
+      expect(members.value.length).toBeGreaterThan(0)
+      expect(membersError.value).toBe('后端未就绪，已使用演示数据')
     })
   })
 
@@ -319,24 +325,27 @@ describe('useFoodMap composable', () => {
       expect(myProfileError.value).toBe('')
     })
 
-    it('should handle ApiError', async () => {
+    it('should handle ApiError and fallback to mock profile', async () => {
       vi.mocked(foodMapApi.getMyProfile).mockRejectedValue(
         new ApiError('UNAUTHENTICATED', '未登录', 401),
       )
 
-      const { loadMyProfile, myProfileError, myProfileLoading } = useFoodMap()
+      const { loadMyProfile, myProfileError, myProfileLoading, myProfile } = useFoodMap()
       await loadMyProfile()
 
+      // API 失败时回退到 mock 资料
+      expect(myProfile.value).not.toBeNull()
       expect(myProfileError.value).toBe('未登录')
       expect(myProfileLoading.value).toBe(false)
     })
 
-    it('should handle non-ApiError', async () => {
+    it('should handle non-ApiError and fallback to mock profile', async () => {
       vi.mocked(foodMapApi.getMyProfile).mockRejectedValue(new Error('network'))
 
-      const { loadMyProfile, myProfileError } = useFoodMap()
+      const { loadMyProfile, myProfileError, myProfile } = useFoodMap()
       await loadMyProfile()
 
+      expect(myProfile.value).not.toBeNull()
       expect(myProfileError.value).toBe('加载我的资料失败')
     })
   })
@@ -357,13 +366,15 @@ describe('useFoodMap composable', () => {
       expect(options.value).toEqual(mockOptions)
     })
 
-    it('should not throw on error', async () => {
+    it('should fallback to mock options on error', async () => {
       vi.mocked(foodMapApi.getOptions).mockRejectedValue(new Error('network'))
 
       const { loadOptions, options } = useFoodMap()
       await loadOptions()
 
-      expect(options.value).toBeNull()
+      // API 失败时回退到 mock 选项
+      expect(options.value).not.toBeNull()
+      expect(options.value?.availabilityStatuses).toBeDefined()
     })
   })
 

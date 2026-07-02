@@ -108,4 +108,11 @@ function switchTab(path: string, idx: number) {
   font-size: 20rpx;
   font-weight: 600;
 }
+
+/* 桌面端隐藏：宽屏使用顶部/左侧导航，底部 TabBar 仅用于移动端 */
+@media (min-width: 900px) {
+  .ym-tabbar {
+    display: none;
+  }
+}
 </style>

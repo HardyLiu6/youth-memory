@@ -7,6 +7,10 @@ export default defineConfig(async ({ mode }) => {
   const UnoCSS = (await import("unocss/vite")).default;
   const isTest = mode === 'test' || process.env.VITEST === 'true';
 
+  // 是否运行在 HTTPS 反向代理（如 Cloud Studio）之后
+  // 通过环境变量显式开启，避免本地 http 开发受影响
+  const behindHttpsProxy = process.env.VITE_BEHIND_HTTPS_PROXY === 'true';
+
   return {
     plugins: [uni(), UnoCSS()],
     css: {
@@ -24,7 +28,16 @@ export default defineConfig(async ({ mode }) => {
     },
     server: {
       host: '0.0.0.0',
-      hmr: isTest ? false : undefined,
+      // 允许任意主机名访问（Cloud Studio 转发域名非 localhost）
+      allowedHosts: 'all',
+      // 在 HTTPS 反向代理下：HMR 走 wss，避免混合内容被浏览器拦截
+      // 本地 http 开发保持 ws 协议
+      hmr: isTest
+        ? false
+        : behindHttpsProxy
+          ? { protocol: 'wss', clientPort: 443 }
+          : undefined,
+      // uni-app 部分 ws 在测试环境关闭
       ws: isTest ? false : undefined,
       headers: {
         // 防止 MIME 类型嗅探

@@ -6,7 +6,8 @@
   "packageManager": "pnpm@10.15.0",
   "scripts": {
     "dev:custom": "uni -p",
-    "dev:h5": "uni",
+    "dev:h5": "uni --host 0.0.0.0",
+    "dev:h5:proxy": "VITE_BEHIND_HTTPS_PROXY=true uni --host 0.0.0.0",
     "dev:h5:ssr": "uni --ssr",
     "dev:mp-alipay": "uni -p mp-alipay",
     "dev:mp-baidu": "uni -p mp-baidu",
