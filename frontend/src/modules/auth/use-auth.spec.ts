@@ -44,7 +44,7 @@ describe('useAuth composable (mock implementation)', () => {
       expect(result).toBe(true)
       expect(loading.value).toBe(false)
       expect(errorMsg.value).toBe('')
-      expect(mockSwitchTab).toHaveBeenCalledWith({ url: '/pages/food-map/index' })
+      expect(mockReLaunch).toHaveBeenCalledWith({ url: '/pages/dashboard/index' })
     })
 
     it('should fail when password is empty', async () => {
@@ -135,9 +135,9 @@ describe('useAuth composable (mock implementation)', () => {
   describe('redirectByStatus', () => {
     it('should redirect ACTIVE to food-map', () => {
       const { redirectByStatus } = useAuth()
-      mockSwitchTab.mockClear()
+      mockReLaunch.mockClear()
       redirectByStatus({ accountStatus: 'ACTIVE' } as never)
-      expect(mockSwitchTab).toHaveBeenCalledWith({ url: '/pages/food-map/index' })
+      expect(mockReLaunch).toHaveBeenCalledWith({ url: '/pages/dashboard/index' })
     })
 
     it('should redirect PENDING to pending page', () => {
