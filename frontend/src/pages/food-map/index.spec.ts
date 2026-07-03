@@ -23,8 +23,8 @@ describe('food map page layout', () => {
   })
 
   it('uses a paged tag window instead of a scrollbar for many tags', () => {
-    expect(pageSource).toContain('TAG_PAGE_SIZE')
-    expect(pageSource).toContain('TAG_PAGE_STEP')
+    expect(pageSource).toContain('const TAG_PAGE_SIZE = 8')
+    expect(pageSource).toContain('const TAG_PAGE_STEP = 7')
     expect(pageSource).toContain('visibleTagOptions')
     expect(pageSource).toContain('class="tag-window"')
     expect(pageSource).toContain('class="tag-page-btn tag-page-prev"')

@@ -281,8 +281,8 @@ import type { FoodMapMember, AvailabilityStatus, FoodTag, CityAggregation } from
 import type { FoodMapSearchTarget } from '@/modules/food-map/region-drill'
 
 const fm = useFoodMap()
-const TAG_PAGE_SIZE = 6
-const TAG_PAGE_STEP = 5
+const TAG_PAGE_SIZE = 8
+const TAG_PAGE_STEP = 7
 
 const mapContainerRef = ref<any>(null)
 let renderer: MapRenderer | null = null
