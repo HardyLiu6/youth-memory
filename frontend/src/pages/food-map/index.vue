@@ -18,7 +18,24 @@
               <text>蹭饭地图</text>
             </view>
           </view>
-          <text class="h1">蹭饭地图</text>
+          <view class="title-row">
+            <text class="h1">蹭饭地图</text>
+            <view class="title-status-filter">
+              <text class="filter-label">状态</text>
+              <view class="filter-options status-options">
+                <view
+                  v-for="s in statusOptions"
+                  :key="s.value"
+                  class="chip filter-chip"
+                  :class="{ active: fm.statusFilter.value === s.value }"
+                  @tap="fm.setStatusFilter(s.value)"
+                >
+                  <view v-if="s.value" class="chip-dot" :style="{ background: s.dot }" />
+                  <text>{{ s.label }}</text>
+                </view>
+              </view>
+            </view>
+          </view>
         </view>
       </view>
 
@@ -57,54 +74,40 @@
           </view>
         </view>
 
-        <view class="filter-cluster status-cluster">
-          <text class="filter-label">状态</text>
-          <view class="filter-options status-options">
-            <view
-              v-for="s in statusOptions"
-              :key="s.value"
-              class="chip filter-chip"
-              :class="{ active: fm.statusFilter.value === s.value }"
-              @tap="fm.setStatusFilter(s.value)"
-            >
-              <view v-if="s.value" class="chip-dot" :style="{ background: s.dot }" />
-              <text>{{ s.label }}</text>
-            </view>
-          </view>
-        </view>
-
         <view class="filter-cluster tag-cluster">
           <view class="filter-label tag-label">
             <text>标签</text>
             <text class="tag-count">{{ tagOptions.length - 1 }}</text>
           </view>
-          <view
-            class="tag-rail-shell"
-            :class="{ 'has-left-fade': tagScrollLeft > 4, 'has-right-fade': tagOverflow && !tagAtEnd }"
-          >
-            <scroll-view
-              scroll-x
-              enhanced
-              :show-scrollbar="false"
-              class="tag-scroll"
-              @scroll="handleTagScroll"
+          <view class="tag-window">
+            <view
+              v-if="canPageTagsBackward"
+              class="tag-page-btn tag-page-prev"
+              title="上一组标签"
+              aria-label="上一组标签"
+              @tap="pageTags(-1)"
             >
-              <view class="filter-options tag-options">
-                <view
-                  v-for="t in tagOptions"
-                  :key="t.value"
-                  class="chip filter-chip tag-chip"
-                  :class="{ active: fm.tagFilter.value === t.value }"
-                  @tap="fm.setTagFilter(t.value)"
-                >
-                  <text>{{ t.label }}</text>
-                </view>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+            </view>
+            <view class="filter-options tag-options" :key="tagPageStart">
+              <view
+                v-for="t in visibleTagOptions"
+                :key="t.value"
+                class="chip filter-chip tag-chip"
+                :class="{ active: fm.tagFilter.value === t.value }"
+                @tap="fm.setTagFilter(t.value)"
+              >
+                <text>{{ t.label }}</text>
               </view>
-            </scroll-view>
-            <view class="tag-fade tag-fade-left" />
-            <view class="tag-fade tag-fade-right" />
-            <view v-if="tagOverflow" class="ym-scrollbar tag-scrollbar">
-              <view class="ym-scrollbar-thumb" :style="tagScrollbarThumbStyle" />
+            </view>
+            <view
+              v-if="canPageTagsForward"
+              class="tag-page-btn tag-page-next"
+              title="下一组标签"
+              aria-label="下一组标签"
+              @tap="pageTags(1)"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
             </view>
           </view>
         </view>
@@ -277,14 +280,9 @@ import { isStale } from '@/utils'
 import type { FoodMapMember, AvailabilityStatus, FoodTag, CityAggregation } from '@/types'
 import type { FoodMapSearchTarget } from '@/modules/food-map/region-drill'
 
-type TagScrollEvent = Event & {
-  detail?: {
-    scrollLeft?: number
-    scrollWidth?: number
-  }
-}
-
 const fm = useFoodMap()
+const TAG_PAGE_SIZE = 6
+const TAG_PAGE_STEP = 5
 
 const mapContainerRef = ref<any>(null)
 let renderer: MapRenderer | null = null
@@ -299,11 +297,7 @@ const mapSearchKeyword = ref('')
 const searchFocused = ref(false)
 const provinceFilter = ref('')
 const cityFilter = ref('')
-const tagScrollMetrics = ref({
-  scrollLeft: 0,
-  scrollWidth: 1,
-  clientWidth: 1,
-})
+const tagPageStart = ref(0)
 let noticeTimer: ReturnType<typeof setTimeout> | null = null
 
 const notice = ref<{
@@ -333,29 +327,12 @@ const tagOptions: Array<{ value: FoodTag | ''; label: string }> = [
     label: config.label,
   })),
 ]
-const tagScrollLeft = computed(() => tagScrollMetrics.value.scrollLeft)
-const tagOverflow = computed(() =>
-  tagScrollMetrics.value.scrollWidth - tagScrollMetrics.value.clientWidth > 8,
+const lastTagPageStart = computed(() => Math.max(0, tagOptions.length - TAG_PAGE_SIZE))
+const visibleTagOptions = computed(() =>
+  tagOptions.slice(tagPageStart.value, tagPageStart.value + TAG_PAGE_SIZE),
 )
-const tagAtEnd = computed(() => {
-  const { scrollLeft, scrollWidth, clientWidth } = tagScrollMetrics.value
-  return scrollLeft + clientWidth >= scrollWidth - 8
-})
-const tagScrollbarThumbStyle = computed(() => {
-  const { scrollLeft, scrollWidth, clientWidth } = tagScrollMetrics.value
-  if (!tagOverflow.value) {
-    return { width: '100%', left: '0%' }
-  }
-
-  const thumbWidth = Math.max(18, (clientWidth / scrollWidth) * 100)
-  const maxLeft = 100 - thumbWidth
-  const progress = scrollLeft / Math.max(1, scrollWidth - clientWidth)
-  const left = Math.min(maxLeft, Math.max(0, progress * maxLeft))
-  return {
-    width: `${thumbWidth}%`,
-    left: `${left}%`,
-  }
-})
+const canPageTagsBackward = computed(() => tagPageStart.value > 0)
+const canPageTagsForward = computed(() => tagPageStart.value < lastTagPageStart.value)
 
 const displayMembers = computed(() => fm.members.value)
 const provinceAggregations = computed(() => buildProvinceAggregations(fm.cities.value))
@@ -549,33 +526,19 @@ function contactDisplay(m: FoodMapMember) {
   return c.maskedValue || '点击查看'
 }
 
-function readTagRailMetrics() {
-  if (typeof document === 'undefined') return
-  const viewport = document.querySelector('.tag-scroll') as HTMLElement | null
-  const content = document.querySelector('.tag-options') as HTMLElement | null
-  if (!viewport || !content) return
-
-  const clientWidth = Math.max(1, viewport.clientWidth)
-  const scrollWidth = Math.max(clientWidth, content.scrollWidth)
-  const maxScrollLeft = Math.max(0, scrollWidth - clientWidth)
-  tagScrollMetrics.value = {
-    scrollLeft: Math.min(tagScrollMetrics.value.scrollLeft, maxScrollLeft),
-    clientWidth,
-    scrollWidth,
-  }
+function clampTagPageStart(start: number) {
+  return Math.min(lastTagPageStart.value, Math.max(0, start))
 }
 
-function handleTagScroll(event: TagScrollEvent) {
-  const nextScrollLeft = Math.max(0, Number(event.detail?.scrollLeft || 0))
-  const nextScrollWidth = Number(event.detail?.scrollWidth || 0)
-  tagScrollMetrics.value = {
-    ...tagScrollMetrics.value,
-    scrollLeft: nextScrollLeft,
-    scrollWidth: Math.max(tagScrollMetrics.value.scrollWidth, nextScrollWidth),
-  }
+function pageTags(direction: -1 | 1) {
+  tagPageStart.value = clampTagPageStart(tagPageStart.value + direction * TAG_PAGE_STEP)
+}
 
-  if (tagScrollMetrics.value.clientWidth <= 1) {
-    nextTick(readTagRailMetrics)
+function ensureTagVisible(tagValue: FoodTag | '') {
+  const activeIndex = tagOptions.findIndex((tag) => tag.value === tagValue)
+  if (activeIndex < 0) return
+  if (activeIndex < tagPageStart.value || activeIndex >= tagPageStart.value + TAG_PAGE_SIZE) {
+    tagPageStart.value = clampTagPageStart(Math.floor(activeIndex / TAG_PAGE_STEP) * TAG_PAGE_STEP)
   }
 }
 
@@ -686,6 +649,7 @@ async function resetMapState() {
   mapSearchKeyword.value = ''
   fm.statusFilter.value = ''
   fm.tagFilter.value = ''
+  tagPageStart.value = 0
   await fm.loadCities()
   await selectCountryMembers()
   await nextTick()
@@ -966,24 +930,20 @@ watch(() => fm.selectedCity.value, (c) => {
     renderMarkers()
   }
 })
+watch(() => fm.tagFilter.value, (tagValue) => {
+  ensureTagVisible(tagValue)
+})
 
 onMounted(async () => {
   await fm.loadCities()
   await selectCountryMembers()
   await fm.loadOptions()
   await nextTick()
-  readTagRailMetrics()
-  if (typeof window !== 'undefined') {
-    window.addEventListener('resize', readTagRailMetrics)
-  }
   initMapWhenVisible()
 })
 
 onUnmounted(() => {
   dismissNotice()
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('resize', readTagRailMetrics)
-  }
   mapObserver?.disconnect()
   mapObserver = null
   renderer?.destroy()
@@ -1031,12 +991,31 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  width: 100%;
+}
+.title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  width: 100%;
 }
 .h1 {
   font-family: var(--display);
   font-size: 30px;
   font-weight: 700;
   color: var(--ym-text-main);
+}
+.title-status-filter {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 8px 7px 12px;
+  border: 1px solid rgba(139, 94, 60, 0.08);
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 12px 28px -24px rgba(55, 42, 28, 0.28);
 }
 
 /* 面包屑 */
@@ -1149,7 +1128,7 @@ onUnmounted(() => {
   position: relative;
   z-index: 7;
   display: grid;
-  grid-template-columns: minmax(300px, 1.05fr) auto minmax(360px, 0.95fr);
+  grid-template-columns: minmax(320px, 0.82fr) minmax(0, 1.18fr);
   align-items: center;
   gap: 10px;
   margin: -6px 0 14px;
@@ -1224,95 +1203,74 @@ onUnmounted(() => {
   font-weight: 700;
   line-height: 1;
 }
-.tag-rail-shell {
+.tag-window {
   position: relative;
   flex: 1;
   min-width: 0;
   height: 44px;
-  padding: 5px 16px 13px 10px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
   border: 1px solid rgba(139, 94, 60, 0.08);
   border-radius: 15px;
   background: linear-gradient(180deg, rgba(255, 253, 248, 0.62), rgba(255, 253, 248, 0.34));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.52);
   overflow: hidden;
 }
-.tag-scroll {
-  width: 100%;
-  height: 100%;
-  white-space: nowrap;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.tag-scroll::-webkit-scrollbar,
-.tag-scroll :deep(.uni-scroll-view::-webkit-scrollbar),
-.tag-scroll :deep(.uni-scroll-view-view::-webkit-scrollbar) {
-  display: none;
-  width: 0;
-  height: 0;
-}
-.tag-scroll :deep(.uni-scroll-view),
-.tag-scroll :deep(.uni-scroll-view-view) {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
 .tag-options {
-  display: inline-flex;
-  min-width: max-content;
+  min-width: 0;
+  display: flex;
+  align-items: center;
   gap: 6px;
-  padding: 0 2px;
+  overflow: hidden;
+  animation: tagWindowIn 0.22s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 .tag-chip {
   flex: 0 0 auto;
   min-width: 44px;
+  max-width: 92px;
   height: 30px;
   justify-content: center;
   padding: 0 12px;
   white-space: nowrap;
 }
 .tag-chip text {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   word-break: keep-all;
 }
-.tag-fade {
-  position: absolute;
-  top: 5px;
-  bottom: 13px;
-  width: 24px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.18s ease;
-}
-.tag-fade-left {
-  left: 0;
-  background: linear-gradient(90deg, rgba(255, 253, 248, 0.96), rgba(255, 253, 248, 0));
-}
-.tag-fade-right {
-  right: 0;
-  background: linear-gradient(270deg, rgba(255, 253, 248, 0.96), rgba(255, 253, 248, 0));
-}
-.tag-rail-shell.has-left-fade .tag-fade-left,
-.tag-rail-shell.has-right-fade .tag-fade-right {
-  opacity: 1;
-}
-.ym-scrollbar {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 6px;
-  height: 4px;
+.tag-page-btn {
+  width: 30px;
+  height: 30px;
   border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ym-primary);
   background: rgba(139, 94, 60, 0.08);
-  overflow: hidden;
-  pointer-events: none;
+  border: 1px solid rgba(139, 94, 60, 0.1);
+  cursor: pointer;
+  transition: transform 0.18s ease, background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  flex-shrink: 0;
 }
-.ym-scrollbar-thumb {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-radius: 999px;
-  background: linear-gradient(90deg, rgba(139, 94, 60, 0.58), rgba(196, 111, 63, 0.58));
-  box-shadow: inset 0 0 0 1px rgba(255, 253, 248, 0.45);
-  transition: left 0.16s ease, width 0.16s ease;
+.tag-page-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.tag-page-btn:hover {
+  color: #fff;
+  background: var(--ym-primary);
+  box-shadow: 0 6px 14px -8px rgba(139, 94, 60, 0.55);
+  transform: translateY(-1px);
+}
+@keyframes tagWindowIn {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 .region-toolbar {
   display: grid;
@@ -1860,6 +1818,16 @@ onUnmounted(() => {
   .screen {
     padding: 20px 16px 40px;
   }
+  .title-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .title-status-filter {
+    width: 100%;
+    border-radius: 16px;
+    overflow-x: auto;
+  }
   .map-control-bar {
     grid-template-columns: 1fr;
     gap: 9px;
@@ -1877,7 +1845,7 @@ onUnmounted(() => {
   .tag-cluster {
     align-items: center;
   }
-  .tag-rail-shell {
+  .tag-window {
     width: 100%;
   }
   .region-toolbar {

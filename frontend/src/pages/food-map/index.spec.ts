@@ -5,11 +5,16 @@ import { resolve } from 'node:path'
 const pageSource = readFileSync(resolve(__dirname, 'index.vue'), 'utf8')
 
 describe('food map page layout', () => {
-  it('combines search and global filters into one control bar', () => {
+  it('places status filters with the page title and keeps the control bar focused', () => {
+    expect(pageSource).toContain('class="title-row"')
+    expect(pageSource).toContain('class="title-status-filter"')
     expect(pageSource).toContain('class="map-control-bar"')
     expect(pageSource).toContain('class="control-search"')
-    expect(pageSource).toContain('class="filter-cluster status-cluster"')
     expect(pageSource).toContain('class="filter-cluster tag-cluster"')
+
+    expect(pageSource.indexOf('class="title-status-filter"')).toBeLessThan(
+      pageSource.indexOf('class="map-control-bar"'),
+    )
   })
 
   it('keeps the member drawer focused on the selected region list', () => {
@@ -17,14 +22,18 @@ describe('food map page layout', () => {
     expect(pageSource).not.toContain('建议提前联系</text></view>')
   })
 
-  it('uses a polished tag rail for many tags instead of a native scrollbar', () => {
-    expect(pageSource).toContain('class="tag-rail-shell"')
-    expect(pageSource).toContain('show-scrollbar="false"')
-    expect(pageSource).toContain('class="tag-fade tag-fade-left"')
-    expect(pageSource).toContain('class="ym-scrollbar tag-scrollbar"')
+  it('uses a paged tag window instead of a scrollbar for many tags', () => {
+    expect(pageSource).toContain('TAG_PAGE_SIZE')
+    expect(pageSource).toContain('TAG_PAGE_STEP')
+    expect(pageSource).toContain('visibleTagOptions')
+    expect(pageSource).toContain('class="tag-window"')
+    expect(pageSource).toContain('class="tag-page-btn tag-page-prev"')
+    expect(pageSource).toContain('class="tag-page-btn tag-page-next"')
+    expect(pageSource).toContain('pageTags(-1)')
+    expect(pageSource).toContain('pageTags(1)')
     expect(pageSource).toContain('class="chip filter-chip tag-chip"')
-    expect(pageSource).toContain('tagScrollbarThumbStyle')
-    expect(pageSource).toContain('::-webkit-scrollbar')
-    expect(pageSource).toContain('scrollbar-width: none')
+    expect(pageSource).not.toContain('class="ym-scrollbar tag-scrollbar"')
+    expect(pageSource).not.toContain('tagScrollbarThumbStyle')
+    expect(pageSource).not.toContain('@scroll="handleTagScroll"')
   })
 })
