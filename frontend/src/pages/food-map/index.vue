@@ -245,7 +245,7 @@ import { getCityAdcode, getProvinceAdcode } from '@/modules/food-map/adcodes'
 import {
   buildProvinceAggregations,
   getProvinceMarkerKey,
-  getCityDrillState,
+  getCityScopeDrillState,
   getMapCityDrillTarget,
   getProvinceDrillState,
   searchFoodMapTargets,
@@ -664,7 +664,16 @@ function selectCity(city: CityAggregation, resetView = false) {
 }
 
 function enterCityScope(city: CityAggregation, resetView = true) {
-  const target = getMapCityDrillTarget(city)
+  const drillState = getCityScopeDrillState(city, {
+    provinceFilter: provinceFilter.value,
+    cityFilter: cityFilter.value,
+  })
+  if (!drillState.hasNextLevel) {
+    showNotice(drillState.hint, city.cityName, 'warning')
+    return
+  }
+
+  const target = drillState.target || getMapCityDrillTarget(city)
   provinceFilter.value = target.provinceFilter
   cityFilter.value = target.cityFilter
   selectCity(city, resetView)
@@ -720,8 +729,8 @@ async function selectProvince(provinceName: string) {
 }
 
 function selectRegionCity(cityCode: string) {
-  cityFilter.value = cityCode
   if (!cityCode) {
+    cityFilter.value = ''
     selectedCityName.value = ''
     if (provinceFilter.value) {
       selectMemberRegion(getProvinceMarkerKey(provinceFilter.value), provinceFilter.value, provinceCities.value)
@@ -735,12 +744,10 @@ function selectRegionCity(cityCode: string) {
     return
   }
 
-  const firstCity = filteredCities.value[0]
-  if (firstCity) {
-    if (cityCode) {
-      showNotice(getCityDrillState(firstCity.cityName).hint, firstCity.cityName, 'info')
-    }
-    enterCityScope(firstCity)
+  const targetCity = provinceCities.value.find((city) => city.cityCode === cityCode)
+    || fm.cities.value.find((city) => city.cityCode === cityCode)
+  if (targetCity) {
+    enterCityScope(targetCity)
   } else {
     selectedCityName.value = ''
     selectCountryMembers()

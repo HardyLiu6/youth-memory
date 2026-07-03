@@ -11,6 +11,10 @@ export interface MapCityDrillTarget {
   cityFilter: string;
 }
 
+export interface CityScopeDrillState extends RegionDrillState {
+  target?: MapCityDrillTarget;
+}
+
 export interface ProvinceAggregation {
   markerKey: string;
   provinceName: string;
@@ -167,7 +171,7 @@ export function getProvinceDrillState(
   cities: CityAggregation[],
 ): RegionDrillState {
   const nextCities = sortCitiesByMembers(cities.filter((city) => city.provinceName === provinceName))
-  const hasNextLevel = nextCities.length > 1
+  const hasNextLevel = nextCities.length > 0
 
   return {
     hasNextLevel,
@@ -188,5 +192,28 @@ export function getMapCityDrillTarget(city: CityAggregation): MapCityDrillTarget
   return {
     provinceFilter: city.provinceName,
     cityFilter: city.cityCode,
+  }
+}
+
+export function getCityScopeDrillState(
+  city: CityAggregation,
+  currentTarget: MapCityDrillTarget,
+): CityScopeDrillState {
+  const target = getMapCityDrillTarget(city)
+  const isCurrentCityScope = currentTarget.cityFilter === target.cityFilter
+
+  if (isCurrentCityScope) {
+    return {
+      hasNextLevel: false,
+      hint: getCityDrillState(city.cityName).hint,
+      nextCities: [],
+    }
+  }
+
+  return {
+    hasNextLevel: true,
+    hint: '可进入城市级区域',
+    nextCities: [city],
+    target,
   }
 }

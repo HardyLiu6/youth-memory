@@ -3,6 +3,7 @@ import type { CityAggregation } from '@/types'
 import {
   buildProvinceAggregations,
   getCityDrillState,
+  getCityScopeDrillState,
   getMapCityDrillTarget,
   getProvinceDrillState,
   searchFoodMapTargets,
@@ -51,11 +52,19 @@ describe('region drill state', () => {
   })
 
   it('marks province-like leaf regions with no useful child level', () => {
-    const state = getProvinceDrillState('北京市', cities)
+    const state = getProvinceDrillState('海南省', cities)
 
     expect(state.hasNextLevel).toBe(false)
-    expect(state.nextCities.map((c) => c.cityCode)).toEqual(['beijing'])
+    expect(state.nextCities).toEqual([])
     expect(state.hint).toBe('当前区域暂无下一级城市')
+  })
+
+  it('treats provinces with one visible city as drillable', () => {
+    const state = getProvinceDrillState('北京市', cities)
+
+    expect(state.hasNextLevel).toBe(true)
+    expect(state.nextCities.map((c) => c.cityCode)).toEqual(['beijing'])
+    expect(state.hint).toBe('可继续选择城市')
   })
 
   it('marks city regions as terminal and provides the user-facing prompt', () => {
@@ -72,6 +81,30 @@ describe('region drill state', () => {
       provinceFilter: '广东省',
       cityFilter: 'guangzhou',
     })
+  })
+
+  it('allows city markers to drill into city scope before the city is active', () => {
+    const state = getCityScopeDrillState(cities[1], {
+      provinceFilter: '广东省',
+      cityFilter: '',
+    })
+
+    expect(state.hasNextLevel).toBe(true)
+    expect(state.target).toEqual({
+      provinceFilter: '广东省',
+      cityFilter: 'guangzhou',
+    })
+  })
+
+  it('marks city markers as terminal when already in that city scope', () => {
+    const state = getCityScopeDrillState(cities[1], {
+      provinceFilter: '广东省',
+      cityFilter: 'guangzhou',
+    })
+
+    expect(state.hasNextLevel).toBe(false)
+    expect(state.hint).toBe('已到城市级，暂无下一级区域')
+    expect(state.target).toBeUndefined()
   })
 
   it('groups country-level markers by province instead of city', () => {
