@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { CityAggregation } from '@/types'
-import { getCityDrillState, getProvinceDrillState } from './region-drill'
+import {
+  buildProvinceAggregations,
+  getCityDrillState,
+  getMapCityDrillTarget,
+  getProvinceDrillState,
+  searchFoodMapTargets,
+} from './region-drill'
 
 const cities: CityAggregation[] = [
   {
@@ -40,7 +46,7 @@ describe('region drill state', () => {
     const state = getProvinceDrillState('广东省', cities)
 
     expect(state.hasNextLevel).toBe(true)
-    expect(state.nextCities.map((c) => c.cityCode)).toEqual(['guangzhou', 'shenzhen'])
+    expect(state.nextCities.map((c) => c.cityCode)).toEqual(['shenzhen', 'guangzhou'])
     expect(state.hint).toBe('可继续选择城市')
   })
 
@@ -57,5 +63,52 @@ describe('region drill state', () => {
 
     expect(state.hasNextLevel).toBe(false)
     expect(state.hint).toBe('已到城市级，暂无下一级区域')
+  })
+
+  it('drills map city clicks into the selected city scope', () => {
+    const target = getMapCityDrillTarget(cities[1])
+
+    expect(target).toEqual({
+      provinceFilter: '广东省',
+      cityFilter: 'guangzhou',
+    })
+  })
+
+  it('groups country-level markers by province instead of city', () => {
+    const provinces = buildProvinceAggregations(cities)
+
+    expect(provinces.map((p) => p.provinceName)).toEqual(['广东省', '北京市'])
+    expect(provinces[0]).toEqual(expect.objectContaining({
+      markerKey: 'province:广东省',
+      cityCount: 2,
+      visibleMemberCount: 28,
+      openToMeetCount: 17,
+    }))
+  })
+
+  it('searches geography and loaded classmates together', () => {
+    const results = searchFoodMapTargets(cities, [
+      {
+        userId: 'u1',
+        nickname: '张同学',
+        cityCode: 'guangzhou',
+        availabilityStatus: 'OPEN_TO_MEET',
+        foodTags: ['COFFEE'],
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ], '张')
+
+    expect(results).toEqual([
+      expect.objectContaining({
+        type: 'member',
+        label: '张同学',
+        cityCode: 'guangzhou',
+      }),
+    ])
+
+    expect(searchFoodMapTargets(cities, [], '广东')[0]).toEqual(expect.objectContaining({
+      type: 'province',
+      provinceName: '广东省',
+    }))
   })
 })

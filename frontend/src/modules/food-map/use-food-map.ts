@@ -174,6 +174,13 @@ export function useFoodMap() {
     loadMembers(city.cityCode, true)
   }
 
+  function clearSelectedCity() {
+    selectedCity.value = null
+    members.value = []
+    memberTotal.value = 0
+    memberPage.value = 1
+  }
+
   function setStatusFilter(status: AvailabilityStatus | '') {
     statusFilter.value = status
     loadCities()
@@ -263,6 +270,7 @@ export function useFoodMap() {
     loadMoreMembers,
     selectedCity,
     selectCity,
+    clearSelectedCity,
     // 筛选
     statusFilter,
     tagFilter,

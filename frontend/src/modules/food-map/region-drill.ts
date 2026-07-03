@@ -1,4 +1,4 @@
-import type { CityAggregation } from '@/types'
+import type { CityAggregation, FoodMapMember } from '@/types'
 
 export interface RegionDrillState {
   hasNextLevel: boolean;
@@ -6,8 +6,160 @@ export interface RegionDrillState {
   nextCities: CityAggregation[];
 }
 
+export interface MapCityDrillTarget {
+  provinceFilter: string;
+  cityFilter: string;
+}
+
+export interface ProvinceAggregation {
+  markerKey: string;
+  provinceName: string;
+  provinceAdcode?: string;
+  longitude: number;
+  latitude: number;
+  cityCount: number;
+  visibleMemberCount: number;
+  openToMeetCount: number;
+  coffeeCount: number;
+}
+
+export type FoodMapSearchTarget =
+  | {
+      type: 'member';
+      label: string;
+      cityCode: string;
+      cityName: string;
+      memberId: string;
+    }
+  | {
+      type: 'province';
+      label: string;
+      provinceName: string;
+      provinceAdcode?: string;
+      markerKey: string;
+      visibleMemberCount: number;
+    }
+  | {
+      type: 'city';
+      label: string;
+      cityCode: string;
+      cityName: string;
+      provinceName: string;
+      visibleMemberCount: number;
+    }
+
 function sortCitiesByMembers(cities: CityAggregation[]): CityAggregation[] {
   return cities.slice().sort((a, b) => b.visibleMemberCount - a.visibleMemberCount)
+}
+
+export function getProvinceMarkerKey(provinceName: string): string {
+  return `province:${provinceName}`
+}
+
+export function buildProvinceAggregations(cities: CityAggregation[]): ProvinceAggregation[] {
+  const groups = new Map<string, ProvinceAggregation & { weightedMemberCount: number }>()
+
+  cities.forEach((city) => {
+    const key = city.provinceName
+    const weight = Math.max(city.visibleMemberCount, 1)
+    const existing = groups.get(key)
+
+    if (existing) {
+      existing.longitude += city.longitude * weight
+      existing.latitude += city.latitude * weight
+      existing.cityCount += 1
+      existing.visibleMemberCount += city.visibleMemberCount
+      existing.openToMeetCount += city.openToMeetCount
+      existing.coffeeCount += city.coffeeCount
+      existing.weightedMemberCount += weight
+      return
+    }
+
+    groups.set(key, {
+      markerKey: getProvinceMarkerKey(city.provinceName),
+      provinceName: city.provinceName,
+      provinceAdcode: city.provinceAdcode,
+      longitude: city.longitude * weight,
+      latitude: city.latitude * weight,
+      cityCount: 1,
+      visibleMemberCount: city.visibleMemberCount,
+      openToMeetCount: city.openToMeetCount,
+      coffeeCount: city.coffeeCount,
+      weightedMemberCount: weight,
+    })
+  })
+
+  return Array.from(groups.values())
+    .map(({ weightedMemberCount, ...province }) => ({
+      ...province,
+      longitude: province.longitude / weightedMemberCount,
+      latitude: province.latitude / weightedMemberCount,
+    }))
+    .sort((a, b) =>
+      b.cityCount - a.cityCount
+      || b.visibleMemberCount - a.visibleMemberCount
+      || a.provinceName.localeCompare(b.provinceName, 'zh-Hans-CN'),
+    )
+}
+
+function normalizeSearchText(value: string): string {
+  return value.trim().toLocaleLowerCase()
+}
+
+function containsKeyword(value: string | undefined, keyword: string): boolean {
+  return Boolean(value?.toLocaleLowerCase().includes(keyword))
+}
+
+export function searchFoodMapTargets(
+  cities: CityAggregation[],
+  members: FoodMapMember[],
+  query: string,
+): FoodMapSearchTarget[] {
+  const keyword = normalizeSearchText(query)
+  if (!keyword) return []
+
+  const cityByCode = new Map(cities.map((city) => [city.cityCode, city]))
+  const memberResults: FoodMapSearchTarget[] = members
+    .filter((member) =>
+      containsKeyword(member.nickname, keyword)
+      || containsKeyword(member.realName, keyword)
+      || containsKeyword(member.locationText, keyword)
+      || member.foodTags.some((tag) => containsKeyword(tag, keyword)),
+    )
+    .map((member) => ({
+      type: 'member',
+      label: member.nickname || member.realName || '同学',
+      cityCode: member.cityCode,
+      cityName: cityByCode.get(member.cityCode)?.cityName || member.locationText || '未知城市',
+      memberId: member.userId,
+    }))
+
+  const provinceResults: FoodMapSearchTarget[] = buildProvinceAggregations(cities)
+    .filter((province) => containsKeyword(province.provinceName, keyword))
+    .map((province) => ({
+      type: 'province',
+      label: province.provinceName,
+      provinceName: province.provinceName,
+      provinceAdcode: province.provinceAdcode,
+      markerKey: province.markerKey,
+      visibleMemberCount: province.visibleMemberCount,
+    }))
+
+  const cityResults: FoodMapSearchTarget[] = cities
+    .filter((city) =>
+      containsKeyword(city.cityName, keyword)
+      || containsKeyword(city.provinceName, keyword),
+    )
+    .map((city) => ({
+      type: 'city',
+      label: city.cityName,
+      cityCode: city.cityCode,
+      cityName: city.cityName,
+      provinceName: city.provinceName,
+      visibleMemberCount: city.visibleMemberCount,
+    }))
+
+  return [...memberResults, ...provinceResults, ...cityResults].slice(0, 8)
 }
 
 export function getProvinceDrillState(
@@ -29,5 +181,12 @@ export function getCityDrillState(_cityName: string): RegionDrillState {
     hasNextLevel: false,
     hint: '已到城市级，暂无下一级区域',
     nextCities: [],
+  }
+}
+
+export function getMapCityDrillTarget(city: CityAggregation): MapCityDrillTarget {
+  return {
+    provinceFilter: city.provinceName,
+    cityFilter: city.cityCode,
   }
 }

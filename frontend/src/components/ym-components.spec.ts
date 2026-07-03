@@ -29,6 +29,10 @@ const componentCases = [
     name: 'ym-empty',
     props: ['title', 'description'],
   },
+  {
+    name: 'ym-notice',
+    props: ['visible', 'title', 'message', 'tone'],
+  },
 ]
 
 describe('ym business components', () => {
