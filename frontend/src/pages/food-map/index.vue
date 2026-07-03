@@ -20,68 +20,74 @@
           </view>
           <text class="h1">蹭饭地图</text>
         </view>
-        <view class="ph-right">
-          <view class="fm-toolbar">
-            <view class="grp">
-              <text class="gl">状态</text>
-              <view
-                v-for="s in statusOptions"
-                :key="s.value"
-                class="chip"
-                :class="{ active: fm.statusFilter.value === s.value }"
-                @tap="fm.setStatusFilter(s.value)"
-              >
-                <view v-if="s.value" class="chip-dot" :style="{ background: s.dot }" />
-                <text>{{ s.label }}</text>
+      </view>
+
+      <view class="map-control-bar">
+        <view class="control-search">
+          <view class="map-search-box">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+            <input
+              v-model="mapSearchKeyword"
+              class="map-search-input"
+              placeholder="搜索同学、省份、城市..."
+              confirm-type="search"
+              @focus="searchFocused = true"
+              @blur="closeSearchResultsSoon"
+              @confirm="submitMapSearch"
+            />
+            <view v-if="mapSearchKeyword" class="clear-search" @tap="mapSearchKeyword = ''">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </view>
+          </view>
+          <view v-if="showSearchResults" class="map-search-results">
+            <view
+              v-for="result in searchResults"
+              :key="`${result.type}-${result.label}`"
+              class="search-result"
+              @tap="handleSearchResult(result)"
+            >
+              <view class="result-type" :class="`result-${result.type}`">
+                <text>{{ result.type === 'member' ? '同' : result.type === 'province' ? '省' : '城' }}</text>
+              </view>
+              <view class="result-main">
+                <text class="result-label">{{ result.label }}</text>
+                <text class="result-desc">{{ describeSearchResult(result) }}</text>
               </view>
             </view>
-            <view class="grp">
-              <text class="gl">标签</text>
+          </view>
+        </view>
+
+        <view class="filter-cluster status-cluster">
+          <text class="filter-label">状态</text>
+          <view class="filter-options status-options">
+            <view
+              v-for="s in statusOptions"
+              :key="s.value"
+              class="chip filter-chip"
+              :class="{ active: fm.statusFilter.value === s.value }"
+              @tap="fm.setStatusFilter(s.value)"
+            >
+              <view v-if="s.value" class="chip-dot" :style="{ background: s.dot }" />
+              <text>{{ s.label }}</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="filter-cluster tag-cluster">
+          <text class="filter-label">标签</text>
+          <scroll-view scroll-x class="tag-scroll">
+            <view class="filter-options tag-options">
               <view
                 v-for="t in tagOptions"
                 :key="t.value"
-                class="chip"
+                class="chip filter-chip"
                 :class="{ active: fm.tagFilter.value === t.value }"
                 @tap="fm.setTagFilter(t.value)"
               >
                 <text>{{ t.label }}</text>
               </view>
             </view>
-          </view>
-        </view>
-      </view>
-
-      <view class="map-search-panel">
-        <view class="map-search-box">
-          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
-          <input
-            v-model="mapSearchKeyword"
-            class="map-search-input"
-            placeholder="搜索同学、省份、城市..."
-            confirm-type="search"
-            @focus="searchFocused = true"
-            @blur="closeSearchResultsSoon"
-            @confirm="submitMapSearch"
-          />
-          <view v-if="mapSearchKeyword" class="clear-search" @tap="mapSearchKeyword = ''">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-          </view>
-        </view>
-        <view v-if="showSearchResults" class="map-search-results">
-          <view
-            v-for="result in searchResults"
-            :key="`${result.type}-${result.label}`"
-            class="search-result"
-            @tap="handleSearchResult(result)"
-          >
-            <view class="result-type" :class="`result-${result.type}`">
-              <text>{{ result.type === 'member' ? '同' : result.type === 'province' ? '省' : '城' }}</text>
-            </view>
-            <view class="result-main">
-              <text class="result-label">{{ result.label }}</text>
-              <text class="result-desc">{{ describeSearchResult(result) }}</text>
-            </view>
-          </view>
+          </scroll-view>
         </view>
       </view>
 
@@ -183,11 +189,6 @@
               <text class="dm-em">{{ openCount }}</text>
               <text> 位愿意约饭</text>
             </view>
-            <scroll-view scroll-x class="drawer-filters">
-              <view class="chip active"><text>全部</text></view>
-              <view class="chip" @tap="fm.setStatusFilter('OPEN_TO_MEET')"><text>欢迎约饭</text></view>
-              <view class="chip" @tap="fm.setStatusFilter('LIMITED_AVAILABILITY')"><text>建议提前联系</text></view>
-            </scroll-view>
           </view>
           <view class="drawer-list-wrap">
             <scroll-view scroll-y class="drawer-list" @scrolltolower="handleDrawerScrollToLower">
@@ -254,7 +255,7 @@ import { createAmapRenderer } from '@/platform/map'
 import type { MapRenderer, MapCityMarker, MapScope, MapCitySelectEvent } from '@/platform/map'
 import { userApi } from '@/api'
 import { isStale } from '@/utils'
-import type { FoodMapMember, AvailabilityStatus, CityAggregation } from '@/types'
+import type { FoodMapMember, AvailabilityStatus, FoodTag, CityAggregation } from '@/types'
 import type { FoodMapSearchTarget } from '@/modules/food-map/region-drill'
 
 const fm = useFoodMap()
@@ -286,15 +287,20 @@ const notice = ref<{
   tone: 'info',
 })
 
-const statusOptions = [
-  { value: '' as AvailabilityStatus | '', label: '全部', dot: 'var(--ym-text-sub)' },
-  { value: 'OPEN_TO_MEET' as AvailabilityStatus, label: '欢迎约饭', dot: 'var(--ym-film)' },
-  { value: 'LIMITED_AVAILABILITY' as AvailabilityStatus, label: '建议提前联系', dot: 'var(--ym-campus-blue)' },
+const statusOptions: Array<{ value: AvailabilityStatus | ''; label: string; dot: string }> = [
+  { value: '', label: '全部', dot: 'var(--ym-text-sub)' },
+  ...Object.entries(AVAILABILITY_STATUS_CONFIG).map(([value, config]) => ({
+    value: value as AvailabilityStatus,
+    label: config.shortLabel,
+    dot: config.dotColor,
+  })),
 ]
-const tagOptions = [
-  { value: '' as any, label: '不限' },
-  { value: 'COFFEE' as any, label: '咖啡' },
-  { value: 'HOT_POT' as any, label: '火锅' },
+const tagOptions: Array<{ value: FoodTag | ''; label: string }> = [
+  { value: '', label: '不限' },
+  ...Object.entries(FOOD_TAG_CONFIG).map(([value, config]) => ({
+    value: value as FoodTag,
+    label: config.label,
+  })),
 ]
 
 const displayMembers = computed(() => fm.members.value)
@@ -975,17 +981,6 @@ onUnmounted(() => {
 }
 
 /* 工具栏 */
-.fm-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.grp {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
 .gl {
   font-size: 11px;
   color: var(--ym-text-light);
@@ -1059,12 +1054,71 @@ onUnmounted(() => {
   background: rgba(255, 255, 255, 0.22);
   color: currentColor;
 }
+.map-control-bar {
+  position: relative;
+  z-index: 7;
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) auto minmax(260px, 0.9fr);
+  align-items: center;
+  gap: 10px;
+  margin: -6px 0 14px;
+  padding: 10px;
+  border: 1px solid rgba(139, 94, 60, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 253, 248, 0.48);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 16px 36px -24px rgba(55, 42, 28, 0.28);
+}
+.control-search {
+  position: relative;
+  min-width: 0;
+}
+.filter-cluster {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+}
+.filter-label {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--ym-text-light);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.filter-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.status-options {
+  flex-wrap: nowrap;
+}
+.filter-chip {
+  height: 34px;
+  padding: 0 12px;
+  background: rgba(255, 253, 248, 0.72);
+}
+.tag-cluster {
+  overflow: hidden;
+}
+.tag-scroll {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+.tag-options {
+  display: inline-flex;
+  padding: 1px 2px;
+}
 .region-toolbar {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 10px 12px;
   align-items: center;
-  margin: -8px 0 18px;
+  margin: 0 0 18px;
   padding: 10px 12px;
   border: 1px solid rgba(139, 94, 60, 0.08);
   border-radius: 16px;
@@ -1097,24 +1151,18 @@ onUnmounted(() => {
   gap: 8px;
   padding: 1px 2px;
 }
-.map-search-panel {
-  position: relative;
-  z-index: 6;
-  width: min(520px, 100%);
-  margin: -6px 0 18px;
-}
 .map-search-box {
-  height: 42px;
+  height: 44px;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 0 14px;
   border: 1px solid rgba(139, 94, 60, 0.1);
   border-radius: 999px;
-  background: rgba(255, 253, 248, 0.78);
+  background: rgba(255, 253, 248, 0.82);
   backdrop-filter: blur(16px) saturate(1.4);
   -webkit-backdrop-filter: blur(16px) saturate(1.4);
-  box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 10px 28px -14px rgba(55, 42, 28, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.52), 0 8px 22px -18px rgba(55, 42, 28, 0.24);
 }
 .search-icon {
   width: 15px;
@@ -1427,12 +1475,6 @@ onUnmounted(() => {
   color: var(--ym-film);
   font-weight: 700;
 }
-.drawer-filters {
-  display: flex;
-  gap: 7px;
-  margin-top: 13px;
-  white-space: nowrap;
-}
 .drawer-list-wrap {
   flex: 1;
   overflow: hidden;
@@ -1616,6 +1658,20 @@ onUnmounted(() => {
   }
   .screen {
     padding: 20px 16px 40px;
+  }
+  .map-control-bar {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
+  .filter-cluster {
+    align-items: flex-start;
+  }
+  .filter-options {
+    min-width: 0;
+  }
+  .status-options {
+    overflow-x: auto;
+    padding-bottom: 1px;
   }
   .region-toolbar {
     grid-template-columns: 1fr;
