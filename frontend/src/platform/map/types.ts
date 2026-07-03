@@ -26,6 +26,12 @@ export interface MapCityMarker {
   openToMeetCount: number;
 }
 
+/** 地图标记渲染选项 */
+export interface MapMarkerRenderOptions {
+  /** 是否在更新标记后自动适配视野；单击选择时应关闭 */
+  fitView?: boolean;
+}
+
 /** 地图行政区展示层级 */
 export type MapScope =
   | { level: 'country' }
@@ -48,7 +54,7 @@ export interface MapRenderer {
   /** 初始化地图容器 */
   init(container: HTMLElement | string): Promise<void>;
   /** 设置地图标记 */
-  setMarkers(markers: MapCityMarker[]): void;
+  setMarkers(markers: MapCityMarker[], options?: MapMarkerRenderOptions): void;
   /** 设置当前选中标记，用于渲染高亮标记 */
   setSelectedCity(cityCode: string | null): void;
   /** 设置当前行政区展示层级，用于行政区高亮和视野聚焦 */

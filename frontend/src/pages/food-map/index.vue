@@ -148,7 +148,7 @@
               v-for="c in fallbackCities"
               :key="c.cityCode"
               class="pin"
-              :class="{ sel: selectedMarkerKey === c.cityCode }"
+              :class="{ sel: selectedMarkerKey === c.cityCode, province: c.markerLevel === 'province', city: c.markerLevel === 'city' }"
               :style="{ left: c.left + '%', top: c.top + '%' }"
               @tap="onFallbackCityTap(c)"
               @dblclick="onFallbackCityDblClick(c)"
@@ -175,7 +175,8 @@
             <view class="dt">
               <text class="dt-b">{{ drawerTitle }}</text>
               <text v-if="fm.selectedCity.value" class="dt-link" @tap="goCityMembers">查看全部 {{ membersTotal }} 位 ›</text>
-              <text v-else class="dt-link dt-link-muted">单击城市查看名单</text>
+              <text v-else-if="fm.selectedMemberRegion.value" class="dt-link dt-link-muted">当前区域名单</text>
+              <text v-else class="dt-link dt-link-muted">单击标点查看名单</text>
             </view>
             <view class="dm">
               <text>{{ membersTotal }} 位同学 · </text>
@@ -189,8 +190,8 @@
             </scroll-view>
           </view>
           <view class="drawer-list-wrap">
-            <scroll-view scroll-y class="drawer-list" @scrolltolower="fm.loadMoreMembers()">
-              <template v-if="fm.selectedCity.value">
+            <scroll-view scroll-y class="drawer-list" @scrolltolower="handleDrawerScrollToLower">
+              <template v-if="hasMemberScope">
                 <view v-if="fm.membersLoading.value && displayMembers.length === 0" class="loading-tip">加载中...</view>
                 <view v-else-if="displayMembers.length === 0" class="loading-tip">暂无愿意约饭的同学</view>
                 <view v-for="m in displayMembers" :key="m.userId" class="card member">
@@ -198,7 +199,7 @@
                     <view class="avatar av" :style="{ background: memberColor(m) }">{{ memberInitial(m) }}</view>
                     <view class="mi">
                       <text class="mi-b">{{ memberName(m) }}</text>
-                      <text class="mi-ct">{{ fm.selectedCity.value.cityName }}</text>
+                      <text class="mi-ct">{{ memberCityName(m) }}</text>
                     </view>
                     <view class="stamp" :class="stampClass(m.availabilityStatus)">{{ statusLabel(m.availabilityStatus) }}</view>
                   </view>
@@ -220,24 +221,7 @@
                 </view>
               </template>
               <template v-else>
-                <view v-if="regionListItems.length === 0" class="loading-tip">暂无可展示的区域</view>
-                <view
-                  v-for="item in regionListItems"
-                  :key="item.key"
-                  class="card region-card"
-                  :class="{ selected: selectedProvinceName === item.name, terminal: item.terminal }"
-                  @tap="selectRegionListItem(item)"
-                >
-                  <view class="region-card-top">
-                    <view class="region-badge" :class="item.type">{{ item.type === 'province' ? '省' : '城' }}</view>
-                    <view class="region-info">
-                      <text class="region-name">{{ item.name }}</text>
-                      <text class="region-meta">{{ item.summary }}</text>
-                    </view>
-                    <view class="region-count">{{ item.count }}</view>
-                  </view>
-                  <text class="region-hint">{{ item.hint }}</text>
-                </view>
+                <view class="loading-tip">单击地图标点查看该地区同学名单</view>
               </template>
             </scroll-view>
           </view>
@@ -315,8 +299,17 @@ const tagOptions = [
 
 const displayMembers = computed(() => fm.members.value)
 const provinceAggregations = computed(() => buildProvinceAggregations(fm.cities.value))
+const hasMemberScope = computed(() => Boolean(fm.selectedCity.value || fm.selectedMemberRegion.value))
+const selectedRegionCities = computed(() => {
+  const region = fm.selectedMemberRegion.value
+  if (!region) return []
+  return region.cityCodes
+    .map((cityCode) => fm.cities.value.find((city) => city.cityCode === cityCode))
+    .filter((city): city is CityAggregation => Boolean(city))
+})
 const drawerCities = computed(() => {
   if (fm.selectedCity.value) return [fm.selectedCity.value]
+  if (fm.selectedMemberRegion.value) return selectedRegionCities.value
   if (selectedProvinceName.value) {
     return fm.cities.value.filter((city) => city.provinceName === selectedProvinceName.value)
   }
@@ -325,12 +318,13 @@ const drawerCities = computed(() => {
 })
 const drawerTitle = computed(() => {
   if (fm.selectedCity.value) return fm.selectedCity.value.cityName
+  if (fm.selectedMemberRegion.value) return fm.selectedMemberRegion.value.title
   if (selectedProvinceName.value) return selectedProvinceName.value
   if (provinceFilter.value) return provinceFilter.value
-  return '全国'
+  return '选择地区'
 })
 const membersTotal = computed(() =>
-  fm.selectedCity.value
+  hasMemberScope.value
     ? fm.memberTotal.value || displayMembers.value.length
     : drawerCities.value.reduce((sum, city) => sum + city.visibleMemberCount, 0),
 )
@@ -443,36 +437,11 @@ const mapMarkers = computed<MapCityMarker[]>(() => {
 })
 const selectedMarkerKey = computed(() => {
   if (fm.selectedCity.value) return fm.selectedCity.value.cityCode
+  if (fm.selectedMemberRegion.value) return fm.selectedMemberRegion.value.key
   if (selectedProvinceName.value && mapScope.value.level === 'country') {
     return getProvinceMarkerKey(selectedProvinceName.value)
   }
   return null
-})
-const regionListItems = computed(() => {
-  if (fm.selectedCity.value) return []
-  if (selectedProvinceName.value || provinceFilter.value) {
-    return drawerCities.value.map((city) => ({
-      key: city.cityCode,
-      type: 'city' as const,
-      name: city.cityName,
-      summary: `${city.visibleMemberCount} 位同学 · ${city.openToMeetCount} 位愿意约饭`,
-      hint: '单击查看名单，双击地图标记进入城市',
-      count: city.visibleMemberCount,
-      openCount: city.openToMeetCount,
-      terminal: true,
-    }))
-  }
-
-  return provinceAggregations.value.map((province) => ({
-    key: province.markerKey,
-    type: 'province' as const,
-    name: province.provinceName,
-    summary: `${province.cityCount} 城 · ${province.visibleMemberCount} 位同学 · ${province.openToMeetCount} 位愿意约饭`,
-    hint: province.cityCount > 1 ? '双击地图标记进入省级视图' : '当前省份暂无更多城市层级',
-    count: province.visibleMemberCount,
-    openCount: province.openToMeetCount,
-    terminal: province.cityCount <= 1,
-  }))
 })
 const searchResults = computed(() =>
   searchFoodMapTargets(fm.cities.value, displayMembers.value, mapSearchKeyword.value),
@@ -497,6 +466,11 @@ function memberColor(m: FoodMapMember) {
   const colors = ['var(--ym-film)', 'var(--ym-campus-blue)', 'var(--ym-campus-green)', 'var(--ym-primary)']
   const idx = memberName(m).charCodeAt(0) % colors.length
   return colors[idx]
+}
+function memberCityName(m: FoodMapMember) {
+  return fm.cities.value.find((city) => city.cityCode === m.cityCode)?.cityName
+    || m.locationText
+    || drawerTitle.value
 }
 function memberTags(m: FoodMapMember) {
   return (m.foodTags || []).map((t) => FOOD_TAG_CONFIG[t]?.label || t)
@@ -607,6 +581,13 @@ function goCityMembers() {
 function mapZoom(delta: number) {
   renderer?.zoom(delta)
 }
+
+function handleDrawerScrollToLower() {
+  if (hasMemberScope.value) {
+    fm.loadMoreMembers()
+  }
+}
+
 async function resetMapState() {
   provinceFilter.value = ''
   cityFilter.value = ''
@@ -615,10 +596,10 @@ async function resetMapState() {
   mapSearchKeyword.value = ''
   fm.statusFilter.value = ''
   fm.tagFilter.value = ''
-  fm.clearSelectedCity()
   await fm.loadCities()
+  await selectCountryMembers()
   await nextTick()
-  renderMarkers()
+  renderMarkers(true)
   renderer?.resetView()
 }
 
@@ -648,14 +629,28 @@ function provinceHasNextLevel(provinceName: string) {
   return getProvinceDrillState(provinceName, fm.cities.value).hasNextLevel
 }
 
-function renderMarkers() {
+function getProvinceCities(provinceName: string) {
+  return fm.cities.value.filter((city) => city.provinceName === provinceName)
+}
+
+async function selectMemberRegion(key: string, title: string, cities: CityAggregation[]) {
+  await fm.selectMemberRegion({ key, title, cities })
+}
+
+async function selectCountryMembers() {
+  selectedProvinceName.value = ''
+  selectedCityName.value = ''
+  await selectMemberRegion('country', '全国', fm.cities.value)
+}
+
+function renderMarkers(fitView = false) {
   if (!renderer) return
   renderer.setSelectedCity(selectedMarkerKey.value)
   renderer.setScope(mapScope.value)
-  renderer.setMarkers(mapMarkers.value)
+  renderer.setMarkers(mapMarkers.value, { fitView })
 }
 
-function selectCity(city: CityAggregation, resetView = true) {
+function selectCity(city: CityAggregation, resetView = false) {
   selectedProvinceName.value = ''
   selectedCityName.value = city.cityName
   fm.selectCity(city)
@@ -663,7 +658,7 @@ function selectCity(city: CityAggregation, resetView = true) {
     cityFilter.value = city.cityCode
   }
   nextTick(() => {
-    renderMarkers()
+    renderMarkers(resetView)
     if (resetView) renderer?.resetView()
   })
 }
@@ -678,9 +673,9 @@ function enterCityScope(city: CityAggregation, resetView = true) {
 function selectProvincePreview(provinceName: string, resetView = false) {
   selectedProvinceName.value = provinceName
   selectedCityName.value = ''
-  fm.clearSelectedCity()
+  selectMemberRegion(getProvinceMarkerKey(provinceName), provinceName, getProvinceCities(provinceName))
   nextTick(() => {
-    renderMarkers()
+    renderMarkers(resetView)
     if (resetView) renderer?.resetView()
   })
 }
@@ -696,32 +691,50 @@ function enterProvinceScope(provinceName: string) {
   cityFilter.value = ''
   selectedProvinceName.value = ''
   selectedCityName.value = ''
-  fm.clearSelectedCity()
+  selectMemberRegion(getProvinceMarkerKey(provinceName), provinceName, drillState.nextCities)
   nextTick(() => {
-    renderMarkers()
+    renderMarkers(true)
     renderer?.resetView()
   })
 }
 
-function selectProvince(provinceName: string) {
+async function selectProvince(provinceName: string) {
   provinceFilter.value = provinceName
   cityFilter.value = ''
   selectedProvinceName.value = ''
   selectedCityName.value = ''
-  fm.clearSelectedCity()
+  if (provinceName) {
+    await selectMemberRegion(getProvinceMarkerKey(provinceName), provinceName, getProvinceCities(provinceName))
+  } else {
+    await selectCountryMembers()
+  }
 
   if (provinceName && !provinceHasNextLevel(provinceName)) {
     showNotice(getProvinceDrillState(provinceName, fm.cities.value).hint, '已到末级区域', 'warning')
   }
 
   nextTick(() => {
-    renderMarkers()
+    renderMarkers(true)
     renderer?.resetView()
   })
 }
 
 function selectRegionCity(cityCode: string) {
   cityFilter.value = cityCode
+  if (!cityCode) {
+    selectedCityName.value = ''
+    if (provinceFilter.value) {
+      selectMemberRegion(getProvinceMarkerKey(provinceFilter.value), provinceFilter.value, provinceCities.value)
+    } else {
+      selectCountryMembers()
+    }
+    nextTick(() => {
+      renderMarkers(true)
+      renderer?.resetView()
+    })
+    return
+  }
+
   const firstCity = filteredCities.value[0]
   if (firstCity) {
     if (cityCode) {
@@ -730,8 +743,8 @@ function selectRegionCity(cityCode: string) {
     enterCityScope(firstCity)
   } else {
     selectedCityName.value = ''
-    fm.clearSelectedCity()
-    renderMarkers()
+    selectCountryMembers()
+    renderMarkers(true)
     renderer?.resetView()
   }
 }
@@ -754,15 +767,6 @@ function onMapMarkerSelect(e: MapCitySelectEvent) {
   } else {
     selectCity(city)
   }
-}
-
-function selectRegionListItem(item: { type: 'province' | 'city'; key: string; name: string }) {
-  if (item.type === 'province') {
-    selectProvincePreview(item.name)
-    return
-  }
-  const city = fm.cities.value.find((c) => c.cityCode === item.key)
-  if (city) selectCity(city)
 }
 
 function describeSearchResult(result: FoodMapSearchTarget): string {
@@ -816,7 +820,7 @@ async function initMapRenderer() {
     if (r && result === 'ok') {
       renderer = r
       r.onCitySelect(onMapMarkerSelect)
-      renderMarkers()
+      renderMarkers(true)
       mapOk.value = true
       return
     }
@@ -851,9 +855,9 @@ watch(filteredCities, () => {
   const selected = fm.selectedCity.value
   if (selected && !filteredCities.value.some((c) => c.cityCode === selected.cityCode)) {
     selectedCityName.value = ''
-    fm.clearSelectedCity()
+    selectCountryMembers()
   }
-  renderMarkers()
+  renderMarkers(true)
 })
 watch(() => fm.selectedCity.value, (c) => {
   if (c) {
@@ -868,6 +872,7 @@ watch(() => fm.selectedCity.value, (c) => {
 
 onMounted(async () => {
   await fm.loadCities()
+  await selectCountryMembers()
   await fm.loadOptions()
   await nextTick()
   initMapWhenVisible()
@@ -1259,6 +1264,18 @@ onUnmounted(() => {
   box-shadow: 0 4px 10px rgba(196, 111, 63, 0.3);
   border: 2px solid #fff;
 }
+.pin.province .dot {
+  width: 20px;
+  height: 20px;
+  background: var(--ym-campus-blue);
+  box-shadow: 0 5px 14px rgba(59, 121, 160, 0.32);
+}
+.pin.city .dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px 6px 6px 1px;
+  background: var(--ym-film);
+}
 .pin .bub {
   position: absolute;
   left: 50%;
@@ -1273,6 +1290,14 @@ onUnmounted(() => {
   color: var(--ym-text-main);
   white-space: nowrap;
   box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 8px 24px -8px rgba(55, 42, 28, 0.1);
+}
+.pin.province .bub {
+  border-color: rgba(59, 121, 160, 0.28);
+  color: var(--ym-campus-blue);
+}
+.pin.city .bub {
+  border-color: rgba(196, 111, 63, 0.28);
+  color: var(--ym-primary);
 }
 .pin.sel .dot {
   width: 20px;
@@ -1427,83 +1452,6 @@ onUnmounted(() => {
 .member {
   padding: 16px;
   margin-bottom: 12px;
-}
-.region-card {
-  padding: 15px;
-  margin-bottom: 12px;
-  cursor: pointer;
-  transition: transform 0.18s, border-color 0.18s, box-shadow 0.18s;
-}
-.region-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(139, 94, 60, 0.22);
-}
-.region-card.selected {
-  border-color: var(--ym-primary);
-  box-shadow: 0 0 0 2px rgba(139, 94, 60, 0.12), 0 10px 26px -18px rgba(139, 94, 60, 0.45);
-}
-.region-card.terminal {
-  border-style: dashed;
-  border-color: rgba(139, 94, 60, 0.16);
-}
-.region-card-top {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-}
-.region-badge {
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-family: var(--display);
-  font-weight: 700;
-  flex-shrink: 0;
-}
-.region-badge.province {
-  background: var(--ym-film);
-}
-.region-badge.city {
-  background: var(--ym-campus-blue);
-}
-.region-info {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.region-name {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--ym-text-main);
-}
-.region-meta {
-  font-size: 11.5px;
-  color: var(--ym-text-sub);
-}
-.region-count {
-  min-width: 34px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ym-primary);
-  background: rgba(139, 94, 60, 0.08);
-  font-size: 12px;
-  font-weight: 700;
-}
-.region-hint {
-  display: block;
-  margin-top: 11px;
-  font-size: 11.5px;
-  color: var(--ym-text-light);
-  line-height: 1.5;
 }
 .member-top {
   display: flex;

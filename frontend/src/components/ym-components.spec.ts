@@ -58,4 +58,12 @@ describe('ym business components', () => {
     expect(source).toContain('placeholder="搜索功能、页面..."')
     expect(source).not.toContain('placeholder="搜索同学、城市..."')
   })
+
+  it('slides notice messages in from the right edge', () => {
+    const source = readFileSync(resolve(rootDir, 'src', 'components', 'ym-notice', 'ym-notice.vue'), 'utf8')
+
+    expect(source).toContain('animation: noticeSlideIn')
+    expect(source).toContain('translateX(calc(100% + 40px))')
+    expect(source).not.toContain('animation: noticeIn')
+  })
 })

@@ -2,6 +2,7 @@ import type {
   MapCityMarker,
   MapCitySelectEvent,
   MapLoadResult,
+  MapMarkerRenderOptions,
   MapRenderer,
   MapScope,
 } from './types';
@@ -42,6 +43,7 @@ const FIT_VIEW_PADDING = [60, 60, 60, 60] as const;
 const DISTRICT_LAYER_Z_INDEX = 8;
 const DISTRICT_HIGHLIGHT_Z_INDEX = 11;
 const DISTRICT_BOUNDARY_Z_INDEX = 12;
+const MARKER_CLICK_DELAY = 180;
 
 let amapLoaderPromise: Promise<any> | null = null;
 let callbackId = 0;
@@ -288,12 +290,20 @@ function getDistrictSearchKeyword(scope: Exclude<MapScope, { level: 'country' }>
   return scope.adcode || scope.name;
 }
 
+function isSameScope(a: MapScope, b: MapScope): boolean {
+  if (a.level !== b.level) return false;
+  if (a.level === 'country' || b.level === 'country') return true;
+  return a.name === b.name
+    && a.adcode === b.adcode
+    && (a.level !== 'city' || b.level !== 'city' || a.provinceAdcode === b.provinceAdcode);
+}
+
 function getMarkerScopeClass(markerLevel: MapCityMarker['markerLevel'], scope: MapScope): string {
-  if (markerLevel === 'province') return 'amap-city-pin--province';
-  if (markerLevel === 'city') return 'amap-city-pin--city';
-  if (scope.level === 'province') return 'amap-city-pin--city';
-  if (scope.level === 'city') return 'amap-city-pin--city';
-  return 'amap-city-pin--province';
+  if (markerLevel === 'province') return 'amap-city-pin--city';
+  if (markerLevel === 'city') return 'amap-city-pin--province';
+  if (scope.level === 'province') return 'amap-city-pin--province';
+  if (scope.level === 'city') return 'amap-city-pin--province';
+  return 'amap-city-pin--city';
 }
 
 function getDistrictLayerStyles(scope: MapScope) {
@@ -347,6 +357,7 @@ export class AmapRenderer implements MapRenderer {
   private scope: MapScope = { level: 'country' };
   private scopeVersion = 0;
   private releaseCanvasReadbackPatch: (() => void) | null = null;
+  private markerClickTimer: ReturnType<typeof setTimeout> | null = null;
 
   async init(container: HTMLElement | string): Promise<void> {
     this.releaseCanvasReadbackPatch?.();
@@ -373,7 +384,7 @@ export class AmapRenderer implements MapRenderer {
     }
   }
 
-  setMarkers(markers: MapCityMarker[]): void {
+  setMarkers(markers: MapCityMarker[], options: MapMarkerRenderOptions = {}): void {
     if (!this.map || !window.AMap) return;
     const AMap = window.AMap;
     this.markers.forEach((m) => this.map.remove(m));
@@ -394,10 +405,9 @@ export class AmapRenderer implements MapRenderer {
         provinceAdcode: m.provinceAdcode,
         cityAdcode: m.cityAdcode,
       };
-      marker.on('click', () => {
-        this.selectHandler?.({ ...eventBase, action: 'select' });
-      });
+      marker.on('click', () => this.scheduleMarkerSelect(eventBase));
       marker.on('dblclick', () => {
+        this.cancelPendingMarkerSelect();
         this.selectHandler?.({ ...eventBase, action: 'drill' });
       });
       return marker;
@@ -405,12 +415,13 @@ export class AmapRenderer implements MapRenderer {
     this.map.add(this.markers);
 
     // 自动适配视野到所有标记
-    if (markers.length > 0) {
+    if (markers.length > 0 && options.fitView !== false) {
       this.map.setFitView(this.getFitViewTargets(), false, [...FIT_VIEW_PADDING]);
     }
   }
 
   setScope(scope: MapScope): void {
+    if (isSameScope(this.scope, scope)) return;
     this.scope = scope;
     this.scopeVersion += 1;
     this.applyScope();
@@ -547,6 +558,7 @@ export class AmapRenderer implements MapRenderer {
   }
 
   destroy(): void {
+    this.cancelPendingMarkerSelect();
     this.markers = [];
     this.clearDistrictOverlays();
     if (this.map) {
@@ -562,6 +574,20 @@ export class AmapRenderer implements MapRenderer {
     this.selectedCityCode = null;
     this.scope = { level: 'country' };
     this.scopeVersion += 1;
+  }
+
+  private scheduleMarkerSelect(eventBase: Omit<MapCitySelectEvent, 'action'>): void {
+    this.cancelPendingMarkerSelect();
+    this.markerClickTimer = setTimeout(() => {
+      this.markerClickTimer = null;
+      this.selectHandler?.({ ...eventBase, action: 'select' });
+    }, MARKER_CLICK_DELAY);
+  }
+
+  private cancelPendingMarkerSelect(): void {
+    if (!this.markerClickTimer) return;
+    clearTimeout(this.markerClickTimer);
+    this.markerClickTimer = null;
   }
 }
 

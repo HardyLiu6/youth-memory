@@ -210,7 +210,7 @@ describe('AmapRenderer', () => {
       expect(() => new AmapRenderer().setMarkers(markers)).not.toThrow()
     })
 
-    it('uses city-level anchor content when scope is province', async () => {
+    it('uses province-level anchor content for city markers when scope is province', async () => {
       appendContainer()
       const { mockAMap } = installAmapMock()
       const { AmapRenderer } = await importAmapModule()
@@ -228,10 +228,36 @@ describe('AmapRenderer', () => {
       }])
 
       expect(mockAMap.Marker).toHaveBeenCalledWith(expect.objectContaining({
-        content: expect.stringContaining('amap-city-pin--city'),
+        content: expect.stringContaining('amap-city-pin--province'),
       }))
       expect(mockAMap.Marker).toHaveBeenCalledWith(expect.objectContaining({
         content: expect.stringContaining('广州 · 12'),
+      }))
+    })
+
+    it('uses the city marker visual for province-level markers', async () => {
+      appendContainer()
+      const { mockAMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
+      renderer.setMarkers([{
+        cityCode: 'province:广东省',
+        cityName: '广东省',
+        provinceName: '广东省',
+        longitude: 113.7,
+        latitude: 22.8,
+        visibleMemberCount: 28,
+        openToMeetCount: 17,
+        markerLevel: 'province',
+      }])
+
+      expect(mockAMap.Marker).toHaveBeenCalledWith(expect.objectContaining({
+        content: expect.stringContaining('amap-city-pin--city'),
+      }))
+      expect(mockAMap.Marker).toHaveBeenCalledWith(expect.objectContaining({
+        content: expect.not.stringContaining('amap-city-pin--province'),
       }))
     })
 
@@ -262,7 +288,28 @@ describe('AmapRenderer', () => {
       expect(marker.setLabel).not.toHaveBeenCalled()
     })
 
-    it('emits select on single click and drill on double click', async () => {
+    it('can update selected markers without fitting the map view', async () => {
+      appendContainer()
+      const { mockMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
+      vi.clearAllMocks()
+      renderer.setMarkers([{
+        cityCode: 'nanjing',
+        cityName: '南京',
+        longitude: 118.7969,
+        latitude: 32.0603,
+        visibleMemberCount: 8,
+        openToMeetCount: 4,
+      }], { fitView: false } as never)
+
+      expect(mockMap.setFitView).not.toHaveBeenCalled()
+    })
+
+    it('emits select on single click and drill on double click without mixing the two actions', async () => {
+      vi.useFakeTimers()
       appendContainer()
       const { mockAMap } = installAmapMock()
       const { AmapRenderer } = await importAmapModule()
@@ -288,14 +335,20 @@ describe('AmapRenderer', () => {
       const dblClickHandler = marker.on.mock.calls.find((call: unknown[]) => call[0] === 'dblclick')?.[1]
 
       clickHandler()
-      dblClickHandler()
-
+      await vi.advanceTimersByTimeAsync(220)
       expect(handler).toHaveBeenNthCalledWith(1, expect.objectContaining({
         action: 'select',
         level: 'province',
         provinceName: '广东省',
       }))
-      expect(handler).toHaveBeenNthCalledWith(2, expect.objectContaining({
+
+      handler.mockClear()
+      clickHandler()
+      dblClickHandler()
+      await vi.advanceTimersByTimeAsync(220)
+
+      expect(handler).toHaveBeenCalledTimes(1)
+      expect(handler).toHaveBeenNthCalledWith(1, expect.objectContaining({
         action: 'drill',
         level: 'province',
         provinceName: '广东省',
@@ -331,6 +384,21 @@ describe('AmapRenderer', () => {
       expect(mockMap.add).toHaveBeenCalledWith(mockProvinceLayer)
       expect(mockMap.add).toHaveBeenCalledWith([mockPolygon])
       expect(mockMap.setFitView).toHaveBeenCalledWith([mockPolygon], false, [60, 60, 60, 60])
+    })
+
+    it('does not refocus the same administrative scope', async () => {
+      appendContainer()
+      const { mockAMap, mockMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
+      ;(renderer as any).setScope({ level: 'province', name: '广东省', adcode: '440000' })
+      vi.clearAllMocks()
+      ;(renderer as any).setScope({ level: 'province', name: '广东省', adcode: '440000' })
+
+      expect(mockAMap.DistrictSearch).not.toHaveBeenCalled()
+      expect(mockMap.setFitView).not.toHaveBeenCalled()
     })
 
     it('clears previous district layers and boundaries when returning to country scope', async () => {

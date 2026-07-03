@@ -235,6 +235,123 @@ describe('useFoodMap composable', () => {
     })
   })
 
+  describe('selectMemberRegion', () => {
+    it('should lazily load the selected region by city batches', async () => {
+      vi.mocked(foodMapApi.listMembers)
+        .mockResolvedValueOnce({
+          items: [{ userId: 'gz', cityCode: 'guangzhou' } as never],
+          total: 1,
+          page: 1,
+          pageSize: 20,
+        })
+        .mockResolvedValueOnce({
+          items: [{ userId: 'sz', cityCode: 'shenzhen' } as never],
+          total: 1,
+          page: 1,
+          pageSize: 20,
+        })
+        .mockResolvedValueOnce({
+          items: [{ userId: 'fs', cityCode: 'foshan' } as never],
+          total: 1,
+          page: 1,
+          pageSize: 20,
+        })
+        .mockResolvedValueOnce({
+          items: [{ userId: 'dg', cityCode: 'dongguan' } as never],
+          total: 1,
+          page: 1,
+          pageSize: 20,
+        })
+
+      const cities = [
+        { cityCode: 'guangzhou', cityName: '广州', visibleMemberCount: 1 },
+        { cityCode: 'shenzhen', cityName: '深圳', visibleMemberCount: 2 },
+        { cityCode: 'foshan', cityName: '佛山', visibleMemberCount: 3 },
+        { cityCode: 'dongguan', cityName: '东莞', visibleMemberCount: 4 },
+      ] as never
+      const {
+        selectMemberRegion,
+        loadMoreMembers,
+        selectedCity,
+        selectedMemberRegion,
+        members,
+        memberTotal,
+        membersLoading,
+        hasMoreMembers,
+      } = useFoodMap()
+
+      await selectMemberRegion({
+        key: 'province:广东省',
+        title: '广东省',
+        cities,
+      })
+
+      expect(selectedCity.value).toBeNull()
+      expect(selectedMemberRegion.value).toEqual({
+        key: 'province:广东省',
+        title: '广东省',
+        cityCodes: ['guangzhou', 'shenzhen', 'foshan', 'dongguan'],
+      })
+      expect(foodMapApi.listMembers).toHaveBeenNthCalledWith(1, 'guangzhou', expect.objectContaining({ page: 1 }))
+      expect(foodMapApi.listMembers).toHaveBeenNthCalledWith(2, 'shenzhen', expect.objectContaining({ page: 1 }))
+      expect(foodMapApi.listMembers).toHaveBeenNthCalledWith(3, 'foshan', expect.objectContaining({ page: 1 }))
+      expect(foodMapApi.listMembers).toHaveBeenCalledTimes(3)
+      expect(members.value.map((member) => member.userId)).toEqual(['gz', 'sz', 'fs'])
+      expect(memberTotal.value).toBe(10)
+      expect(hasMoreMembers.value).toBe(true)
+      expect(membersLoading.value).toBe(false)
+
+      await loadMoreMembers()
+
+      expect(foodMapApi.listMembers).toHaveBeenNthCalledWith(4, 'dongguan', expect.objectContaining({ page: 1 }))
+      expect(members.value.map((member) => member.userId)).toEqual(['gz', 'sz', 'fs', 'dg'])
+      expect(hasMoreMembers.value).toBe(false)
+    })
+
+    it('should continue loading additional pages for a city inside a selected region', async () => {
+      vi.mocked(foodMapApi.listMembers)
+        .mockResolvedValueOnce({
+          items: [{ userId: 'bj-1', cityCode: 'beijing' } as never],
+          total: 2,
+          page: 1,
+          pageSize: 1,
+        })
+        .mockResolvedValueOnce({
+          items: [{ userId: 'sh-1', cityCode: 'shanghai' } as never],
+          total: 1,
+          page: 1,
+          pageSize: 1,
+        })
+        .mockResolvedValueOnce({
+          items: [{ userId: 'bj-2', cityCode: 'beijing' } as never],
+          total: 2,
+          page: 2,
+          pageSize: 1,
+        })
+
+      const { selectMemberRegion, loadMoreMembers, members, hasMoreMembers } = useFoodMap()
+
+      await selectMemberRegion({
+        key: 'country',
+        title: '全国',
+        cities: [
+          { cityCode: 'beijing', cityName: '北京', visibleMemberCount: 2 },
+          { cityCode: 'shanghai', cityName: '上海', visibleMemberCount: 1 },
+        ] as never,
+      })
+
+      expect(foodMapApi.listMembers).toHaveBeenNthCalledWith(1, 'beijing', expect.objectContaining({ page: 1 }))
+      expect(foodMapApi.listMembers).toHaveBeenNthCalledWith(2, 'shanghai', expect.objectContaining({ page: 1 }))
+      expect(hasMoreMembers.value).toBe(true)
+
+      await loadMoreMembers()
+
+      expect(foodMapApi.listMembers).toHaveBeenNthCalledWith(3, 'beijing', expect.objectContaining({ page: 2 }))
+      expect(members.value.map((member) => member.userId)).toEqual(['bj-1', 'sh-1', 'bj-2'])
+      expect(hasMoreMembers.value).toBe(false)
+    })
+  })
+
   describe('loadMoreMembers', () => {
     it('should not load when no city selected', async () => {
       const { loadMoreMembers } = useFoodMap()

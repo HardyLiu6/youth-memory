@@ -19,6 +19,28 @@ import {
 } from './mock-data'
 import { withCityAdcodes } from './adcodes'
 
+export interface FoodMapMemberRegion {
+  key: string;
+  title: string;
+  cityCodes: string[];
+}
+
+export interface SelectMemberRegionPayload {
+  key: string;
+  title: string;
+  cities: CityAggregation[];
+}
+
+interface RegionCityMemberCursor {
+  cityCode: string;
+  nextPage: number;
+  loadedCount: number;
+  total: number;
+  done: boolean;
+}
+
+const REGION_MEMBER_CITY_BATCH_SIZE = 3
+
 /** 是否启用 mock 数据（后端未就绪或显式配置时） */
 function useMockData(): boolean {
   return import.meta.env.VITE_USE_MOCK === 'true'
@@ -43,10 +65,17 @@ export function useFoodMap() {
   const memberPage = ref(1)
   const memberPageSize = ref(20)
   const memberTotal = ref(0)
-  const hasMoreMembers = computed(() => members.value.length < memberTotal.value)
 
   // 当前选中的城市
   const selectedCity = ref<CityAggregation | null>(null)
+  const selectedMemberRegion = ref<FoodMapMemberRegion | null>(null)
+  const regionCityCursors = ref<RegionCityMemberCursor[]>([])
+  const hasMoreMembers = computed(() => {
+    if (selectedMemberRegion.value) {
+      return regionCityCursors.value.some((cursor) => !cursor.done)
+    }
+    return members.value.length < memberTotal.value
+  })
 
   // 筛选
   const statusFilter = ref<AvailabilityStatus | ''>('')
@@ -118,6 +147,42 @@ export function useFoodMap() {
     }
   }
 
+  async function fetchMembersPage(cityCode: string, page: number): Promise<PageData<FoodMapMember>> {
+    try {
+      if (useMockData()) {
+        const mockList = filterMockMembers(getMockMembers(cityCode))
+        return {
+          items: mockList,
+          total: mockList.length,
+          page,
+          pageSize: memberPageSize.value,
+        }
+      }
+      return await foodMapApi.listMembers(
+        cityCode,
+        {
+          page,
+          pageSize: memberPageSize.value,
+          status: statusFilter.value || undefined,
+          tag: tagFilter.value || undefined,
+        },
+      )
+    } catch (err) {
+      const mockList = filterMockMembers(getMockMembers(cityCode))
+      if (err instanceof ApiError) {
+        membersError.value = err.message
+      } else {
+        membersError.value = '后端未就绪，已使用演示数据'
+      }
+      return {
+        items: mockList,
+        total: mockList.length,
+        page,
+        pageSize: memberPageSize.value,
+      }
+    }
+  }
+
   async function loadMembers(cityCode: string, reset = false) {
     if (reset) {
       memberPage.value = 1
@@ -126,75 +191,158 @@ export function useFoodMap() {
     membersLoading.value = true
     membersError.value = ''
     try {
-      if (useMockData()) {
-        const mockList = filterMockMembers(getMockMembers(cityCode))
-        members.value = reset ? mockList : [...members.value, ...mockList]
-        memberTotal.value = mockList.length
-        return
-      }
-      const result: PageData<FoodMapMember> = await foodMapApi.listMembers(
-        cityCode,
-        {
-          page: memberPage.value,
-          pageSize: memberPageSize.value,
-          status: statusFilter.value || undefined,
-          tag: tagFilter.value || undefined,
-        },
-      )
+      const result = await fetchMembersPage(cityCode, memberPage.value)
       if (reset) {
         members.value = result.items
       } else {
         members.value = [...members.value, ...result.items]
       }
       memberTotal.value = result.total
-    } catch (err) {
-      // API 失败时回退到 mock 成员
-      const mockList = filterMockMembers(getMockMembers(cityCode))
-      members.value = reset ? mockList : [...members.value, ...mockList]
-      memberTotal.value = mockList.length
-      if (err instanceof ApiError) {
-        membersError.value = err.message
-      } else {
-        membersError.value = '后端未就绪，已使用演示数据'
-      }
     } finally {
       membersLoading.value = false
     }
   }
 
-  function loadMoreMembers() {
-    if (hasMoreMembers.value && !membersLoading.value && selectedCity.value) {
+  async function loadMoreMembers() {
+    if (!hasMoreMembers.value || membersLoading.value) return
+
+    if (selectedCity.value) {
       memberPage.value++
-      loadMembers(selectedCity.value.cityCode)
+      await loadMembers(selectedCity.value.cityCode)
+      return
+    }
+
+    if (selectedMemberRegion.value) {
+      await loadRegionMemberBatch()
     }
   }
 
-  function selectCity(city: CityAggregation) {
+  async function selectCity(city: CityAggregation) {
     selectedCity.value = city
-    loadMembers(city.cityCode, true)
+    selectedMemberRegion.value = null
+    regionCityCursors.value = []
+    await loadMembers(city.cityCode, true)
+  }
+
+  async function selectMemberRegion(payload: SelectMemberRegionPayload) {
+    selectedCity.value = null
+    selectedMemberRegion.value = {
+      key: payload.key,
+      title: payload.title,
+      cityCodes: payload.cities.map((city) => city.cityCode),
+    }
+    memberPage.value = 1
+    members.value = []
+    memberTotal.value = payload.cities.reduce((sum, city) => sum + (city.visibleMemberCount || 0), 0)
+    regionCityCursors.value = payload.cities.map((city) => {
+      const total = city.visibleMemberCount || 0
+      return {
+        cityCode: city.cityCode,
+        nextPage: 1,
+        loadedCount: 0,
+        total,
+        done: total <= 0,
+      }
+    })
+    await loadRegionMemberBatch(true)
+  }
+
+  async function loadRegionMemberBatch(reset = false) {
+    const region = selectedMemberRegion.value
+    if (!region) return
+    if (reset) {
+      members.value = []
+      regionCityCursors.value = regionCityCursors.value.map((cursor) => ({
+        ...cursor,
+        nextPage: 1,
+        loadedCount: 0,
+        done: cursor.total <= 0,
+      }))
+    }
+
+    if (regionCityCursors.value.length === 0 && region.cityCodes.length > 0) {
+      regionCityCursors.value = region.cityCodes.map((cityCode) => ({
+        cityCode,
+        nextPage: 1,
+        loadedCount: 0,
+        total: 0,
+        done: false,
+      }))
+    }
+
+    const cursorBatch = regionCityCursors.value
+      .filter((cursor) => !cursor.done)
+      .slice(0, REGION_MEMBER_CITY_BATCH_SIZE)
+    if (cursorBatch.length === 0) return
+
+    membersLoading.value = true
+    membersError.value = ''
+
+    try {
+      const pages = await Promise.all(
+        cursorBatch.map(async (cursor) => ({
+          cursor,
+          page: await fetchMembersPage(cursor.cityCode, cursor.nextPage),
+        })),
+      )
+      const nextItems = pages.flatMap(({ page }) => page.items)
+      members.value = reset ? nextItems : [...members.value, ...nextItems]
+
+      pages.forEach(({ cursor, page }) => {
+        const total = typeof page.total === 'number' ? page.total : cursor.total
+        cursor.total = total
+        cursor.loadedCount += page.items.length
+        if (total <= 0 || page.items.length === 0 || cursor.loadedCount >= total) {
+          cursor.done = true
+        } else {
+          cursor.nextPage += 1
+        }
+      })
+    } finally {
+      membersLoading.value = false
+    }
   }
 
   function clearSelectedCity() {
     selectedCity.value = null
+    selectedMemberRegion.value = null
+    regionCityCursors.value = []
     members.value = []
     memberTotal.value = 0
     memberPage.value = 1
   }
 
-  function setStatusFilter(status: AvailabilityStatus | '') {
-    statusFilter.value = status
-    loadCities()
+  async function reloadSelectedMembers() {
     if (selectedCity.value) {
-      loadMembers(selectedCity.value.cityCode, true)
+      await loadMembers(selectedCity.value.cityCode, true)
+      return
+    }
+
+    if (selectedMemberRegion.value) {
+      const region = selectedMemberRegion.value
+      const regionCities = region.key === 'country'
+        ? cities.value
+        : region.cityCodes
+          .map((cityCode) => cities.value.find((city) => city.cityCode === cityCode))
+          .filter((city): city is CityAggregation => Boolean(city))
+      await selectMemberRegion({
+        key: region.key,
+        title: region.title,
+        cities: regionCities,
+      })
     }
   }
 
-  function setTagFilter(tag: FoodTag | '') {
+  async function setStatusFilter(status: AvailabilityStatus | '') {
+    statusFilter.value = status
+    await loadCities()
+    await reloadSelectedMembers()
+  }
+
+  async function setTagFilter(tag: FoodTag | '') {
     tagFilter.value = tag
-    loadCities()
-    if (selectedCity.value) {
-      loadMembers(selectedCity.value.cityCode, true)
-    }
+    await loadCities()
+    await reloadSelectedMembers()
   }
 
   async function loadMyProfile() {
@@ -269,7 +417,9 @@ export function useFoodMap() {
     loadMembers,
     loadMoreMembers,
     selectedCity,
+    selectedMemberRegion,
     selectCity,
+    selectMemberRegion,
     clearSelectedCity,
     // 筛选
     statusFilter,

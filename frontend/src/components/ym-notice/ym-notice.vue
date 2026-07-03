@@ -60,7 +60,7 @@ const toneClass = computed(() => `tone-${props.tone}`)
   box-shadow: 0 18px 42px -26px rgba(55, 42, 28, 0.36), 0 8px 18px -14px rgba(139, 94, 60, 0.3);
   backdrop-filter: blur(18px) saturate(1.35);
   -webkit-backdrop-filter: blur(18px) saturate(1.35);
-  animation: noticeIn 0.28s cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation: noticeSlideIn 0.42s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .notice-mark {
@@ -145,12 +145,16 @@ const toneClass = computed(() => `tone-${props.tone}`)
   box-shadow: 0 0 0 5px rgba(196, 111, 63, 0.14);
 }
 
-@keyframes noticeIn {
-  from {
+@keyframes noticeSlideIn {
+  0% {
     opacity: 0;
-    transform: translateY(-8px) scale(0.98);
+    transform: translateX(calc(100% + 40px)) scale(0.98);
   }
-  to {
+  72% {
+    opacity: 1;
+    transform: translateX(-8px) scale(1);
+  }
+  100% {
     opacity: 1;
     transform: none;
   }
@@ -167,6 +171,13 @@ const toneClass = computed(() => `tone-${props.tone}`)
     right: 16px;
     left: 16px;
     width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ym-notice,
+  .notice-progress {
+    animation: none;
   }
 }
 </style>
