@@ -35,7 +35,7 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ym-text-light)" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
         <input
           class="nav-search-input"
-          placeholder="搜索同学、城市..."
+          placeholder="搜索功能、页面..."
           confirm-type="search"
           @confirm="onSearch"
         />
@@ -257,11 +257,45 @@ function go(path: string) {
   }
 }
 
+const featureSearchItems = [
+  {
+    path: '/pages/dashboard/index',
+    keywords: ['首页', '主页', '仪表盘', '动态'],
+  },
+  {
+    path: '/pages/food-map/index',
+    keywords: ['蹭饭', '饭局', '地图', '约饭', '城市分布'],
+  },
+  {
+    path: '/pages/classmates/index',
+    keywords: ['同学录', '同学列表', '通讯录', '名册'],
+  },
+  {
+    path: '/pages/profile/index',
+    keywords: ['个人中心', '我的', '资料', '设置', '隐私'],
+  },
+  {
+    path: '/pages/profile/index?tab=foodmap',
+    keywords: ['我的蹭饭资料', '蹭饭资料', '展示设置'],
+  },
+]
+
 function onSearch(e: any) {
   const kw = (e?.detail?.value || '').trim()
-  if (kw) {
-    uni.reLaunch({ url: `/pages/classmates/index?keyword=${encodeURIComponent(kw)}` })
+  if (!kw) return
+
+  const target = featureSearchItems.find((item) =>
+    item.keywords.some((keyword) => keyword.includes(kw) || kw.includes(keyword)),
+  )
+  if (target) {
+    go(target.path)
+    return
   }
+
+  uni.showToast({
+    title: '可搜索：蹭饭地图、同学录、个人中心',
+    icon: 'none',
+  })
 }
 
 function onNotify() {

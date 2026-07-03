@@ -10,13 +10,25 @@ onHide(() => {});
 
 // #ifdef H5
 const DESKTOP_BREAKPOINT = 900
+const TAB_BAR_HEIGHT = '50px'
+
+function syncTabBarViewport(isDesktop: boolean) {
+  const root = document.documentElement
+  root.style.setProperty('--tab-bar-height', isDesktop ? '0px' : TAB_BAR_HEIGHT)
+  root.style.setProperty(
+    '--window-bottom',
+    isDesktop ? '0px' : `calc(${TAB_BAR_HEIGHT} + env(safe-area-inset-bottom))`,
+  )
+}
 
 function updateTabBarVisibility() {
   const isDesktop = window.innerWidth >= DESKTOP_BREAKPOINT
   const tabOp = isDesktop ? 'hideTabBar' : 'showTabBar'
+  syncTabBarViewport(isDesktop)
   try {
     uni[tabOp]({
       animation: false,
+      complete: () => syncTabBarViewport(isDesktop),
       fail: () => {
         // 非 TabBar 页面或 H5 直接访问时可能失败，忽略
       },
@@ -24,6 +36,7 @@ function updateTabBarVisibility() {
   } catch {
     // 某些版本 uni.hideTabBar 为同步抛错，兜底
   }
+  requestAnimationFrame(() => syncTabBarViewport(isDesktop))
 }
 
 onMounted(() => {
@@ -44,6 +57,11 @@ onUnmounted(() => {
 
 /* H5 桌面端隐藏底部 TabBar：宽屏使用顶部/左侧导航 */
 @media (min-width: 900px) {
+  :root {
+    --tab-bar-height: 0px !important;
+    --window-bottom: 0px !important;
+  }
+
   .uni-tabbar,
   .uni-tabbar-bottom,
   .uni-custom-tabbar,

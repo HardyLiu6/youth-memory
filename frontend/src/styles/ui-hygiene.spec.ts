@@ -41,4 +41,14 @@ describe('frontend dependency and Sass hygiene', () => {
     expect(source).toContain('legacy-js-api')
     expect(source).toContain('global-builtin')
   })
+
+  it('clears H5 desktop tabbar viewport reserve when the bottom tabbar is hidden', () => {
+    const source = readProjectFile('src/App.vue')
+
+    expect(source).toContain('syncTabBarViewport')
+    expect(source).toContain("--tab-bar-height', isDesktop ? '0px'")
+    expect(source).toContain("--window-bottom',")
+    expect(source).toContain('--tab-bar-height: 0px !important')
+    expect(source).toContain('--window-bottom: 0px !important')
+  })
 })

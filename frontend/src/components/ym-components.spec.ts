@@ -51,4 +51,11 @@ describe('ym business components', () => {
       expect(source).toContain(prop)
     }
   })
+
+  it('keeps the top navigation search scoped to product functions', () => {
+    const source = readFileSync(resolve(rootDir, 'src', 'components', 'ym-topnav', 'ym-topnav.vue'), 'utf8')
+
+    expect(source).toContain('placeholder="搜索功能、页面..."')
+    expect(source).not.toContain('placeholder="搜索同学、城市..."')
+  })
 })
