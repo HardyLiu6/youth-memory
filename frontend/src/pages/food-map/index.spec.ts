@@ -16,4 +16,15 @@ describe('food map page layout', () => {
     expect(pageSource).not.toContain('drawer-filters')
     expect(pageSource).not.toContain('建议提前联系</text></view>')
   })
+
+  it('uses a polished tag rail for many tags instead of a native scrollbar', () => {
+    expect(pageSource).toContain('class="tag-rail-shell"')
+    expect(pageSource).toContain('show-scrollbar="false"')
+    expect(pageSource).toContain('class="tag-fade tag-fade-left"')
+    expect(pageSource).toContain('class="ym-scrollbar tag-scrollbar"')
+    expect(pageSource).toContain('class="chip filter-chip tag-chip"')
+    expect(pageSource).toContain('tagScrollbarThumbStyle')
+    expect(pageSource).toContain('::-webkit-scrollbar')
+    expect(pageSource).toContain('scrollbar-width: none')
+  })
 })
