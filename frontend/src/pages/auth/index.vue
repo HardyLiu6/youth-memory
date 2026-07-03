@@ -32,7 +32,7 @@
 
     <view class="auth-panel">
       <view class="panel-noise" />
-      <view class="panel-scroll">
+      <view class="panel-scroll ym-scroll-y">
         <view class="panel-center">
           <!-- 登录视图 -->
           <view v-show="view === 'login'" class="auth-card" :class="cardAnimClass">

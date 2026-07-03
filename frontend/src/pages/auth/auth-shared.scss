@@ -243,9 +243,6 @@ page {
   position: relative;
   z-index: 2;
   flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  -webkit-overflow-scrolling: touch;
 }
 
 .panel-center {

@@ -20,7 +20,7 @@
           </view>
           <view class="title-row">
             <text class="h1">蹭饭地图</text>
-            <view class="title-status-filter">
+            <view class="title-status-filter ym-scroll-x">
               <text class="filter-label">状态</text>
               <view class="filter-options status-options">
                 <view
@@ -118,7 +118,7 @@
           <text class="gl">区域</text>
           <text class="region-summary">{{ scopeSummary }}</text>
         </view>
-        <scroll-view scroll-x class="region-scroll">
+        <scroll-view scroll-x class="region-scroll ym-scroll-x">
           <view class="region-strip">
             <view class="chip" :class="{ active: provinceFilter === '' }" @tap="selectProvince('')">
               <text>全国</text>
@@ -136,7 +136,7 @@
             </view>
           </view>
         </scroll-view>
-        <scroll-view v-if="provinceFilter && hasProvinceNextLevel" scroll-x class="region-scroll city-scroll">
+        <scroll-view v-if="provinceFilter && hasProvinceNextLevel" scroll-x class="region-scroll city-scroll ym-scroll-x">
           <view class="region-strip">
             <view class="chip" :class="{ active: cityFilter === '' }" @tap="selectRegionCity('')">
               <text>全省</text>
@@ -213,7 +213,7 @@
             </view>
           </view>
           <view class="drawer-list-wrap">
-            <scroll-view scroll-y class="drawer-list" @scrolltolower="handleDrawerScrollToLower">
+            <scroll-view scroll-y class="drawer-list ym-scroll-y" @scrolltolower="handleDrawerScrollToLower">
               <template v-if="hasMemberScope">
                 <view v-if="fm.membersLoading.value && displayMembers.length === 0" class="loading-tip">加载中...</view>
                 <view v-else-if="displayMembers.length === 0" class="loading-tip">暂无愿意约饭的同学</view>
@@ -1165,14 +1165,6 @@ onUnmounted(() => {
 }
 .status-options {
   flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.status-options::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
 }
 .filter-chip {
   height: 34px;
@@ -1826,7 +1818,6 @@ onUnmounted(() => {
   .title-status-filter {
     width: 100%;
     border-radius: 16px;
-    overflow-x: auto;
   }
   .map-control-bar {
     grid-template-columns: 1fr;
@@ -1839,7 +1830,6 @@ onUnmounted(() => {
     min-width: 0;
   }
   .status-options {
-    overflow-x: auto;
     padding-bottom: 1px;
   }
   .tag-cluster {

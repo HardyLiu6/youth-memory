@@ -44,4 +44,19 @@ describe('frontend UI foundation', () => {
     expect(global).toContain('min-height: 100vh')
     expect(global).toContain('linear-gradient(160deg, var(--ym-bg) 0%, var(--ym-bg-soft) 100%)')
   })
+
+  it('provides shared polished scrollbar utilities for H5 and uni scroll-view surfaces', () => {
+    const theme = readFileSync(resolve(rootDir, 'src', 'styles', 'theme.scss'), 'utf8')
+    const global = readFileSync(resolve(rootDir, 'src', 'styles', 'global.scss'), 'utf8')
+
+    expect(theme).toContain('--ym-scrollbar-track')
+    expect(theme).toContain('--ym-scrollbar-thumb')
+    expect(theme).toContain('--ym-scrollbar-thumb-hover')
+    expect(global).toContain('.ym-scroll-y')
+    expect(global).toContain('.ym-scroll-x')
+    expect(global).toContain('.ym-scrollbar-none')
+    expect(global).toContain('::-webkit-scrollbar')
+    expect(global).toContain('.ym-scroll-y :deep(.uni-scroll-view)')
+    expect(global).toContain('scrollbar-color: var(--ym-scrollbar-thumb) var(--ym-scrollbar-track)')
+  })
 })

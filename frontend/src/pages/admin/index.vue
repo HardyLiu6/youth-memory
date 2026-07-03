@@ -2,7 +2,7 @@
   <view class="admin-page">
     <YmNavbar title="管理后台" show-back />
 
-    <view class="admin-tabs">
+    <view class="admin-tabs ym-scroll-x">
       <view
         v-for="tab in ADMIN_TABS"
         :key="tab.key"
@@ -90,7 +90,6 @@ const activeTab = ref<AdminTabKey>('users')
 .admin-tabs {
   display: flex;
   gap: 16rpx;
-  overflow-x: auto;
   padding: 16rpx 0 24rpx;
   white-space: nowrap;
 }

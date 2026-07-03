@@ -1,4 +1,4 @@
-n'h<template>
+<template>
   <view class="fmp-page">
     <YmNavbar title="我的蹭饭资料" show-back />
 
@@ -143,7 +143,7 @@ n'h<template>
         <view class="fmp-city-popup-title">选择城市</view>
         <view class="fmp-city-popup-close" @tap="showCityPicker = false">✕</view>
       </view>
-      <scroll-view scroll-y class="fmp-city-popup-list">
+      <scroll-view scroll-y class="fmp-city-popup-list ym-scroll-y">
         <view
           v-for="city in cityList"
           :key="city.cityCode"

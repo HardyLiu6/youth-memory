@@ -21,6 +21,13 @@ page {
   /* 边框 */
   --ym-border-light: #{$ym-border-light};
 
+  /* 滚动条 */
+  --ym-scrollbar-track: rgba(139, 94, 60, 0.08);
+  --ym-scrollbar-track-quiet: rgba(139, 94, 60, 0.04);
+  --ym-scrollbar-thumb: rgba(139, 94, 60, 0.42);
+  --ym-scrollbar-thumb-hover: rgba(139, 94, 60, 0.68);
+  --ym-scrollbar-thumb-active: rgba(196, 111, 63, 0.78);
+
   /* 圆角 */
   --ym-radius-card: 24rpx;
   --ym-radius-img: 22rpx;
@@ -57,6 +64,11 @@ page[data-theme='dark'] {
   --ym-text-sub: #a89c8c;
   --ym-text-light: #6f655a;
   --ym-border-light: #3a322a;
+  --ym-scrollbar-track: rgba(216, 180, 140, 0.12);
+  --ym-scrollbar-track-quiet: rgba(216, 180, 140, 0.06);
+  --ym-scrollbar-thumb: rgba(216, 180, 140, 0.42);
+  --ym-scrollbar-thumb-hover: rgba(216, 180, 140, 0.68);
+  --ym-scrollbar-thumb-active: rgba(217, 138, 92, 0.82);
   --ym-shadow-card: 0 12rpx 40rpx rgba(0, 0, 0, 0.42);
   --ym-shadow-soft: 0 28rpx 72rpx rgba(0, 0, 0, 0.5);
 }
