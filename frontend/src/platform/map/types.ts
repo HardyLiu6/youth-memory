@@ -6,10 +6,17 @@
  * 地图加载失败时由调用方切换城市列表，不影响业务流程。
  */
 
-/** 地图标记输入：城市中心点与聚合统计 */
+/** 地图标记层级：全国视图用省级标记，省/市视图用城市标记 */
+export type MapMarkerLevel = 'province' | 'city';
+
+/** 地图标记动作：单击只选中，双击进入下一级 */
+export type MapMarkerAction = 'select' | 'drill';
+
+/** 地图标记输入：行政区中心点与聚合统计 */
 export interface MapCityMarker {
   cityCode: string;
   cityName: string;
+  markerLevel?: MapMarkerLevel;
   provinceName?: string;
   provinceAdcode?: string;
   cityAdcode?: string;
@@ -25,18 +32,24 @@ export type MapScope =
   | { level: 'province'; name: string; adcode: string }
   | { level: 'city'; name: string; adcode: string; provinceAdcode?: string };
 
-/** 城市选择事件 */
+/** 地图标记选择事件 */
 export interface MapCitySelectEvent {
   cityCode: string;
+  cityName?: string;
+  level?: MapMarkerLevel;
+  action?: MapMarkerAction;
+  provinceName?: string;
+  provinceAdcode?: string;
+  cityAdcode?: string;
 }
 
 /** 地图渲染器适配接口 */
 export interface MapRenderer {
   /** 初始化地图容器 */
   init(container: HTMLElement | string): Promise<void>;
-  /** 设置城市标记 */
+  /** 设置地图标记 */
   setMarkers(markers: MapCityMarker[]): void;
-  /** 设置当前选中城市，用于渲染高亮标记 */
+  /** 设置当前选中标记，用于渲染高亮标记 */
   setSelectedCity(cityCode: string | null): void;
   /** 设置当前行政区展示层级，用于行政区高亮和视野聚焦 */
   setScope(scope: MapScope): void;
@@ -44,7 +57,7 @@ export interface MapRenderer {
   zoom(delta: number): void;
   /** 重置地图视野到当前标记范围或初始全国视野 */
   resetView(): void;
-  /** 注册城市选择回调 */
+  /** 注册地图标记选择回调 */
   onCitySelect(handler: (event: MapCitySelectEvent) => void): void;
   /** 销毁地图实例 */
   destroy(): void;

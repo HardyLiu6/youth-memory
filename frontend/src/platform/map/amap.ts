@@ -288,10 +288,12 @@ function getDistrictSearchKeyword(scope: Exclude<MapScope, { level: 'country' }>
   return scope.adcode || scope.name;
 }
 
-function getMarkerScopeClass(scope: MapScope): string {
-  if (scope.level === 'province') return 'amap-city-pin--province';
+function getMarkerScopeClass(markerLevel: MapCityMarker['markerLevel'], scope: MapScope): string {
+  if (markerLevel === 'province') return 'amap-city-pin--province';
+  if (markerLevel === 'city') return 'amap-city-pin--city';
+  if (scope.level === 'province') return 'amap-city-pin--city';
   if (scope.level === 'city') return 'amap-city-pin--city';
-  return 'amap-city-pin--country';
+  return 'amap-city-pin--province';
 }
 
 function getDistrictLayerStyles(scope: MapScope) {
@@ -323,11 +325,13 @@ function getDistrictBoundaryOptions(path: unknown, scope: Exclude<MapScope, { le
 }
 
 /** 自定义城市标记内容（数字气泡 + 城市名） */
-function buildCityMarkerContent(m: MapCityMarker, scope: MapScope): string {
+function buildCityMarkerContent(m: MapCityMarker, scope: MapScope, isSelected = false): string {
   const count = m.visibleMemberCount;
   const openCount = m.openToMeetCount;
-  const scopeClass = getMarkerScopeClass(scope);
-  return `<div class="amap-city-pin ${scopeClass}" data-city="${m.cityCode}">
+  const markerLevel = m.markerLevel ?? 'city';
+  const scopeClass = getMarkerScopeClass(markerLevel, scope);
+  const selectedClass = isSelected ? ' amap-city-pin--selected' : '';
+  return `<div class="amap-city-pin ${scopeClass}${selectedClass}" data-city="${m.cityCode}" data-level="${markerLevel}">
     <div class="amap-city-bub">${m.cityName} · ${count}</div>
     <div class="amap-city-dot${openCount > 0 ? ' open' : ''}"></div>
   </div>`;
@@ -377,20 +381,25 @@ export class AmapRenderer implements MapRenderer {
       const isSelected = m.cityCode === this.selectedCityCode;
       const marker = new AMap.Marker({
         position: [m.longitude, m.latitude],
-        content: buildCityMarkerContent(m, this.scope),
+        content: buildCityMarkerContent(m, this.scope, isSelected),
         offset: new AMap.Pixel(-40, -50),
         topWhenClick: true,
       });
       marker.setExtData({ cityCode: m.cityCode });
+      const eventBase: Omit<MapCitySelectEvent, 'action'> = {
+        cityCode: m.cityCode,
+        cityName: m.cityName,
+        level: m.markerLevel ?? 'city',
+        provinceName: m.provinceName,
+        provinceAdcode: m.provinceAdcode,
+        cityAdcode: m.cityAdcode,
+      };
       marker.on('click', () => {
-        this.selectHandler?.({ cityCode: m.cityCode });
+        this.selectHandler?.({ ...eventBase, action: 'select' });
       });
-      if (isSelected) {
-        marker.setLabel({
-          content: `<div class="amap-city-label-sel">${m.cityName}（${m.visibleMemberCount} 人 · ${m.openToMeetCount} 位愿意约饭）</div>`,
-          direction: 'top',
-        });
-      }
+      marker.on('dblclick', () => {
+        this.selectHandler?.({ ...eventBase, action: 'drill' });
+      });
       return marker;
     });
     this.map.add(this.markers);

@@ -210,7 +210,7 @@ describe('AmapRenderer', () => {
       expect(() => new AmapRenderer().setMarkers(markers)).not.toThrow()
     })
 
-    it('uses province-level city anchor content when scope is province', async () => {
+    it('uses city-level anchor content when scope is province', async () => {
       appendContainer()
       const { mockAMap } = installAmapMock()
       const { AmapRenderer } = await importAmapModule()
@@ -228,10 +228,77 @@ describe('AmapRenderer', () => {
       }])
 
       expect(mockAMap.Marker).toHaveBeenCalledWith(expect.objectContaining({
-        content: expect.stringContaining('amap-city-pin--province'),
+        content: expect.stringContaining('amap-city-pin--city'),
       }))
       expect(mockAMap.Marker).toHaveBeenCalledWith(expect.objectContaining({
         content: expect.stringContaining('广州 · 12'),
+      }))
+    })
+
+    it('renders the selected city as marker state without a separate long label', async () => {
+      appendContainer()
+      const { mockAMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
+      renderer.setSelectedCity('nanjing')
+      renderer.setMarkers([{
+        cityCode: 'nanjing',
+        cityName: '南京',
+        longitude: 118.7969,
+        latitude: 32.0603,
+        visibleMemberCount: 8,
+        openToMeetCount: 4,
+      }])
+
+      expect(mockAMap.Marker).toHaveBeenCalledWith(expect.objectContaining({
+        content: expect.stringContaining('amap-city-pin--selected'),
+      }))
+      expect(mockAMap.Marker).toHaveBeenCalledWith(expect.objectContaining({
+        content: expect.not.stringContaining('愿意约饭'),
+      }))
+      const marker = mockAMap.Marker.mock.results[0].value
+      expect(marker.setLabel).not.toHaveBeenCalled()
+    })
+
+    it('emits select on single click and drill on double click', async () => {
+      appendContainer()
+      const { mockAMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+      const handler = vi.fn()
+
+      await renderer.init('container')
+      renderer.onCitySelect(handler)
+      renderer.setMarkers([{
+        cityCode: 'province:广东省',
+        cityName: '广东省',
+        provinceName: '广东省',
+        provinceAdcode: '440000',
+        longitude: 113.7,
+        latitude: 22.8,
+        visibleMemberCount: 28,
+        openToMeetCount: 17,
+        markerLevel: 'province',
+      }])
+
+      const marker = mockAMap.Marker.mock.results[0].value
+      const clickHandler = marker.on.mock.calls.find((call: unknown[]) => call[0] === 'click')?.[1]
+      const dblClickHandler = marker.on.mock.calls.find((call: unknown[]) => call[0] === 'dblclick')?.[1]
+
+      clickHandler()
+      dblClickHandler()
+
+      expect(handler).toHaveBeenNthCalledWith(1, expect.objectContaining({
+        action: 'select',
+        level: 'province',
+        provinceName: '广东省',
+      }))
+      expect(handler).toHaveBeenNthCalledWith(2, expect.objectContaining({
+        action: 'drill',
+        level: 'province',
+        provinceName: '广东省',
       }))
     })
   })
