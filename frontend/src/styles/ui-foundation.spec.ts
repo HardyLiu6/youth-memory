@@ -34,4 +34,14 @@ describe('frontend UI foundation', () => {
     expect(theme).toContain('--ym-primary')
     expect(theme).toContain('--wot-color-theme')
   })
+
+  it('paints H5 root containers so hidden tabbar space cannot expose a white bottom band', () => {
+    const global = readFileSync(resolve(rootDir, 'src', 'styles', 'global.scss'), 'utf8')
+
+    expect(global).toContain('html,')
+    expect(global).toContain('body,')
+    expect(global).toContain('uni-page-body')
+    expect(global).toContain('min-height: 100vh')
+    expect(global).toContain('linear-gradient(160deg, var(--ym-bg) 0%, var(--ym-bg-soft) 100%)')
+  })
 })

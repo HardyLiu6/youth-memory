@@ -84,7 +84,7 @@
       <!-- 同城同学速览 -->
       <view class="card dash-nearby">
         <view class="nb-head">
-          <text class="nb-title">同城可约饭同学</text>
+          <text class="nb-title">同城愿意约饭的同学</text>
           <text class="nb-count" @tap="goCityMembers">查看全部 {{ nearbyCount }} 位 ›</text>
         </view>
         <view class="nb-list">

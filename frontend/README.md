@@ -48,6 +48,9 @@ src/
 |---|---|
 | `VITE_API_BASE_URL` | API 基础地址，默认 `/api/v1` |
 | `VITE_AMAP_WEB_KEY` | 高德地图 H5 Web Key，需配置域名/Referer 限制 |
+| `VITE_AMAP_SECURITY_CODE` | 高德 JS API 安全密钥，开发环境使用；2021-12-02 后申请的 key 必填 |
+| `VITE_AMAP_SERVICE_HOST` | 生产环境高德代理服务地址，用于避免在前端暴露安全密钥 |
+| `VITE_AMAP_DEBUG` | 是否输出高德脚本加载调试日志，默认关闭 |
 
 开发与生产覆盖分别见 `.env.development`、`.env.production`。
 

@@ -1,13 +1,30 @@
 @use './variables.scss' as *;
 
+$ym-global-bg:
+  radial-gradient(120% 80% at 16% 0%, rgba(244, 232, 216, 0.9), transparent 55%),
+  radial-gradient(120% 90% at 100% 100%, rgba(231, 220, 201, 0.7), transparent 50%),
+  linear-gradient(160deg, var(--ym-bg) 0%, var(--ym-bg-soft) 100%);
+
+html,
+body,
+#app,
+uni-page,
+uni-page-wrapper,
+uni-page-body {
+  min-height: 100vh;
+  background: $ym-global-bg;
+}
+
+body {
+  margin: 0;
+  overflow-x: hidden;
+}
+
 page {
-  min-height: 100%;
+  min-height: 100vh;
   color: var(--ym-text-main);
   font-family: var(--sans);
-  background:
-    radial-gradient(120% 80% at 16% 0%, rgba(244, 232, 216, 0.9), transparent 55%),
-    radial-gradient(120% 90% at 100% 100%, rgba(231, 220, 201, 0.7), transparent 50%),
-    linear-gradient(160deg, var(--ym-bg) 0%, var(--ym-bg-soft) 100%);
+  background: $ym-global-bg;
 }
 
 view,

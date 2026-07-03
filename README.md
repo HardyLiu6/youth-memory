@@ -135,6 +135,7 @@ curl -fsS http://localhost:8080/actuator/health
 - 真实 `.env` 必须被 Git 忽略，不得包含默认生产密码。
 - `ADMIN_BOOTSTRAP_PASSWORD` 仅首次初始化使用，创建管理员后须从运行环境移除。
 - `VITE_AMAP_WEB_KEY` 需在高德后台配置域名/Referer 限制，仅授予地图渲染权限。
+- `VITE_AMAP_SECURITY_CODE` 为高德 JS API 安全密钥；生产环境优先用 `VITE_AMAP_SERVICE_HOST` 代理方式避免前端暴露。
 
 ## 文档
 

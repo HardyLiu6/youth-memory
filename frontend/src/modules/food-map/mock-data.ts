@@ -5,6 +5,7 @@ import type {
   FoodMapOptions,
   MyFoodMapProfile,
 } from '@/types';
+import { withCityAdcodes } from './adcodes';
 
 /**
  * 蹭饭地图 mock 数据
@@ -115,14 +116,16 @@ export const mockCityAggregations: CityAggregation[] = [
     openToMeetCount: 2,
     coffeeCount: 1,
   },
-];
+].map(withCityAdcodes);
 
 /** mock 城市目录 */
 export const mockCityCatalog: CityCatalogItem[] = mockCityAggregations.map(
-  ({ cityCode, cityName, provinceName, longitude, latitude }) => ({
+  ({ cityCode, cityName, provinceName, provinceAdcode, cityAdcode, longitude, latitude }) => ({
     cityCode,
     cityName,
     provinceName,
+    provinceAdcode,
+    cityAdcode,
     longitude,
     latitude,
   }),

@@ -10,11 +10,20 @@
 export interface MapCityMarker {
   cityCode: string;
   cityName: string;
+  provinceName?: string;
+  provinceAdcode?: string;
+  cityAdcode?: string;
   longitude: number;
   latitude: number;
   visibleMemberCount: number;
   openToMeetCount: number;
 }
+
+/** 地图行政区展示层级 */
+export type MapScope =
+  | { level: 'country' }
+  | { level: 'province'; name: string; adcode: string }
+  | { level: 'city'; name: string; adcode: string; provinceAdcode?: string };
 
 /** 城市选择事件 */
 export interface MapCitySelectEvent {
@@ -27,6 +36,14 @@ export interface MapRenderer {
   init(container: HTMLElement | string): Promise<void>;
   /** 设置城市标记 */
   setMarkers(markers: MapCityMarker[]): void;
+  /** 设置当前选中城市，用于渲染高亮标记 */
+  setSelectedCity(cityCode: string | null): void;
+  /** 设置当前行政区展示层级，用于行政区高亮和视野聚焦 */
+  setScope(scope: MapScope): void;
+  /** 按层级缩放地图，正数放大、负数缩小 */
+  zoom(delta: number): void;
+  /** 重置地图视野到当前标记范围或初始全国视野 */
+  resetView(): void;
   /** 注册城市选择回调 */
   onCitySelect(handler: (event: MapCitySelectEvent) => void): void;
   /** 销毁地图实例 */

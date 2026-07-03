@@ -1,71 +1,203 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-
-// Mock document for amap.ts
-const mockScript: { src: string; onerror: ((e: unknown) => void) | null; onload: (() => void) | null } = {
-  src: '',
-  onerror: null,
-  onload: null,
-}
-const mockHead = { appendChild: vi.fn() }
-
-;(globalThis as any).document = {
-  createElement: vi.fn(() => mockScript),
-  head: mockHead,
-}
-
-;(globalThis as any).window = {
-  AMap: undefined,
-}
-
-;(globalThis as any).uni = {
-  getStorageSync: vi.fn(() => ''),
-  setStorageSync: vi.fn(),
-  removeStorageSync: vi.fn(),
-  getSystemInfoSync: () => ({ statusBarHeight: 0 }),
-}
-
-vi.stubEnv('VITE_AMAP_WEB_KEY', 'test-key')
-
-import { AmapRenderer, createAmapRenderer } from '@/platform/map/amap'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MapCityMarker } from '@/platform/map/types'
 
-describe('AmapRenderer', () => {
-  let renderer: AmapRenderer
+async function importAmapModule() {
+  vi.resetModules()
+  return import('@/platform/map/amap')
+}
 
+function createAmapMock(options: {
+  onCreateMap?: (container: HTMLElement, mapOptions: unknown) => void,
+  districtSearchResult?: unknown,
+} = {}) {
+  const mockMap = {
+    add: vi.fn(),
+    remove: vi.fn(),
+    destroy: vi.fn(),
+    getZoom: vi.fn(() => 4),
+    setZoom: vi.fn(),
+    setZoomAndCenter: vi.fn(),
+    setFitView: vi.fn(),
+  }
+  const createMarker = () => ({
+    setExtData: vi.fn(),
+    on: vi.fn(),
+    setLabel: vi.fn(),
+  })
+  const mockCountryLayer = {
+    setStyles: vi.fn(),
+  }
+  const mockProvinceLayer = {
+    setStyles: vi.fn(),
+  }
+  const mockPolygon = {}
+  const mockDistrictSearch = {
+    search: vi.fn((_keyword: string, callback: (status: string, result: unknown) => void) => {
+      callback('complete', options.districtSearchResult || {
+        districtList: [{
+          boundaries: [
+            [[113.2, 22.8], [114.4, 22.9], [114.2, 23.6], [113.2, 22.8]],
+          ],
+        }],
+      })
+    }),
+  }
+  const mockAMap = {
+    Map: vi.fn((container: HTMLElement, mapOptions: unknown) => {
+      options.onCreateMap?.(container, mapOptions)
+      return mockMap
+    }),
+    Marker: vi.fn(() => createMarker()),
+    Pixel: vi.fn((x: number, y: number) => ({ x, y })),
+    Polygon: vi.fn(() => mockPolygon),
+    DistrictLayer: {
+      Country: vi.fn(() => mockCountryLayer),
+      Province: vi.fn(() => mockProvinceLayer),
+    },
+    DistrictSearch: vi.fn(() => mockDistrictSearch),
+    plugin: vi.fn((_plugins: string | string[], callback: () => void) => callback()),
+  }
+  return {
+    mockAMap,
+    mockMap,
+    mockCountryLayer,
+    mockProvinceLayer,
+    mockPolygon,
+    mockDistrictSearch,
+  }
+}
+
+function installAmapMock(options: {
+  onCreateMap?: (container: HTMLElement, mapOptions: unknown) => void,
+} = {}) {
+  const mocks = createAmapMock(options)
+  const { mockAMap } = mocks
+  ;(window as any).AMap = mockAMap
+  return mocks
+}
+
+function appendContainer(id = 'container') {
+  const el = document.createElement('div')
+  el.id = id
+  document.body.appendChild(el)
+  return el
+}
+
+describe('AmapRenderer', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
-    ;(globalThis as any).window.AMap = undefined
-    renderer = new AmapRenderer()
+    document.body.innerHTML = ''
+    document.head.innerHTML = ''
+    delete (window as any).AMap
+    delete (window as any)._AMapSecurityConfig
+    vi.stubEnv('VITE_AMAP_WEB_KEY', 'test-key')
+    vi.stubEnv('VITE_AMAP_SECURITY_CODE', 'test-security-code')
+    vi.stubEnv('VITE_AMAP_SERVICE_HOST', '')
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
   })
 
   describe('init', () => {
-    it('should reject when VITE_AMAP_WEB_KEY is missing', async () => {
+    it('rejects when VITE_AMAP_WEB_KEY is missing', async () => {
+      const el = appendContainer()
       vi.stubEnv('VITE_AMAP_WEB_KEY', '')
-      vi.resetModules()
-      const { AmapRenderer: FreshRenderer } = await import('@/platform/map/amap')
-      const r = new FreshRenderer()
-      await expect(r.init('container')).rejects.toThrow('缺少 VITE_AMAP_WEB_KEY 配置')
-      vi.stubEnv('VITE_AMAP_WEB_KEY', 'test-key')
+      const { AmapRenderer } = await importAmapModule()
+
+      await expect(new AmapRenderer().init(el)).rejects.toThrow('缺少 VITE_AMAP_WEB_KEY 配置')
     })
 
-    it('should init successfully when AMap is available', async () => {
-      const mockMap = { add: vi.fn(), remove: vi.fn(), destroy: vi.fn() }
-      const mockAMap = {
-        Map: vi.fn(() => mockMap),
-        Marker: vi.fn(() => ({ on: vi.fn() })),
-      }
-      ;(globalThis as any).window.AMap = mockAMap
+    it('initializes with an existing container id', async () => {
+      const el = appendContainer()
+      const { mockAMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
 
-      vi.resetModules()
-      const { AmapRenderer: FreshRenderer } = await import('@/platform/map/amap')
-      const r = new FreshRenderer()
-      await r.init('container')
-      expect(mockAMap.Map).toHaveBeenCalledWith('container', expect.any(Object))
+      await new AmapRenderer().init('container')
+
+      expect(mockAMap.Map).toHaveBeenCalledWith(el, expect.objectContaining({
+        center: [104.0, 35.0],
+        zoom: 4,
+      }))
+    })
+
+    it('waits for a delayed container id before initializing', async () => {
+      vi.useFakeTimers()
+      const { mockAMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+
+      const initPromise = new AmapRenderer().init('container')
+      setTimeout(() => appendContainer(), 60)
+
+      await vi.advanceTimersByTimeAsync(100)
+      await initPromise
+
+      expect(mockAMap.Map).toHaveBeenCalledWith(document.getElementById('container'), expect.any(Object))
+    })
+
+    it('uses an HTMLElement container directly', async () => {
+      const el = appendContainer()
+      const { mockAMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+
+      await new AmapRenderer().init(el)
+
+      expect(mockAMap.Map).toHaveBeenCalledWith(el, expect.any(Object))
+    })
+
+    it('creates a native div container inside uni-app view elements', async () => {
+      const host = document.createElement('uni-view') as HTMLElement
+      host.id = 'container'
+      document.body.appendChild(host)
+      const { mockAMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+
+      await new AmapRenderer().init(host)
+
+      const mapContainer = mockAMap.Map.mock.calls[0][0] as HTMLElement
+      expect(mapContainer).not.toBe(host)
+      expect(mapContainer.tagName).toBe('DIV')
+      expect(host.contains(mapContainer)).toBe(true)
+    })
+
+    it('sets willReadFrequently for AMap 2d canvas readbacks', async () => {
+      const el = appendContainer()
+      const getContextSpy = vi
+        .spyOn(HTMLCanvasElement.prototype, 'getContext')
+        .mockImplementation((_contextId: string, _options?: unknown) => ({}) as any)
+      installAmapMock({
+        onCreateMap: () => {
+          document.createElement('canvas').getContext('2d')
+        },
+      })
+      const { AmapRenderer } = await importAmapModule()
+
+      await new AmapRenderer().init(el)
+
+      expect(getContextSpy).toHaveBeenCalledWith('2d', expect.objectContaining({
+        willReadFrequently: true,
+      }))
+    })
+
+    it('restores the canvas context patch when destroyed', async () => {
+      const originalGetContext = HTMLCanvasElement.prototype.getContext
+      appendContainer()
+      installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
+      expect(HTMLCanvasElement.prototype.getContext).not.toBe(originalGetContext)
+
+      renderer.destroy()
+      expect(HTMLCanvasElement.prototype.getContext).toBe(originalGetContext)
     })
   })
 
   describe('setMarkers', () => {
-    it('should not throw when map is not initialized', () => {
+    it('does not throw when map is not initialized', async () => {
+      const { AmapRenderer } = await importAmapModule()
       const markers: MapCityMarker[] = [{
         cityCode: 'BJ',
         cityName: '北京',
@@ -74,37 +206,151 @@ describe('AmapRenderer', () => {
         visibleMemberCount: 5,
         openToMeetCount: 3,
       }]
-      expect(() => renderer.setMarkers(markers)).not.toThrow()
+
+      expect(() => new AmapRenderer().setMarkers(markers)).not.toThrow()
+    })
+
+    it('uses province-level city anchor content when scope is province', async () => {
+      appendContainer()
+      const { mockAMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
+      ;(renderer as any).setScope({ level: 'province', name: '广东省', adcode: '440000' })
+      renderer.setMarkers([{
+        cityCode: 'guangzhou',
+        cityName: '广州',
+        longitude: 113.2644,
+        latitude: 23.1291,
+        visibleMemberCount: 12,
+        openToMeetCount: 7,
+      }])
+
+      expect(mockAMap.Marker).toHaveBeenCalledWith(expect.objectContaining({
+        content: expect.stringContaining('amap-city-pin--province'),
+      }))
+      expect(mockAMap.Marker).toHaveBeenCalledWith(expect.objectContaining({
+        content: expect.stringContaining('广州 · 12'),
+      }))
+    })
+  })
+
+  describe('setScope', () => {
+    it('adds a province district layer, draws a highlighted boundary, and focuses the province', async () => {
+      appendContainer()
+      const { mockAMap, mockMap, mockProvinceLayer, mockPolygon } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
+      ;(renderer as any).setScope({ level: 'province', name: '广东省', adcode: '440000' })
+
+      expect(mockAMap.DistrictLayer.Province).toHaveBeenCalledWith(expect.objectContaining({
+        adcode: '440000',
+        depth: 2,
+      }))
+      expect(mockProvinceLayer.setStyles).toHaveBeenCalledWith(expect.objectContaining({
+        fill: expect.any(Function),
+      }))
+      expect(mockAMap.DistrictSearch).toHaveBeenCalledWith(expect.objectContaining({
+        extensions: 'all',
+        level: 'province',
+      }))
+      expect(mockAMap.Polygon).toHaveBeenCalledWith(expect.objectContaining({
+        fillColor: expect.any(String),
+        path: expect.any(Array),
+      }))
+      expect(mockMap.add).toHaveBeenCalledWith(mockProvinceLayer)
+      expect(mockMap.add).toHaveBeenCalledWith([mockPolygon])
+      expect(mockMap.setFitView).toHaveBeenCalledWith([mockPolygon], false, [60, 60, 60, 60])
+    })
+
+    it('clears previous district layers and boundaries when returning to country scope', async () => {
+      appendContainer()
+      const { mockMap, mockCountryLayer, mockProvinceLayer, mockPolygon } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
+      ;(renderer as any).setScope({ level: 'province', name: '广东省', adcode: '440000' })
+      ;(renderer as any).setScope({ level: 'country' })
+
+      expect(mockMap.remove).toHaveBeenCalledWith(mockProvinceLayer)
+      expect(mockMap.remove).toHaveBeenCalledWith([mockPolygon])
+      expect(mockMap.add).toHaveBeenCalledWith(mockCountryLayer)
     })
   })
 
   describe('onCitySelect', () => {
-    it('should store the handler', () => {
+    it('stores the handler without throwing', async () => {
+      const { AmapRenderer } = await importAmapModule()
       const handler = vi.fn()
-      renderer.onCitySelect(handler)
-      expect(handler).toBeDefined()
+
+      expect(() => new AmapRenderer().onCitySelect(handler)).not.toThrow()
+    })
+  })
+
+  describe('map controls', () => {
+    it('zooms by delta with bounded zoom levels', async () => {
+      appendContainer()
+      const { mockMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
+      renderer.zoom(1)
+      renderer.zoom(-10)
+
+      expect(mockMap.setZoom).toHaveBeenNthCalledWith(1, 5)
+      expect(mockMap.setZoom).toHaveBeenNthCalledWith(2, 3)
+    })
+
+    it('resets view to markers when markers exist', async () => {
+      appendContainer()
+      const { mockMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
+      renderer.setMarkers([{
+        cityCode: 'beijing',
+        cityName: '北京',
+        longitude: 116.4074,
+        latitude: 39.9042,
+        visibleMemberCount: 31,
+        openToMeetCount: 18,
+      }])
+      vi.clearAllMocks()
+      renderer.resetView()
+
+      expect(mockMap.setFitView).toHaveBeenCalledWith(expect.any(Array), false, [60, 60, 60, 60])
+      expect(mockMap.setZoomAndCenter).not.toHaveBeenCalled()
+    })
+
+    it('resets view to the default China view without markers', async () => {
+      appendContainer()
+      const { mockMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
+      renderer.resetView()
+
+      expect(mockMap.setZoomAndCenter).toHaveBeenCalledWith(4, [104.0, 35.0])
     })
   })
 
   describe('destroy', () => {
-    it('should clear markers and handler without error', () => {
+    it('calls map.destroy when map exists', async () => {
+      appendContainer()
+      const { mockMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
       renderer.destroy()
-      expect(true).toBe(true)
-    })
 
-    it('should call map.destroy when map exists', async () => {
-      const mockMap = { add: vi.fn(), remove: vi.fn(), destroy: vi.fn() }
-      const mockAMap = {
-        Map: vi.fn(() => mockMap),
-        Marker: vi.fn(() => ({ on: vi.fn() })),
-      }
-      ;(globalThis as any).window.AMap = mockAMap
-
-      vi.resetModules()
-      const { AmapRenderer: FreshRenderer } = await import('@/platform/map/amap')
-      const r = new FreshRenderer()
-      await r.init('container')
-      r.destroy()
       expect(mockMap.destroy).toHaveBeenCalled()
     })
   })
@@ -112,33 +358,60 @@ describe('AmapRenderer', () => {
 
 describe('createAmapRenderer', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
-    ;(globalThis as any).window.AMap = undefined
+    document.body.innerHTML = ''
+    document.head.innerHTML = ''
+    delete (window as any).AMap
+    delete (window as any)._AMapSecurityConfig
     vi.stubEnv('VITE_AMAP_WEB_KEY', 'test-key')
+    vi.stubEnv('VITE_AMAP_SECURITY_CODE', 'test-security-code')
+    vi.stubEnv('VITE_AMAP_SERVICE_HOST', '')
   })
 
-  it('should return unavailable when AMap fails to load', async () => {
-    vi.resetModules()
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it('returns unavailable when AMap fails to load', async () => {
     vi.stubEnv('VITE_AMAP_WEB_KEY', '')
-    const { createAmapRenderer: freshCreate } = await import('@/platform/map/amap')
-    const result = await freshCreate('container')
+    const { createAmapRenderer } = await importAmapModule()
+
+    const result = await createAmapRenderer('container')
+
     expect(result.result).toBe('unavailable')
     expect(result.renderer).toBeNull()
-    vi.stubEnv('VITE_AMAP_WEB_KEY', 'test-key')
   })
 
-  it('should return ok when AMap loads successfully', async () => {
-    const mockMap = { add: vi.fn(), remove: vi.fn(), destroy: vi.fn() }
-    const mockAMap = {
-      Map: vi.fn(() => mockMap),
-      Marker: vi.fn(() => ({ on: vi.fn() })),
-    }
-    ;(globalThis as any).window.AMap = mockAMap
+  it('returns ok when AMap loads successfully', async () => {
+    appendContainer()
+    installAmapMock()
+    const { createAmapRenderer } = await importAmapModule()
 
-    vi.resetModules()
-    const { createAmapRenderer: freshCreate } = await import('@/platform/map/amap')
-    const result = await freshCreate('container')
+    const result = await createAmapRenderer('container')
+
     expect(result.result).toBe('ok')
     expect(result.renderer).not.toBeNull()
+  })
+
+  it('does not print the AMap script url unless debug logging is enabled', async () => {
+    appendContainer()
+    const { mockAMap } = createAmapMock()
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const appendChild = document.head.appendChild.bind(document.head)
+    vi.spyOn(document.head, 'appendChild').mockImplementation((node: Node) => {
+      const result = appendChild(node)
+      if (node instanceof HTMLScriptElement) {
+        const callback = new URL(node.src).searchParams.get('callback')
+        ;(window as any).AMap = mockAMap
+        if (callback) (window as any)[callback]?.()
+      }
+      return result
+    })
+    const { createAmapRenderer } = await importAmapModule()
+
+    const result = await createAmapRenderer('container')
+
+    expect(result.result).toBe('ok')
+    expect(logSpy).not.toHaveBeenCalled()
   })
 })

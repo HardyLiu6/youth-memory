@@ -33,6 +33,8 @@ export interface CityCatalogItem {
   cityCode: string;
   cityName: string;
   provinceName: string;
+  provinceAdcode?: string;
+  cityAdcode?: string;
   longitude: number;
   latitude: number;
 }
@@ -42,6 +44,8 @@ export interface CityAggregation {
   cityCode: string;
   cityName: string;
   provinceName: string;
+  provinceAdcode?: string;
+  cityAdcode?: string;
   longitude: number;
   latitude: number;
   visibleMemberCount: number;

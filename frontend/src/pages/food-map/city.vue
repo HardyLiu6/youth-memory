@@ -15,7 +15,7 @@
       <view class="page-head">
         <text class="h1">{{ cityName }}</text>
         <view class="ph-right">
-          <text class="tiny">{{ openCount }} 可约饭 · 更新于 3 天前</text>
+          <text class="tiny">{{ openCount }} 位愿意约饭 · 更新于 3 天前</text>
         </view>
       </view>
 

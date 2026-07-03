@@ -17,6 +17,7 @@ import {
   mockOptions,
   mockMyProfile,
 } from './mock-data'
+import { withCityAdcodes } from './adcodes'
 
 /** 是否启用 mock 数据（后端未就绪或显式配置时） */
 function useMockData(): boolean {
@@ -103,7 +104,7 @@ export function useFoodMap() {
         status: statusFilter.value || undefined,
         tag: tagFilter.value || undefined,
       })
-      cities.value = result
+      cities.value = result.map(withCityAdcodes)
     } catch (err) {
       // API 失败时回退到 mock 数据，保证地图演示可用
       cities.value = filterMockCities()

@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_AMAP_SECURITY_CODE: string;
   /** 高德代理服务器地址（生产环境推荐，密钥不暴露在前端） */
   readonly VITE_AMAP_SERVICE_HOST: string;
+  /** 是否输出高德地图脚本加载调试日志 */
+  readonly VITE_AMAP_DEBUG: string;
   /** 是否启用 mock 数据演示（后端未就绪时使用） */
   readonly VITE_USE_MOCK: string;
 }

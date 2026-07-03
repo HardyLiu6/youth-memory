@@ -10,7 +10,7 @@ export const AVAILABILITY_STATUS_CONFIG: Record<
 > = {
   OPEN_TO_MEET: {
     label: '欢迎约饭',
-    shortLabel: '可约饭',
+    shortLabel: '愿意约饭',
     stampClass: 'stamp-open',
     dotColor: 'var(--ym-film)',
   },
