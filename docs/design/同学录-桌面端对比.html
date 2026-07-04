@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>同学录 · 桌面端设计对比 — 青春档案馆</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ===== Design Tokens（沿用 variables.scss / theme.scss） ===== */
+:root{
+  --ym-primary:#8b5e3c; --ym-primary-soft:#a87a52; --ym-primary-light:#f4e8d8;
+  --ym-bg:#f8f5ef; --ym-bg-soft:#fbfaf7; --ym-paper:#fffdf8;
+  --ym-film:#c46f3f; --ym-campus-blue:#4f6f8f; --ym-campus-green:#6f8b68;
+  --ym-text-main:#2f2a25; --ym-text-sub:#8a8178; --ym-text-light:#b6aaa0;
+  --ym-border-light:#ebe2d7; --ym-border-faint:#f1e9de;
+  --display:'Noto Serif SC',Georgia,'Songti SC','STSong',serif;
+  --sans:'Noto Sans SC',-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,monospace;
+  --ease:cubic-bezier(.22,.61,.36,1);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+  font-family:var(--sans); color:var(--ym-text-main); background:var(--ym-bg);
+  background-image:
+    radial-gradient(60% 50% at 0% 0%,#efe6d6 0%,transparent 55%),
+    radial-gradient(55% 60% at 100% 100%,#e7dcc9 0%,transparent 50%),
+    linear-gradient(165deg,#ece3d3,#ddd0bb);
+  background-attachment:fixed; min-height:100vh; -webkit-font-smoothing:antialiased;
+}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:rgba(139,94,60,.06)}
+::-webkit-scrollbar-thumb{background:rgba(139,94,60,.3);border-radius:5px}
+::-webkit-scrollbar-thumb:hover{background:rgba(139,94,60,.5)}
+
+/* ===== 顶部 App Bar ===== */
+.appbar{
+  position:sticky;top:0;z-index:50;
+  background:rgba(248,245,239,.82);backdrop-filter:blur(16px) saturate(1.4);
+  border-bottom:1px solid var(--ym-border-light);
+}
+.appbar-inner{max-width:1400px;margin:0 auto;padding:14px 32px;display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+.appbar h1{font-family:var(--display);font-size:19px;font-weight:700;margin:0;letter-spacing:.02em;white-space:nowrap}
+.appbar h1 .pre{color:var(--ym-text-light);font-weight:500;margin-right:6px}
+.tabs{display:flex;gap:4px;margin-left:8px;flex-wrap:wrap}
+.tab{
+  display:flex;align-items:baseline;gap:7px;cursor:pointer;
+  padding:8px 14px;border-radius:10px;border:1px solid transparent;
+  font-family:var(--sans);transition:.22s var(--ease);background:transparent;
+}
+.tab:hover{background:rgba(255,253,248,.6)}
+.tab.on{background:var(--ym-paper);border-color:var(--ym-border-light);box-shadow:0 1px 3px rgba(55,42,28,.08)}
+.tab .tno{font-family:var(--display);font-size:11px;color:var(--ym-film);font-weight:700;letter-spacing:.04em}
+.tab .tnm{font-size:13px;color:var(--ym-text-sub);font-weight:500}
+.tab.on .tnm{color:var(--ym-text-main);font-weight:600}
+.appbar .legend{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.appbar .lg{font-size:11px;color:var(--ym-text-sub);background:rgba(255,253,248,.6);border:1px solid var(--ym-border-light);padding:5px 11px;border-radius:999px;white-space:nowrap}
+.appbar .lg b{color:var(--ym-primary);font-weight:600}
+
+/* ===== 舞台 ===== */
+.stage{max-width:1400px;margin:0 auto;padding:28px 32px 140px}
+.vdesc-bar{display:flex;align-items:baseline;gap:14px;margin-bottom:20px;flex-wrap:wrap}
+.vdesc-bar .vno{font-family:var(--display);font-size:13px;color:var(--ym-film);font-weight:700;letter-spacing:.06em}
+.vdesc-bar .vnm{font-family:var(--display);font-size:17px;font-weight:600}
+.vdesc-bar .vtag{font-size:11px;color:var(--ym-text-sub);background:var(--ym-bg-soft);border:1px solid var(--ym-border-light);padding:3px 10px;border-radius:999px}
+.vdesc-bar .vd{font-size:12.5px;color:var(--ym-text-sub);line-height:1.6;flex:1;min-width:240px}
+
+.variant{display:none;animation:vIn .4s var(--ease)}
+.variant.on{display:block}
+@keyframes vIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* 浏览器窗口框（让桌面感更真实） */
+.window{
+  background:var(--ym-paper);border:1px solid var(--ym-border-light);border-radius:14px;
+  box-shadow:0 1px 2px rgba(55,42,28,.04),0 30px 70px -30px rgba(75,58,39,.35);
+  overflow:hidden;
+}
+.winbar{display:flex;align-items:center;gap:10px;padding:11px 16px;background:var(--ym-bg-soft);border-bottom:1px solid var(--ym-border-faint)}
+.winbar .tl{display:flex;gap:7px}
+.winbar .tl i{width:12px;height:12px;border-radius:50%;display:block}
+.winbar .tl i:nth-child(1){background:#e0a8a0}
+.winbar .tl i:nth-child(2){background:#e6cf9a}
+.winbar .tl i:nth-child(3){background:#a8c9a0}
+.winbar .url{flex:1;font-size:11.5px;color:var(--ym-text-sub);background:var(--ym-paper);border:1px solid var(--ym-border-faint);border-radius:7px;padding:5px 12px;font-family:var(--mono);max-width:420px}
+.winbar .url b{color:var(--ym-primary);font-weight:600}
+.wincontent{min-height:680px}
+
+/* 通用小组件 */
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:6px 12px;border-radius:999px;border:1px solid var(--ym-border-light);background:var(--ym-bg-soft);color:var(--ym-text-sub);white-space:nowrap;cursor:pointer;transition:.18s var(--ease)}
+.chip:hover{border-color:var(--ym-border-light);color:var(--ym-text-main);background:var(--ym-paper)}
+.chip.on{background:var(--ym-primary-light);color:var(--ym-primary);border-color:rgba(139,94,60,.22);font-weight:600}
+.chip .cnt{font-size:10px;opacity:.7;font-family:var(--mono)}
+.dot{width:8px;height:8px;border-radius:50% 50% 50% 1px;transform:rotate(-45deg);display:inline-block;flex:0 0 auto}
+.s-WORKING{background:var(--ym-film)} .s-POSTGRADUATE,.s-POSTGRADUATE_PREP{background:var(--ym-campus-blue)}
+.s-OVERSEAS{background:var(--ym-campus-green)} .s-FREELANCE{background:var(--ym-film)}
+.s-JOB_SEEKING{background:var(--ym-primary)} .s-OTHER{background:var(--ym-text-sub)}
+.stlabel{font-size:10px;color:#fff;padding:2px 8px;border-radius:5px;letter-spacing:.02em;font-weight:500;white-space:nowrap}
+.st-WORKING{background:var(--ym-film)} .st-POSTGRADUATE,.st-POSTGRADUATE_PREP{background:var(--ym-campus-blue)}
+.st-OVERSEAS{background:var(--ym-campus-green)} .st-FREELANCE{background:var(--ym-film)}
+.st-JOB_SEEKING{background:var(--ym-primary)} .st-OTHER{background:var(--ym-text-sub)}
+.contact{font-size:11px;font-family:var(--mono);color:var(--ym-text-sub);background:var(--ym-bg-soft);padding:3px 9px;border-radius:6px;border:1px solid var(--ym-border-light);white-space:nowrap}
+.contact .reveal{color:var(--ym-primary);font-weight:600;font-family:var(--sans);margin-left:6px;cursor:pointer}
+.contact.plain{color:var(--ym-primary);background:var(--ym-primary-light);border-color:rgba(139,94,60,.2)}
+
+/* ====================================================== */
+/* 变体 1 · 相册卡 画廊式                                 */
+/* ====================================================== */
+.v1 .v1-top{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:26px 32px 0;flex-wrap:wrap}
+.v1 .crumb{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:500;padding:6px 14px;border-radius:999px;background:rgba(255,253,248,.55);border:1px solid rgba(139,94,60,.1);color:var(--ym-text-sub)}
+.v1 .crumb.cur{color:var(--ym-primary);font-weight:600;background:rgba(244,232,216,.7);border-color:rgba(139,94,60,.22)}
+.v1 .v1-h1{font-family:var(--display);font-size:30px;font-weight:700;margin:14px 0 4px}
+.v1 .v1-sub{font-size:12px;color:var(--ym-text-sub)}
+.v1 .v1-layout{display:grid;grid-template-columns:268px 1fr;gap:28px;padding:24px 32px 36px}
+.v1 .v1-side{display:flex;flex-direction:column;gap:14px}
+.v1 .v1-search{display:flex;align-items:center;gap:9px;padding:11px 15px;border-radius:12px;background:var(--ym-paper);border:1px solid var(--ym-border-light);transition:.2s}
+.v1 .v1-search:focus-within{border-color:var(--ym-primary);box-shadow:0 0 0 3px rgba(139,94,60,.1)}
+.v1 .v1-search input{border:0;background:transparent;flex:1;font-size:13px;outline:none;color:var(--ym-text-main)}
+.v1 .v1-search input::placeholder{color:var(--ym-text-light)}
+.v1 .sfcard{background:var(--ym-paper);border:1px solid var(--ym-border-light);border-radius:14px;padding:16px 18px;box-shadow:0 1px 2px rgba(55,42,28,.03)}
+.v1 .sfcard .sg{font-size:10px;letter-spacing:.14em;color:var(--ym-text-light);font-weight:700;text-transform:uppercase;margin-bottom:12px;display:block}
+.v1 .opts{display:flex;flex-direction:column;gap:3px}
+.v1 .opt{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ym-text-sub);cursor:pointer;padding:7px 10px;border-radius:8px;transition:.16s}
+.v1 .opt:hover{color:var(--ym-text-main);background:rgba(139,94,60,.05)}
+.v1 .opt.on{color:var(--ym-primary);font-weight:600;background:var(--ym-primary-light)}
+.v1 .opt .c{margin-left:auto;font-size:10.5px;font-family:var(--mono);opacity:.65}
+.v1 .v1-main-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.v1 .v1-count{font-family:var(--display);font-size:17px;font-weight:600}
+.v1 .v1-count .n{color:var(--ym-film)}
+.v1 .v1-sort{font-size:12px;color:var(--ym-text-sub);display:flex;align-items:center;gap:6px}
+.v1 .v1-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.v1 .acard{background:var(--ym-paper);border:1px solid var(--ym-border-light);border-radius:16px;padding:16px 15px 14px;box-shadow:0 1px 2px rgba(55,42,28,.04);transition:transform .3s var(--ease),box-shadow .3s var(--ease);cursor:pointer;position:relative}
+.v1 .acard:hover{transform:translateY(-3px);box-shadow:0 6px 12px rgba(55,42,28,.06),0 22px 48px -18px rgba(75,58,39,.24)}
+.v1 .acard .av{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--display);font-weight:700;color:#fff;font-size:16px;margin-bottom:11px;box-shadow:0 4px 10px -3px rgba(55,42,28,.4)}
+.v1 .acard .nm{font-size:14.5px;font-weight:600;display:block}
+.v1 .acard .meta{font-size:11px;color:var(--ym-text-sub);margin-top:2px;display:block}
+.v1 .acard .bio{font-size:11.5px;color:var(--ym-text-sub);margin-top:10px;line-height:1.55;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:36px}
+.v1 .acard .ft{display:flex;align-items:center;justify-content:space-between;margin-top:11px;gap:6px}
+.v1 .acard.locked{border-style:dashed;background:var(--ym-bg-soft)}
+.v1 .acard.locked .av{background:var(--ym-bg);color:var(--ym-text-light);box-shadow:none;border:1px dashed var(--ym-border-light)}
+.v1 .acard.locked .nm{color:var(--ym-text-sub)}
+.v1 .loadmore{text-align:center;font-size:13px;color:var(--ym-primary);font-weight:600;padding:22px 0 4px;cursor:pointer}
+
+/* ====================================================== */
+/* 变体 2 · 名册 报刊式名簿                                */
+/* ====================================================== */
+.v2{background:var(--ym-bg)}
+.v2 .v2-wrap{padding:0}
+.v2 .v2-mast{padding:40px 48px 0;text-align:left}
+.v2 .v2-kicker{font-size:10px;letter-spacing:.4em;color:var(--ym-text-light);text-transform:uppercase;font-weight:700}
+.v2 .v2-title{font-family:var(--display);font-size:44px;font-weight:700;margin:8px 0 4px;line-height:1;letter-spacing:.01em}
+.v2 .v2-tagline{font-family:var(--display);font-size:13px;color:var(--ym-text-sub);font-style:italic}
+.v2 .v2-meta{font-family:var(--mono);font-size:11px;color:var(--ym-text-light);margin-top:14px;display:flex;gap:18px;flex-wrap:wrap}
+.v2 .v2-meta span b{color:var(--ym-text-sub);font-weight:600}
+.v2 .v2-rule{height:1px;background:var(--ym-text-main);margin:22px 48px 0;opacity:.8}
+.v2 .v2-rule.thin{background:var(--ym-border-light);opacity:1;margin-top:0}
+.v2 .v2-toolbar{display:flex;align-items:center;gap:20px;padding:18px 48px;flex-wrap:wrap}
+.v2 .v2-search{flex:1;min-width:220px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--ym-text-sub);padding-bottom:7px;max-width:360px}
+.v2 .v2-search input{border:0;background:transparent;flex:1;font-size:14px;outline:none;font-family:var(--display);color:var(--ym-text-main)}
+.v2 .v2-search input::placeholder{color:var(--ym-text-light);font-style:italic}
+.v2 .v2-filters{display:flex;gap:18px;flex-wrap:wrap}
+.v2 .v2-filters span{font-family:var(--display);font-size:14px;color:var(--ym-text-sub);white-space:nowrap;position:relative;padding-bottom:5px;cursor:pointer;transition:.2s}
+.v2 .v2-filters span:hover{color:var(--ym-text-main)}
+.v2 .v2-filters span.on{color:var(--ym-text-main);font-weight:600}
+.v2 .v2-filters span.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--ym-film)}
+.v2 .roster{padding:8px 48px 44px;position:relative}
+.v2 .sideindex{position:absolute;left:14px;top:20px;bottom:44px;display:flex;flex-direction:column;justify-content:flex-start;gap:2px}
+.v2 .sideindex b{font-family:var(--display);font-size:10px;color:var(--ym-text-light);writing-mode:vertical-rl;letter-spacing:.25em;font-weight:500;padding:4px 0;border-left:1px solid var(--ym-border-light)}
+.v2 .sideindex b.cur{color:var(--ym-film);font-weight:700;border-left-color:var(--ym-film)}
+.v2 .roster{padding-left:70px}
+.v2 .rrow{display:grid;grid-template-columns:54px 1.4fr 1.1fr .7fr .8fr 1.8fr 1.3fr;gap:18px;align-items:center;padding:18px 0;border-bottom:1px solid var(--ym-border-light);transition:background .2s}
+.v2 .rrow:hover{background:rgba(244,232,216,.35)}
+.v2 .rrow .rno{font-family:var(--mono);font-size:11px;color:var(--ym-text-light);letter-spacing:.04em}
+.v2 .rrow .rname{font-family:var(--display);font-size:18px;font-weight:600;letter-spacing:.02em}
+.v2 .rrow .rclass{font-size:12px;color:var(--ym-text-sub);font-family:var(--display)}
+.v2 .rrow .rcity{font-size:13px;color:var(--ym-text-sub);font-family:var(--display)}
+.v2 .rrow .rstatus{font-family:var(--display);font-size:12.5px;font-weight:600}
+.v2 .rrow .rbio{font-size:12px;color:var(--ym-text-sub);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.v2 .rrow .rcontact{font-size:11px}
+.v2 .rrow.locked .rname{color:var(--ym-text-light);font-style:italic}
+.v2 .rrow.locked .rbio,.v2 .rrow.locked .rclass,.v2 .rrow.locked .rcity{color:var(--ym-text-light)}
+.v2 .rrow.locked .rstatus{color:var(--ym-text-light);font-weight:400}
+
+/* ====================================================== */
+/* 变体 3 · 毕业纪念册 拍立得墙                            */
+/* ====================================================== */
+.v3 .v3-wrap{padding:0;background:
+  repeating-linear-gradient(transparent 0 28px,rgba(139,94,60,.05) 28px 29px),
+  var(--ym-bg)}
+.v3 .v3-head{display:flex;align-items:flex-end;justify-content:space-between;padding:34px 48px 10px;gap:24px;flex-wrap:wrap}
+.v3 .v3-hl .v3-stamp{display:inline-block;font-family:var(--display);font-size:10px;letter-spacing:.34em;color:var(--ym-film);border:1px solid var(--ym-film);padding:4px 12px;border-radius:3px;transform:rotate(-2deg)}
+.v3 .v3-title{font-family:var(--display);font-size:34px;font-weight:700;margin:12px 0 4px}
+.v3 .v3-sub{font-size:12px;color:var(--ym-text-sub)}
+.v3 .v3-search{display:flex;align-items:center;gap:9px;padding:9px 14px;background:var(--ym-paper);border:1px dashed var(--ym-border-light);border-radius:10px;min-width:240px}
+.v3 .v3-search input{border:0;background:transparent;flex:1;font-size:13px;outline:none;font-family:var(--display)}
+.v3 .v3-search input::placeholder{color:var(--ym-text-light)}
+.v3 .v3-tabs{display:flex;gap:8px;padding:14px 48px 6px;flex-wrap:wrap}
+.v3 .v3-tab{font-family:var(--display);font-size:13px;color:var(--ym-text-sub);padding:6px 14px;border:1px solid var(--ym-border-light);border-radius:999px;cursor:pointer;background:var(--ym-bg-soft);transition:.2s}
+.v3 .v3-tab:hover{color:var(--ym-text-main)}
+.v3 .v3-tab.on{background:var(--ym-paper);color:var(--ym-primary);font-weight:600;border-color:rgba(139,94,60,.25);box-shadow:0 2px 6px rgba(55,42,28,.08)}
+.v3 .board{position:relative;padding:24px 48px 50px;min-height:480px}
+.v3 .polaroid{position:absolute;background:#fffdf8;padding:14px 14px 28px;border:1px solid rgba(55,42,28,.06);box-shadow:0 2px 4px rgba(55,42,28,.06),0 18px 36px -16px rgba(55,42,28,.4);transition:transform .4s var(--ease),box-shadow .4s var(--ease),z-index 0s;width:188px}
+.v3 .polaroid:hover{transform:rotate(0deg) translateY(-8px) scale(1.04)!important;z-index:10;box-shadow:0 8px 16px rgba(55,42,28,.12),0 40px 70px -20px rgba(75,58,39,.5)}
+.v3 .polaroid .ph{height:128px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-family:var(--display);font-size:42px;font-weight:700;color:#fff;position:relative;background:linear-gradient(135deg,var(--c,#8b5e3c),var(--c2,#a87a52))}
+.v3 .polaroid .ph::after{content:"";position:absolute;inset:0;background:radial-gradient(120% 80% at 30% 10%,rgba(255,255,255,.25),transparent 60%);border-radius:4px}
+.v3 .polaroid .pn{position:absolute;top:9px;right:10px;font-family:var(--mono);font-size:9px;color:rgba(255,255,255,.85);letter-spacing:.1em;font-weight:600;z-index:2}
+.v3 .polaroid .pname{font-family:var(--display);font-size:16px;font-weight:600;text-align:center;margin-top:11px;letter-spacing:.04em}
+.v3 .polaroid .pmeta{font-size:10px;color:var(--ym-text-sub);text-align:center;margin-top:2px}
+.v3 .polaroid .pstamp{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);font-family:var(--display);font-size:9.5px;letter-spacing:.08em;color:var(--ym-text-light)}
+.v3 .polaroid .tape{position:absolute;top:-8px;left:50%;transform:translateX(-50%) rotate(-3deg);width:54px;height:17px;background:rgba(196,111,63,.22);border:1px dashed rgba(196,111,63,.32)}
+.v3 .polaroid.locked .ph{background:var(--ym-bg-soft);color:var(--ym-text-light);border:1px dashed var(--ym-border-light)}
+.v3 .polaroid.locked .pname{color:var(--ym-text-sub);font-style:italic}
+.v3 .v3-foot{text-align:center;font-family:var(--display);font-size:11px;color:var(--ym-text-light);padding:0 48px 36px;letter-spacing:.24em}
+
+/* ====================================================== */
+/* 变体 4 · 档案抽屉 索引卡档案柜                          */
+/* ====================================================== */
+.v4 .v4-wrap{padding:0;background:var(--ym-bg-soft)}
+.v4 .v4-top{display:flex;align-items:center;justify-content:space-between;padding:24px 32px 0;gap:16px;flex-wrap:wrap}
+.v4 .v4-title{font-family:var(--display);font-size:22px;font-weight:700}
+.v4 .v4-title small{font-size:11px;color:var(--ym-text-light);letter-spacing:.22em;font-weight:500;margin-left:8px}
+.v4 .v4-count{font-family:var(--mono);font-size:12px;color:var(--ym-text-sub);background:var(--ym-paper);border:1px solid var(--ym-border-light);padding:5px 12px;border-radius:7px}
+.v4 .v4-count b{color:var(--ym-primary)}
+.v4 .v4-layout{display:grid;grid-template-columns:200px 1fr;gap:0;padding:18px 32px 36px}
+.v4 .v4-cabinet{display:flex;flex-direction:column;gap:0;border-right:1px solid var(--ym-border-light);padding-right:18px}
+.v4 .cab-group{margin-bottom:18px}
+.v4 .cab-glabel{font-size:9.5px;letter-spacing:.18em;color:var(--ym-text-light);font-weight:700;text-transform:uppercase;padding:0 10px 8px}
+.v4 .drawer{display:flex;align-items:center;gap:10px;font-family:var(--display);font-size:13px;color:var(--ym-text-sub);padding:8px 10px;cursor:pointer;border-radius:7px;transition:.16s;position:relative}
+.v4 .drawer:hover{background:rgba(255,253,248,.6);color:var(--ym-text-main)}
+.v4 .drawer.on{background:var(--ym-paper);color:var(--ym-primary);font-weight:600;box-shadow:0 1px 3px rgba(55,42,28,.08)}
+.v4 .drawer.on::before{content:"";position:absolute;left:-19px;top:50%;transform:translateY(-50%);width:3px;height:18px;background:var(--ym-film);border-radius:2px}
+.v4 .drawer .dc{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--ym-text-light)}
+.v4 .drawer.on .dc{color:var(--ym-primary)}
+.v4 .v4-main{padding-left:22px}
+.v4 .v4-search{display:flex;align-items:center;gap:10px;padding:11px 15px;background:var(--ym-paper);border:1px solid var(--ym-border-light);border-radius:10px;margin-bottom:14px}
+.v4 .v4-search input{border:0;background:transparent;flex:1;font-size:13px;outline:none}
+.v4 .v4-search input::placeholder{color:var(--ym-text-light)}
+.v4 .v4-chips{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:18px}
+.v4 .arow{background:var(--ym-paper);border:1px solid var(--ym-border-light);border-left:3px solid var(--c,var(--ym-primary));border-radius:10px;padding:16px 20px;margin-bottom:11px;box-shadow:0 1px 2px rgba(55,42,28,.04);transition:transform .28s var(--ease),box-shadow .28s var(--ease);position:relative;cursor:pointer}
+.v4 .arow:hover{transform:translateX(4px);box-shadow:0 8px 20px -8px rgba(55,42,28,.22)}
+.v4 .arow .arno{font-family:var(--mono);font-size:9.5px;color:var(--ym-text-light);letter-spacing:.12em;position:absolute;top:13px;right:18px}
+.v4 .arow .artop{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.v4 .arow .arname{font-family:var(--display);font-size:17px;font-weight:600}
+.v4 .arow .arfields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 22px;margin-top:13px}
+.v4 .arow .arf dt{font-size:9px;color:var(--ym-text-light);letter-spacing:.1em;text-transform:uppercase;font-weight:700;margin-bottom:3px}
+.v4 .arow .arf dd{margin:0;font-size:12.5px;color:var(--ym-text-sub);font-family:var(--display);line-height:1.4}
+.v4 .arow .arf dd.bio{font-family:var(--sans);font-size:11.5px}
+.v4 .arow .arfoot{display:flex;align-items:center;justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px dashed var(--ym-border-light)}
+.v4 .arow.locked{border-left-color:var(--ym-text-light);background:var(--ym-bg-soft)}
+.v4 .arow.locked .arname{color:var(--ym-text-sub);font-style:italic}
+.v4 .arow.locked .arfields{opacity:.5}
+
+/* ===== Tweaks ===== */
+.tweaks{position:fixed;right:22px;bottom:22px;z-index:80;background:var(--ym-paper);border:1px solid var(--ym-border-light);border-radius:16px;box-shadow:0 10px 40px -10px rgba(55,42,28,.3);width:248px;overflow:hidden;font-size:12px;transition:transform .35s var(--ease)}
+.tweaks.closed{transform:translateY(calc(100% - 42px))}
+.tw-head{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;cursor:pointer;background:var(--ym-primary-light)}
+.tw-head b{font-family:var(--display);font-size:13px;color:var(--ym-primary)}
+.tw-head .tw-arr{transition:.3s;color:var(--ym-primary)}
+.tweaks.closed .tw-arr{transform:rotate(180deg)}
+.tw-body{padding:6px 14px 14px;display:flex;flex-direction:column;gap:13px}
+.tw-row{display:flex;flex-direction:column;gap:6px}
+.tw-row > label{font-size:10.5px;color:var(--ym-text-sub);font-weight:600;letter-spacing:.04em}
+.seg{display:flex;background:var(--ym-bg);border:1px solid var(--ym-border-light);border-radius:8px;padding:2px;gap:2px}
+.seg button{flex:1;border:0;background:transparent;font-size:11px;color:var(--ym-text-sub);padding:6px 4px;border-radius:6px;cursor:pointer;font-family:var(--sans);transition:.2s}
+.seg button.on{background:var(--ym-paper);color:var(--ym-primary);font-weight:600;box-shadow:0 1px 3px rgba(55,42,28,.12)}
+.tw-note{font-size:10px;color:var(--ym-text-light);line-height:1.55;background:var(--ym-bg-soft);padding:8px 10px;border-radius:8px;border:1px solid var(--ym-border-light)}
+.tw-note b{color:var(--ym-text-sub)}
+
+@media(max-width:900px){
+  .v1 .v1-layout{grid-template-columns:1fr}
+  .v1 .v1-grid{grid-template-columns:repeat(2,1fr)}
+  .v2 .roster{padding-left:48px}
+  .v2 .rrow{grid-template-columns:40px 1fr 1fr;gap:10px}
+  .v2 .rrow .rclass,.v2 .rrow .rcity,.v2 .rrow .rstatus,.v2 .rrow .rcontact{display:none}
+  .v4 .v4-layout{grid-template-columns:1fr}
+  .v4 .v4-cabinet{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--ym-border-light);padding-right:0;padding-bottom:14px}
+  .v4 .cab-group{margin:0 12px 0 0;flex:0 0 auto}
+  .v4 .arow .arfields{grid-template-columns:1fr 1fr}
+}
+</style>
+</head>
+<body>
+
+<!-- 顶部 App Bar -->
+<div class="appbar">
+  <div class="appbar-inner">
+    <h1><span class="pre">青春档案馆 ·</span>同学录 桌面端</h1>
+    <div class="tabs" id="tabs">
+      <div class="tab on" data-v="1"><span class="tno">01</span><span class="tnm">相册卡 · 画廊式</span></div>
+      <div class="tab" data-v="2"><span class="tno">02</span><span class="tnm">名册 · 报刊式</span></div>
+      <div class="tab" data-v="3"><span class="tno">03</span><span class="tnm">拍立得 · 纪念墙</span></div>
+      <div class="tab" data-v="4"><span class="tno">04</span><span class="tnm">档案柜 · 索引卡</span></div>
+    </div>
+    <div class="legend">
+      <span class="lg">数据 · <b>8 位同学</b></span>
+      <span class="lg">宽度 · <b>1400px</b></span>
+      <span class="lg">§5.2 / §5.5</span>
+    </div>
+  </div>
+</div>
+
+<div class="stage">
+
+  <!-- 描述条 -->
+  <div class="vdesc-bar" id="descbar">
+    <span class="vno">01</span><span class="vnm">相册卡 · 画廊式</span><span class="vtag">安全 · 温暖</span>
+    <span class="vd">常驻侧栏筛选 + 四列卡片网格，最贴近现有实现。头像色块、状态胶囊、一句话简介，信息与温度平衡，是桌面端的「默认解」。</span>
+  </div>
+
+  <div class="window">
+    <div class="winbar">
+      <div class="tl"><i></i><i></i><i></i></div>
+      <div class="url">youth-memory.cnb.cool/<b>classmates</b> · 已验证同学 · 仅 ACTIVE 可见</div>
+    </div>
+    <div class="wincontent">
+
+      <!-- ============ 变体 1 ============ -->
+      <div class="variant v1 on" data-vid="1">
+        <div class="v1-top">
+          <div>
+            <div class="crumb cur">同学录</div>
+            <div class="v1-h1">同学录</div>
+            <div class="v1-sub">已验证同学 · 已应用可见性过滤 · 联系方式默认脱敏</div>
+          </div>
+          <span class="chip on"><span class="dot s-WORKING"></span>2026 届 · 87 位</span>
+        </div>
+        <div class="v1-layout">
+          <div class="v1-side">
+            <div class="v1-search">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ym-text-sub)" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+              <input placeholder="搜索昵称 / 真实姓名" />
+            </div>
+            <div class="sfcard">
+              <span class="sg">城市</span>
+              <div class="opts">
+                <div class="opt on">全部<span class="c">87</span></div>
+                <div class="opt">上海<span class="c">24</span></div>
+                <div class="opt">北京<span class="c">18</span></div>
+                <div class="opt">深圳<span class="c">14</span></div>
+                <div class="opt">成都<span class="c">11</span></div>
+              </div>
+            </div>
+            <div class="sfcard">
+              <span class="sg">班级</span>
+              <div class="opts">
+                <div class="opt on">不限</div>
+                <div class="opt">计科1班<span class="c">28</span></div>
+                <div class="opt">计科2班<span class="c">31</span></div>
+                <div class="opt">软工1班<span class="c">28</span></div>
+              </div>
+            </div>
+            <div class="sfcard">
+              <span class="sg">当前状态</span>
+              <div class="opts">
+                <div class="opt on">不限</div>
+                <div class="opt"><span class="dot s-WORKING"></span>工作中<span class="c">42</span></div>
+                <div class="opt"><span class="dot s-POSTGRADUATE"></span>读研<span class="c">19</span></div>
+                <div class="opt"><span class="dot s-OVERSEAS"></span>海外<span class="c">8</span></div>
+                <div class="opt"><span class="dot s-JOB_SEEKING"></span>求职中<span class="c">6</span></div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="v1-main-head">
+              <div class="v1-count"><span class="n">87</span> 位同学 · 第 1 页</div>
+              <div class="v1-sort">排序 · 最近更新 ▾</div>
+            </div>
+            <div class="v1-grid">
+              <div class="acard"><div class="av" style="background:var(--ym-film)">林</div><span class="nm">林知夏</span><span class="meta">计科1班 · 上海</span><div class="bio">在张江写代码，周末喜欢探店。</div><div class="ft"><span class="stlabel st-WORKING">工作中</span><span class="contact">lin_****_2026 <span class="reveal">查看</span></span></div></div>
+              <div class="acard"><div class="av" style="background:var(--ym-campus-blue)">陈</div><span class="nm">陈叙白</span><span class="meta">计科2班 · 上海</span><div class="bio">金融民工，陆家嘴打工人。</div><div class="ft"><span class="stlabel st-WORKING">工作中</span><span class="chip" style="font-size:10px;padding:3px 8px">无公开联系</span></div></div>
+              <div class="acard"><div class="av" style="background:var(--ym-film)">周</div><span class="nm">周与时</span><span class="meta">软工1班 · 上海</span><div class="bio">自由设计师，接活也接饭。</div><div class="ft"><span class="stlabel st-FREELANCE">自由职业</span><span class="contact">zho_****_0618 <span class="reveal">查看</span></span></div></div>
+              <div class="acard"><div class="av" style="background:var(--ym-campus-blue)">吴</div><span class="nm">吴听澜</span><span class="meta">计科1班 · 北京</span><div class="bio">国贸附近，咖啡重度依赖。</div><div class="ft"><span class="stlabel st-WORKING">工作中</span><span class="chip" style="font-size:10px;padding:3px 8px">无公开联系</span></div></div>
+              <div class="acard"><div class="av" style="background:var(--ym-primary)">郑</div><span class="nm">郑南舟</span><span class="meta">计科1班 · 深圳</span><div class="bio">刚到深圳，求约饭也求内推。</div><div class="ft"><span class="stlabel st-JOB_SEEKING">求职中</span><span class="contact">zhe_****_0901 <span class="reveal">查看</span></span></div></div>
+              <div class="acard"><div class="av" style="background:var(--ym-campus-green)">苏</div><span class="nm">苏砚清</span><span class="meta">软工1班 · 成都</span><div class="bio">川大读研，火锅爱好者。</div><div class="ft"><span class="stlabel st-POSTGRADUATE">读研</span><span class="chip" style="font-size:10px;padding:3px 8px">无公开联系</span></div></div>
+              <div class="acard"><div class="av" style="background:var(--ym-campus-green)">何</div><span class="nm">何望舒</span><span class="meta">计科2班 · 海外</span><div class="bio">在新加坡，时差党，留言联系。</div><div class="ft"><span class="stlabel st-OVERSEAS">海外</span><span class="contact">he_****@mail.com <span class="reveal">查看</span></span></div></div>
+              <div class="acard locked"><div class="av">—</div><span class="nm">资料未公开</span><span class="meta">软工1班</span><div class="bio" style="color:var(--ym-text-light)">该同学未开启同学录展示。</div><div class="ft"><span class="chip" style="font-size:10px;padding:3px 8px;border-style:dashed">隐藏</span></div></div>
+            </div>
+            <div class="loadmore">加载更多 ›</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 变体 2 ============ -->
+      <div class="variant v2" data-vid="2">
+        <div class="v2-wrap">
+          <div class="v2-mast">
+            <div class="v2-kicker">Youth Memory · Directory</div>
+            <div class="v2-title">同学录</div>
+            <div class="v2-tagline">把大学存档，把未来连起来</div>
+            <div class="v2-meta">
+              <span><b>Class of</b> 2026</span>
+              <span><b>共</b> 087 位已验证同学</span>
+              <span><b>更新于</b> 2026-07-04</span>
+              <span><b>隐私</b> 已应用可见性过滤</span>
+            </div>
+          </div>
+          <div class="v2-rule"></div>
+          <div class="v2-toolbar">
+            <div class="v2-search">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ym-text-sub)" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+              <input placeholder="检索姓名 / 班级 / 城市…" />
+            </div>
+            <div class="v2-filters">
+              <span class="on">全部</span><span>在读</span><span>工作</span><span>海外</span><span>求职</span><span>自由</span>
+            </div>
+          </div>
+          <div class="v2-rule thin"></div>
+          <div class="roster">
+            <div class="sideindex">
+              <b class="cur">计科1班</b><b>计科2班</b><b>软工1班</b>
+            </div>
+            <div class="rrow"><span class="rno">No.012</span><span class="rname">林知夏</span><span class="rclass">计科1班 · 2026</span><span class="rcity">上海</span><span class="rstatus" style="color:var(--ym-film)">工作中</span><span class="rbio">在张江写代码，周末喜欢探店。</span><span class="rcontact"><span class="contact">lin_****_2026 <span class="reveal">查看</span></span></span></div>
+            <div class="rrow"><span class="rno">No.013</span><span class="rname">陈叙白</span><span class="rclass">计科2班 · 2026</span><span class="rcity">上海</span><span class="rstatus" style="color:var(--ym-film)">工作中</span><span class="rbio">金融民工，陆家嘴打工人。</span><span class="rcontact"><span class="chip" style="font-size:10px;padding:3px 9px">未公开</span></span></div>
+            <div class="rrow"><span class="rno">No.014</span><span class="rname">周与时</span><span class="rclass">软工1班 · 2026</span><span class="rcity">上海</span><span class="rstatus" style="color:var(--ym-film)">自由职业</span><span class="rbio">自由设计师，接活也接饭。</span><span class="rcontact"><span class="contact">zho_****_0618 <span class="reveal">查看</span></span></span></div>
+            <div class="rrow"><span class="rno">No.015</span><span class="rname">吴听澜</span><span class="rclass">计科1班 · 2026</span><span class="rcity">北京</span><span class="rstatus" style="color:var(--ym-film)">工作中</span><span class="rbio">国贸附近，咖啡重度依赖。</span><span class="rcontact"><span class="chip" style="font-size:10px;padding:3px 9px">未公开</span></span></div>
+            <div class="rrow"><span class="rno">No.016</span><span class="rname">郑南舟</span><span class="rclass">计科1班 · 2026</span><span class="rcity">深圳</span><span class="rstatus" style="color:var(--ym-primary)">求职中</span><span class="rbio">刚到深圳，求约饭也求内推。</span><span class="rcontact"><span class="contact">zhe_****_0901 <span class="reveal">查看</span></span></span></div>
+            <div class="rrow"><span class="rno">No.017</span><span class="rname">苏砚清</span><span class="rclass">软工1班 · 2026</span><span class="rcity">成都</span><span class="rstatus" style="color:var(--ym-campus-blue)">读研</span><span class="rbio">川大读研，火锅爱好者。</span><span class="rcontact"><span class="chip" style="font-size:10px;padding:3px 9px">未公开</span></span></div>
+            <div class="rrow"><span class="rno">No.018</span><span class="rname">何望舒</span><span class="rclass">计科2班 · 2026</span><span class="rcity">海外</span><span class="rstatus" style="color:var(--ym-campus-green)">海外</span><span class="rbio">在新加坡，时差党，留言联系。</span><span class="rcontact"><span class="contact">he_****@mail.com <span class="reveal">查看</span></span></span></div>
+            <div class="rrow locked"><span class="rno">No.019</span><span class="rname">资料未公开</span><span class="rclass">软工1班 · 2026</span><span class="rcity">—</span><span class="rstatus">隐藏</span><span class="rbio">该同学未开启同学录展示。</span><span class="rcontact"></span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 变体 3 ============ -->
+      <div class="variant v3" data-vid="3">
+        <div class="v3-wrap">
+          <div class="v3-head">
+            <div class="v3-hl">
+              <div class="v3-stamp">CLASS OF 2026</div>
+              <div class="v3-title">同学录</div>
+              <div class="v3-sub">把大学存档，把未来连起来</div>
+            </div>
+            <div class="v3-search">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ym-text-light)" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+              <input placeholder="找一个同学…" />
+            </div>
+          </div>
+          <div class="v3-tabs">
+            <span class="v3-tab on">全部</span><span class="v3-tab">计科1班</span><span class="v3-tab">计科2班</span><span class="v3-tab">软工1班</span><span class="v3-tab">2026 届</span>
+          </div>
+          <div class="board" id="board">
+            <div class="polaroid" style="top:8px;left:2%;transform:rotate(-2.4deg)"><div class="tape"></div><div class="ph" style="--c:var(--ym-film);--c2:#d98a5c"><span class="pn">No.012</span>林</div><div class="pname">林知夏</div><div class="pmeta">计科1班 · 上海</div><div class="pstamp">— 工作中 —</div></div>
+            <div class="polaroid" style="top:18px;left:20%;transform:rotate(1.8deg)"><div class="tape"></div><div class="ph" style="--c:var(--ym-campus-blue);--c2:#6f8fad"><span class="pn">No.013</span>陈</div><div class="pname">陈叙白</div><div class="pmeta">计科2班 · 上海</div><div class="pstamp">— 工作中 —</div></div>
+            <div class="polaroid" style="top:4px;left:39%;transform:rotate(-1.2deg)"><div class="tape"></div><div class="ph" style="--c:var(--ym-film);--c2:#d98a5c"><span class="pn">No.014</span>周</div><div class="pname">周与时</div><div class="pmeta">软工1班 · 上海</div><div class="pstamp">— 自由职业 —</div></div>
+            <div class="polaroid" style="top:22px;left:57%;transform:rotate(2.6deg)"><div class="tape"></div><div class="ph" style="--c:var(--ym-campus-green);--c2:#8ba884"><span class="pn">No.017</span>苏</div><div class="pname">苏砚清</div><div class="pmeta">软工1班 · 成都</div><div class="pstamp">— 读研 —</div></div>
+            <div class="polaroid" style="top:10px;left:75%;transform:rotate(-2deg)"><div class="tape"></div><div class="ph" style="--c:var(--ym-primary);--c2:#a87a52"><span class="pn">No.016</span>郑</div><div class="pname">郑南舟</div><div class="pmeta">计科1班 · 深圳</div><div class="pstamp">— 求职中 —</div></div>
+            <div class="polaroid" style="top:232px;left:8%;transform:rotate(1.4deg)"><div class="tape"></div><div class="ph" style="--c:var(--ym-campus-blue);--c2:#6f8fad"><span class="pn">No.015</span>吴</div><div class="pname">吴听澜</div><div class="pmeta">计科1班 · 北京</div><div class="pstamp">— 工作中 —</div></div>
+            <div class="polaroid" style="top:246px;left:27%;transform:rotate(-2.2deg)"><div class="tape"></div><div class="ph" style="--c:var(--ym-campus-green);--c2:#8ba884"><span class="pn">No.018</span>何</div><div class="pname">何望舒</div><div class="pmeta">计科2班 · 海外</div><div class="pstamp">— 海外 —</div></div>
+            <div class="polaroid locked" style="top:238px;left:48%;transform:rotate(1deg)"><div class="tape"></div><div class="ph">—</div><div class="pname">资料未公开</div><div class="pmeta">软工1班</div><div class="pstamp">— 隐藏 —</div></div>
+          </div>
+          <div class="v3-foot">— 翻 到 下 一 页 —</div>
+        </div>
+      </div>
+
+      <!-- ============ 变体 4 ============ -->
+      <div class="variant v4" data-vid="4">
+        <div class="v4-wrap">
+          <div class="v4-top">
+            <div class="v4-title">同学录<small>DIRECTORY</small></div>
+            <div class="v4-count">显示 <b>087</b> / 124</div>
+          </div>
+          <div class="v4-layout">
+            <div class="v4-cabinet">
+              <div class="cab-group">
+                <div class="cab-glabel">按届</div>
+                <div class="drawer on">2026 届<span class="dc">87</span></div>
+                <div class="drawer">2025 届<span class="dc">25</span></div>
+                <div class="drawer">2024 届<span class="dc">24</span></div>
+              </div>
+              <div class="cab-group">
+                <div class="cab-glabel">按城市</div>
+                <div class="drawer">上海<span class="dc">24</span></div>
+                <div class="drawer">北京<span class="dc">18</span></div>
+                <div class="drawer">深圳<span class="dc">14</span></div>
+                <div class="drawer">成都<span class="dc">11</span></div>
+              </div>
+              <div class="cab-group">
+                <div class="cab-glabel">按状态</div>
+                <div class="drawer"><span class="dot s-WORKING"></span>工作中<span class="dc">42</span></div>
+                <div class="drawer"><span class="dot s-POSTGRADUATE"></span>读研<span class="dc">19</span></div>
+                <div class="drawer"><span class="dot s-OVERSEAS"></span>海外<span class="dc">8</span></div>
+              </div>
+            </div>
+            <div class="v4-main">
+              <div class="v4-search">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ym-text-sub)" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+                <input placeholder="检索 / 筛选 班级 · 状态 · 城市" />
+              </div>
+              <div class="v4-chips">
+                <span class="chip on">全部 87</span>
+                <span class="chip">计科1班 28</span>
+                <span class="chip">计科2班 31</span>
+                <span class="chip">软工1班 28</span>
+                <span class="chip"><span class="dot s-WORKING"></span>工作中</span>
+                <span class="chip"><span class="dot s-JOB_SEEKING"></span>求职中</span>
+              </div>
+              <div class="arow" style="--c:var(--ym-film)">
+                <div class="arno">ARCHIVE · 012</div>
+                <div class="artop"><span class="arname">林知夏</span><span class="stlabel st-WORKING">工作中</span></div>
+                <div class="arfields">
+                  <div class="arf"><dt>班级</dt><dd>计科1班 · 2026</dd></div>
+                  <div class="arf"><dt>城市</dt><dd>上海</dd></div>
+                  <div class="arf"><dt>毕业</dt><dd>2026 年</dd></div>
+                  <div class="arf"><dt>状态</dt><dd>在职 · 互联网</dd></div>
+                  <div class="arf" style="grid-column:1/-1"><dt>简介</dt><dd class="bio">在张江写代码，周末喜欢探店。欢迎同城约饭。</dd></div>
+                </div>
+                <div class="arfoot"><span class="contact">微信 lin_****_2026</span><span class="contact plain" style="cursor:pointer">查看明文 · 60s</span></div>
+              </div>
+              <div class="arow" style="--c:var(--ym-campus-blue)">
+                <div class="arno">ARCHIVE · 013</div>
+                <div class="artop"><span class="arname">陈叙白</span><span class="stlabel st-WORKING">工作中</span></div>
+                <div class="arfields">
+                  <div class="arf"><dt>班级</dt><dd>计科2班 · 2026</dd></div>
+                  <div class="arf"><dt>城市</dt><dd>上海</dd></div>
+                  <div class="arf"><dt>毕业</dt><dd>2026 年</dd></div>
+                  <div class="arf"><dt>状态</dt><dd>在职 · 金融</dd></div>
+                  <div class="arf" style="grid-column:1/-1"><dt>简介</dt><dd class="bio">金融民工，陆家嘴打工人。</dd></div>
+                </div>
+                <div class="arfoot"><span class="contact" style="color:var(--ym-text-light)">未公开联系方式</span></div>
+              </div>
+              <div class="arow" style="--c:var(--ym-primary)">
+                <div class="arno">ARCHIVE · 016</div>
+                <div class="artop"><span class="arname">郑南舟</span><span class="stlabel st-JOB_SEEKING">求职中</span></div>
+                <div class="arfields">
+                  <div class="arf"><dt>班级</dt><dd>计科1班 · 2026</dd></div>
+                  <div class="arf"><dt>城市</dt><dd>深圳</dd></div>
+                  <div class="arf"><dt>毕业</dt><dd>2026 年</dd></div>
+                  <div class="arf"><dt>状态</dt><dd>求职 · 后端</dd></div>
+                  <div class="arf" style="grid-column:1/-1"><dt>简介</dt><dd class="bio">刚到深圳，求约饭也求内推。</dd></div>
+                </div>
+                <div class="arfoot"><span class="contact">微信 zhe_****_0901 <span class="reveal">查看</span></span></div>
+              </div>
+              <div class="arow locked">
+                <div class="arno">ARCHIVE · 019</div>
+                <div class="artop"><span class="arname">资料未公开</span><span class="chip" style="font-size:10px;padding:3px 9px;border-style:dashed">隐藏</span></div>
+                <div class="arfields">
+                  <div class="arf"><dt>班级</dt><dd>软工1班 · 2026</dd></div>
+                  <div class="arf"><dt>城市</dt><dd>—</dd></div>
+                  <div class="arf"><dt>毕业</dt><dd>2026 年</dd></div>
+                  <div class="arf"><dt>状态</dt><dd>—</dd></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Tweaks -->
+<div class="tweaks" id="tweaks">
+  <div class="tw-head" id="twToggle"><b>Tweaks</b><span class="tw-arr">▾</span></div>
+  <div class="tw-body">
+    <div class="tw-row">
+      <label>联系方式状态（§5.5）</label>
+      <div class="seg" id="segContact">
+        <button class="on" data-c="masked">脱敏</button>
+        <button data-c="revealed">已查看明文</button>
+      </div>
+    </div>
+    <div class="tw-row">
+      <label>快捷切换变体</label>
+      <div class="seg" id="segVariant">
+        <button class="on" data-v="1">01</button>
+        <button data-v="2">02</button>
+        <button data-v="3">03</button>
+        <button data-v="4">04</button>
+      </div>
+    </div>
+    <div class="tw-note"><b>提示</b> · 顶部 4 个标签可切换桌面端方案。联系方式明文仅在已验证同学间查看，60 秒后自动恢复脱敏。</div>
+  </div>
+</div>
+
+<script>
+// 变体描述
+const DESC={
+  1:{no:'01',nm:'相册卡 · 画廊式',tag:'安全 · 温暖',d:'常驻侧栏筛选 + 四列卡片网格，最贴近现有实现。头像色块、状态胶囊、一句话简介，信息与温度平衡，是桌面端的「默认解」。'},
+  2:{no:'02',nm:'名册 · 报刊式',tag:'克制 · 留白',d:'报刊式刊头 + 衬线名簿 + 细线分隔，无头像纯排印。把纪念册做成一本安静的「名簿」，靠呼吸与字号分层，最 MUJI。'},
+  3:{no:'03',nm:'拍立得 · 纪念墙',tag:'怀旧 · 情绪',d:'散落拍立得墙 + 胶带 + 编号，桌面端才做得出「纪念板」的物理隐喻。情绪最强、密度最低，悬停即扶正上浮。'},
+  4:{no:'04',nm:'档案柜 · 索引卡',tag:'结构 · 密度',d:'左侧档案抽屉（按届/城市/状态带计数）+ 右侧索引卡字段化陈列。把「档案馆」做实，筛选与浏览效率最高。'}
+};
+
+function showVariant(v){
+  document.querySelectorAll('.variant').forEach(x=>x.classList.toggle('on',x.dataset.vid===String(v)));
+  document.querySelectorAll('#tabs .tab').forEach(x=>x.classList.toggle('on',x.dataset.v===String(v)));
+  document.querySelectorAll('#segVariant button').forEach(x=>x.classList.toggle('on',x.dataset.v===String(v)));
+  const d=DESC[v];
+  const bar=document.getElementById('descbar');
+  bar.innerHTML=`<span class="vno">${d.no}</span><span class="vnm">${d.nm}</span><span class="vtag">${d.tag}</span><span class="vd">${d.d}</span>`;
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+document.getElementById('tabs').addEventListener('click',e=>{const t=e.target.closest('.tab');if(t)showVariant(t.dataset.v)});
+document.getElementById('segVariant').addEventListener('click',e=>{const b=e.target.closest('button');if(b)showVariant(b.dataset.v)});
+
+// Tweaks 折叠
+const tweaks=document.getElementById('tweaks');
+document.getElementById('twToggle').addEventListener('click',()=>tweaks.classList.toggle('closed'));
+
+// 联系方式 脱敏 ↔ 明文（演示 §5.5）
+document.getElementById('segContact').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  document.querySelectorAll('#segContact button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  const revealed=b.dataset.c==='revealed';
+  const MAP=[['lin_****_2026','lin_summer_2026'],['zho_****_0618','zhou_yushi0618'],['zhe_****_0901','zheng_nanzhou0901'],['he_****@mail.com','hewangshu@mail.com']];
+  document.querySelectorAll('.contact').forEach(el=>{
+    if(el.classList.contains('plain')&&!el.textContent.includes('查看明文'))return;
+    let changed=false;
+    MAP.forEach(([m,p])=>{
+      if(el.textContent.includes(m)){
+        changed=true;
+        if(revealed){
+          el.classList.add('plain');
+          el.innerHTML=el.innerHTML.replace(m,p).replace(/<span class="reveal">查看<\/span>/,'<span class="reveal" style="color:var(--ym-text-sub)">60s 恢复</span>');
+        }else{
+          el.classList.remove('plain');
+          el.innerHTML=el.innerHTML.replace(p,m).replace(/<span class="reveal"[^>]*>60s 恢复<\/span>/,'<span class="reveal">查看</span>');
+        }
+      }
+    });
+  });
+});
+
+// 键盘 1-4 切换
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT')return;
+  if(['1','2','3','4'].includes(e.key))showVariant(e.key);
+});
+</script>
+</body>
+</html>

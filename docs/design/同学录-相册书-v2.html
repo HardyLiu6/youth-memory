@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>同学录 · 相册书 v2 — 青春档案馆</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;500;600;700;900&family=Noto+Sans+SC:wght@300;400;500;600&family=Caveat:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ym-primary:#8b5e3c; --ym-primary-soft:#a87a52; --ym-primary-light:#f4e8d8;
+  --ym-bg:#f8f5ef; --ym-bg-soft:#fbfaf7; --ym-paper:#fffdf8;
+  --ym-film:#c46f3f; --ym-campus-blue:#4f6f8f; --ym-campus-green:#6f8b68;
+  --ym-text-main:#2f2a25; --ym-text-sub:#8a8178; --ym-text-light:#b6aaa0;
+  --ym-border-light:#ebe2d7;
+  --display:'Noto Serif SC',Georgia,serif;
+  --serif-en:'Cormorant Garamond',Georgia,serif;
+  --sans:'Noto Sans SC',-apple-system,sans-serif;
+  --hand:'Caveat',var(--display);
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+  --cover:#4a2d18; --cover-2:#2d1a0d; --cover-3:#6b4528; --gold:#c9a86a; --gold-2:#e0c490;
+  --ease:cubic-bezier(.4,0,.2,1); --ease-out:cubic-bezier(.16,1,.3,1);
+  --flip:1s;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;min-height:100%}
+body{
+  font-family:var(--sans);color:var(--ym-text-main);
+  background:
+    radial-gradient(50% 40% at 15% 10%,rgba(201,168,106,.07) 0%,transparent 55%),
+    radial-gradient(50% 50% at 85% 90%,rgba(139,94,60,.06) 0%,transparent 55%),
+    radial-gradient(80% 60% at 50% 100%,rgba(45,26,13,.5) 0%,transparent 60%),
+    linear-gradient(165deg,#1a0f06 0%,#0d0703 100%);
+  background-attachment:fixed;min-height:100vh;-webkit-font-smoothing:antialiased;overflow-x:hidden;
+}
+::-webkit-scrollbar{width:10px}::-webkit-scrollbar-track{background:rgba(0,0,0,.2)}
+::-webkit-scrollbar-thumb{background:rgba(201,168,106,.3);border-radius:5px}
+
+/* ===== 顶栏 ===== */
+.topbar{position:sticky;top:0;z-index:30;background:rgba(15,8,3,.6);backdrop-filter:blur(14px);border-bottom:1px solid rgba(201,168,106,.15)}
+.topbar-in{max-width:1320px;margin:0 auto;padding:13px 28px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.topbar h1{font-family:var(--display);font-size:15px;font-weight:600;margin:0;color:#e8dcc4;letter-spacing:.04em}
+.topbar h1 .pre{color:rgba(232,220,196,.45);font-weight:400}
+.topbar .meta{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.topbar .lg{font-size:11px;color:rgba(232,220,196,.7);border:1px solid rgba(201,168,106,.25);padding:4px 11px;border-radius:999px;white-space:nowrap}
+.topbar .lg b{color:var(--gold)}
+.pager{font-family:var(--mono);font-size:12px;color:rgba(232,220,196,.85);background:rgba(0,0,0,.35);border:1px solid rgba(201,168,106,.25);padding:6px 13px;border-radius:8px;letter-spacing:.05em}
+.pager b{color:var(--gold)}
+
+/* ===== 舞台 ===== */
+.stage{min-height:calc(100vh - 52px);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:50px 20px 110px}
+.hint{font-family:var(--serif-en);font-style:italic;font-size:14px;color:rgba(232,220,196,.5);margin-bottom:30px;letter-spacing:.04em;text-align:center;transition:opacity .5s}
+.hint.gone{opacity:0;pointer-events:none}
+.hint kbd{font-family:var(--mono);font-size:10px;background:rgba(201,168,106,.12);border:1px solid rgba(201,168,106,.3);padding:2px 7px;border-radius:5px;color:var(--gold);margin:0 3px}
+
+.book-stage{perspective:3200px;perspective-origin:50% 42%;width:100%;display:flex;justify-content:center}
+
+/* ============ 闭合书本（封面态） ============ */
+.album-closed{
+  position:relative;width:520px;height:680px;
+  transform-style:preserve-3d;
+  transform:rotateX(4deg);
+  transition:opacity .6s var(--ease),transform .6s var(--ease);
+  cursor:pointer;
+  animation:bookFloat 6s ease-in-out infinite;
+}
+@keyframes bookFloat{0%,100%{transform:rotateX(4deg) translateY(0)}50%{transform:rotateX(4deg) translateY(-8px)}}
+.album-closed.opening{opacity:0;transform:rotateX(4deg) scale(.92);pointer-events:none}
+
+/* 书脊（左侧） */
+.closed-spine{
+  position:absolute;left:-2px;top:0;width:36px;height:100%;
+  background:linear-gradient(90deg,#1f1208 0%,var(--cover) 35%,var(--cover-3) 100%);
+  border-radius:3px 0 0 3px;
+  box-shadow:-3px 0 12px rgba(0,0,0,.5),inset -2px 0 6px rgba(0,0,0,.4);
+  transform:translateZ(-18px) rotateY(0deg);transform-origin:right center;
+}
+.closed-spine::before{
+  content:"";position:absolute;inset:30px 6px;
+  background:linear-gradient(180deg,transparent 0%,rgba(201,168,106,.25) 8%,transparent 16%,transparent 84%,rgba(201,168,106,.25) 92%,transparent 100%);
+}
+.closed-spine .spine-text{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-90deg);white-space:nowrap;
+  font-family:var(--display);font-size:11px;letter-spacing:.4em;color:var(--gold);font-weight:500;opacity:.85;
+}
+
+/* 封面 */
+.closed-cover{
+  position:absolute;inset:0;margin-left:34px;
+  background:
+    radial-gradient(120% 90% at 30% 15%,rgba(224,196,144,.16),transparent 55%),
+    radial-gradient(100% 80% at 80% 90%,rgba(0,0,0,.5),transparent 60%),
+    linear-gradient(135deg,var(--cover-3) 0%,var(--cover) 45%,var(--cover-2) 100%);
+  border-radius:0 6px 6px 0;
+  box-shadow:0 30px 80px -20px rgba(0,0,0,.7),0 10px 30px -10px rgba(0,0,0,.5);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;padding:60px 50px;color:#e8dcc4;overflow:hidden;
+}
+/* 烫金双线边框 */
+.closed-cover::before{content:"";position:absolute;inset:18px;border:1px solid rgba(201,168,106,.45);border-radius:3px;pointer-events:none}
+.closed-cover::after{content:"";position:absolute;inset:28px;border:1px solid rgba(201,168,106,.2);border-radius:2px;pointer-events:none}
+/* 纹理噪点 */
+.closed-cover .texture{position:absolute;inset:0;opacity:.06;background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.5) 0 1px,transparent 1px 3px);mix-blend-mode:overlay;pointer-events:none}
+
+.cc-stamp{font-family:var(--serif-en);font-style:italic;font-size:13px;letter-spacing:.42em;color:var(--gold);border:1px solid var(--gold);padding:6px 18px;border-radius:3px;transform:rotate(-2deg);margin-bottom:34px;text-transform:uppercase}
+.cc-title{font-family:var(--display);font-size:62px;font-weight:700;letter-spacing:.14em;color:#f4e8d0;margin:0;line-height:1;text-shadow:0 2px 12px rgba(0,0,0,.5),0 0 30px rgba(201,168,106,.15)}
+.cc-sub{font-family:var(--serif-en);font-style:italic;font-size:18px;color:rgba(232,220,196,.6);margin-top:6px;letter-spacing:.06em}
+.cc-rule{width:60px;height:1px;background:linear-gradient(90deg,transparent,var(--gold),transparent);margin:28px 0;opacity:.7}
+.cc-tag{font-family:var(--hand);font-size:26px;color:rgba(232,220,196,.8)}
+.cc-foot{position:absolute;bottom:38px;left:0;right:0;display:flex;justify-content:space-between;padding:0 46px;font-family:var(--mono);font-size:10px;letter-spacing:.28em;color:rgba(201,168,106,.55)}
+
+/* 书页厚度（封面右侧可见的纸页边缘） */
+.closed-pages{
+  position:absolute;right:-3px;top:6px;bottom:6px;width:10px;
+  background:repeating-linear-gradient(90deg,#fffefa 0 1px,#e8dcc4 1px 2px,#fffefa 2px 3px);
+  border-radius:0 2px 2px 0;box-shadow:1px 0 4px rgba(0,0,0,.3);
+}
+
+/* 翻开提示 */
+.open-cue{
+  position:absolute;bottom:-44px;left:50%;transform:translateX(-50%);
+  font-family:var(--serif-en);font-style:italic;font-size:13px;color:rgba(232,220,196,.55);
+  display:flex;align-items:center;gap:8px;animation:pulse 2.4s ease-in-out infinite;
+}
+@keyframes pulse{0%,100%{opacity:.4}50%{opacity:.85}}
+.open-cue .key{font-family:var(--mono);font-size:10px;border:1px solid rgba(201,168,106,.4);padding:2px 8px;border-radius:5px;color:var(--gold);font-style:normal}
+
+/* ============ 翻开后的书本 ============ */
+.album-open{
+  position:relative;width:1080px;height:680px;
+  transform-style:preserve-3d;
+  display:none;
+}
+.album-open.show{display:block;animation:bookOpen .8s var(--ease-out)}
+@keyframes bookOpen{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+
+/* 桌面底页（防翻空） */
+.base-page{position:absolute;top:0;height:100%;width:50%;background:var(--ym-paper);border:1px solid var(--ym-border-light);box-shadow:inset 0 0 80px rgba(139,94,60,.05)}
+.base-left{left:0;border-radius:6px 2px 2px 6px}
+.base-right{right:0;border-radius:2px 6px 6px 2px}
+
+/* 书脊阴影 */
+.album-open::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:32px;transform:translateX(-50%);background:linear-gradient(90deg,transparent,rgba(0,0,0,.22) 40%,rgba(0,0,0,.4) 50%,rgba(0,0,0,.22) 60%,transparent);z-index:80;pointer-events:none}
+
+/* 叶子 */
+.leaf{position:absolute;top:0;right:0;width:50%;height:100%;transform-origin:left center;transform-style:preserve-3d;transition:transform var(--flip) var(--ease);will-change:transform}
+.leaf.flipped{transform:rotateY(-180deg)}
+.leaf.flipping{z-index:90!important}
+.leaf-side{position:absolute;inset:0;backface-visibility:hidden;overflow:hidden}
+.leaf-back{transform:rotateY(180deg)}
+.leaf-front{border-radius:2px 6px 6px 2px}
+.leaf-back{border-radius:6px 2px 2px 6px}
+
+/* ===== 页面通用 ===== */
+.page{width:100%;height:100%;background:var(--ym-paper);background-image:repeating-linear-gradient(transparent 0 28px,rgba(139,94,60,.04) 28px 29px);padding:34px 38px;position:relative;display:flex;flex-direction:column}
+.page-content{flex:1;display:flex;flex-direction:column;min-height:0}
+.pageno{position:absolute;bottom:16px;font-family:var(--serif-en);font-style:italic;font-size:12px;color:var(--ym-text-light);letter-spacing:.1em}
+.leaf-front .pageno{right:38px}
+.leaf-back .pageno{left:38px}
+
+/* ===== 目录页 ===== */
+.toc-page{padding:48px 56px}
+.toc-head{display:flex;align-items:flex-end;justify-content:space-between;padding-bottom:18px;border-bottom:2px solid var(--ym-text-main);margin-bottom:8px}
+.toc-head .th-l{font-family:var(--display);font-size:34px;font-weight:700;letter-spacing:.06em}
+.toc-head .th-l .en{display:block;font-family:var(--serif-en);font-style:italic;font-size:14px;color:var(--ym-text-sub);font-weight:400;letter-spacing:.08em;margin-top:4px}
+.toc-head .th-r{font-family:var(--mono);font-size:11px;color:var(--ym-text-light);letter-spacing:.18em;text-align:right}
+.toc-head .th-r b{color:var(--ym-film);font-size:14px;font-weight:600}
+.toc-list{flex:1;display:flex;flex-direction:column;justify-content:center;gap:0;padding:14px 0}
+.toc-row{display:grid;grid-template-columns:32px 1fr auto 1fr auto;gap:14px;align-items:center;padding:13px 0;border-bottom:1px dotted var(--ym-border-light);cursor:pointer;transition:.2s}
+.toc-row:hover{background:rgba(244,232,216,.4);padding-left:8px;padding-right:8px;margin:0 -8px;border-radius:6px}
+.toc-row .tr-no{font-family:var(--serif-en);font-style:italic;font-size:18px;color:var(--ym-film);font-weight:500}
+.toc-row .tr-cn{font-family:var(--display);font-size:20px;font-weight:600;letter-spacing:.06em}
+.toc-row .tr-en{font-family:var(--serif-en);font-style:italic;font-size:13px;color:var(--ym-text-sub);justify-self:end}
+.toc-row .tr-dot{border-bottom:1px dotted var(--ym-border-light);height:1px;align-self:center}
+.toc-row .tr-page{font-family:var(--mono);font-size:13px;color:var(--ym-text-sub);min-width:30px;text-align:right}
+.toc-foot{margin-top:8px;padding-top:14px;border-top:1px solid var(--ym-border-light);font-family:var(--serif-en);font-style:italic;font-size:12px;color:var(--ym-text-light);text-align:center;letter-spacing:.04em}
+
+/* ===== 城市章节首页 ===== */
+.chapter-page{background:var(--ym-paper);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:50px;position:relative;overflow:hidden}
+.chapter-page::before{content:"";position:absolute;inset:0;background:radial-gradient(60% 50% at 50% 45%,rgba(196,111,63,.06),transparent 70%);pointer-events:none}
+.ch-no{font-family:var(--serif-en);font-style:italic;font-size:15px;color:var(--ym-film);letter-spacing:.3em;margin-bottom:18px}
+.ch-no .sep{margin:0 8px;color:var(--ym-text-light)}
+.ch-cn{font-family:var(--display);font-size:96px;font-weight:700;letter-spacing:.18em;color:var(--ym-text-main);line-height:1;margin:0;text-shadow:0 2px 8px rgba(139,94,60,.08)}
+.ch-en{font-family:var(--serif-en);font-style:italic;font-size:30px;color:var(--ym-text-sub);margin-top:14px;letter-spacing:.08em;font-weight:400}
+.ch-coord{font-family:var(--mono);font-size:12px;color:var(--ym-text-light);margin-top:18px;letter-spacing:.12em}
+.ch-rule{width:80px;height:1px;background:linear-gradient(90deg,transparent,var(--ym-film),transparent);margin:24px 0;opacity:.7}
+.ch-count{font-family:var(--display);font-size:15px;color:var(--ym-text-sub);letter-spacing:.06em}
+.ch-count b{font-family:var(--serif-en);font-style:italic;font-size:22px;color:var(--ym-film);font-weight:600;margin:0 4px}
+.ch-deco{position:absolute;font-family:var(--display);font-size:160px;color:rgba(139,94,60,.04);font-weight:900;pointer-events:none;line-height:1}
+.ch-deco.tl{top:20px;left:30px}
+.ch-deco.br{bottom:0;right:30px}
+
+/* ===== 成员页 ===== */
+.mem-page{padding:30px 36px}
+.mem-head{display:flex;align-items:baseline;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid var(--ym-border-light);margin-bottom:6px}
+.mem-head .mh-city{font-family:var(--display);font-size:22px;font-weight:600;letter-spacing:.06em;display:flex;align-items:baseline;gap:12px}
+.mem-head .mh-city .en{font-family:var(--serif-en);font-style:italic;font-size:14px;color:var(--ym-text-sub);font-weight:400}
+.mem-head .mh-meta{font-family:var(--mono);font-size:11px;color:var(--ym-text-light);letter-spacing:.08em}
+.photo-wall{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:20px 36px;align-content:center;padding:8px 4px;min-height:0}
+
+/* 单张粘贴照片 */
+.photo-card{position:relative;display:flex;flex-direction:column;align-items:center;transform:rotate(var(--rot,0deg));transition:transform .4s var(--ease)}
+.photo-card:hover{transform:rotate(0deg) scale(1.04)}
+.photo-mount{position:relative;background:#fffefa;padding:11px 11px 13px;border:1px solid rgba(55,42,28,.08);box-shadow:0 2px 4px rgba(55,42,28,.06),0 14px 28px -14px rgba(55,42,28,.35)}
+.photo-mount .corner{position:absolute;width:0;height:0;border-style:solid;opacity:.85}
+.photo-mount .corner.tl{top:-2px;left:-2px;border-width:13px 13px 0 0;border-color:var(--gold) transparent transparent transparent}
+.photo-mount .corner.tr{top:-2px;right:-2px;border-width:13px 0 0 13px;border-color:var(--gold) transparent transparent transparent}
+.photo-mount .corner.bl{bottom:-2px;left:-2px;border-width:0 13px 13px 0;border-color:transparent transparent var(--gold) transparent}
+.photo-mount .corner.br{bottom:-2px;right:-2px;border-width:0 0 13px 13px;border-color:transparent transparent var(--gold) transparent}
+.photo-mount .tape{position:absolute;top:-7px;left:50%;transform:translateX(-50%) rotate(-3deg);width:44px;height:15px;background:rgba(196,111,63,.22);border:1px dashed rgba(196,111,63,.35)}
+.photo-img{width:128px;height:128px;display:flex;align-items:center;justify-content:center;font-family:var(--display);font-size:52px;font-weight:700;color:#fff;position:relative;background:linear-gradient(135deg,var(--c1),var(--c2))}
+.photo-img::after{content:"";position:absolute;inset:0;background:radial-gradient(120% 80% at 30% 10%,rgba(255,255,255,.25),transparent 60%)}
+.photo-img .pno{position:absolute;top:6px;right:7px;font-family:var(--mono);font-size:9px;color:rgba(255,255,255,.85);letter-spacing:.08em;font-weight:600;z-index:2}
+.photo-cap{margin-top:11px;text-align:center}
+.photo-cap .pname{font-family:var(--hand);font-size:24px;color:var(--ym-text-main);line-height:1}
+.photo-cap .pmeta{font-family:var(--display);font-size:12px;color:var(--ym-text-sub);margin-top:4px;letter-spacing:.02em}
+.photo-cap .pstatus{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--ym-text-sub);margin-top:6px}
+.photo-cap .pstatus i{width:8px;height:8px;border-radius:50% 50% 50% 1px;transform:rotate(-45deg);display:inline-block}
+.s-WORKING,.s-FREELANCE{background:var(--ym-film)}
+.s-POSTGRADUATE,.s-POSTGRADUATE_PREP{background:var(--ym-campus-blue)}
+.s-OVERSEAS{background:var(--ym-campus-green)} .s-JOB_SEEKING{background:var(--ym-primary)} .s-OTHER{background:var(--ym-text-sub)}
+.photo-cap .pbio{font-family:var(--serif-en);font-style:italic;font-size:12px;color:var(--ym-text-light);margin-top:7px;line-height:1.45;max-width:150px}
+.photo-cap .pcontact{margin-top:8px;font-size:10px;font-family:var(--mono);color:var(--ym-text-sub);background:var(--ym-bg-soft);padding:3px 8px;border-radius:5px;border:1px solid var(--ym-border-light);display:inline-block}
+.photo-cap .pcontact .reveal{color:var(--ym-primary);font-weight:600;font-family:var(--sans);margin-left:5px;cursor:pointer}
+.photo-cap .pcontact.plain{color:var(--ym-primary);background:var(--ym-primary-light);border-color:rgba(139,94,60,.2)}
+.photo-card.locked .photo-img{background:var(--ym-bg-soft);color:var(--ym-text-light);border:1px dashed var(--ym-border-light)}
+.photo-card.locked .photo-mount .corner{opacity:.35}
+.photo-card.locked .pname{color:var(--ym-text-sub);font-style:italic}
+
+/* 封底 */
+.backcover{background:linear-gradient(135deg,var(--cover-2),var(--cover));color:#e8dcc4;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:50px;border-radius:6px 2px 2px 6px;position:relative}
+.backcover::before{content:"";position:absolute;inset:18px;border:1px solid rgba(201,168,106,.3);border-radius:3px}
+.bc-mark{font-family:var(--serif-en);font-style:italic;font-size:13px;letter-spacing:.4em;color:var(--gold);margin-bottom:24px;text-transform:uppercase}
+.bc-text{font-family:var(--display);font-size:48px;letter-spacing:.3em;color:#f4e8d0;font-weight:600;text-shadow:0 2px 10px rgba(0,0,0,.4)}
+.bc-sub{font-family:var(--hand);font-size:24px;color:rgba(232,220,196,.7);margin-top:18px}
+.bc-date{position:absolute;bottom:40px;font-family:var(--mono);font-size:11px;letter-spacing:.2em;color:rgba(201,168,106,.5)}
+
+/* ===== 翻页控制 ===== */
+.controls{margin-top:34px;display:flex;align-items:center;gap:16px;opacity:0;transition:opacity .5s;pointer-events:none}
+.controls.show{opacity:1;pointer-events:auto}
+.nav-btn{width:48px;height:48px;border-radius:50%;background:rgba(201,168,106,.12);border:1px solid rgba(201,168,106,.35);color:var(--gold);font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:.25s var(--ease)}
+.nav-btn:hover:not(:disabled){background:rgba(201,168,106,.25);transform:scale(1.08)}
+.nav-btn:disabled{opacity:.25;cursor:not-allowed}
+.page-dots{display:flex;gap:7px}
+.page-dots .dot{width:7px;height:7px;border-radius:50%;background:rgba(201,168,106,.18);border:1px solid rgba(201,168,106,.35);cursor:pointer;transition:.25s}
+.page-dots .dot.on{background:var(--gold);transform:scale(1.4)}
+
+/* ===== Tweaks ===== */
+.tweaks{position:fixed;right:18px;bottom:18px;z-index:80;background:var(--ym-paper);border:1px solid var(--ym-border-light);border-radius:14px;box-shadow:0 10px 40px -10px rgba(0,0,0,.5);width:232px;overflow:hidden;font-size:12px;transition:transform .35s var(--ease)}
+.tweaks.closed{transform:translateY(calc(100% - 40px))}
+.tw-head{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;cursor:pointer;background:var(--ym-primary-light)}
+.tw-head b{font-family:var(--display);font-size:12px;color:var(--ym-primary)}
+.tw-head .tw-arr{transition:.3s;color:var(--ym-primary)}
+.tweaks.closed .tw-arr{transform:rotate(180deg)}
+.tw-body{padding:6px 14px 14px;display:flex;flex-direction:column;gap:11px}
+.tw-row{display:flex;flex-direction:column;gap:6px}
+.tw-row > label{font-size:10px;color:var(--ym-text-sub);font-weight:600;letter-spacing:.04em}
+.seg{display:flex;background:var(--ym-bg);border:1px solid var(--ym-border-light);border-radius:7px;padding:2px;gap:2px}
+.seg button{flex:1;border:0;background:transparent;font-size:11px;color:var(--ym-text-sub);padding:6px 4px;border-radius:5px;cursor:pointer;font-family:var(--sans);transition:.2s}
+.seg button.on{background:var(--ym-paper);color:var(--ym-primary);font-weight:600;box-shadow:0 1px 3px rgba(55,42,28,.12)}
+.tw-note{font-size:9.5px;color:var(--ym-text-light);line-height:1.55;background:var(--ym-bg-soft);padding:7px 9px;border-radius:7px;border:1px solid var(--ym-border-light)}
+.tw-note b{color:var(--ym-text-sub)}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-in">
+    <h1><span class="pre">青春档案馆 ·</span>同学录 / 相册书</h1>
+    <div class="pager" id="pager">封面</div>
+    <div class="meta">
+      <span class="lg">形式 · <b>精装相册</b></span>
+      <span class="lg">组织 · <b>按城市分章</b></span>
+      <span class="lg">桌面 · <b>对开双页</b></span>
+    </div>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="hint" id="hint">点击封面翻开相册 · 或按 <kbd>Enter</kbd></div>
+
+  <!-- 闭合书本 -->
+  <div class="book-stage" id="closedStage">
+    <div class="album-closed" id="closedBook">
+      <div class="closed-spine"><span class="spine-text">YOUTH MEMORY · CLASS OF 2026</span></div>
+      <div class="closed-cover">
+        <div class="texture"></div>
+        <div class="cc-stamp">Class of 2026</div>
+        <h2 class="cc-title">同学录</h2>
+        <div class="cc-sub">Alumni Album</div>
+        <div class="cc-rule"></div>
+        <div class="cc-tag">把大学存档，把未来连起来</div>
+        <div class="cc-foot"><span>YOUTH MEMORY</span><span>VOL. I</span></div>
+      </div>
+      <div class="closed-pages"></div>
+      <div class="open-cue"><span class="key">点击</span> 翻开封面</div>
+    </div>
+  </div>
+
+  <!-- 翻开后的书本 -->
+  <div class="book-stage" id="openStage" style="display:none">
+    <div class="album-open" id="album">
+      <div class="base-page base-left"></div>
+      <div class="base-page base-right"></div>
+    </div>
+  </div>
+
+  <div class="controls" id="controls">
+    <button class="nav-btn" id="prevBtn" aria-label="上一页">‹</button>
+    <div class="page-dots" id="dots"></div>
+    <button class="nav-btn" id="nextBtn" aria-label="下一页">›</button>
+  </div>
+</div>
+
+<div class="tweaks" id="tweaks">
+  <div class="tw-head" id="twToggle"><b>Tweaks</b><span class="tw-arr">▾</span></div>
+  <div class="tw-body">
+    <div class="tw-row">
+      <label>联系方式状态（§5.5）</label>
+      <div class="seg" id="segContact">
+        <button class="on" data-c="masked">脱敏</button>
+        <button data-c="revealed">已查看明文</button>
+      </div>
+    </div>
+    <div class="tw-row">
+      <label>翻页速度</label>
+      <div class="seg" id="segSpeed">
+        <button data-s="1.4">慢</button>
+        <button class="on" data-s="1">中</button>
+        <button data-s="0.65">快</button>
+      </div>
+    </div>
+    <div class="tw-note"><b>提示</b> · 点击封面翻开；翻开后点击书页右半下一页、左半上一页；按 <b>← →</b> 翻页；点击目录城市跳转。</div>
+  </div>
+</div>
+
+<script>
+/* ===== 数据：按城市组织 ===== */
+const CITIES=[
+  {cn:'上海',en:'Shanghai',coord:'31.23°N · 121.47°E',members:[
+    {no:'012',initial:'林',name:'林知夏',cls:'计科1班',status:'工作中',st:'WORKING',bio:'在张江写代码，周末喜欢探店。',c1:'#c46f3f',c2:'#d98a5c',contact:{m:'lin_****_2026',p:'lin_summer_2026'},rot:-2.2},
+    {no:'013',initial:'陈',name:'陈叙白',cls:'计科2班',status:'工作中',st:'WORKING',bio:'金融民工，陆家嘴打工人。',c1:'#4f6f8f',c2:'#6f8fad',contact:null,rot:1.6},
+    {no:'014',initial:'周',name:'周与时',cls:'软工1班',status:'自由职业',st:'FREELANCE',bio:'自由设计师，接活也接饭。',c1:'#c46f3f',c2:'#d98a5c',contact:{m:'zho_****_0618',p:'zhou_yushi0618'},rot:-1.2},
+  ]},
+  {cn:'北京',en:'Beijing',coord:'39.90°N · 116.40°E',members:[
+    {no:'015',initial:'吴',name:'吴听澜',cls:'计科1班',status:'工作中',st:'WORKING',bio:'国贸附近，咖啡重度依赖。',c1:'#4f6f8f',c2:'#6f8fad',contact:null,rot:2.2},
+  ]},
+  {cn:'深圳',en:'Shenzhen',coord:'22.54°N · 114.06°E',members:[
+    {no:'016',initial:'郑',name:'郑南舟',cls:'计科1班',status:'求职中',st:'JOB_SEEKING',bio:'刚到深圳，求约饭也求内推。',c1:'#8b5e3c',c2:'#a87a52',contact:{m:'zhe_****_0901',p:'zheng_nz0901'},rot:-2.6},
+  ]},
+  {cn:'成都',en:'Chengdu',coord:'30.67°N · 104.07°E',members:[
+    {no:'017',initial:'苏',name:'苏砚清',cls:'软工1班',status:'读研',st:'POSTGRADUATE',bio:'川大读研，火锅爱好者。',c1:'#6f8b68',c2:'#8ba884',contact:null,rot:1.5},
+  ]},
+  {cn:'海外',en:'Overseas',coord:'Across the seas',members:[
+    {no:'018',initial:'何',name:'何望舒',cls:'计科2班',status:'海外',st:'OVERSEAS',bio:'在新加坡，时差党，留言联系。',c1:'#6f8b68',c2:'#8ba884',contact:{m:'he_****@mail.com',p:'hewangshu@mail.com'},rot:-1.5},
+  ]},
+  {cn:'未公开',en:'Hidden',coord:'—',members:[
+    {no:'—',initial:'—',name:'资料未公开',cls:'软工1班',status:'隐藏',st:'OTHER',bio:'该同学未开启同学录展示。',c1:'#b6aaa0',c2:'#cfc4b8',contact:null,rot:1.2,locked:true},
+  ]},
+];
+
+let contactRevealed=false;
+
+/* 构建页面序列：
+   spread0: 封面 | 目录
+   spread1: 上海章节页 | 上海成员页
+   spread2: 北京章节页 | 北京成员页
+   ... 每城市一章
+   最后: 海外成员页 | 封底（凑对开）
+   实际叶结构：leaf[i] = [front, back] */
+const PAGES=[];
+PAGES.push({type:'cover'});
+PAGES.push({type:'toc'});
+CITIES.forEach((c,ci)=>{
+  PAGES.push({type:'chapter',city:c,ci:ci});
+  PAGES.push({type:'members',city:c,ci:ci});
+});
+PAGES.push({type:'backcover'});
+
+// 配对成叶：[0,1],[2,3],[4,5]...
+const LEAF_MAP=[];
+for(let i=0;i<PAGES.length;i+=2) LEAF_MAP.push([i,Math.min(i+1,PAGES.length-1)]);
+
+/* ===== 渲染单页 ===== */
+function renderPage(idx){
+  const p=PAGES[idx];
+  if(p.type==='cover'){
+    return `<div class="page" style="background:linear-gradient(135deg,var(--cover-3),var(--cover) 45%,var(--cover-2));color:#e8dcc4;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:50px;border-radius:6px 2px 2px 6px;position:relative;overflow:hidden">
+      <div style="position:absolute;inset:18px;border:1px solid rgba(201,168,106,.4);border-radius:3px"></div>
+      <div style="position:absolute;inset:28px;border:1px solid rgba(201,168,106,.18);border-radius:2px"></div>
+      <div style="font-family:var(--serif-en);font-style:italic;font-size:13px;letter-spacing:.42em;color:var(--gold);border:1px solid var(--gold);padding:6px 18px;border-radius:3px;transform:rotate(-2deg);margin-bottom:30px;text-transform:uppercase">Class of 2026</div>
+      <h2 style="font-family:var(--display);font-size:54px;font-weight:700;letter-spacing:.14em;color:#f4e8d0;margin:0;text-shadow:0 2px 12px rgba(0,0,0,.5)">同学录</h2>
+      <div style="font-family:var(--serif-en);font-style:italic;font-size:16px;color:rgba(232,220,196,.6);margin-top:6px">Alumni Album</div>
+      <div style="width:50px;height:1px;background:linear-gradient(90deg,transparent,var(--gold),transparent);margin:22px 0;opacity:.7"></div>
+      <div style="font-family:var(--hand);font-size:22px;color:rgba(232,220,196,.8)">把大学存档，把未来连起来</div>
+    </div>`;
+  }
+  if(p.type==='backcover'){
+    return `<div class="page backcover">
+      <div class="bc-mark">Fin</div>
+      <div class="bc-text">珍 重</div>
+      <div class="bc-sub">愿你我皆好，再会有时</div>
+      <div class="bc-date">2026 · ARCHIVED · YOUTH MEMORY</div>
+    </div>`;
+  }
+  if(p.type==='toc'){
+    let total=0;
+    CITIES.forEach(c=>total+=c.members.length);
+    let pageAccum=2; // 目录后第一页是 2
+    const rows=CITIES.map((c,i)=>{
+      const page=pageAccum; pageAccum+=2;
+      return `<div class="toc-row" data-leaf="${Math.floor(page/2)}">
+        <span class="tr-no">${String(i+1).padStart(2,'0')}</span>
+        <span class="tr-cn">${c.cn}</span>
+        <span class="tr-en">${c.en}</span>
+        <span class="tr-dot"></span>
+        <span class="tr-page">${page}</span>
+      </div>`;
+    }).join('');
+    return `<div class="page toc-page">
+      <div class="toc-head">
+        <div class="th-l">目 录<span class="en">Contents · by City</span></div>
+        <div class="th-r">共 <b>${CITIES.length}</b> 章 / <b>${total}</b> 位同学</div>
+      </div>
+      <div class="toc-list">${rows}</div>
+      <div class="toc-foot">— 点击城市跳转至该章 —</div>
+    </div>`;
+  }
+  if(p.type==='chapter'){
+    const c=p.city;
+    return `<div class="page chapter-page">
+      <div class="ch-deco tl">${c.cn.charAt(0)}</div>
+      <div class="ch-deco br">${c.cn.charAt(c.cn.length-1)}</div>
+      <div class="ch-no">CHAPTER ${String(p.ci+1).padStart(2,'0')}<span class="sep">·</span>第 ${['一','二','三','四','五','六','七','八'][p.ci]} 章</div>
+      <h2 class="ch-cn">${c.cn}</h2>
+      <div class="ch-en">${c.en}</div>
+      <div class="ch-coord">${c.coord}</div>
+      <div class="ch-rule"></div>
+      <div class="ch-count">本章收录 <b>${c.members.length}</b> 位同学</div>
+    </div>`;
+  }
+  if(p.type==='members'){
+    const c=p.city;
+    const photos=c.members.map(ph=>`
+      <div class="photo-card${ph.locked?' locked':''}" style="--rot:${ph.rot}deg">
+        <div class="photo-mount">
+          <span class="corner tl"></span><span class="corner tr"></span>
+          <span class="corner bl"></span><span class="corner br"></span>
+          ${ph.no!=='—'?'<span class="tape"></span>':''}
+          <div class="photo-img" style="--c1:${ph.c1};--c2:${ph.c2}">
+            <span class="pno">No.${ph.no}</span>${ph.initial}
+          </div>
+        </div>
+        <div class="photo-cap">
+          <div class="pname">${ph.name}</div>
+          <div class="pmeta">${ph.cls}</div>
+          <div class="pstatus"><i class="s-${ph.st}"></i>${ph.status}</div>
+          <div class="pbio">${ph.bio}</div>
+          ${ph.contact?`<div class="pcontact" data-mask="${ph.contact.m}" data-plain="${ph.contact.p}">${renderContact(ph.contact)}</div>`:''}
+        </div>
+      </div>`).join('');
+    return `<div class="page mem-page">
+      <div class="mem-head">
+        <div class="mh-city">${c.cn}<span class="en">${c.en}</span></div>
+        <div class="mh-meta">第 ${p.ci+1} 章 · ${c.members.length} 位同学</div>
+      </div>
+      <div class="photo-wall">${photos}</div>
+      <div class="pageno">— ${idx} —</div>
+    </div>`;
+  }
+  return '';
+}
+
+function renderContact(c){
+  if(contactRevealed) return `<span class="plain">${c.p}</span> <span style="color:var(--ym-text-sub);font-family:var(--sans);font-size:9px">60s</span>`;
+  return `${c.m} <span class="reveal">查看</span>`;
+}
+
+/* ===== 构建书本 ===== */
+const album=document.getElementById('album');
+const LEAVES=[];
+LEAF_MAP.forEach(([f,b],i)=>{
+  const leaf=document.createElement('div');
+  leaf.className='leaf';
+  leaf.dataset.idx=i;
+  leaf.innerHTML=`<div class="leaf-side leaf-front">${renderPage(f)}</div><div class="leaf-side leaf-back">${renderPage(b)}</div>`;
+  album.appendChild(leaf);
+  LEAVES.push(leaf);
+});
+function applyZ(){
+  LEAVES.forEach((leaf,i)=>{
+    leaf.style.zIndex = leaf.classList.contains('flipped') ? i+1 : LEAVES.length-i+10;
+  });
+}
+applyZ();
+
+/* ===== 翻页 ===== */
+let current=0;
+const totalSpreads=LEAVES.length+1;
+
+function flipTo(target){
+  target=Math.max(0,Math.min(LEAVES.length,target));
+  if(target===current) return;
+  const dir=target>current?1:-1;
+  let step=current;
+  const animate=()=>{
+    if(step===target){current=target;updateUI();return;}
+    step+=dir;
+    const leaf=LEAVES[dir>0?step-1:step];
+    leaf.classList.add('flipping');
+    if(dir>0) leaf.classList.add('flipped');
+    else leaf.classList.remove('flipped');
+    setTimeout(()=>leaf.classList.remove('flipping'),1100);
+    current=step;
+    updateUI();
+    if(step!==target) setTimeout(animate,160);
+  };
+  animate();
+}
+function next(){if(current<LEAVES.length) flipTo(current+1);}
+function prev(){if(current>0) flipTo(current-1);}
+
+/* ===== UI ===== */
+const prevBtn=document.getElementById('prevBtn');
+const nextBtn=document.getElementById('nextBtn');
+const pager=document.getElementById('pager');
+const dotsEl=document.getElementById('dots');
+
+function buildDots(){
+  dotsEl.innerHTML='';
+  for(let i=0;i<totalSpreads;i++){
+    const d=document.createElement('div');
+    d.className='dot'+(i===current?' on':'');
+    d.addEventListener('click',()=>flipTo(i));
+    dotsEl.appendChild(d);
+  }
+}
+buildDots();
+
+function spreadLabel(){
+  if(current===0) return '封面 · 目录';
+  if(current===LEAVES.length){
+    const last=PAGES[PAGES.length-1];
+    const prev=PAGES[PAGES.length-2];
+    return `${prev.type==='members'?prev.city.cn:'—'} · 封底`;
+  }
+  const f=PAGES[LEAF_MAP[current][0]];
+  const b=PAGES[LEAF_MAP[current][1]];
+  const fl=f.type==='chapter'||f.type==='members'?f.city.cn:(f.type==='toc'?'目录':'');
+  const bl=b.type==='chapter'||b.type==='members'?b.city.cn:(b.type==='backcover'?'封底':'');
+  return `${fl} · ${bl}`;
+}
+
+function updateUI(){
+  prevBtn.disabled=current===0;
+  nextBtn.disabled=current===LEAVES.length;
+  document.querySelectorAll('#dots .dot').forEach((d,i)=>d.classList.toggle('on',i===current));
+  pager.innerHTML=`<b>${current+1}</b> / ${totalSpreads} · ${spreadLabel()}`;
+}
+updateUI();
+
+/* ===== 事件 ===== */
+prevBtn.addEventListener('click',prev);
+nextBtn.addEventListener('click',next);
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT')return;
+  if(!album.offsetParent) return; // 书未打开
+  if(e.key==='ArrowLeft') prev();
+  if(e.key==='ArrowRight') next();
+});
+
+album.addEventListener('click',e=>{
+  // 目录行点击跳转
+  const row=e.target.closest('.toc-row');
+  if(row){ flipTo(parseInt(row.dataset.leaf)); return; }
+  // 联系方式查看按钮
+  const r=e.target.closest('.reveal'); if(r) return;
+  // 翻页
+  const leaf=e.target.closest('.leaf');
+  if(!leaf) return;
+  const rect=album.getBoundingClientRect();
+  const x=e.clientX-rect.left;
+  if(x>rect.width/2) next(); else prev();
+});
+
+/* ===== 打开书本 ===== */
+const closedBook=document.getElementById('closedBook');
+const closedStage=document.getElementById('closedStage');
+const openStage=document.getElementById('openStage');
+const controls=document.getElementById('controls');
+const hint=document.getElementById('hint');
+
+function openBook(){
+  if(!closedBook.offsetParent) return;
+  closedBook.classList.add('opening');
+  hint.classList.add('gone');
+  setTimeout(()=>{
+    closedStage.style.display='none';
+    openStage.style.display='flex';
+    album.classList.add('show');
+    controls.classList.add('show');
+  },500);
+}
+closedBook.addEventListener('click',openBook);
+document.addEventListener('keydown',e=>{
+  if(e.key==='Enter' && closedBook.offsetParent) openBook();
+});
+
+/* ===== Tweaks ===== */
+const tweaks=document.getElementById('tweaks');
+document.getElementById('twToggle').addEventListener('click',()=>tweaks.classList.toggle('closed'));
+
+document.getElementById('segContact').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  document.querySelectorAll('#segContact button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  contactRevealed=b.dataset.c==='revealed';
+  rebuildAll();
+});
+document.getElementById('segSpeed').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  document.querySelectorAll('#segSpeed button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  document.documentElement.style.setProperty('--flip',b.dataset.s+'s');
+});
+
+function rebuildAll(){
+  LEAVES.forEach((leaf,i)=>{
+    const [f,b]=LEAF_MAP[i];
+    leaf.querySelector('.leaf-front').innerHTML=renderPage(f);
+    leaf.querySelector('.leaf-back').innerHTML=renderPage(b);
+  });
+}
+</script>
+</body>
+</html>
