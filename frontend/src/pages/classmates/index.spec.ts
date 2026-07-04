@@ -5,11 +5,14 @@ import { resolve } from 'node:path'
 const pageSource = readFileSync(resolve(__dirname, 'index.vue'), 'utf8')
 
 describe('classmates page requirements', () => {
-  it('uses clearly marked local demo classmates while backend directory data is unavailable', () => {
-    expect(pageSource).toContain('const DEMO_USERS')
-    expect(pageSource).toContain('isUsingDemoUsers')
-    expect(pageSource).toContain('本地演示数据')
-    expect(pageSource).toContain('后端接通后会自动替换为真实同学录')
+  it('uses fallback classmates without showing debug or backend wiring copy', () => {
+    expect(pageSource).toContain('const FALLBACK_USERS')
+    expect(pageSource).toContain('isUsingFallbackUsers')
+    expect(pageSource).not.toContain('本地演示数据')
+    expect(pageSource).not.toContain('后端接通')
+    expect(pageSource).not.toContain('预览页面效果')
+    expect(pageSource).not.toContain('演示模式')
+    expect(pageSource).not.toContain('重试接口')
     expect(pageSource).not.toContain('上海 · 24')
     expect(pageSource).not.toContain('北京 · 31')
   })
@@ -27,13 +30,32 @@ describe('classmates page requirements', () => {
     expect(pageSource).not.toContain('setClassNameFilter')
   })
 
-  it('uses privacy-safe empty, error, and detail affordance copy', () => {
+  it('uses privacy-safe empty and detail affordance copy without debug controls', () => {
     expect(pageSource).toContain('暂时没有同学加入该筛选范围')
-    expect(pageSource).toContain('不会显示已关闭展示的同学')
-    expect(pageSource).toContain('仅展示已公开资料')
-    expect(pageSource).toContain('onRetry')
+    expect(pageSource).toContain('可以切换城市或状态后再试。')
+    expect(pageSource).not.toContain('retry-action')
     expect(pageSource).not.toContain('资料未公开')
     expect(pageSource).not.toContain('同学详情待实现')
+  })
+
+  it('uses the shared notice component for a single privacy boundary hint', () => {
+    const privacyTitleOccurrences = pageSource.match(/隐私边界/g) || []
+    const privacyCopyOccurrences = pageSource.match(/仅展示已公开资料/g) || []
+
+    expect(pageSource).toContain("import YmNotice from '@/components/ym-notice/ym-notice.vue'")
+    expect(pageSource).toContain('<YmNotice')
+    expect(privacyTitleOccurrences).toHaveLength(1)
+    expect(privacyCopyOccurrences).toHaveLength(1)
+    expect(pageSource).not.toContain('privacy-strip')
+    expect(pageSource).not.toContain('privacy-note')
+    expect(pageSource).not.toContain('不会显示已关闭展示的同学')
+  })
+
+  it('keeps the hero and result copy focused on finding classmates', () => {
+    expect(pageSource).toContain('按城市和近况浏览同班同学，快速找到想联系的人。')
+    expect(pageSource).toContain('按搜索和筛选查看同学录范围')
+    expect(pageSource).not.toContain('只展示已验证同学自愿公开的资料，用搜索和筛选找到熟悉的人。')
+    expect(pageSource).not.toContain("return '仅展示已公开资料")
   })
 
   it('keeps pagination explicit and avoids loading more while a request is running', () => {

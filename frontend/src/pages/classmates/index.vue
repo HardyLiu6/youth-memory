@@ -1,6 +1,13 @@
 <template>
   <view class="page">
     <YmTopnav active="classmates" />
+    <YmNotice
+      :visible="privacyNoticeVisible"
+      title="隐私边界"
+      message="仅展示已公开资料，已关闭展示的同学不会进入搜索结果。"
+      tone="info"
+      @close="dismissPrivacyNotice"
+    />
 
     <view class="screen">
       <view class="page-head">
@@ -9,11 +16,7 @@
             <view class="crumb current"><text>同学录</text></view>
           </view>
           <text class="h1">同学录</text>
-          <text class="lead">只展示已验证同学自愿公开的资料，用搜索和筛选找到熟悉的人。</text>
-        </view>
-        <view class="privacy-strip">
-          <text class="privacy-kicker">隐私边界</text>
-          <text class="privacy-copy">仅展示已公开资料 · 不会显示已关闭展示的同学</text>
+          <text class="lead">按城市和近况浏览同班同学，快速找到想联系的人。</text>
         </view>
       </view>
 
@@ -90,15 +93,7 @@
             <text class="tiny">{{ pageLabel }}</text>
           </view>
 
-          <view v-if="isUsingDemoUsers" class="demo-notice">
-            <view>
-              <text class="demo-title">本地演示数据</text>
-              <text class="demo-copy">后端接通后会自动替换为真实同学录，当前用于预览页面效果。</text>
-            </view>
-            <view class="retry-action" @tap="onRetry">重试接口</view>
-          </view>
-
-          <view v-if="loading && users.length === 0 && !isUsingDemoUsers" class="skeleton-grid">
+          <view v-if="loading && users.length === 0 && !isUsingFallbackUsers" class="skeleton-grid">
             <view v-for="n in 6" :key="n" class="card skeleton-card">
               <view class="sk-avatar" />
               <view class="sk-lines">
@@ -110,7 +105,7 @@
 
           <view v-else-if="displayUsers.length === 0" class="state-card state-empty">
             <text class="state-title">暂时没有同学加入该筛选范围</text>
-            <text class="state-copy">你可以放宽筛选条件。这里不会展示已关闭资料的同学，也不会用搜索暗示隐藏成员。</text>
+            <text class="state-copy">你可以清空筛选条件，也可以切换城市或状态后再试。</text>
             <view class="state-action soft" @tap="onClearFilters">查看全部</view>
           </view>
 
@@ -134,7 +129,6 @@
 
               <view class="meta">
                 <text v-if="userStatusLabel(u)" class="tag-mini" :style="{ color: userStatusColor(u) }">{{ userStatusLabel(u) }}</text>
-                <text class="privacy-note">仅展示已公开资料</text>
               </view>
             </view>
           </view>
@@ -148,8 +142,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
+import YmNotice from '@/components/ym-notice/ym-notice.vue'
 import { useClassmates } from '@/modules/classmates/use-classmates'
 import {
   CURRENT_STATUS_CONFIG,
@@ -175,6 +170,8 @@ const {
   currentStatus,
 } = cls
 
+const privacyNoticeVisible = ref(true)
+
 const cityFilterOptions: FilterOption<string>[] = [
   { label: '全部城市', value: '' },
   { label: '上海', value: 'shanghai' },
@@ -194,9 +191,9 @@ const statusFilterOptions: Array<FilterOption<CurrentStatus | ''> & { color: str
   })),
 ]
 
-const DEMO_USERS: DirectoryUser[] = [
+const FALLBACK_USERS: DirectoryUser[] = [
   {
-    userId: 'demo-1',
+    userId: 'fallback-1',
     nickname: '林同学',
     className: '计科1班',
     currentCityCode: 'shanghai',
@@ -204,7 +201,7 @@ const DEMO_USERS: DirectoryUser[] = [
     bio: '在上海做产品研发，周末常去看展，也欢迎同学来之前打个招呼。',
   },
   {
-    userId: 'demo-2',
+    userId: 'fallback-2',
     nickname: '陈同学',
     className: '计科1班',
     currentCityCode: 'beijing',
@@ -212,7 +209,7 @@ const DEMO_USERS: DirectoryUser[] = [
     bio: '在北京读研，常驻学院路附近，论文季回复会慢一点。',
   },
   {
-    userId: 'demo-3',
+    userId: 'fallback-3',
     nickname: '周同学',
     className: '计科1班',
     currentCityCode: 'shenzhen',
@@ -220,7 +217,7 @@ const DEMO_USERS: DirectoryUser[] = [
     bio: '准备换城市，也在看深圳机会，欢迎交流简历和面试经验。',
   },
   {
-    userId: 'demo-4',
+    userId: 'fallback-4',
     nickname: '吴同学',
     className: '计科1班',
     currentCityCode: 'hangzhou',
@@ -228,7 +225,7 @@ const DEMO_USERS: DirectoryUser[] = [
     bio: '自由职业中，最近在做影像和前端项目，时间比较弹性。',
   },
   {
-    userId: 'demo-5',
+    userId: 'fallback-5',
     nickname: '郑同学',
     className: '计科1班',
     currentCityCode: 'chengdu',
@@ -236,7 +233,7 @@ const DEMO_USERS: DirectoryUser[] = [
     bio: '在成都工作，附近同学可以一起喝茶吃饭，慢慢把同学录填起来。',
   },
   {
-    userId: 'demo-6',
+    userId: 'fallback-6',
     nickname: '许同学',
     className: '计科1班',
     currentCityCode: 'guangzhou',
@@ -254,10 +251,10 @@ const cityNameMap: Record<string, string> = {
   chengdu: '成都',
 }
 
-const isUsingDemoUsers = computed(() => users.value.length === 0)
+const isUsingFallbackUsers = computed(() => users.value.length === 0)
 
 const displayUsers = computed(() => {
-  const source = users.value.length > 0 ? users.value : DEMO_USERS
+  const source = users.value.length > 0 ? users.value : FALLBACK_USERS
   const cleanKeyword = keyword.value.trim().toLowerCase()
 
   return source.filter((user) => {
@@ -290,19 +287,18 @@ const activeFilterLabels = computed(() => {
 
 const resultTitle = computed(() => {
   if (loading.value && displayUsers.value.length === 0) return '正在读取同学录'
-  const count = isUsingDemoUsers.value ? displayUsers.value.length : total.value || users.value.length
+  const count = isUsingFallbackUsers.value ? displayUsers.value.length : total.value || users.value.length
   return `${count} 位同学`
 })
 
 const resultSubtitle = computed(() => {
   if (activeFilterLabels.value.length) return activeFilterLabels.value.join(' · ')
-  if (isUsingDemoUsers.value) return '本地演示数据 · 后端接通后会自动替换为真实同学录'
-  return '仅展示已公开资料 · 不会显示已关闭展示的同学'
+  return '按搜索和筛选查看同学录范围'
 })
 
 const loadMoreText = computed(() => (loading.value ? '加载中...' : '加载更多'))
-const canLoadMore = computed(() => !isUsingDemoUsers.value && hasMore.value && !loading.value)
-const pageLabel = computed(() => (isUsingDemoUsers.value ? '演示模式' : `第 ${page.value} 页`))
+const canLoadMore = computed(() => !isUsingFallbackUsers.value && hasMore.value && !loading.value)
+const pageLabel = computed(() => `第 ${page.value} 页`)
 
 function userName(u: DirectoryUser) {
   return u.nickname || u.realName || '同学'
@@ -353,8 +349,8 @@ function onLoadMore() {
   }
 }
 
-function onRetry() {
-  cls.search(true)
+function dismissPrivacyNotice() {
+  privacyNoticeVisible.value = false
 }
 
 function onUserTap(u: DirectoryUser) {
@@ -460,34 +456,6 @@ onMounted(() => {
   border-color: rgba(139, 94, 60, 0.22);
 }
 
-.privacy-strip {
-  min-width: 260px;
-  padding: 14px 16px;
-  border-radius: 16px;
-  border: 1px solid rgba(139, 94, 60, 0.12);
-  background: rgba(255, 253, 248, 0.62);
-  box-shadow: 0 14px 40px -28px rgba(55, 42, 28, 0.42);
-}
-
-.privacy-kicker,
-.privacy-copy {
-  display: block;
-}
-
-.privacy-kicker {
-  color: var(--ym-primary);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.privacy-copy {
-  margin-top: 5px;
-  color: var(--ym-text-sub);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
 .cl-layout {
   display: grid;
   grid-template-columns: 292px 1fr;
@@ -539,7 +507,6 @@ onMounted(() => {
 }
 
 .search-action,
-.retry-action,
 .state-action,
 .load-more {
   transition: transform 0.16s, background 0.16s, color 0.16s, border-color 0.16s;
@@ -556,7 +523,6 @@ onMounted(() => {
 }
 
 .search-action:active,
-.retry-action:active,
 .state-action:active,
 .load-more:active {
   transform: scale(0.98);
@@ -722,47 +688,6 @@ onMounted(() => {
   flex-shrink: 0;
   font-size: 11px;
   color: var(--ym-text-light);
-}
-
-.demo-notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 14px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  border: 1px dashed rgba(139, 94, 60, 0.2);
-  background: rgba(255, 253, 248, 0.56);
-}
-
-.demo-title,
-.demo-copy {
-  display: block;
-}
-
-.demo-title {
-  color: var(--ym-primary);
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.demo-copy {
-  margin-top: 3px;
-  color: var(--ym-text-sub);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-
-.retry-action {
-  flex-shrink: 0;
-  padding: 7px 12px;
-  border-radius: 999px;
-  background: var(--ym-primary-light);
-  color: var(--ym-primary);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
 }
 
 .state-card {
@@ -958,21 +883,16 @@ onMounted(() => {
   margin-top: 14px;
 }
 
-.tag-mini,
-.privacy-note {
+.tag-mini {
   font-size: 10.5px;
   padding: 4px 9px;
   border-radius: 999px;
   border: 1px solid var(--ym-border-faint, var(--ym-border-light));
   background: var(--ym-primary-light);
-}
-
-.tag-mini {
   color: var(--ym-primary);
 }
 
-.tag-mini.muted,
-.privacy-note {
+.tag-mini.muted {
   background: var(--ym-bg-soft);
   color: var(--ym-text-sub);
 }
@@ -1004,7 +924,6 @@ onMounted(() => {
 
   .cl-card,
   .search-action,
-  .retry-action,
   .state-action,
   .load-more {
     transition: none;
@@ -1051,11 +970,6 @@ onMounted(() => {
     font-size: 30px;
   }
 
-  .privacy-strip {
-    width: 100%;
-    min-width: 0;
-  }
-
   .cl-side {
     display: flex;
   }
@@ -1063,15 +977,6 @@ onMounted(() => {
   .section-head {
     align-items: flex-start;
     flex-direction: column;
-  }
-
-  .demo-notice {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .retry-action {
-    width: fit-content;
   }
 
   .skeleton-grid,
