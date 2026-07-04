@@ -9,14 +9,21 @@
             <view class="crumb current"><text>同学录</text></view>
           </view>
           <text class="h1">同学录</text>
+          <text class="lead">只展示已验证同学自愿公开的资料，用搜索和筛选找到熟悉的人。</text>
+        </view>
+        <view class="privacy-strip">
+          <text class="privacy-kicker">隐私边界</text>
+          <text class="privacy-copy">仅展示已公开资料 · 不会显示已关闭展示的同学</text>
         </view>
       </view>
 
       <view class="cl-layout">
-        <!-- 侧边筛选 -->
         <view class="cl-side">
           <view class="cl-search">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ym-text-sub)" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+            <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--ym-text-sub)" stroke-width="2">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4-4" />
+            </svg>
             <input
               class="cl-input"
               placeholder="搜索昵称 / 真实姓名"
@@ -25,45 +32,35 @@
               @confirm="onSearch"
               @input="onKeywordInput"
             />
+            <view class="search-action" @tap="onSearch">搜索</view>
           </view>
 
-          <view class="card sf">
-            <text class="sg">城市</text>
-            <view class="opts">
+          <view class="card filter-panel">
+            <view class="filter-title-row">
+              <text class="sg">城市</text>
+              <text class="filter-hint">按所在地快速看看</text>
+            </view>
+            <view class="pill-grid city-pills">
               <view
                 v-for="c in cityFilterOptions"
                 :key="c.value"
-                class="opt"
+                class="filter-pill"
                 :class="{ on: cityCode === c.value }"
                 @tap="cls.setCityFilter(c.value)"
               >
                 <text>{{ c.label }}</text>
               </view>
             </view>
-          </view>
 
-          <view class="card sf">
-            <text class="sg">班级</text>
-            <view class="opts">
-              <view
-                v-for="cn in classOptions"
-                :key="cn"
-                class="opt"
-                :class="{ on: className === cn }"
-                @tap="cls.setClassNameFilter(className === cn ? '' : cn)"
-              >
-                <text>{{ cn === '' ? '不限' : cn }}</text>
-              </view>
+            <view class="filter-title-row status-title-row">
+              <text class="sg">当前状态</text>
+              <text class="filter-hint">可选</text>
             </view>
-          </view>
-
-          <view class="card sf">
-            <text class="sg">状态</text>
-            <view class="opts">
+            <view class="pill-grid status-pills">
               <view
                 v-for="s in statusFilterOptions"
                 :key="s.value"
-                class="opt"
+                class="filter-pill status-pill"
                 :class="{ on: currentStatus === s.value }"
                 @tap="cls.setStatusFilter(s.value)"
               >
@@ -72,19 +69,52 @@
               </view>
             </view>
           </view>
+
+          <view v-if="activeFilterLabels.length" class="filter-summary">
+            <view class="summary-head">
+              <text>已选筛选</text>
+              <text class="clear-action" @tap="onClearFilters">清空</text>
+            </view>
+            <view class="summary-tags">
+              <text v-for="label in activeFilterLabels" :key="label" class="summary-tag">{{ label }}</text>
+            </view>
+          </view>
         </view>
 
-        <!-- 主区 -->
-        <view>
+        <view class="cl-main">
           <view class="section-head">
-            <text class="section-title">{{ total || displayUsers.length }} 位同学</text>
-            <text class="tiny">已应用可见性过滤 · 第 {{ page }} 页</text>
+            <view>
+              <text class="section-title">{{ resultTitle }}</text>
+              <text class="section-copy">{{ resultSubtitle }}</text>
+            </view>
+            <text class="tiny">{{ pageLabel }}</text>
           </view>
 
-          <view v-if="loading && displayUsers.length === 0" class="loading-tip">加载中...</view>
-          <view v-else-if="displayUsers.length === 0" class="loading-tip">暂无同学</view>
+          <view v-if="isUsingDemoUsers" class="demo-notice">
+            <view>
+              <text class="demo-title">本地演示数据</text>
+              <text class="demo-copy">后端接通后会自动替换为真实同学录，当前用于预览页面效果。</text>
+            </view>
+            <view class="retry-action" @tap="onRetry">重试接口</view>
+          </view>
 
-          <view class="cl-grid">
+          <view v-if="loading && users.length === 0 && !isUsingDemoUsers" class="skeleton-grid">
+            <view v-for="n in 6" :key="n" class="card skeleton-card">
+              <view class="sk-avatar" />
+              <view class="sk-lines">
+                <view class="sk-line short" />
+                <view class="sk-line" />
+              </view>
+            </view>
+          </view>
+
+          <view v-else-if="displayUsers.length === 0" class="state-card state-empty">
+            <text class="state-title">暂时没有同学加入该筛选范围</text>
+            <text class="state-copy">你可以放宽筛选条件。这里不会展示已关闭资料的同学，也不会用搜索暗示隐藏成员。</text>
+            <view class="state-action soft" @tap="onClearFilters">查看全部</view>
+          </view>
+
+          <view v-else class="cl-grid">
             <view
               v-for="u in displayUsers"
               :key="u.userId"
@@ -92,20 +122,25 @@
               @tap="onUserTap(u)"
             >
               <view class="top">
-                <view class="avatar av" :style="{ background: userColor(u) }">{{ userInitial(u) }}</view>
-                <view>
+                <image v-if="u.avatarUrl" class="avatar-img" :src="u.avatarUrl" mode="aspectFill" />
+                <view v-else class="avatar av" :style="{ background: userColor(u) }">{{ userInitial(u) }}</view>
+                <view class="user-heading">
                   <text class="u-name">{{ userName(u) }}</text>
                   <text class="u-ct">{{ userMeta(u) }}</text>
                 </view>
               </view>
+
+              <text v-if="u.bio" class="bio">{{ u.bio }}</text>
+
               <view class="meta">
-                <text v-if="userStatusLabel(u)" class="tag-mini">{{ userStatusLabel(u) }}</text>
-                <text v-if="!u.nickname && !u.realName" class="hidden-dot">资料未公开</text>
+                <text v-if="userStatusLabel(u)" class="tag-mini" :style="{ color: userStatusColor(u) }">{{ userStatusLabel(u) }}</text>
+                <text class="privacy-note">仅展示已公开资料</text>
               </view>
             </view>
           </view>
 
-          <view v-if="hasMore" class="load-more" @tap="cls.loadMore()">加载更多 ›</view>
+          <view v-if="canLoadMore" class="load-more" @tap="onLoadMore">{{ loadMoreText }}</view>
+          <view v-else-if="loading && users.length > 0" class="load-more muted">加载中...</view>
         </view>
       </view>
     </view>
@@ -113,11 +148,20 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { computed, onMounted } from 'vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useClassmates } from '@/modules/classmates/use-classmates'
-import { CURRENT_STATUS_CONFIG, getStatusLabel } from '@/modules/classmates/config'
-import type { DirectoryUser, CurrentStatus } from '@/types'
+import {
+  CURRENT_STATUS_CONFIG,
+  getStatusColor,
+  getStatusLabel,
+} from '@/modules/classmates/config'
+import type { CurrentStatus, DirectoryUser } from '@/types'
+
+type FilterOption<T extends string | ''> = {
+  label: string
+  value: T
+}
 
 const cls = useClassmates()
 const {
@@ -129,72 +173,198 @@ const {
   keyword,
   cityCode,
   currentStatus,
-  className,
 } = cls
 
-const cityFilterOptions = [
-  { label: '全部', value: '' },
-  { label: '上海 · 24', value: 'shanghai' },
-  { label: '北京 · 31', value: 'beijing' },
-  { label: '深圳 · 18', value: 'shenzhen' },
-  { label: '成都 · 14', value: 'chengdu' },
-]
-const classOptions = ['', '计科1班', '计科2班', '软工1班']
-const statusFilterOptions = [
-  { label: '不限', value: '', color: 'var(--ym-text-sub)' },
-  { label: '工作中', value: 'WORKING', color: 'var(--ym-film)' },
-  { label: '读研', value: 'POSTGRADUATE', color: 'var(--ym-campus-blue)' },
-  { label: '海外', value: 'OVERSEAS', color: 'var(--ym-campus-green)' },
+const cityFilterOptions: FilterOption<string>[] = [
+  { label: '全部城市', value: '' },
+  { label: '上海', value: 'shanghai' },
+  { label: '北京', value: 'beijing' },
+  { label: '深圳', value: 'shenzhen' },
+  { label: '广州', value: 'guangzhou' },
+  { label: '杭州', value: 'hangzhou' },
+  { label: '成都', value: 'chengdu' },
 ]
 
-const mockUsers: DirectoryUser[] = [
-  { userId: 'u1', nickname: '林同学', className: '计科1班', currentCityCode: 'shanghai', currentStatus: 'WORKING', bio: '' },
-  { userId: 'u2', nickname: '陈同学', className: '计科2班', currentCityCode: 'shanghai', currentStatus: 'WORKING' },
-  { userId: 'u3', nickname: '周同学', className: '软工1班', currentCityCode: 'shanghai', currentStatus: 'FREELANCE' },
-  { userId: 'u4', nickname: '吴同学', className: '计科1班', currentCityCode: 'shanghai', currentStatus: 'WORKING' },
-  { userId: 'u5', nickname: '', className: '软工1班', currentCityCode: 'beijing' },
-  { userId: 'u6', nickname: '郑同学', className: '计科1班', currentCityCode: 'shenzhen', currentStatus: 'JOB_SEEKING' },
+const statusFilterOptions: Array<FilterOption<CurrentStatus | ''> & { color: string }> = [
+  { label: '不限状态', value: '', color: 'var(--ym-text-sub)' },
+  ...Object.entries(CURRENT_STATUS_CONFIG).map(([value, item]) => ({
+    label: item.label,
+    value: value as CurrentStatus,
+    color: item.color,
+  })),
 ]
 
-const displayUsers = computed(() => (users.value.length > 0 ? users.value : mockUsers))
+const DEMO_USERS: DirectoryUser[] = [
+  {
+    userId: 'demo-1',
+    nickname: '林同学',
+    className: '计科1班',
+    currentCityCode: 'shanghai',
+    currentStatus: 'WORKING',
+    bio: '在上海做产品研发，周末常去看展，也欢迎同学来之前打个招呼。',
+  },
+  {
+    userId: 'demo-2',
+    nickname: '陈同学',
+    className: '计科1班',
+    currentCityCode: 'beijing',
+    currentStatus: 'POSTGRADUATE',
+    bio: '在北京读研，常驻学院路附近，论文季回复会慢一点。',
+  },
+  {
+    userId: 'demo-3',
+    nickname: '周同学',
+    className: '计科1班',
+    currentCityCode: 'shenzhen',
+    currentStatus: 'JOB_SEEKING',
+    bio: '准备换城市，也在看深圳机会，欢迎交流简历和面试经验。',
+  },
+  {
+    userId: 'demo-4',
+    nickname: '吴同学',
+    className: '计科1班',
+    currentCityCode: 'hangzhou',
+    currentStatus: 'FREELANCE',
+    bio: '自由职业中，最近在做影像和前端项目，时间比较弹性。',
+  },
+  {
+    userId: 'demo-5',
+    nickname: '郑同学',
+    className: '计科1班',
+    currentCityCode: 'chengdu',
+    currentStatus: 'WORKING',
+    bio: '在成都工作，附近同学可以一起喝茶吃饭，慢慢把同学录填起来。',
+  },
+  {
+    userId: 'demo-6',
+    nickname: '许同学',
+    className: '计科1班',
+    currentCityCode: 'guangzhou',
+    currentStatus: 'OVERSEAS',
+    bio: '目前在海外交换，偶尔回广州，联系方式默认保持关闭。',
+  },
+]
+
+const cityNameMap: Record<string, string> = {
+  shanghai: '上海',
+  beijing: '北京',
+  shenzhen: '深圳',
+  guangzhou: '广州',
+  hangzhou: '杭州',
+  chengdu: '成都',
+}
+
+const isUsingDemoUsers = computed(() => users.value.length === 0)
+
+const displayUsers = computed(() => {
+  const source = users.value.length > 0 ? users.value : DEMO_USERS
+  const cleanKeyword = keyword.value.trim().toLowerCase()
+
+  return source.filter((user) => {
+    const name = userName(user).toLowerCase()
+    const meta = userMeta(user).toLowerCase()
+    const bio = (user.bio || '').toLowerCase()
+    const matchesKeyword = !cleanKeyword
+      || name.includes(cleanKeyword)
+      || meta.includes(cleanKeyword)
+      || bio.includes(cleanKeyword)
+    const matchesCity = !cityCode.value || user.currentCityCode === cityCode.value
+    const matchesStatus = !currentStatus.value || user.currentStatus === currentStatus.value
+
+    return matchesKeyword && matchesCity && matchesStatus
+  })
+})
+
+const activeFilterLabels = computed(() => {
+  const labels: string[] = []
+  const cleanKeyword = keyword.value.trim()
+  const city = cityFilterOptions.find((item) => item.value === cityCode.value)
+  const status = statusFilterOptions.find((item) => item.value === currentStatus.value)
+
+  if (cleanKeyword) labels.push(`关键词：${cleanKeyword}`)
+  if (city?.value) labels.push(`城市：${city.label}`)
+  if (status?.value) labels.push(`状态：${status.label}`)
+
+  return labels
+})
+
+const resultTitle = computed(() => {
+  if (loading.value && displayUsers.value.length === 0) return '正在读取同学录'
+  const count = isUsingDemoUsers.value ? displayUsers.value.length : total.value || users.value.length
+  return `${count} 位同学`
+})
+
+const resultSubtitle = computed(() => {
+  if (activeFilterLabels.value.length) return activeFilterLabels.value.join(' · ')
+  if (isUsingDemoUsers.value) return '本地演示数据 · 后端接通后会自动替换为真实同学录'
+  return '仅展示已公开资料 · 不会显示已关闭展示的同学'
+})
+
+const loadMoreText = computed(() => (loading.value ? '加载中...' : '加载更多'))
+const canLoadMore = computed(() => !isUsingDemoUsers.value && hasMore.value && !loading.value)
+const pageLabel = computed(() => (isUsingDemoUsers.value ? '演示模式' : `第 ${page.value} 页`))
 
 function userName(u: DirectoryUser) {
   return u.nickname || u.realName || '同学'
 }
+
 function userInitial(u: DirectoryUser) {
   return userName(u).charAt(0)
 }
+
 function userColor(u: DirectoryUser) {
   const colors = ['var(--ym-film)', 'var(--ym-campus-blue)', 'var(--ym-campus-green)', 'var(--ym-primary)']
   return colors[userName(u).charCodeAt(0) % colors.length]
 }
+
 function userMeta(u: DirectoryUser) {
-  const parts = []
+  const parts: string[] = []
+  const city = u.currentCityCode ? cityNameMap[u.currentCityCode] || u.currentCityCode : ''
+
   if (u.className) parts.push(u.className)
-  const cityMap: Record<string, string> = { shanghai: '上海', beijing: '北京', shenzhen: '深圳', chengdu: '成都' }
-  const city = u.currentCityCode ? cityMap[u.currentCityCode] || u.currentCityCode : ''
   if (city) parts.push(city)
-  return parts.join(' · ') || '—'
+
+  return parts.join(' · ') || '资料简洁展示'
 }
+
 function userStatusLabel(u: DirectoryUser) {
-  return u.currentStatus ? getStatusLabel(u.currentStatus as CurrentStatus) : ''
+  return getStatusLabel(u.currentStatus)
+}
+
+function userStatusColor(u: DirectoryUser) {
+  return getStatusColor(u.currentStatus)
 }
 
 function onKeywordInput(e: any) {
   cls.setKeyword(e?.detail?.value || '')
 }
+
 function onSearch() {
   cls.search(true)
 }
 
+function onClearFilters() {
+  cls.clearFilters()
+}
+
+function onLoadMore() {
+  if (hasMore.value && !loading.value) {
+    cls.loadMore()
+  }
+}
+
+function onRetry() {
+  cls.search(true)
+}
+
 function onUserTap(u: DirectoryUser) {
-  uni.showToast({ title: '同学详情待实现', icon: 'none' })
+  const name = userName(u)
+  uni.showToast({ title: `${name}的公开详情后续开放`, icon: 'none' })
 }
 
 onMounted(() => {
-  // 从 topnav 搜索跳转携带 keyword
   const pages = getCurrentPages()
-  const cur = pages[pages.length - 1] as any
+  const cur = pages[pages.length - 1] as { options?: { keyword?: string } } | undefined
   const kw = cur?.options?.keyword
   if (kw) {
     cls.setKeyword(decodeURIComponent(kw))
@@ -219,9 +389,16 @@ onMounted(() => {
   z-index: 1;
   animation: screenIn 0.5s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
+
 @keyframes screenIn {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: none; }
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .page-head {
@@ -230,18 +407,30 @@ onMounted(() => {
   justify-content: space-between;
   margin-bottom: 24px;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 18px;
 }
+
 .ph-left {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  max-width: 640px;
 }
+
 .h1 {
   font-family: var(--display);
-  font-size: 30px;
+  font-size: 34px;
   font-weight: 700;
   color: var(--ym-text-main);
+  line-height: 1.16;
+}
+
+.lead {
+  max-width: 560px;
+  color: var(--ym-text-sub);
+  font-size: 14px;
+  line-height: 1.8;
+  text-wrap: pretty;
 }
 
 .breadcrumb {
@@ -249,6 +438,7 @@ onMounted(() => {
   align-items: center;
   gap: 6px;
 }
+
 .crumb {
   display: inline-flex;
   align-items: center;
@@ -262,6 +452,7 @@ onMounted(() => {
   border: 1px solid rgba(139, 94, 60, 0.1);
   color: var(--ym-text-sub);
 }
+
 .crumb.current {
   color: var(--ym-primary);
   font-weight: 600;
@@ -269,86 +460,197 @@ onMounted(() => {
   border-color: rgba(139, 94, 60, 0.22);
 }
 
+.privacy-strip {
+  min-width: 260px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(139, 94, 60, 0.12);
+  background: rgba(255, 253, 248, 0.62);
+  box-shadow: 0 14px 40px -28px rgba(55, 42, 28, 0.42);
+}
+
+.privacy-kicker,
+.privacy-copy {
+  display: block;
+}
+
+.privacy-kicker {
+  color: var(--ym-primary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.privacy-copy {
+  margin-top: 5px;
+  color: var(--ym-text-sub);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 .cl-layout {
   display: grid;
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: 292px 1fr;
   gap: 24px;
+  align-items: start;
 }
+
 .cl-side {
+  position: sticky;
+  top: 88px;
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
+
 .cl-search {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 11px 14px;
+  padding: 10px 10px 10px 14px;
   border-radius: 999px;
   background: var(--ym-paper);
-  border: 1px solid var(--ym-border-faint);
+  border: 1px solid var(--ym-border-faint, var(--ym-border-light));
+  box-shadow: 0 8px 24px -18px rgba(55, 42, 28, 0.34);
   transition: 0.2s;
 }
+
 .cl-search:focus-within {
   border-color: var(--ym-primary);
   box-shadow: 0 0 0 3px rgba(139, 94, 60, 0.12);
 }
+
+.search-icon {
+  flex-shrink: 0;
+}
+
 .cl-input {
   border: 0;
   background: transparent;
   flex: 1;
+  min-width: 0;
   font-size: 13px;
   outline: none;
   color: var(--ym-text-main);
 }
+
 .cl-input::placeholder {
   color: var(--ym-text-light);
 }
 
+.search-action,
+.retry-action,
+.state-action,
+.load-more {
+  transition: transform 0.16s, background 0.16s, color 0.16s, border-color 0.16s;
+}
+
+.search-action {
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: var(--ym-primary);
+  color: #fffdf8;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.search-action:active,
+.retry-action:active,
+.state-action:active,
+.load-more:active {
+  transform: scale(0.98);
+}
+
 .card {
   background: var(--ym-paper);
-  border: 1px solid var(--ym-border-faint);
+  border: 1px solid var(--ym-border-faint, var(--ym-border-light));
   border-radius: 18px;
   box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 8px 24px -8px rgba(55, 42, 28, 0.1);
 }
-.sf {
-  padding: 18px;
+
+.filter-title-row,
+.summary-head,
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
+
 .sg {
   font-size: 11px;
   letter-spacing: 0.08em;
   color: var(--ym-text-light);
-  font-weight: 600;
+  font-weight: 700;
   text-transform: uppercase;
   margin-bottom: 11px;
   display: block;
 }
-.opts {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+
+.filter-title-row .sg {
+  margin-bottom: 0;
 }
-.opt {
+
+.filter-hint {
+  color: var(--ym-text-light);
+  font-size: 11px;
+}
+
+.filter-panel {
+  padding: 16px;
+}
+
+.status-title-row {
+  margin-top: 16px;
+}
+
+.pill-grid {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.city-pills {
+  gap: 8px;
+}
+
+.status-pills {
+  gap: 7px;
+}
+
+.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  max-width: 100%;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(139, 94, 60, 0.12);
+  background: rgba(255, 253, 248, 0.58);
   font-size: 12.5px;
   color: var(--ym-text-sub);
   cursor: pointer;
-  padding: 7px 8px;
-  border-radius: 8px;
   transition: 0.16s;
 }
-.opt:hover {
+
+.filter-pill:hover {
   color: var(--ym-text-main);
-  background: rgba(139, 94, 60, 0.05);
+  background: rgba(139, 94, 60, 0.06);
 }
-.opt.on {
+
+.filter-pill.on {
   color: var(--ym-primary);
-  font-weight: 600;
+  font-weight: 700;
   background: var(--ym-primary-light);
+  border-color: rgba(139, 94, 60, 0.16);
 }
-.opt .d {
+
+.filter-pill .d {
   width: 9px;
   height: 9px;
   border-radius: 50% 50% 50% 1px;
@@ -356,117 +658,423 @@ onMounted(() => {
   flex-shrink: 0;
 }
 
-.section-head {
+.filter-summary {
+  padding: 14px 16px;
+  border: 1px dashed rgba(139, 94, 60, 0.26);
+  border-radius: 16px;
+  background: rgba(255, 253, 248, 0.5);
+}
+
+.summary-head {
+  color: var(--ym-text-sub);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.clear-action {
+  color: var(--ym-primary);
+  cursor: pointer;
+}
+
+.summary-tags {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 11px;
+}
+
+.summary-tag {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--ym-primary-light);
+  color: var(--ym-primary);
+  font-size: 11px;
+}
+
+.cl-main {
+  min-width: 0;
+}
+
+.section-head {
   margin-bottom: 16px;
 }
+
+.section-title,
+.section-copy {
+  display: block;
+}
+
 .section-title {
   font-family: var(--display);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
   color: var(--ym-text-main);
 }
+
+.section-copy {
+  margin-top: 5px;
+  color: var(--ym-text-sub);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 .tiny {
+  flex-shrink: 0;
   font-size: 11px;
   color: var(--ym-text-light);
 }
-.loading-tip {
-  text-align: center;
-  font-size: 13px;
-  color: var(--ym-text-light);
-  padding: 40px 0;
+
+.demo-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px dashed rgba(139, 94, 60, 0.2);
+  background: rgba(255, 253, 248, 0.56);
 }
 
+.demo-title,
+.demo-copy {
+  display: block;
+}
+
+.demo-title {
+  color: var(--ym-primary);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.demo-copy {
+  margin-top: 3px;
+  color: var(--ym-text-sub);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.retry-action {
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--ym-primary-light);
+  color: var(--ym-primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.state-card {
+  min-height: 260px;
+  border-radius: 22px;
+  border: 1px solid var(--ym-border-faint, var(--ym-border-light));
+  background: rgba(255, 253, 248, 0.72);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 24px;
+  text-align: center;
+}
+
+.state-title {
+  color: var(--ym-text-main);
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.state-copy {
+  max-width: 520px;
+  margin-top: 10px;
+  color: var(--ym-text-sub);
+  font-size: 13px;
+  line-height: 1.8;
+  text-wrap: pretty;
+}
+
+.state-action {
+  margin-top: 18px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: var(--ym-primary);
+  color: #fffdf8;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.state-action.soft {
+  background: var(--ym-primary-light);
+  color: var(--ym-primary);
+}
+
+.skeleton-grid,
 .cl-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
+
+.skeleton-card {
+  min-height: 148px;
+  padding: 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.sk-avatar,
+.sk-line {
+  position: relative;
+  overflow: hidden;
+  background: rgba(139, 94, 60, 0.1);
+}
+
+.sk-avatar::after,
+.sk-line::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 253, 248, 0.68), transparent);
+  animation: shimmer 1.4s infinite;
+}
+
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.sk-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.sk-lines {
+  flex: 1;
+  padding-top: 5px;
+}
+
+.sk-line {
+  height: 12px;
+  border-radius: 999px;
+  margin-bottom: 11px;
+}
+
+.sk-line.short {
+  width: 46%;
+}
+
 .cl-card {
+  min-height: 150px;
   padding: 18px;
   cursor: pointer;
-  transition: transform 0.3s, box-shadow 0.3s;
+  transition: transform 0.3s, box-shadow 0.3s, border-color 0.3s;
 }
+
 .cl-card.hover:hover {
   transform: translateY(-3px);
+  border-color: rgba(139, 94, 60, 0.18);
   box-shadow: 0 4px 8px rgba(55, 42, 28, 0.06), 0 28px 60px -16px rgba(75, 58, 39, 0.22);
 }
+
 .cl-card .top {
   display: flex;
   align-items: center;
   gap: 11px;
+  min-width: 0;
 }
-.avatar {
-  width: 44px;
-  height: 44px;
+
+.avatar,
+.avatar-img {
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.avatar {
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--display);
   font-weight: 700;
   color: #fff;
-  flex-shrink: 0;
   font-size: 14px;
 }
-.u-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ym-text-main);
+
+.avatar-img {
   display: block;
+  object-fit: cover;
+  background: var(--ym-primary-light);
 }
+
+.user-heading {
+  min-width: 0;
+}
+
+.u-name,
 .u-ct {
-  font-size: 11px;
-  color: var(--ym-text-sub);
-  margin-top: 2px;
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+
+.u-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ym-text-main);
+}
+
+.u-ct {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--ym-text-sub);
+}
+
+.bio {
+  display: -webkit-box;
+  margin-top: 14px;
+  color: var(--ym-text-sub);
+  font-size: 12.5px;
+  line-height: 1.7;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-wrap: pretty;
+}
+
 .meta {
   display: flex;
   gap: 7px;
   flex-wrap: wrap;
-  margin-top: 13px;
+  margin-top: 14px;
 }
-.tag-mini {
+
+.tag-mini,
+.privacy-note {
   font-size: 10.5px;
-  padding: 3px 9px;
+  padding: 4px 9px;
   border-radius: 999px;
+  border: 1px solid var(--ym-border-faint, var(--ym-border-light));
   background: var(--ym-primary-light);
-  color: var(--ym-primary);
-  border: 1px solid var(--ym-border-faint);
 }
-.hidden-dot {
-  font-size: 10px;
-  color: var(--ym-text-light);
+
+.tag-mini {
+  color: var(--ym-primary);
+}
+
+.tag-mini.muted,
+.privacy-note {
   background: var(--ym-bg-soft);
-  padding: 3px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--ym-border-faint);
+  color: var(--ym-text-sub);
 }
 
 .load-more {
-  text-align: center;
-  font-size: 13px;
+  width: fit-content;
+  margin: 20px auto 0;
+  padding: 11px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(139, 94, 60, 0.18);
+  background: rgba(255, 253, 248, 0.72);
   color: var(--ym-primary);
-  font-weight: 600;
-  padding: 18px 0;
+  font-size: 13px;
+  font-weight: 700;
   cursor: pointer;
 }
 
+.load-more.muted {
+  color: var(--ym-text-light);
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen,
+  .sk-avatar::after,
+  .sk-line::after {
+    animation: none;
+  }
+
+  .cl-card,
+  .search-action,
+  .retry-action,
+  .state-action,
+  .load-more {
+    transition: none;
+  }
+}
+
 @media (max-width: 1100px) {
+  .screen {
+    padding: 24px 18px 42px;
+  }
+
   .cl-layout {
     grid-template-columns: 1fr;
   }
-  .cl-grid {
-    grid-template-columns: repeat(2, 1fr);
+
+  .cl-side {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .screen {
-    padding: 20px 16px 40px;
+
+  .cl-search,
+  .filter-panel,
+  .filter-summary {
+    grid-column: 1 / -1;
+  }
+
+  .skeleton-grid,
+  .cl-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
 @media (max-width: 640px) {
+  .screen {
+    padding: 20px 14px 38px;
+  }
+
+  .page-head {
+    align-items: stretch;
+  }
+
+  .h1 {
+    font-size: 30px;
+  }
+
+  .privacy-strip {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cl-side {
+    display: flex;
+  }
+
+  .section-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .demo-notice {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .retry-action {
+    width: fit-content;
+  }
+
+  .skeleton-grid,
   .cl-grid {
     grid-template-columns: 1fr;
   }
