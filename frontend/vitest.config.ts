@@ -1,7 +1,30 @@
 import { defineConfig } from 'vitest/config'
+import type { Plugin } from 'vite'
+
+function suppressSandboxWebSocketWarning(): Plugin {
+  return {
+    name: 'ym:suppress-sandbox-websocket-warning',
+    configResolved(config) {
+      const error = config.logger.error.bind(config.logger)
+
+      config.logger.error = (message, options) => {
+        if (
+          typeof message === 'string'
+          && message.includes('WebSocket server error:')
+          && message.includes('listen EPERM')
+        ) {
+          return
+        }
+
+        error(message, options)
+      }
+    },
+  }
+}
 
 // Vitest 独立配置，不引入 uni-app 的 vite 插件，避免构建逻辑干扰单元测试。
 export default defineConfig({
+  plugins: [suppressSandboxWebSocketWarning()],
   resolve: {
     alias: {
       '@': new URL('./src/', import.meta.url).pathname,
