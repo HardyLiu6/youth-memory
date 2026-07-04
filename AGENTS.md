@@ -190,9 +190,10 @@ curl -fsS http://localhost:8080/actuator/health
 3. 先理解现有实现，再选择最小可运行方案。
 4. 不做无关重构；必要的小幅重构要能解释其收益。
 5. 后端保持 DTO 与 Entity 分离；前端保持 API 类型、模块状态和页面展示分层。
-6. 新增或修改业务行为时，同步更新需求、架构、数据库或前端规范中受影响的部分。
-7. 提交前按影响范围运行验证：前端至少 `pnpm type-check` 和相关 `pnpm test:run`；后端至少 `mvn -f backend/pom.xml test`。
-8. 不提交 `node_modules`、`dist`、`target`、`.env`、`.idea`、真实日志或本地缓存。
+6. 前端页面不得把调试信息、联调说明、mock/fallback 标识或“后端接通后...”这类工程说明写入用户可见界面；演示数据可存在于代码或测试中，但页面必须呈现最终产品效果。
+7. 新增或修改业务行为时，同步更新需求、架构、数据库或前端规范中受影响的部分。
+8. 提交前按影响范围运行验证：前端至少 `pnpm type-check` 和相关 `pnpm test:run`；后端至少 `mvn -f backend/pom.xml test`。
+9. 不提交 `node_modules`、`dist`、`target`、`.env`、`.idea`、真实日志或本地缓存。
 
 ## 9. 文档维护规则
 
