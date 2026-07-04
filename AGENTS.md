@@ -1,118 +1,224 @@
-# AGENTS.md
+# AGENTS.md · 青春档案馆人机协作入口
 
-> 本文件是面向 AI 编程助手的项目级工作指引。在为本仓库编写或修改代码前，请先阅读本文件与 `docs/` 下的规范文档。
+> 本文件是仓库的人机入口文档，面向项目维护者、协作开发者和 AI 编程助手。进入本仓库后，先读本文件，再按任务范围阅读 `README.md` 与 `docs/` 下的基线文档。
 
-## 项目概述
+## 1. 项目一眼看懂
 
-**青春档案馆**（`youth-memory`）：面向大学毕业同学的轻量级纪念与联系平台。核心闭环是经过审核的同学自愿以城市级信息加入"蹭饭地图"，其他已验证同学据此建立联系，并可随时撤回展示。首发平台为响应式 H5。
+**青春档案馆**（`youth-memory`）是面向大学毕业同学的小范围纪念与联系平台。核心闭环是：经过审核的同学自愿维护资料，并以城市级信息加入“蹭饭地图”；其他已验证同学可以按城市发现愿意联系的人，同时用户可随时关闭展示。
 
-- 需求基线：`docs/requirements.md`
-- 架构与目录规范：`docs/architecture.md`
+首发平台是响应式 H5。产品原则是最小可运行、成员可信、隐私默认保护、后续可扩展到小程序。
 
-## 技术栈
+关键文档：
+
+- 需求基线：[docs/requirements.md](docs/requirements.md)
+- 架构与目录规范：[docs/architecture.md](docs/architecture.md)
+- 数据库设计：[docs/database-design.md](docs/database-design.md)
+- 前端 UI 技术体系：[docs/frontend.md](docs/frontend.md)
+- 本地运行入口：[README.md](README.md)
+
+## 2. 当前工程状态
+
+请以本节作为接手时的现实状态，不要把未完成能力当成已上线能力。
+
+### 2.1 前端
+
+`frontend/` 已具备 H5 应用骨架和一批可交互页面：
+
+- 已有页面：公开首页、登录/注册/审核中、仪表盘、蹭饭地图、城市成员、我的蹭饭资料、同学录、我的资料、编辑资料、后台入口。
+- 已有能力：API 客户端、Pinia 认证状态、类型系统、`ym-*` 业务组件、顶部导航/自定义 TabBar、地图适配层、主题样式、Vitest 单测。
+- 认证模块 `frontend/src/modules/auth/use-auth.ts` 当前为 mock 实现。
+- 蹭饭地图模块支持 `VITE_USE_MOCK=true` 或 API 失败时回退 mock 数据，可配合高德底图演示。
+- 同学录、个人资料等页面已经按真实 API 形态编排，但后端业务接口未落地时会出现请求失败状态。
+
+### 2.2 后端
+
+`backend/` 当前是 Spring Boot 3.5 + Java 21 基础服务：
+
+- 已有应用入口、Maven 构建、Actuator 健康检查集成测试。
+- 已配置 PostgreSQL、JPA validate、Flyway。
+- `V1__init_schema.sql` 已包含用户、城市目录、蹭饭地图、媒体、邀请码、审计、联系方式查看日志等基础表结构草案，并预留了 `memories` 表。
+- 业务 Controller / Service / Repository 尚未按模块落地；除健康检查外，不应假设后端业务 API 已可用。
+
+### 2.3 部署与运行
+
+- 根目录 Compose 默认启动 PostgreSQL + MinIO。
+- `--profile app` 会构建并启动 backend/frontend 镜像，适合验证容器编排和静态 H5，但业务闭环仍受后端实现进度限制。
+- `.env.example` 只含占位符；本机可用 `deploy/scripts/prepare-local-env.sh` 生成真实 `.env`，真实 `.env` 不得提交。
+- `backend/Dockerfile` 与 `frontend/Dockerfile` 已存在。
+- `.cnb.yml` 已定义 CNB 开发环境和前后端 CI 检查。
+
+## 3. 技术栈
 
 | 层级 | 选型 |
 |---|---|
-| 前端 | uni-app + Vue 3 + TypeScript + Pinia + Vite + SCSS |
-| 后端 | Spring Boot（REST API，`/api/v1` 前缀） |
-| 数据库 | PostgreSQL（版本化迁移） |
+| 前端 | uni-app + Vue 3 + TypeScript + Pinia + Vite + Wot Design Uni + uni-ui + UnoCSS + SCSS |
+| 后端 | Spring Boot 3.5 + Java 21 + Maven（REST API，`/api/v1` 前缀） |
+| 数据库 | PostgreSQL + Flyway 版本化迁移 |
 | 对象存储 | MinIO（私有对象，短时预签名访问） |
 | 地图 | 高德 JS API（仅 H5 渲染，经 `platform/map` 适配层隔离） |
-| 部署 | Docker / Docker Compose |
+| 部署 | Docker / Docker Compose / CNB |
 
-## 仓库结构与模块边界
+## 4. 仓库结构
 
+```text
+youth-memory/
+├── backend/               # Spring Boot 服务、Flyway 迁移、后端测试
+├── frontend/              # uni-app H5 客户端、页面、模块、组件、前端测试
+├── deploy/                # Nginx / PostgreSQL / MinIO 运行配置与脚本
+├── docs/                  # 产品、架构、数据库、前端规范、设计稿与计划
+├── config/                # 项目辅助配置
+├── docker-compose.yml     # 单机运行基线
+├── docker-compose.dev.yml # 本地开发覆盖
+├── README.md              # 人类开发者入口
+└── AGENTS.md              # 人机协作入口
 ```
-backend/    Spring Boot：common / config / modules/{auth,user,foodmap,media,admin}
-frontend/   uni-app：api / components / modules / pages / platform/map / stores / types / utils
-deploy/     nginx / postgres / minio / scripts 运行配置
-docs/       产品与架构文档
-```
 
-### 前端依赖方向
+详细目录职责和依赖方向以 [docs/architecture.md](docs/architecture.md) 为准。
+
+## 5. 模块边界
+
+### 5.1 前端依赖方向
 
 `pages → modules/components → api/platform/stores/types/utils`
 
-- `pages/` 保持薄，只组装模块与处理页面生命周期。
-- 模块之间不直接导入彼此内部组件；确有复用先抽取到 `components/`、`types/` 或公共 API。
+- `pages/` 保持薄，只组装模块和处理页面生命周期。
+- 业务状态、表单校验、用例编排优先放在 `modules/`。
+- 通用展示沉淀到 `components/`，项目组件使用 `ym-*` 前缀。
 - `platform/map` 只负责地图渲染，不决定成员可见性、城市聚合或联系方式展示。
-- `stores/` 只放跨页面状态（认证态、当前用户），不做业务数据缓存桶。
-- 业务规则留在 `modules/` 内；`utils/` 只放无业务语义工具。
+- `stores/` 只放跨页面状态，例如认证态和当前用户，不做业务数据缓存桶。
+- `utils/` 只放无业务语义工具；业务规则留在对应模块内。
 
-### 后端依赖方向
+### 5.2 后端依赖方向
 
-Controller → Service → Repository，分层清晰：
+Controller → Service → Repository。
 
-- Controller 只做 HTTP 输入输出与 DTO 映射，不直接访问 Repository。
-- Service 承载事务、授权与状态转换。
-- 业务模块不互相访问对方 Entity / Repository，跨模块协作只调用对方公开的应用服务。
+- Controller 只做 HTTP 输入输出、身份上下文和 DTO 映射，不直接访问 Repository。
+- Service 承载事务、授权、隐私过滤和状态转换。
+- Repository 只处理持久化查询。
+- 业务模块不互相访问对方 Entity / Repository；跨模块协作只调用对方公开应用服务。
 - `common` 只承载无业务语义的跨域能力。
 
-## 硬性约定（必须遵守）
+## 6. 硬性约定
 
-### 安全与隐私
+### 6.1 安全与隐私
 
-1. **后端是唯一权限裁决者**：前端隐藏按钮不算权限控制；任何列表、详情、文件访问均须后端应用可见性过滤。
-2. **登录邮箱永不外泄**：只用于认证，不出现在同学录、地图或公开接口。
-3. **敏感数据不进日志**：令牌、密码、邀请码原文、完整联系方式、图片访问链接不得写入浏览器日志、服务端普通日志或异常响应。
-4. **私有对象**：前端永不持有 MinIO 管理密钥；文件经后端授权后返回有效期 ≤5 分钟的预签名 URL。
-5. **真实密钥不进仓库**：`.env`、密钥、令牌不得写入 Compose、镜像或 Git；`.env.example` 只含占位符。
-6. **联系方式与登录邮箱分离**：用户公开的联系邮箱需单独填写，系统不得默认复制登录邮箱。
+1. 后端是唯一权限裁决者；前端隐藏按钮只做展示控制。
+2. 登录邮箱永不外泄，只用于认证，不出现在同学录、地图或公开接口。
+3. 令牌、密码、邀请码原文、邮箱验证码、完整联系方式、图片访问链接不得写入日志或异常响应。
+4. MinIO 对象默认私有；前端不得持有 MinIO 管理密钥。
+5. 文件访问必须由后端授权后返回有效期不超过 5 分钟的预签名 URL。
+6. 真实密钥不进仓库；`.env`、令牌、密钥、真实成员数据不得提交。
+7. 联系方式与登录邮箱分离，系统不得默认复制登录邮箱作为公开联系方式。
 
-### 地图
+### 6.2 地图
 
-- 业务层只依赖 `MapRenderer` 接口，输入为城市中心点与聚合统计，输出为城市选择事件。
+- 业务层只依赖 `MapRenderer` 接口。
 - 城市目录由后端版本化提供，使用受控 `city_code`，不以城市中文名作主键。
-- 地图 SDK 加载失败时必须回退城市列表，业务不依赖特定地图 SDK。
+- 地图 SDK 加载失败时必须回退城市列表。
+- 不采集实时定位、精确住址或轨迹；P0 聚合始终到城市级。
 
-### 数据与演进
+### 6.3 数据与演进
 
-1. 所有数据库变更通过版本化迁移提交，禁止人工改生产库。
-2. 所有主键使用 UUID；业务表有 `created_at`、`updated_at`。
-3. 枚举由后端统一校验，前端以配置/类型共享，不接受任意字符串。
-4. 新增业务能力先更新 `requirements.md`；跨模块调整再更新 `architecture.md`。
+1. 所有数据库变更通过 Flyway 版本化迁移提交，禁止人工改生产库。
+2. 项目规范要求业务主键使用 UUID；修改现有迁移或新增迁移前，先核对 [docs/database-design.md](docs/database-design.md) 与实际 SQL 是否一致。
+3. 枚举由后端统一校验，前端类型与后端 DTO 在同一次变更中更新。
+4. 新增业务能力先更新 `docs/requirements.md`；跨模块调整再更新 `docs/architecture.md`。
 5. 仅当功能拥有独立路由、状态、服务或数据表时才新增业务模块。
-6. P1 回忆墙（`memory`/`memories`）开始时新增独立模块，不修改现有模块承担其职责。
+6. P1 回忆墙开始时应新增独立 `memory` / `memories` 模块，不把职责塞进 `foodmap` 或 `user`。
 
-## 开发命令
+## 7. 常用命令
 
-### 前端（`frontend/`）
+### 7.1 环境变量
 
 ```bash
+bash deploy/scripts/prepare-local-env.sh
+```
+
+脚本默认写入根目录 `.env`，若文件已存在会拒绝覆盖；需要重建时使用 `--force`，并同步或重建本地数据库和 MinIO 凭据。
+
+### 7.2 基础设施
+
+```bash
+docker compose up -d
+bash deploy/scripts/verify-local-infra.sh
+```
+
+### 7.3 本地开发覆盖
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up -d
+bash deploy/scripts/verify-local-infra.sh --compose-file docker-compose.dev.yml
+```
+
+### 7.4 前端
+
+```bash
+cd frontend
 pnpm install
-pnpm dev:h5          # 本地开发
-pnpm build:h5        # 构建
-pnpm type-check      # 类型检查
+pnpm dev:h5
+pnpm test:run
+pnpm type-check
+pnpm build:h5
 ```
 
-### 后端（`backend/`）
+### 7.5 后端
 
 ```bash
-mvn -f backend/pom.xml test          # 运行测试（H2 内存库，不依赖 Docker）
-mvn -f backend/pom.xml package       # 打包可执行 JAR
-mvn -f backend/pom.xml spring-boot:run   # 本地启动（需先 source .env）
+mvn -f backend/pom.xml test
+mvn -f backend/pom.xml package
 ```
 
-### 基础设施
+本地运行后端：
 
 ```bash
-bash deploy/scripts/prepare-local-env.sh          # 生成仅本机使用的 .env
-docker compose up -d             # 启动 postgres + minio
-docker compose --profile app up -d   # 启动全部（需先有 Dockerfile）
+set -a
+source .env
+set +a
+mvn -f backend/pom.xml spring-boot:run
 ```
 
-## 工作准则
+健康检查：
 
-1. **不伪造"项目可运行"**：未实现的模块不要假装完成；占位页需明确标注"待实现"。
-2. **不长期搁置空目录**：新增模块的最小提交应同时包含实现、测试与必要文档更新。
-3. **先读文档再动手**：跨模块或边界相关改动先对照 `docs/architecture.md` 的模块边界与依赖规则。
-4. **保持 DTO 与实体分离**：后端 DTO 与实体分离，前端 API 类型与后端 DTO 在同一次变更中更新。
-5. **提交前自检**：前端 `pnpm type-check` 通过；后端 `mvn -f backend/pom.xml test` 通过；不提交 `node_modules`、`dist`、`target`、`.env`、`.idea` 等。
-6. **测试同置**：前端测试用 `*.spec.ts`/`*.spec.vue` 与模块代码同置；后端测试目录镜像 `main/java` 模块结构。
-7. **提交信息使用中文**：采用 `类型(范围): 概括描述` 格式，描述用中文。类型包括 `feat`（新功能）、`fix`（修复）、`build`（构建/依赖）、`chore`（杂项）、`docs`（文档）、`test`（测试）、`ci`（流水线）、`refactor`（重构）、`perf`（性能）。范围可选，如 `feat(frontend)`、`fix(backend)`。描述为概括式短句，不加句号，一 commit 一主旨。
+```bash
+curl -fsS http://localhost:8080/actuator/health
+```
 
-## 当前状态
+## 8. 工作流程
 
-- `frontend/`：已初始化（API 客户端、类型系统、Pinia 状态、地图适配层、路由与首页、TabBar 占位页）。业务页面待在 `modules/` 逐步实现。
-- `backend/`：已初始化（Spring Boot 3.5 骨架、Maven 构建、Actuator 健康检查集成测试、Flyway 迁移目录占位、本机环境生成脚本）。业务模块待按 `architecture.md` 逐步实现。
-- 根目录运行编排（`docker-compose.yml`、`docker-compose.dev.yml`、`.env.example`）已就绪；`backend`/`frontend` 的 Dockerfile 待对应模块初始化后创建。
+1. 先读 `AGENTS.md`、`README.md` 和任务相关的 `docs/` 文档。
+2. 用 `git status --short` 确认工作区状态，避免覆盖他人改动。
+3. 先理解现有实现，再选择最小可运行方案。
+4. 不做无关重构；必要的小幅重构要能解释其收益。
+5. 后端保持 DTO 与 Entity 分离；前端保持 API 类型、模块状态和页面展示分层。
+6. 新增或修改业务行为时，同步更新需求、架构、数据库或前端规范中受影响的部分。
+7. 提交前按影响范围运行验证：前端至少 `pnpm type-check` 和相关 `pnpm test:run`；后端至少 `mvn -f backend/pom.xml test`。
+8. 不提交 `node_modules`、`dist`、`target`、`.env`、`.idea`、真实日志或本地缓存。
+
+## 9. 文档维护规则
+
+- `README.md` 面向新开发者，回答“这是什么、怎么跑、怎么验证、当前完成到哪”。
+- `AGENTS.md` 面向人机协作，回答“怎么安全地改这个仓库”。
+- `docs/requirements.md` 是产品与验收边界。
+- `docs/architecture.md` 是目录和依赖边界。
+- `docs/database-design.md` 是数据库结构变更前的对照基线。
+- `docs/frontend.md` 是 H5 UI 技术和视觉规范。
+
+文档必须描述当前事实。演示数据、mock、占位页和未实现后端接口要明确标注，不能写成已完成能力。
+
+## 10. 提交信息
+
+提交信息使用中文，格式为：
+
+```text
+类型(范围): 概括描述
+```
+
+常用类型：`feat`、`fix`、`build`、`chore`、`docs`、`test`、`ci`、`refactor`、`perf`。
+
+示例：
+
+```text
+docs: 更新项目入口文档
+feat(frontend): 增加蹭饭地图城市筛选
+fix(backend): 修复健康检查配置
+```

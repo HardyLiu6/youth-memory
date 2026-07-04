@@ -2,82 +2,97 @@
 
 > 把大学存档，把未来连起来。
 
-面向大学毕业同学的轻量级纪念与联系平台：保存文字和照片回忆、维护自愿公开的近况，并帮助同学按城市发现愿意联系的人。成员可信、城市级展示、隐私默认保护。
+青春档案馆（`youth-memory`）是面向大学毕业同学的小范围纪念与联系平台。它帮助经过审核的同学维护自愿公开的近况，并通过城市级“蹭饭地图”找到愿意联系的人。项目默认保护隐私：成员内容不对游客开放，登录邮箱不外泄，位置只做城市级展示。
+
+首发平台是响应式 H5。当前仓库处于 MVP 开发阶段：前端已有可交互页面和 mock/兜底演示，后端已完成基础服务、数据库迁移和健康检查，业务 API 仍需继续实现。
+
+## 当前状态
+
+| 模块 | 状态 |
+|---|---|
+| 前端 H5 | 已有首页、认证页、蹭饭地图、同学录、个人资料、后台入口等页面；Vitest 单测已覆盖 API、模块、组件与样式基础规则 |
+| 认证 | 前端 `use-auth` 当前为 mock 流程；真实注册、登录、审核接口待后端实现 |
+| 蹭饭地图 | 前端已支持地图/列表视图、区域下钻、筛选、我的蹭饭资料；API 失败或 `VITE_USE_MOCK=true` 时回退演示数据 |
+| 同学录 / 个人资料 | 前端已按真实 API 形态编排；后端业务接口未实现时仅展示错误或空状态 |
+| 后端 | Spring Boot 3.5 骨架、Flyway、JPA validate、Actuator 健康检查和集成测试已就绪 |
+| 数据库 | `V1__init_schema.sql` 已包含用户、城市、蹭饭地图、媒体、邀请码、审计等基础表结构草案 |
+| 容器化 | PostgreSQL、MinIO、backend、frontend 的 Compose 编排和 Dockerfile 已存在 |
 
 ## 仓库结构
 
-```
+```text
 youth-memory/
-├── backend/               # Spring Boot 服务
-├── deploy/                # Nginx / PostgreSQL / MinIO 运行配置与运维脚本
-├── docs/                  # 产品、架构文档
-│   ├── requirements.md    # 需求文档
-│   ├── architecture.md    # 宏观架构与目录规范
-│   └── superpowers/       # 实现计划与设计文档
-├── frontend/              # uni-app + Vue 3 + TypeScript 客户端
-├── .cnb.yml               # CNB CI 流水线
-├── .env.example           # 环境变量样例（仅占位符）
+├── backend/               # Spring Boot 服务、Flyway 迁移、后端测试
+├── frontend/              # uni-app + Vue 3 + TypeScript H5 客户端
+├── deploy/                # Nginx / PostgreSQL / MinIO 配置与运维脚本
+├── docs/                  # 产品、架构、数据库、前端规范与设计稿
+├── config/                # 辅助配置
 ├── docker-compose.yml     # 单机运行基线
-└── docker-compose.dev.yml # 本地开发覆盖
+├── docker-compose.dev.yml # 本地开发覆盖
+├── AGENTS.md              # 人机协作入口
+└── README.md              # 项目入口
 ```
 
-详细目录职责与模块边界见 [`docs/architecture.md`](docs/architecture.md)。
+详细目录职责与模块边界见 [docs/architecture.md](docs/architecture.md)。AI 助手或协作开发者请先阅读 [AGENTS.md](AGENTS.md)。
 
 ## 技术栈
 
 | 层级 | 选型 |
 |---|---|
-| 前端 | uni-app + Vue 3 + TypeScript + Wot Design Uni + uni-ui + UnoCSS + SCSS（首发响应式 H5） |
+| 前端 | uni-app + Vue 3 + TypeScript + Pinia + Vite + Wot Design Uni + uni-ui + UnoCSS + SCSS |
 | 后端 | Spring Boot 3.5 + Java 21 + Maven（REST API，`/api/v1` 前缀） |
-| 数据库 | PostgreSQL |
+| 数据库 | PostgreSQL + Flyway |
 | 对象存储 | MinIO（私有头像、回忆图片、站点资源） |
 | 地图 | 高德地图 JavaScript API（仅 H5 渲染，经 `platform/map` 适配层隔离） |
-| 部署 | Docker / Docker Compose |
+| 部署 | Docker / Docker Compose / CNB |
 
 ## 前置条件
 
 - Docker 与 Docker Compose
-- Node.js 18+ 与 pnpm（前端本地开发）
-- JDK 21+ 与 Maven（后端本地开发）
+- Node.js 20+ 与 pnpm 10（前端本地开发）
+- JDK 21+ 与 Maven 3.9+（后端本地开发）
 
 ## 快速启动
 
-### 1. 准备环境变量
+### 1. 生成本地环境变量
+
+推荐使用脚本生成仅本机使用的 `.env`：
 
 ```bash
-cp .env.example .env
-# 编辑 .env 填入真实值；真实 .env 不得提交到仓库
+bash deploy/scripts/prepare-local-env.sh
 ```
+
+如果 `.env` 已存在，脚本会拒绝覆盖。确需重建时：
+
+```bash
+bash deploy/scripts/prepare-local-env.sh --force
+```
+
+重建后需要同步或重建本地 PostgreSQL / MinIO 凭据。真实 `.env` 不得提交。
 
 ### 2. 启动基础设施
 
+默认只启动 PostgreSQL 和 MinIO：
+
 ```bash
-# 默认启动 postgres + minio
 docker compose up -d
-```
-
-启动全部服务（含 PostgreSQL、MinIO、后端与前端）：
-
-```bash
-docker compose --profile app up -d
-```
-
-如果刚修改过 `.env` 中的 PostgreSQL 用户名或密码，先同步本地持久卷中的数据库角色，再验证真实凭据可用：
-
-```bash
-bash deploy/scripts/sync-postgres-credentials.sh
 bash deploy/scripts/verify-local-infra.sh
-docker compose --profile app up -d --build
 ```
 
-### 3. 本地开发覆盖（含 pgAdmin、暴露端口）
+本地开发覆盖会额外启用 pgAdmin 并暴露开发端口：
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up -d
 bash deploy/scripts/verify-local-infra.sh --compose-file docker-compose.dev.yml
 ```
 
-### 4. 前端本地开发
+如果刚修改过 PostgreSQL 用户名或密码，先同步本地持久卷中的数据库角色：
+
+```bash
+bash deploy/scripts/sync-postgres-credentials.sh
+```
+
+### 3. 启动前端开发服务
 
 ```bash
 cd frontend
@@ -85,9 +100,7 @@ pnpm install
 pnpm dev:h5
 ```
 
-前端 UI 体系为：Wot Design Uni 负责主组件，uni-ui 负责官方生态补充，UnoCSS 负责布局/间距/字号等工具类，SCSS 负责主题变量、复杂视觉与纪念册氛围，`ym-*` 业务组件负责项目复用。
-
-常用验证命令：
+常用前端验证：
 
 ```bash
 pnpm test:run
@@ -95,57 +108,103 @@ pnpm type-check
 pnpm build:h5
 ```
 
-前端说明见 [`frontend/README.md`](frontend/README.md)，详细前端规范见 [`docs/frontend.md`](docs/frontend.md)。
-
-### 5. 后端本地开发
-
-后端使用 Maven 与 JDK 21。首次运行先生成仅本机使用的环境文件，再启动带端口映射的开发基础设施：
+地图演示可通过环境变量启用 mock 数据：
 
 ```bash
-bash deploy/scripts/prepare-local-env.sh
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres minio
-bash deploy/scripts/sync-postgres-credentials.sh --compose-file docker-compose.dev.yml
-bash deploy/scripts/verify-local-infra.sh --compose-file docker-compose.dev.yml
+VITE_USE_MOCK=true pnpm dev:h5
 ```
 
-运行测试、打包和启动服务：
+前端说明见 [frontend/README.md](frontend/README.md)，UI 规范见 [docs/frontend.md](docs/frontend.md)。
+
+### 4. 启动后端服务
+
+后端测试不依赖 Docker，使用测试配置运行：
 
 ```bash
 mvn -f backend/pom.xml test
-mvn -f backend/pom.xml package
+```
 
+本地连接 PostgreSQL 运行：
+
+```bash
 set -a
 source .env
 set +a
 mvn -f backend/pom.xml spring-boot:run
 ```
 
-另开一个终端验证服务健康状态：
+健康检查：
 
 ```bash
 curl -fsS http://localhost:8080/actuator/health
 ```
 
-预期返回 JSON 中的 `"status":"UP"`。生成脚本默认不会覆盖已有 `.env`；如确需重新生成本机密钥，须先理解它会改变数据库与 MinIO 的访问凭据，并同步或重建相应的本地数据服务。
+预期返回 JSON 中的 `"status":"UP"`。
+
+### 5. 容器方式启动应用
+
+构建并启动 PostgreSQL、MinIO、后端和前端：
+
+```bash
+docker compose --profile app up -d --build
+```
+
+注意：该命令可验证镜像构建、容器编排和静态 H5 入口；当前后端业务 API 尚未完整实现，业务闭环不能视为已完成。
 
 ## 环境变量
 
-完整变量清单与说明见 [`.env.example`](.env.example) 与需求文档 §11.2。关键约束：
+变量样例见 [.env.example](.env.example)。关键约束：
 
-- 真实 `.env` 必须被 Git 忽略，不得包含默认生产密码。
-- `ADMIN_BOOTSTRAP_PASSWORD` 仅首次初始化使用，创建管理员后须从运行环境移除。
-- `VITE_AMAP_WEB_KEY` 需在高德后台配置域名/Referer 限制，仅授予地图渲染权限。
-- `VITE_AMAP_SECURITY_CODE` 为高德 JS API 安全密钥；生产环境优先用 `VITE_AMAP_SERVICE_HOST` 代理方式避免前端暴露。
+- `.env` 必须被 Git 忽略，不得包含在提交中。
+- `ADMIN_BOOTSTRAP_PASSWORD` 仅首次初始化管理员使用，创建后应从运行环境移除。
+- `VITE_AMAP_WEB_KEY` 需在高德后台配置域名/Referer 限制。
+- `VITE_AMAP_SECURITY_CODE` 如用于开发环境，不得写入仓库；生产优先使用 `VITE_AMAP_SERVICE_HOST` 代理方式。
+- 令牌、密码、邀请码、联系方式、图片访问链接不得进入日志。
 
-## 文档
+## 文档入口
 
+- [人机协作入口](AGENTS.md)
 - [需求文档](docs/requirements.md)
 - [宏观架构与目录规范](docs/architecture.md)
+- [数据库设计书](docs/database-design.md)
 - [前端 UI 技术体系](docs/frontend.md)
+- [前端说明](frontend/README.md)
 
 ## 开发约定
 
 - 权限裁决在后端，前端隐藏按钮仅做展示控制。
-- 令牌、密码、邀请码、联系方式不得写入日志或异常响应。
-- 所有数据库变更通过版本化迁移提交，禁止人工改生产库。
-- 新增业务模块须同时包含实现、测试与必要的文档更新，不建立空目录后长期搁置。
+- 登录邮箱只用于认证，不能出现在同学录、地图或公开接口。
+- 所有数据库变更通过 Flyway 版本化迁移提交。
+- 前后端 DTO / API 类型需要在同一次变更中保持一致。
+- 新增业务模块要同时包含实现、测试和必要文档更新，不长期保留空目录或假完成页面。
+- 提交信息使用中文，格式为 `类型(范围): 概括描述`。
+
+## 验证清单
+
+按变更范围选择验证命令：
+
+```bash
+# 前端
+cd frontend
+pnpm test:run
+pnpm type-check
+pnpm build:h5
+
+# 后端
+mvn -f backend/pom.xml test
+mvn -f backend/pom.xml package
+
+# 基础设施
+docker compose ps
+bash deploy/scripts/verify-local-infra.sh
+```
+
+文档变更至少检查 Markdown 链接、命令是否与脚本/package 配置一致，并用 `git diff --check` 排查空白问题。
+
+## 已知后续工作
+
+- 实现后端 auth、user、foodmap、media、admin 业务模块和 `/api/v1` 接口。
+- 对齐 `docs/database-design.md` 与现有 `V1__init_schema.sql` 中的主键、枚举和 P1 预留表策略。
+- 将前端认证 mock 替换为真实 API，并补齐路由守卫。
+- 完成同学录、个人资料、蹭饭地图与后端接口联调。
+- 在后端媒体授权完成后接入头像、图片上传和短时访问链接。
