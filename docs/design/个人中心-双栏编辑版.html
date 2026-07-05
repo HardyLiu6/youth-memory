@@ -1,0 +1,1555 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>青春档案馆 · 个人中心（双栏编辑版 v5）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ============ 设计令牌（与 variables.scss 同源） ============ */
+:root{
+  --ym-primary:#8b5e3c;--ym-primary-soft:#a87a52;--ym-primary-light:#f4e8d8;
+  --ym-bg:#f8f5ef;--ym-bg-soft:#fbfaf7;--ym-paper:#fffdf8;
+  --ym-film:#c46f3f;--ym-campus-blue:#4f6f8f;--ym-campus-green:#6f8b68;
+  --ym-text-main:#2f2a25;--ym-text-sub:#8a8178;--ym-text-light:#b6aaa0;
+  --ym-border-light:#ebe2d7;--ym-border-faint:rgba(139,94,60,.10);
+  --ym-radius-card:20px;--ym-radius-mid:14px;--ym-radius-sm:10px;
+  --ym-shadow-card:0 1px 2px rgba(55,42,28,.03),0 12px 32px -10px rgba(55,42,28,.10);
+  --ym-shadow-soft:0 20px 60px rgba(75,58,39,.10);
+  --display:'Noto Serif SC',Georgia,'Songti SC',serif;
+  --sans:'Noto Sans SC',-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,monospace;
+  --sidebar-w:252px;
+}
+[data-theme="dark"]{
+  --ym-primary:#c79a6e;--ym-primary-soft:#d8b48c;--ym-primary-light:#3a2f24;
+  --ym-bg:#1b1713;--ym-bg-soft:#221d18;--ym-paper:#241f1a;
+  --ym-film:#d98a5c;--ym-campus-blue:#7fa0c0;--ym-campus-green:#94b08c;
+  --ym-text-main:#f2ece2;--ym-text-sub:#a89c8c;--ym-text-light:#6f655a;
+  --ym-border-light:#3a322a;--ym-border-faint:rgba(216,180,140,.10);
+  --ym-shadow-card:0 12px 40px rgba(0,0,0,.42);--ym-shadow-soft:0 28px 72px rgba(0,0,0,.5);
+}
+[data-accent="film"]{ --ym-accent:#c46f3f; --ym-accent-light:#f6e4d6; }
+[data-accent="blue"]{ --ym-accent:#4f6f8f; --ym-accent-light:#e2eaf0; }
+[data-accent="green"]{ --ym-accent:#6f8b68; --ym-accent-light:#e8efe4; }
+[data-accent="default"],:root{ --ym-accent:#8b5e3c; --ym-accent-light:#f4e8d8; }
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:var(--sans);color:var(--ym-text-main);
+  background:
+    radial-gradient(50% 35% at 12% 0%,#efe6d6 0%,transparent 55%),
+    radial-gradient(40% 45% at 100% 100%,#e7dcc9 0%,transparent 50%),
+    linear-gradient(165deg,#ece3d3,#ddd0bb);
+  -webkit-font-smoothing:antialiased;text-wrap:pretty;
+  display:flex;flex-direction:column;overflow:hidden;
+}
+[data-theme="dark"] body{
+  background:
+    radial-gradient(50% 35% at 12% 0%,#2a221b 0%,transparent 55%),
+    radial-gradient(40% 45% at 100% 100%,#1f1812 0%,transparent 50%),
+    linear-gradient(165deg,#15110d,#0e0b08);
+}
+
+/* ============ 顶栏 ============ */
+.topbar{
+  flex-shrink:0;height:56px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 24px;background:rgba(248,245,239,.72);backdrop-filter:blur(18px) saturate(1.6);
+  border-bottom:1px solid var(--ym-border-faint);z-index:20;
+}
+[data-theme="dark"] .topbar{background:rgba(27,23,19,.72)}
+.tb-l{display:flex;align-items:center;gap:16px}
+.brand{display:flex;align-items:center;gap:9px;font-family:var(--display);font-weight:700;font-size:15px}
+.brand .mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,var(--ym-film),var(--ym-primary));display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px}
+.crumb-back{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ym-text-sub);padding:6px 13px;border-radius:999px;background:rgba(255,253,248,.55);border:1px solid var(--ym-border-faint);cursor:pointer;transition:.2s;font-weight:500}
+.crumb-back:hover{color:var(--ym-primary);border-color:rgba(139,94,60,.22)}
+.tb-r{display:flex;align-items:center;gap:10px}
+.dirty{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--ym-film);font-weight:600;padding:5px 11px;border-radius:999px;background:rgba(196,111,63,.09);border:1px solid rgba(196,111,63,.18)}
+.dirty .d{width:7px;height:7px;border-radius:50%;background:var(--ym-film);animation:pulse 1.6s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.tb-btn{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:8px 14px;border-radius:10px;cursor:pointer;transition:.18s;border:1.2px solid transparent;font-family:var(--sans)}
+.tb-btn.ghost{background:var(--ym-bg-soft);color:var(--ym-campus-green);border-color:rgba(111,139,104,.25)}
+.tb-btn.ghost:hover{background:rgba(111,139,104,.10);border-color:var(--ym-campus-green)}
+.tb-btn.primary{background:var(--ym-primary);color:#fff;box-shadow:0 4px 12px -3px rgba(139,94,60,.4)}
+.tb-btn.primary:hover{background:var(--ym-primary-soft)}
+.tb-btn svg{width:13px;height:13px}
+
+/* ============ 双栏布局 ============ */
+.shell{flex:1;min-height:0;display:flex;gap:18px;padding:18px 24px 20px;max-width:1280px;width:100%;margin:0 auto;animation:shellIn .5s cubic-bezier(.22,.61,.36,1)}
+@keyframes shellIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* ===== 左侧导航栏 ===== */
+.sidebar{
+  flex-shrink:0;width:var(--sidebar-w);display:flex;flex-direction:column;gap:14px;
+  background:var(--ym-paper);border:1px solid var(--ym-border-faint);border-radius:var(--ym-radius-card);
+  box-shadow:var(--ym-shadow-card);padding:16px;overflow-y:auto;
+}
+.sidebar::-webkit-scrollbar{width:4px}
+.sidebar::-webkit-scrollbar-thumb{background:var(--ym-border-light);border-radius:2px}
+.sb-head{padding:2px 4px 10px;border-bottom:1px solid var(--ym-border-faint)}
+.sb-eyebrow{font-size:9.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ym-text-light);font-family:var(--mono)}
+.sb-title{font-family:var(--display);font-size:16px;font-weight:700;margin-top:4px;display:flex;align-items:center;gap:8px}
+.sb-title .cnt{font-family:var(--mono);font-size:10px;color:var(--ym-primary);background:var(--ym-primary-light);padding:2px 7px;border-radius:999px;font-weight:700}
+
+.nav-group{display:flex;flex-direction:column;gap:4px}
+.nav-label{font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ym-text-light);font-family:var(--mono);padding:0 6px;margin:6px 0 2px}
+.nav-item{
+  position:relative;display:flex;align-items:center;gap:11px;padding:10px 11px;border-radius:12px;
+  cursor:pointer;transition:.2s;border:1.2px solid transparent;
+}
+.nav-item:hover{background:rgba(139,94,60,.05)}
+.nav-item.on{background:var(--ym-primary-light);border-color:rgba(139,94,60,.18)}
+.nav-item.on::before{content:'';position:absolute;left:-16px;top:50%;transform:translateY(-50%);width:3px;height:22px;border-radius:0 3px 3px 0;background:var(--ym-primary)}
+[data-theme="dark"] .nav-item.on{background:rgba(199,154,110,.14)}
+.nav-ic{width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;color:#fff;flex-shrink:0;transition:.2s}
+.nav-item.on .nav-ic{box-shadow:0 4px 10px -2px rgba(0,0,0,.18)}
+.nav-tx{flex:1;min-width:0}
+.nav-tx b{font-size:13px;font-weight:600;color:var(--ym-text-main);display:block;line-height:1.2}
+.nav-tx span{font-size:9.5px;color:var(--ym-text-light);display:block;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav-item.on .nav-tx b{color:var(--ym-primary)}
+.nav-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.nav-dot.on{background:var(--ym-campus-green);box-shadow:0 0 0 2px rgba(111,139,104,.2)}
+.nav-dot.off{background:var(--ym-text-light);opacity:.4}
+
+/* 禁用项（系统设置 — 即将独立设计） */
+.nav-item.disabled{cursor:not-allowed;opacity:.55}
+.nav-item.disabled:hover{background:transparent}
+.nav-item.disabled .nav-ic{background:var(--ym-bg-soft)!important;color:var(--ym-text-light)!important}
+.nav-soon{font-size:8.5px;font-weight:700;letter-spacing:.05em;color:var(--ym-text-light);background:var(--ym-bg-soft);border:1px dashed var(--ym-border-light);padding:2px 6px;border-radius:5px;font-family:var(--mono);flex-shrink:0}
+
+.sb-foot{margin-top:auto;padding:12px;background:var(--ym-bg-soft);border:1px solid var(--ym-border-faint);border-radius:12px}
+.sb-foot .ft-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.sb-foot .ft-lab{font-size:10px;font-weight:700;color:var(--ym-text-sub);letter-spacing:.04em}
+.sb-foot .ft-val{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--ym-film)}
+.sb-foot .ft-bar{height:6px;border-radius:3px;background:var(--ym-border-light);overflow:hidden}
+.sb-foot .ft-bar::after{content:'';display:block;height:100%;width:68%;background:linear-gradient(90deg,var(--ym-primary),var(--ym-film));border-radius:3px}
+.sb-foot .ft-hint{font-size:9.5px;color:var(--ym-text-light);margin-top:7px;line-height:1.5}
+
+/* ===== 右侧内容区 ===== */
+.content{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+
+/* 模块头 */
+.module-head{
+  flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:14px;
+  padding:16px 20px;background:var(--ym-paper);border:1px solid var(--ym-border-faint);
+  border-radius:var(--ym-radius-card);box-shadow:var(--ym-shadow-card);
+}
+.mh-l{display:flex;align-items:center;gap:13px}
+.mh-ic{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;color:#fff;flex-shrink:0}
+.mh-tt{font-family:var(--display);font-size:18px;font-weight:700;line-height:1.15}
+.mh-ts{font-size:11px;color:var(--ym-text-light);margin-top:3px}
+.mh-r{display:flex;align-items:center;gap:8px}
+.stamp{display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:700;letter-spacing:.06em;padding:5px 11px;border-radius:8px;border:1.5px dashed currentColor;transform:rotate(-2deg);background:rgba(255,253,248,.75);font-family:var(--display);white-space:nowrap}
+.stamp::before{content:'';width:5px;height:5px;border-radius:50%;background:currentColor}
+.stamp-open{color:var(--ym-film)}.stamp-blue{color:var(--ym-campus-blue)}.stamp-green{color:var(--ym-campus-green)}.stamp-primary{color:var(--ym-primary)}
+
+/* pane 容器 */
+.pane-wrap{flex:1;min-height:0;position:relative}
+.pane{
+  position:absolute;inset:0;display:none!important;flex-direction:column;
+  background:var(--ym-paper);border:1px solid var(--ym-border-faint);border-radius:var(--ym-radius-card);
+  box-shadow:var(--ym-shadow-card);overflow:hidden;animation:paneIn .32s cubic-bezier(.22,.61,.36,1);
+}
+.pane.active{display:flex!important}
+@keyframes paneIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.pane-scroll{flex:1;overflow-y:auto;padding:22px 24px}
+.pane-scroll::-webkit-scrollbar{width:5px}
+.pane-scroll::-webkit-scrollbar-thumb{background:var(--ym-border-light);border-radius:3px}
+
+/* ===== 表单通用 ===== */
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 20px;align-content:start}
+.fg-full{grid-column:1/-1}
+.fg-item{display:flex;flex-direction:column;gap:6px}
+.fg-label{display:flex;align-items:center;justify-content:space-between;font-size:10px;font-weight:700;color:var(--ym-text-light);letter-spacing:.05em;text-transform:uppercase}
+.fg-label .vis-hint{display:inline-flex;align-items:center;gap:3px;font-size:9px;font-weight:600;text-transform:none;letter-spacing:0}
+.fg-label .vis-hint.on{color:var(--ym-campus-green)}
+.fg-label .vis-hint.off{color:var(--ym-text-light)}
+.fg-label .vis-hint svg{width:10px;height:10px}
+.fg-input,.fg-select,.fg-textarea{
+  width:100%;font-family:var(--sans);font-size:13px;color:var(--ym-text-main);
+  background:var(--ym-bg-soft);border:1px solid var(--ym-border-faint);border-radius:10px;
+  padding:10px 12px;transition:.18s;outline:none;
+}
+.fg-input:focus,.fg-select:focus,.fg-textarea:focus{border-color:var(--ym-primary);background:var(--ym-paper);box-shadow:0 0 0 3px rgba(139,94,60,.08)}
+.fg-input.mono{font-family:var(--mono);font-size:12px}
+.fg-textarea{resize:none;line-height:1.6;min-height:64px}
+.fg-input::placeholder,.fg-textarea::placeholder{color:var(--ym-text-light)}
+.fg-with-switch{display:flex;align-items:center;gap:10px}
+.fg-with-switch .fg-input{flex:1}
+.fg-with-switch .fg-input.disabled{opacity:.5;background:var(--ym-bg);pointer-events:none}
+.fg-help{font-size:10px;color:var(--ym-text-light);line-height:1.5;margin-top:-2px}
+
+/* 级联选择器 + 精度选择 + 地图选点 */
+.cascade-select{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.precision-row{margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.precision-seg{display:inline-flex;background:var(--ym-bg-soft);border:1px solid var(--ym-border-faint);border-radius:10px;padding:3px}
+.precision-seg button{border:0;background:transparent;font-size:11.5px;font-weight:600;color:var(--ym-text-sub);padding:7px 13px;border-radius:7px;cursor:pointer;transition:.18s;font-family:var(--sans)}
+.precision-seg button.on{background:var(--ym-paper);color:var(--ym-primary);box-shadow:0 1px 3px rgba(55,42,28,.1)}
+[data-theme="dark"] .precision-seg button.on{background:#2a2520}
+.mp-btn{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ym-primary);background:var(--ym-primary-light);border:1px solid rgba(139,94,60,.2);padding:8px 13px;border-radius:10px;cursor:pointer;transition:.18s}
+.mp-btn:hover{background:var(--ym-primary);color:#fff;border-color:var(--ym-primary)}
+.mp-btn svg{width:14px;height:14px}
+.mp-btn[disabled]{opacity:.5;cursor:not-allowed}
+.mp-result{margin-top:10px;display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--ym-text-sub);padding:9px 12px;background:var(--ym-bg-soft);border:1px solid var(--ym-border-faint);border-radius:10px}
+.mp-result .mp-tag{font-size:9.5px;font-weight:700;letter-spacing:.04em;color:var(--ym-primary);background:var(--ym-primary-light);padding:3px 8px;border-radius:999px;text-transform:uppercase;font-family:var(--mono);flex-shrink:0}
+
+/* 地图选点浮层 */
+.map-modal{position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;background:rgba(55,42,28,.5);backdrop-filter:blur(8px);padding:20px}
+.map-modal.open{display:flex;animation:mapFade .22s ease}
+@keyframes mapFade{from{opacity:0}to{opacity:1}}
+.map-modal-frame{width:100%;max-width:680px;background:var(--ym-bg);border-radius:var(--ym-radius-card);box-shadow:0 40px 100px rgba(0,0,0,.4);overflow:hidden;display:flex;flex-direction:column;max-height:90vh}
+.map-modal-head{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;background:var(--ym-paper);border-bottom:1px solid var(--ym-border-faint);flex-shrink:0}
+.map-modal-head .mm-title{font-family:var(--display);font-size:14px;font-weight:600}
+.map-modal-head .mm-sub{font-size:10px;color:var(--ym-text-light);font-family:var(--mono);margin-top:2px}
+.map-modal-head .mm-close{width:30px;height:30px;border-radius:9px;border:1px solid var(--ym-border-faint);background:var(--ym-bg-soft);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ym-text-sub);transition:.18s}
+.map-modal-head .mm-close:hover{background:var(--ym-paper);color:var(--ym-text-main)}
+.map-modal-body{padding:16px 20px;display:flex;flex-direction:column;gap:12px;overflow-y:auto}
+.mock-map{position:relative;height:320px;border-radius:12px;overflow:hidden;cursor:crosshair;background:radial-gradient(80% 60% at 50% 40%,#f1ead9 0%,#e7dcc6 60%,#ddcfb4 100%);border:1px solid var(--ym-border-faint)}
+[data-theme="dark"] .mock-map{background:radial-gradient(80% 60% at 50% 40%,#2a241c 0%,#221d16 60%,#1a1610 100%)}
+.mock-map svg.contour{position:absolute;inset:0;width:100%;height:100%;opacity:.5;pointer-events:none}
+.mock-pin{position:absolute;transform:translate(-50%,-100%);display:none;z-index:5}
+.mock-pin.show{display:block}
+.mock-pin .dot{width:18px;height:18px;border-radius:50% 50% 50% 2px;background:var(--ym-film);transform:rotate(-45deg);box-shadow:0 4px 10px rgba(196,111,63,.4);border:2px solid #fff}
+.mock-pin .bub{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);background:#fff;border:1px solid var(--ym-border-faint);border-radius:999px;padding:3px 9px;font-size:10px;font-weight:700;color:var(--ym-text-main);white-space:nowrap;box-shadow:var(--ym-shadow-card)}
+.map-coord{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--ym-text-sub);font-family:var(--mono)}
+.map-coord b{color:var(--ym-text-main);font-weight:600}
+/* 地图搜索选点 */
+.map-search{display:flex;flex-direction:column;gap:8px}
+.map-search-input{display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--ym-paper);border:1px solid var(--ym-border-faint);border-radius:10px}
+.map-search-input svg{width:15px;height:15px;color:var(--ym-text-sub);flex-shrink:0}
+.map-search-input input{flex:1;border:0;background:transparent;outline:none;font-family:var(--sans);font-size:12.5px;color:var(--ym-text-main);min-width:0}
+.map-search-input input::placeholder{color:var(--ym-text-light)}
+.map-search-input button{font-size:11.5px;font-weight:600;color:#fff;background:var(--ym-primary);border:0;padding:7px 14px;border-radius:8px;cursor:pointer;transition:.18s;flex-shrink:0}
+.map-search-input button:hover{background:var(--ym-primary-soft)}
+.map-search-results{max-height:150px;overflow-y:auto;border:1px solid var(--ym-border-faint);border-radius:10px;background:var(--ym-paper)}
+.map-search-results::-webkit-scrollbar{width:4px}
+.map-search-results::-webkit-scrollbar-thumb{background:var(--ym-border-light);border-radius:2px}
+.map-search-hint{padding:16px 14px;font-size:11px;color:var(--ym-text-light);line-height:1.6;text-align:center}
+.map-search-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--ym-border-faint);cursor:pointer;transition:.15s}
+.map-search-item:last-child{border-bottom:0}
+.map-search-item:hover{background:var(--ym-bg-soft)}
+.map-search-item .msi-ic{width:28px;height:28px;border-radius:8px;background:var(--ym-primary-light);color:var(--ym-primary);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.map-search-item .msi-ic svg{width:14px;height:14px}
+.map-search-item .msi-tx{flex:1;min-width:0}
+.map-search-item .msi-tx b{font-size:12px;font-weight:600;display:block}
+.map-search-item .msi-tx span{font-size:10px;color:var(--ym-text-light);display:block;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.map-hint-overlay{position:absolute;left:12px;top:12px;font-size:10px;color:var(--ym-text-sub);background:rgba(255,253,248,.85);padding:5px 11px;border-radius:999px;border:1px solid var(--ym-border-faint);z-index:4;pointer-events:none}
+.mock-pin{cursor:grab}
+.mock-pin.dragging{cursor:grabbing}
+.mock-pin.dragging .dot{transform:rotate(-45deg) scale(1.15)}
+.map-modal-foot{padding:12px 20px;background:var(--ym-paper);border-top:1px solid var(--ym-border-faint);display:flex;justify-content:flex-end;gap:10px;flex-shrink:0}
+.mm-action{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:9px 16px;border-radius:10px;cursor:pointer;border:1.2px solid transparent;font-family:var(--sans)}
+.mm-action.ghost{background:var(--ym-bg-soft);color:var(--ym-text-sub);border-color:var(--ym-border-faint)}
+.mm-action.primary{background:var(--ym-primary);color:#fff;box-shadow:0 4px 12px -3px rgba(139,94,60,.4)}
+.mm-action.primary:hover{background:var(--ym-primary-soft)}
+
+.switch{width:36px;height:21px;border-radius:999px;background:var(--ym-border-light);position:relative;cursor:pointer;transition:.22s;flex-shrink:0}
+.switch::after{content:'';position:absolute;top:2.5px;left:2.5px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:.22s cubic-bezier(.34,1.56,.64,1)}
+.switch.on{background:var(--ym-primary)}
+.switch.on::after{left:17.5px}
+.switch.green.on{background:var(--ym-campus-green)}
+
+.opt-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.opt-card{display:flex;flex-direction:column;align-items:center;gap:6px;padding:13px 6px;border:1.2px solid var(--ym-border-faint);border-radius:12px;cursor:pointer;transition:.2s;background:var(--ym-bg-soft);text-align:center}
+.opt-card:hover{border-color:var(--ym-primary-soft);transform:translateY(-2px)}
+.opt-card.on{border-color:var(--ym-primary);background:var(--ym-primary-light)}
+.opt-card .oi{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;color:#fff}
+.opt-card .ol{font-size:11.5px;font-weight:600}
+.opt-card .od{font-size:9px;color:var(--ym-text-light);line-height:1.3}
+
+.tag-pool{display:flex;flex-wrap:wrap;gap:7px}
+.tag-opt{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:500;padding:6px 12px;border-radius:999px;background:var(--ym-bg-soft);border:1px solid var(--ym-border-faint);color:var(--ym-text-sub);cursor:pointer;transition:.18s}
+.tag-opt:hover{border-color:var(--ym-primary-soft);color:var(--ym-text-main)}
+.tag-opt.on{background:rgba(196,111,63,.10);color:var(--ym-film);border-color:rgba(196,111,63,.25)}
+.tag-opt.on::before{content:'✓';font-size:9px;margin-right:2px}
+
+.privacy-confirm{margin-top:18px;padding:13px 15px;border-radius:12px;background:rgba(79,111,143,.06);border:1px solid rgba(79,111,143,.14);display:flex;gap:10px;align-items:flex-start;font-size:11px;color:var(--ym-text-sub);line-height:1.6}
+
+/* 联系方式列表 */
+.contact-list{display:flex;flex-direction:column;gap:10px}
+.contact-item{border:1px solid var(--ym-border-faint);border-radius:12px;background:var(--ym-bg-soft);padding:11px 13px;transition:.2s}
+.contact-item.on{border-color:rgba(139,94,60,.25);background:var(--ym-paper)}
+.ci-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.ci-type-wrap{display:flex;align-items:center;gap:8px;min-width:0}
+.ci-type-ic{width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff;flex-shrink:0;overflow:hidden}
+.ci-type-ic svg{width:14px;height:14px}
+.ci-type-name{font-size:12px;font-weight:600;color:var(--ym-text-main);font-family:var(--sans)}
+.ci-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.ci-del{width:24px;height:24px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:var(--ym-text-light);cursor:pointer;transition:.15s;flex-shrink:0;border:0;background:transparent}
+.ci-del:hover{background:rgba(196,111,63,.1);color:var(--ym-film)}
+.ci-del svg{width:13px;height:13px}
+.ci-vis{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--ym-text-light);font-weight:600}
+.ci-vis.on{color:var(--ym-campus-green)}
+.contact-add-wrap{margin-top:4px}
+.add-contact{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:11px;border:1.5px dashed var(--ym-border-light);border-radius:12px;background:transparent;color:var(--ym-text-sub);font-size:12px;font-weight:600;cursor:pointer;transition:.18s;font-family:var(--sans)}
+.add-contact:hover{border-color:var(--ym-primary);color:var(--ym-primary);background:var(--ym-primary-light)}
+.add-contact svg{width:14px;height:14px}
+.contact-type-menu{display:none;margin-top:8px;background:var(--ym-paper);border:1px solid var(--ym-border-faint);border-radius:12px;box-shadow:var(--ym-shadow-card);padding:12px;animation:menuIn .18s ease}
+.contact-type-menu.open{display:block}
+@keyframes menuIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.contact-type-menu-title{font-size:11px;font-weight:700;color:var(--ym-text-sub);margin-bottom:10px;text-align:center}
+.contact-type-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.contact-type-option{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 4px;border:1.2px solid var(--ym-border-faint);border-radius:10px;background:var(--ym-bg-soft);cursor:pointer;transition:.18s}
+.contact-type-option:hover{border-color:var(--ym-primary);background:var(--ym-primary-light)}
+.contact-type-option .ci-type-ic{width:30px;height:30px}
+.contact-type-option .ci-type-name{font-size:10px;font-weight:600;color:var(--ym-text-main)}
+@media (max-width:860px){.contact-type-grid{grid-template-columns:repeat(2,1fr)}}
+.cp-preview{margin-top:14px;padding:12px 14px;border:1px solid var(--ym-border-faint);border-radius:12px;background:var(--ym-bg-soft)}
+.cp-preview .fg-label{margin-bottom:8px}
+.cp-chips{display:flex;flex-wrap:wrap;gap:6px}
+.cp-chip{font-size:10.5px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--ym-paper);border:1px solid var(--ym-border-faint);color:var(--ym-text-sub);font-family:var(--mono)}
+.cp-chip b{color:var(--ym-primary);font-weight:700;margin-right:4px;font-family:var(--sans)}
+.privacy-confirm .ck{width:16px;height:16px;border-radius:5px;border:1.5px solid var(--ym-campus-blue);flex-shrink:0;margin-top:1px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:.18s}
+.privacy-confirm .ck.on{background:var(--ym-campus-blue);color:#fff}
+.privacy-confirm .ck.on::after{content:'✓';font-size:10px;font-weight:700}
+
+/* ================================================================
+   个人名片模块 — 实时预览 + 自定义（对标个人主页 A 方案名片区）
+   ================================================================ */
+.card-edit{display:flex;flex-direction:column;gap:22px;align-items:stretch}
+.card-preview-wrap{flex-shrink:0}
+.card-preview-label{font-size:9.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ym-text-light);font-family:var(--mono);margin-bottom:10px;display:flex;align-items:center;gap:6px}
+.card-preview-label .live{width:6px;height:6px;border-radius:50%;background:var(--ym-campus-green);animation:pulse 1.6s infinite}
+
+/* 名片本体 — 复用个人主页 A 方案名片区结构 */
+.business-card{
+  position:relative;overflow:hidden;border-radius:var(--ym-radius-card);
+  background:linear-gradient(165deg,rgba(255,253,248,.98),rgba(248,242,232,.94));
+  border:1px solid var(--ym-border-faint);box-shadow:var(--ym-shadow-soft);
+  transition:background .3s;
+  display:flex;flex-direction:column;
+}
+[data-theme="dark"] .business-card{background:linear-gradient(165deg,rgba(45,38,31,.98),rgba(36,31,26,.95))}
+.business-card::before{content:'';position:absolute;top:-40px;right:-40px;width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,rgba(196,111,63,.13),transparent 70%);pointer-events:none}
+.business-card::after{content:'';position:absolute;bottom:-30px;left:-30px;width:140px;height:140px;border-radius:50%;background:radial-gradient(circle,rgba(79,111,143,.08),transparent 70%);pointer-events:none}
+.bc-texture{position:absolute;inset:0;pointer-events:none;z-index:0;opacity:.35;background-image:radial-gradient(circle at 2px 2px,rgba(139,94,60,.045) 1px,transparent 0);background-size:16px 16px}
+.bc-deco{position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,transparent,var(--ym-accent),var(--ym-film),var(--ym-accent),transparent);opacity:.25;z-index:1}
+.bc-inner{position:relative;z-index:2;display:flex;align-items:center;gap:22px;padding:22px 26px 18px;flex-shrink:0}
+.bc-foot-bar{margin:0 20px 14px;display:flex;align-items:center;justify-content:space-between;position:relative;z-index:2;flex-shrink:0}
+
+/* 头像区 */
+.avatar-zone{position:relative;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+.avatar-ring{position:relative;width:96px;height:96px;display:flex;align-items:center;justify-content:center}
+.avatar-ring::before{content:'';position:absolute;inset:-8px;border-radius:50%;border:1.6px dashed rgba(139,94,60,.22);animation:rotateSlow 48s linear infinite}
+.avatar-ring::after{content:'';position:absolute;inset:-18px;border-radius:50%;border:1px dotted rgba(196,111,63,.12);animation:rotateSlow 80s linear infinite reverse}
+@keyframes rotateSlow{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.avatar-ring::before,.avatar-ring::after{animation:none}}
+.bc-avatar{
+  width:82px;height:82px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-family:var(--display);font-weight:700;color:#fff;font-size:32px;letter-spacing:-1px;
+  background:var(--ym-accent);
+  background:linear-gradient(145deg,var(--ym-accent),color-mix(in srgb,var(--ym-accent) 50%,#2f2a25));
+  border:3.5px solid var(--ym-paper);
+  box-shadow:0 8px 24px -4px rgba(139,94,60,.45),0 4px 12px -2px rgba(196,111,63,.25),inset 0 2px 4px rgba(255,255,255,.15);
+  position:relative;z-index:1;cursor:pointer;overflow:hidden;background-size:cover;background-position:center;
+  transition:border-radius .25s,background .3s;
+}
+.bc-avatar:hover .bc-avatar-hint{opacity:1}
+.bc-avatar-hint{
+  position:absolute;inset:0;border-radius:inherit;background:rgba(0,0,0,.45);
+  display:flex;align-items:center;justify-content:center;color:#fff;font-size:10px;font-weight:600;
+  opacity:0;transition:.2s;flex-direction:column;gap:2px;text-align:center;padding:4px;
+}
+.bc-avatar-hint svg{width:16px;height:16px}
+.bc-avatar-status{position:absolute;bottom:2px;right:2px;width:16px;height:16px;border-radius:50%;background:var(--ym-campus-green);border:3px solid var(--ym-paper);z-index:2;box-shadow:0 2px 6px rgba(111,139,104,.4)}
+.business-card[data-avatar-shape="squircle"] .bc-avatar{border-radius:22px}
+.business-card[data-avatar-shape="squircle"] .bc-avatar-hint{border-radius:22px}
+
+/* 信息区 */
+.bc-info{flex:1;min-width:0}
+.bc-name-row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.bc-name{font-family:var(--display);font-size:24px;font-weight:700;line-height:1.15;letter-spacing:-.02em}
+.bc-real-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--ym-accent);padding:2px 9px 2px 7px;border-radius:999px;background:var(--ym-accent-light);border:1px solid var(--ym-accent-light)}
+.bc-real-badge svg{width:11px;height:11px;opacity:.7}
+.bc-bio-row{margin-top:6px;position:relative;padding-left:14px}
+.bc-bio-row::before{content:'';position:absolute;left:0;top:4px;bottom:4px;width:2.5px;border-radius:2px;background:var(--ym-primary-light);opacity:.6}
+.bc-bio{font-size:12.5px;color:var(--ym-text-sub);line-height:1.65;font-style:italic;display:block}
+.bc-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+.bc-chip{font-size:10.5px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--ym-paper);border:1px solid var(--ym-border-faint);color:var(--ym-text-sub)}
+.bc-chip.city{color:var(--ym-film);background:rgba(196,111,63,.07);border-color:rgba(196,111,63,.16)}
+.bc-chip.year{color:var(--ym-text-sub)}
+.bc-chip.cls{color:var(--ym-campus-blue);background:rgba(79,111,143,.07);border-color:rgba(79,111,143,.15)}
+.bc-chip.status{color:var(--ym-campus-green);background:rgba(111,139,104,.08);border-color:rgba(111,139,104,.18)}
+
+/* 编辑操作按钮组（右侧） */
+.bc-actions{display:flex;flex-direction:column;gap:8px;flex-shrink:0}
+.bc-act-btn{
+  width:44px;height:44px;border-radius:14px;background:var(--ym-paper);border:1.2px solid var(--ym-border-faint);
+  color:var(--ym-text-sub);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  transition:.22s cubic-bezier(.22,.61,.36,1);position:relative;
+}
+.bc-act-btn:hover{color:var(--ym-primary);border-color:var(--ym-primary);transform:translateY(-3px) scale(1.05);box-shadow:0 8px 20px -4px rgba(139,94,60,.25)}
+.bc-act-btn:active{transform:translateY(-1px) scale(1.02)}
+.bc-act-btn .tooltip{
+  position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);
+  font-size:10.5px;font-weight:600;color:var(--ym-text-main);background:var(--ym-paper);border:1px solid var(--ym-border-faint);
+  padding:5px 10px;border-radius:8px;white-space:nowrap;
+  opacity:0;pointer-events:none;transition:.2s;box-shadow:0 4px 14px -4px rgba(55,42,28,.15);
+}
+.bc-act-btn:hover .tooltip{opacity:1;transform:translateY(-50%) translateX(-3px)}
+.bc-act-btn.primary{background:var(--ym-primary);color:#fff;border-color:var(--ym-primary)}
+.bc-act-btn.primary:hover{background:var(--ym-primary-soft);border-color:var(--ym-primary-soft)}
+
+/* 底部信息栏 */
+.hf-capsule{display:inline-flex;align-items:center;gap:5px;font-size:9px;color:var(--ym-text-light);letter-spacing:.04em;text-transform:uppercase;font-family:var(--mono);padding:4px 11px;border-radius:999px;background:var(--ym-bg-soft);border:1px solid var(--ym-border-faint);position:relative;z-index:1;transition:.2s}
+.hf-capsule:hover{border-color:var(--ym-border-light);color:var(--ym-text-sub)}
+.hf-capsule svg{flex-shrink:0;opacity:.65}
+.hf-capsule span{color:var(--ym-primary);font-weight:600}
+
+/* 名片背景纹样变体 */
+.business-card[data-bg="custom"] .bc-texture{opacity:0}
+.business-card[data-bg="custom"]::before,.business-card[data-bg="custom"]::after{display:none}
+.business-card[data-bg="grain"] .bc-texture{opacity:.5}
+.business-card[data-bg="filmstrip"] .bc-texture{opacity:0}
+.business-card[data-bg="filmstrip"] .bc-inner::before,.business-card[data-bg="filmstrip"] .bc-inner::after{
+  content:'';position:absolute;left:0;right:0;height:10px;z-index:1;
+  background-image:radial-gradient(circle,rgba(47,42,37,.22) 2px,transparent 2.5px);background-size:14px 10px;background-position:0 50%;opacity:.5;
+}
+.business-card[data-bg="filmstrip"] .bc-inner::before{top:6px}
+.business-card[data-bg="filmstrip"] .bc-inner::after{bottom:6px}
+.business-card[data-bg="contour"] .bc-texture{
+  opacity:.5;background-image:
+    linear-gradient(transparent 0,transparent 0),
+    repeating-linear-gradient(0deg,transparent 0 14px,rgba(139,94,60,.08) 14px 15px),
+    repeating-linear-gradient(90deg,transparent 0 22px,rgba(139,94,60,.05) 22px 23px);
+}
+.business-card[data-bg="blueprint"]{background:linear-gradient(145deg,#eef2f5,#dde6ec)}
+.business-card[data-bg="blueprint"] .bc-texture{
+  opacity:.6;background-image:
+    linear-gradient(rgba(79,111,143,.10) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(79,111,143,.10) 1px,transparent 1px);
+  background-size:18px 18px;
+}
+.business-card[data-bg="campus"]{background:linear-gradient(145deg,#f1f4ee,#e4ecdf)}
+.business-card[data-bg="campus"] .bc-texture{
+  opacity:.45;background-image:radial-gradient(circle at 2px 2px,rgba(111,139,104,.12) 1px,transparent 0);background-size:14px 14px;
+}
+.business-card[data-bg="warm"]{background:linear-gradient(145deg,#fbeee2,#f3dac4)}
+.business-card[data-bg="warm"] .bc-texture{
+  opacity:.5;background:radial-gradient(circle at 80% 20%,rgba(196,111,63,.16),transparent 55%);
+}
+
+/* 控件分组 */
+.ce-group{margin-bottom:22px}
+.ce-group:last-child{margin-bottom:0}
+.ce-glabel{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ym-text-light);font-family:var(--mono);margin-bottom:9px;display:flex;align-items:center;gap:6px}
+.ce-glabel .ce-hint{font-size:9.5px;color:var(--ym-text-light);text-transform:none;letter-spacing:0;font-weight:500}
+
+/* 背景纹样选择 */
+.bg-pool{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+.bg-swatch{aspect-ratio:1;border-radius:10px;cursor:pointer;border:1.6px solid var(--ym-border-faint);position:relative;overflow:hidden;transition:.18s;background:var(--ym-bg-soft);display:flex;align-items:center;justify-content:center}
+.bg-swatch:hover{transform:translateY(-2px);border-color:var(--ym-primary-soft)}
+.bg-swatch.on{border-color:var(--ym-primary);box-shadow:0 0 0 3px var(--ym-primary-light)}
+.bg-swatch::after{content:attr(data-name);position:absolute;bottom:3px;left:0;right:0;text-align:center;font-size:8px;color:var(--ym-text-sub);font-weight:600}
+.bg-swatch.on::after{color:var(--ym-primary)}
+.bg-swatch.upload{color:var(--ym-text-light);flex-direction:column;gap:3px}
+.bg-swatch.upload svg{width:18px;height:18px}
+.bg-swatch.upload::after{content:'上传';position:static;margin-top:2px}
+.bg-swatch[data-bg="grain"]{background:linear-gradient(145deg,#fbf6ec,#f0e6d2);background-image:radial-gradient(circle at 3px 3px,rgba(139,94,60,.18) 1px,transparent 0);background-size:10px 10px}
+.bg-swatch[data-bg="filmstrip"]{background:linear-gradient(145deg,#fbf6ec,#f0e6d2)}
+.bg-swatch[data-bg="filmstrip"]::before{content:'';position:absolute;top:3px;left:3px;right:3px;bottom:3px;border-top:1.5px dashed rgba(47,42,37,.3);border-bottom:1.5px dashed rgba(47,42,37,.3)}
+.bg-swatch[data-bg="contour"]{background:linear-gradient(145deg,#fbf6ec,#f0e6d2);background-image:repeating-linear-gradient(0deg,transparent 0 6px,rgba(139,94,60,.14) 6px 7px)}
+.bg-swatch[data-bg="blueprint"]{background:linear-gradient(145deg,#eef2f5,#dde6ec);background-image:linear-gradient(rgba(79,111,143,.18) 1px,transparent 1px),linear-gradient(90deg,rgba(79,111,143,.18) 1px,transparent 1px);background-size:8px 8px}
+.bg-swatch[data-bg="campus"]{background:linear-gradient(145deg,#f1f4ee,#e4ecdf);background-image:radial-gradient(circle at 3px 3px,rgba(111,139,104,.2) 1px,transparent 0);background-size:10px 10px}
+.bg-swatch[data-bg="warm"]{background:linear-gradient(145deg,#fbeee2,#f3dac4);background:radial-gradient(circle at 70% 30%,rgba(196,111,63,.3),transparent 60%),linear-gradient(145deg,#fbeee2,#f3dac4)}
+
+/* 强调色选择 */
+.accent-pool{display:flex;gap:9px}
+.accent-swatch{width:34px;height:34px;border-radius:50%;cursor:pointer;border:2.5px solid transparent;transition:.15s;position:relative}
+.accent-swatch.on{border-color:var(--ym-text-main)}
+.accent-swatch.on::after{content:'';position:absolute;inset:5px;border-radius:50%;border:2px solid #fff}
+.accent-swatch[data-accent="default"]{background:#8b5e3c}
+.accent-swatch[data-accent="film"]{background:#c46f3f}
+.accent-swatch[data-accent="blue"]{background:#4f6f8f}
+.accent-swatch[data-accent="green"]{background:#6f8b68}
+
+/* 头像形状选择 */
+.shape-pool{display:flex;gap:8px}
+.shape-opt{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:10px;border:1.2px solid var(--ym-border-faint);border-radius:11px;cursor:pointer;transition:.18s;background:var(--ym-bg-soft);font-size:11.5px;font-weight:600;color:var(--ym-text-sub)}
+.shape-opt:hover{border-color:var(--ym-primary-soft)}
+.shape-opt.on{border-color:var(--ym-primary);background:var(--ym-primary-light);color:var(--ym-primary)}
+.shape-opt .demo{width:18px;height:18px;background:var(--ym-text-sub);flex-shrink:0}
+.shape-opt.on .demo{background:var(--ym-primary)}
+.shape-opt[data-shape="circle"] .demo{border-radius:50%}
+.shape-opt[data-shape="squircle"] .demo{border-radius:6px}
+
+/* 开关行 */
+.ce-switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 13px;border-radius:11px;background:var(--ym-bg-soft);border:1px solid var(--ym-border-faint);margin-bottom:8px}
+.ce-switch-row:last-child{margin-bottom:0}
+.ce-switch-row .l{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ce-switch-row .l b{font-size:12.5px;font-weight:600}
+.ce-switch-row .l span{font-size:10px;color:var(--ym-text-light);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.switch-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.switch-grid .ce-switch-row{margin-bottom:0}
+
+/* 扩展位 */
+.extend-slot{margin-top:18px;padding:16px;border:1.5px dashed var(--ym-border-light);border-radius:12px;background:repeating-linear-gradient(135deg,transparent 0 8px,rgba(139,94,60,.025) 8px 16px);text-align:center}
+.extend-slot .es-ic{width:32px;height:32px;border-radius:9px;background:var(--ym-bg-soft);border:1px dashed var(--ym-border-light);display:flex;align-items:center;justify-content:center;color:var(--ym-text-light);margin:0 auto 8px}
+.extend-slot b{font-size:12px;font-weight:600;color:var(--ym-text-sub);display:block}
+.extend-slot span{font-size:10px;color:var(--ym-text-light);margin-top:3px;display:block;line-height:1.5}
+
+/* ===== 展示设置行（蹭饭/联系方式内复用） ===== */
+.vis-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border-radius:11px;background:var(--ym-bg-soft);border:1px solid var(--ym-border-faint);transition:.2s}
+.vis-row:hover{border-color:var(--ym-border-light)}
+.vis-row .vl{display:flex;align-items:center;gap:11px;min-width:0}
+.vis-row .vi{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.vis-row .vi.blue{background:rgba(79,111,143,.10);color:var(--ym-campus-blue)}
+.vis-row .vi.film{background:rgba(196,111,63,.10);color:var(--ym-film)}
+.vis-row .vi.green{background:rgba(111,139,104,.10);color:var(--ym-campus-green)}
+.vis-row .vt{font-size:12.5px;font-weight:600;display:block}
+.vis-row .vd{font-size:10px;color:var(--ym-text-light);display:block;margin-top:2px}
+
+/* ============ 展示态预览层 ============ */
+.preview-overlay{position:fixed;inset:0;z-index:100;background:rgba(55,42,28,.5);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;pointer-events:none;transition:.3s}
+.preview-overlay.show{opacity:1;pointer-events:auto}
+.preview-frame{width:100%;max-width:840px;max-height:90vh;background:var(--ym-bg);border-radius:var(--ym-radius-card);box-shadow:0 40px 100px rgba(0,0,0,.4);overflow:hidden;display:flex;flex-direction:column;transform:scale(.95) translateY(10px);transition:.3s cubic-bezier(.22,.61,.36,1)}
+.preview-overlay.show .preview-frame{transform:none}
+.preview-head{flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:14px 20px;background:var(--ym-paper);border-bottom:1px solid var(--ym-border-faint)}
+.preview-head .ph-l{display:flex;align-items:center;gap:10px}
+.preview-head .ph-title{font-family:var(--display);font-size:14px;font-weight:600}
+.preview-head .ph-sub{font-size:10px;color:var(--ym-text-light);font-family:var(--mono)}
+.preview-head .ph-close{width:30px;height:30px;border-radius:9px;border:1px solid var(--ym-border-faint);background:var(--ym-bg-soft);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ym-text-sub);transition:.18s}
+.preview-head .ph-close:hover{background:var(--ym-paper);color:var(--ym-text-main)}
+.preview-body{flex:1;overflow-y:auto;padding:18px 20px}
+.pv-hero{position:relative;overflow:hidden;background:linear-gradient(165deg,rgba(255,253,248,.98),rgba(248,242,232,.94));border-radius:14px;padding:18px 20px;margin-bottom:14px;display:flex;align-items:center;gap:16px}
+[data-theme="dark"] .pv-hero{background:linear-gradient(165deg,rgba(45,38,31,.98),rgba(36,31,26,.95))}
+.pv-avatar{width:64px;height:64px;border-radius:50%;background:linear-gradient(145deg,var(--ym-primary),#6b4423);color:#fff;display:flex;align-items:center;justify-content:center;font-family:var(--display);font-weight:700;font-size:26px;border:3px solid var(--ym-paper);flex-shrink:0}
+.pv-name{font-family:var(--display);font-size:19px;font-weight:700}
+.pv-bio{font-size:11.5px;color:var(--ym-text-sub);font-style:italic;margin-top:3px}
+.pv-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.pv-chip{font-size:9.5px;font-weight:600;padding:3px 8px;border-radius:999px;background:var(--ym-paper);border:1px solid var(--ym-border-faint);color:var(--ym-text-sub)}
+.pv-section{background:var(--ym-paper);border:1px solid var(--ym-border-faint);border-radius:14px;padding:16px 18px;margin-bottom:12px}
+.pv-section-title{font-family:var(--display);font-size:13px;font-weight:600;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.pv-section-title .pv-ic{width:24px;height:24px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:#fff}
+.pv-kv{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--ym-border-faint);font-size:11.5px}
+.pv-kv:last-child{border-bottom:0}
+.pv-kv .k{color:var(--ym-text-light);font-weight:600}
+.pv-kv .v{color:var(--ym-text-main);font-weight:500}
+
+/* ============ Tweaks ============ */
+.tweaks{position:fixed;right:18px;bottom:18px;z-index:60;width:262px;max-height:calc(100vh - 36px);overflow:auto;background:rgba(255,253,248,.92);backdrop-filter:blur(20px) saturate(1.6);border:1px solid var(--ym-border-faint);border-radius:18px;box-shadow:0 24px 60px -12px rgba(55,42,28,.32);transition:transform .3s cubic-bezier(.22,.61,.36,1),opacity .3s}
+[data-theme="dark"] .tweaks{background:rgba(36,31,26,.94)}
+.tweaks.hidden{transform:translateY(calc(100% + 40px));opacity:0;pointer-events:none}
+.tweaks-h{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--ym-border-faint)}
+.tweaks-h .t{font-family:var(--display);font-size:13px;font-weight:600}
+.tweaks-h .x{width:22px;height:22px;border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ym-text-sub);transition:.15s}
+.tweaks-h .x:hover{background:var(--ym-paper);color:var(--ym-text-main)}
+.tweaks-body{padding:14px 16px;display:flex;flex-direction:column;gap:15px}
+.tg-group{display:flex;flex-direction:column;gap:7px}
+.tg-label{font-size:10px;font-weight:700;color:var(--ym-text-light);letter-spacing:.08em;text-transform:uppercase}
+.tg-seg{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:var(--ym-bg-soft);padding:4px;border-radius:10px;border:1px solid var(--ym-border-faint)}
+.tg-seg button{height:32px;border:none;background:transparent;font-size:11.5px;font-weight:600;color:var(--ym-text-sub);border-radius:7px;cursor:pointer;transition:.18s;font-family:var(--sans)}
+.tg-seg button.on{background:var(--ym-paper);color:var(--ym-primary);box-shadow:0 1px 3px rgba(55,42,28,.1)}
+[data-theme="dark"] .tg-seg button.on{background:#2a2520}
+.tg-hint{font-size:10.5px;color:var(--ym-text-light);line-height:1.6}
+.tg-fab{position:fixed;right:18px;bottom:18px;z-index:59;width:48px;height:48px;border-radius:50%;background:var(--ym-primary);color:#fff;border:none;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 10px 28px -4px rgba(139,94,60,.6);transition:.2s;opacity:0;pointer-events:none}
+.tg-fab.show{opacity:1;pointer-events:auto}
+.tg-fab:hover{transform:translateY(-3px) scale(1.06)}
+
+/* ============ 响应式：窄屏塌缩为顶部横向导航 ============ */
+.mobile-nav{display:none}
+@media (max-width:860px){
+  html,body{overflow:auto;height:auto}
+  body{display:block}
+  .topbar{padding:0 14px;height:50px}
+  .tb-r .dirty{display:none}
+  .shell{flex-direction:column;padding:12px 12px 24px;gap:12px}
+  .sidebar{display:none}
+  .mobile-nav{display:flex;gap:7px;overflow-x:auto;padding:3px;scrollbar-width:none;background:var(--ym-paper);border:1px solid var(--ym-border-faint);border-radius:14px;box-shadow:var(--ym-shadow-card)}
+  .mobile-nav::-webkit-scrollbar{display:none}
+  .mn-item{flex-shrink:0;display:flex;align-items:center;gap:7px;padding:9px 13px;border-radius:10px;font-size:12px;font-weight:600;color:var(--ym-text-sub);cursor:pointer;border:1.2px solid transparent;transition:.18s;background:transparent}
+  .mn-item .mn-ic{width:22px;height:22px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:#fff}
+  .mn-item.on{background:var(--ym-primary-light);color:var(--ym-primary);border-color:rgba(139,94,60,.18)}
+  .content{overflow:visible}
+  .pane-wrap{position:static;min-height:auto}
+  .pane{position:static;min-height:auto}
+  .module-head{padding:14px 16px}
+  .card-edit{gap:18px}
+  .card-preview-wrap{position:static}
+  .bc-inner{flex-direction:column;text-align:center;gap:14px;padding:18px 18px 14px}
+  .bc-name-row{justify-content:center}
+  .bc-bio-row{padding-left:0}
+  .bc-bio-row::before{display:none}
+  .bc-actions{flex-direction:row;justify-content:center}
+  .bc-act-btn .tooltip{right:50%;top:calc(100% + 8px);transform:translateX(50%)}
+  .bc-act-btn:hover .tooltip{transform:translateX(50%) translateY(-3px)}
+  .bg-pool{grid-template-columns:repeat(4,1fr)}
+  .switch-grid{grid-template-columns:1fr}
+  .form-grid{grid-template-columns:1fr}
+  .opt-grid{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<!-- 顶栏 -->
+<nav class="topbar">
+  <div class="tb-l">
+    <div class="brand"><span class="mark">档</span>青春档案馆</div>
+    <div class="crumb-back" onclick="history.back()">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 18l-6-6 6-6"/></svg>
+      返回
+    </div>
+  </div>
+  <div class="tb-r">
+    <span class="dirty"><span class="d"></span>3 项未保存</span>
+    <button class="tb-btn ghost" id="btnPreview">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      预览公开主页
+    </button>
+    <button class="tb-btn primary">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+      保存资料
+    </button>
+  </div>
+</nav>
+
+<div class="shell">
+
+  <!-- ===== 左侧导航栏 ===== -->
+  <aside class="sidebar">
+    <div class="sb-head">
+      <div class="sb-eyebrow">Personal Center</div>
+      <div class="sb-title">个人中心 <span class="cnt">4 模块</span></div>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-label">资料模块</div>
+      <div class="nav-item on" data-nav="card">
+        <div class="nav-ic" style="background:linear-gradient(135deg,var(--ym-primary),#6b4423)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M14 10h5M14 14h5"/></svg></div>
+        <div class="nav-tx"><b>个人名片</b><span>背景 · 头像 · 自定义</span></div>
+        <span class="nav-dot on"></span>
+      </div>
+      <div class="nav-item" data-nav="info">
+        <div class="nav-ic" style="background:linear-gradient(135deg,var(--ym-campus-blue),#36556f)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="8" r="3.6"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg></div>
+        <div class="nav-tx"><b>基本资料</b><span>昵称 · 班级 · 状态</span></div>
+        <span class="nav-dot on"></span>
+      </div>
+      <div class="nav-item" data-nav="foodmap">
+        <div class="nav-ic" style="background:linear-gradient(135deg,var(--ym-film),#a84e24)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></div>
+        <div class="nav-tx"><b>蹭饭资料</b><span>城市 · 约饭 · 标签</span></div>
+        <span class="nav-dot on"></span>
+      </div>
+      <div class="nav-item" data-nav="contact">
+        <div class="nav-ic" style="background:linear-gradient(135deg,var(--ym-campus-green),#4a6b44)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 6h16v12H4z"/><path d="M4 6l8 7 8-7"/></svg></div>
+        <div class="nav-tx"><b>联系方式</b><span>微信 · 邮箱 · 脱敏</span></div>
+        <span class="nav-dot off"></span>
+      </div>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-label">系统</div>
+      <div class="nav-item disabled" title="即将独立设计">
+        <div class="nav-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06-.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg></div>
+        <div class="nav-tx"><b>系统设置</b><span>展示 · 隐私 · 账号</span></div>
+        <span class="nav-soon">即将独立设计</span>
+      </div>
+    </div>
+
+    <div class="sb-foot">
+      <div class="ft-top"><span class="ft-lab">资料完整度</span><span class="ft-val">68%</span></div>
+      <div class="ft-bar"></div>
+      <div class="ft-hint">完善个人名片与联系方式可提升完整度。系统设置独立后另行计算。</div>
+    </div>
+  </aside>
+
+  <!-- ===== 右侧内容区 ===== -->
+  <main class="content">
+
+    <!-- 移动端横向导航 -->
+    <div class="mobile-nav" id="mobileNav">
+      <div class="mn-item on" data-nav="card"><span class="mn-ic" style="background:var(--ym-primary)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/></svg></span>个人名片</div>
+      <div class="mn-item" data-nav="info"><span class="mn-ic" style="background:var(--ym-campus-blue)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="8" r="3.6"/></svg></span>基本资料</div>
+      <div class="mn-item" data-nav="foodmap"><span class="mn-ic" style="background:var(--ym-film)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/></svg></span>蹭饭资料</div>
+      <div class="mn-item" data-nav="contact"><span class="mn-ic" style="background:var(--ym-campus-green)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 6h16v12H4z"/></svg></span>联系方式</div>
+    </div>
+
+    <!-- 模块头（随导航切换） -->
+    <div class="module-head" id="moduleHead">
+      <div class="mh-l">
+        <div class="mh-ic" id="mhIc" style="background:linear-gradient(135deg,var(--ym-primary),#6b4423)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M14 10h5M14 14h5"/></svg></div>
+        <div><div class="mh-tt" id="mhTt">个人名片</div><div class="mh-ts" id="mhTs">编辑名片的背景、头像与其他可自定义设置</div></div>
+      </div>
+      <div class="mh-r">
+        <span class="stamp stamp-primary" id="mhStamp">可自定义</span>
+      </div>
+    </div>
+
+    <div class="pane-wrap">
+
+      <!-- ============ 个人名片 pane ============ -->
+      <section class="pane active" data-pane="card">
+        <div class="pane-scroll">
+          <div class="card-edit">
+            <!-- 实时预览 -->
+            <div class="card-preview-wrap">
+              <div class="card-preview-label"><span class="live"></span>实时预览 · 同学看到的名片</div>
+              <div class="business-card" id="bizCard" data-bg="grain" data-accent="default" data-avatar-shape="circle">
+                <div class="bc-texture"></div>
+                <div class="bc-deco"></div>
+                <div class="bc-inner">
+                  <div class="avatar-zone">
+                    <div class="avatar-ring">
+                      <div class="bc-avatar" id="bcAvatar">
+                        林
+                        <div class="bc-avatar-hint">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                          <span>换头像</span>
+                        </div>
+                      </div>
+                      <div class="bc-avatar-status"></div>
+                    </div>
+                  </div>
+                  <div class="bc-info">
+                    <div class="bc-name-row">
+                      <div class="bc-name" id="bcName">林同学</div>
+                      <div class="bc-real-badge" id="bcBadge">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>
+                        <span id="bcBadgeText">林××</span>
+                      </div>
+                    </div>
+                    <div class="bc-bio-row">
+                      <span class="bc-bio" id="bcBio">新到上海，想多认识老同学</span>
+                    </div>
+                    <div class="bc-chips" id="bcChips">
+                      <span class="bc-chip city">上海</span>
+                      <span class="bc-chip year">2026 届</span>
+                      <span class="bc-chip cls">计科 2 班</span>
+                      <span class="bc-chip status">工作中</span>
+                    </div>
+                  </div>
+                  <div class="bc-actions">
+                    <button class="bc-act-btn" id="btnUploadAvatar" title="上传头像">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                      <span class="tooltip">上传头像</span>
+                    </button>
+                    <button class="bc-act-btn" id="btnUploadBg" title="上传背景">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                      <span class="tooltip">上传背景</span>
+                    </button>
+                    <button class="bc-act-btn primary" id="btnCardPreview" title="预览公开主页">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                      <span class="tooltip">预览公开主页</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="bc-foot-bar">
+                  <div class="hf-capsule">
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+                    档案编号 <span>2026-0421</span>
+                  </div>
+                  <div class="hf-capsule">
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    已被查看 <span>128 次</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 控件 -->
+            <div class="card-controls">
+              <input type="file" id="fileAvatar" accept="image/*" hidden />
+              <input type="file" id="fileBg" accept="image/*" hidden />
+
+              <div class="ce-group">
+                <div class="ce-glabel">名片背景 <span class="ce-hint">选择纹样或上传图片</span></div>
+                <div class="bg-pool" id="bgPool">
+                  <div class="bg-swatch on" data-bg="grain" data-name="纸张"></div>
+                  <div class="bg-swatch" data-bg="filmstrip" data-name="胶片"></div>
+                  <div class="bg-swatch" data-bg="contour" data-name="等高"></div>
+                  <div class="bg-swatch" data-bg="blueprint" data-name="蓝图"></div>
+                  <div class="bg-swatch" data-bg="campus" data-name="校园"></div>
+                  <div class="bg-swatch" data-bg="warm" data-name="暖光"></div>
+                  <div class="bg-swatch upload" data-bg="custom" data-name="上传" id="swatchUploadBg">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ce-group">
+                <div class="ce-glabel">名片上展示的内容 <span class="ce-hint">内容由「基本资料」编辑，这里只控制是否展示</span></div>
+                <div class="switch-grid">
+                  <div class="ce-switch-row">
+                    <div class="l"><b>展示真实姓名标签</b><span>显示真实姓名徽章</span></div>
+                    <div class="switch on" data-card="badge"></div>
+                  </div>
+                  <div class="ce-switch-row">
+                    <div class="l"><b>展示一句话介绍</b><span>显示个人简介</span></div>
+                    <div class="switch on" data-card="bio"></div>
+                  </div>
+                  <div class="ce-switch-row">
+                    <div class="l"><b>展示城市</b><span>名片标签：上海</span></div>
+                    <div class="switch on" data-card="city"></div>
+                  </div>
+                  <div class="ce-switch-row">
+                    <div class="l"><b>展示毕业年份</b><span>名片标签：2026 届</span></div>
+                    <div class="switch on" data-card="year"></div>
+                  </div>
+                  <div class="ce-switch-row">
+                    <div class="l"><b>展示班级</b><span>名片标签：计科 2 班</span></div>
+                    <div class="switch on" data-card="cls"></div>
+                  </div>
+                  <div class="ce-switch-row">
+                    <div class="l"><b>展示当前状态</b><span>名片标签：工作中</span></div>
+                    <div class="switch on" data-card="status"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ce-group">
+                <div class="ce-glabel">强调色 <span class="ce-hint">影响徽章、操作按钮、装饰线</span></div>
+                <div class="accent-pool" id="accentPool">
+                  <div class="accent-swatch on" data-accent="default" title="档案棕"></div>
+                  <div class="accent-swatch" data-accent="film" title="胶片橙"></div>
+                  <div class="accent-swatch" data-accent="blue" title="复古蓝"></div>
+                  <div class="accent-swatch" data-accent="green" title="校园绿"></div>
+                </div>
+              </div>
+
+              <div class="ce-group">
+                <div class="ce-glabel">头像 <span class="ce-hint">点击预览头像或右侧按钮上传</span></div>
+                <div class="shape-pool" id="shapePool">
+                  <div class="shape-opt on" data-shape="circle"><span class="demo"></span>圆形</div>
+                  <div class="shape-opt" data-shape="squircle"><span class="demo"></span>圆角方形</div>
+                </div>
+              </div>
+
+              <!-- 扩展位 -->
+              <div class="extend-slot">
+                <div class="es-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></div>
+                <b>更多名片组件（规划中）</b>
+                <span>名片模板 · 二维码 · 个性签名字体 · 社交链接 —— 此模块为可扩展位，后续按需增项</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 基本资料 pane ============ -->
+      <section class="pane" data-pane="info">
+        <div class="pane-scroll">
+          <div class="form-grid">
+            <div class="fg-item">
+              <div class="fg-label">昵称 <span class="vis-hint on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>对外可见</span></div>
+              <input class="fg-input" type="text" value="林同学" />
+            </div>
+            <div class="fg-item">
+              <div class="fg-label">真实姓名 <span class="vis-hint on">已开启展示</span></div>
+              <div class="fg-with-switch">
+                <input class="fg-input" type="text" value="林××" />
+                <div class="switch on" title="展示给同学"></div>
+              </div>
+            </div>
+            <div class="fg-item">
+              <div class="fg-label">毕业年份 <span class="vis-hint on">对外可见</span></div>
+              <input class="fg-input mono" type="text" value="2026" />
+            </div>
+            <div class="fg-item">
+              <div class="fg-label">班级 <span class="vis-hint on">对外可见</span></div>
+              <input class="fg-input" type="text" value="计科 2 班" />
+            </div>
+            <div class="fg-item">
+              <div class="fg-label">专业 <span class="vis-hint on">对外可见</span></div>
+              <input class="fg-input" type="text" value="计算机科学与技术" />
+            </div>
+            <div class="fg-item">
+              <div class="fg-label">当前状态 <span class="vis-hint on">对外可见</span></div>
+              <select class="fg-select"><option>工作中</option><option>求职中</option><option>深造中</option><option>创业中</option></select>
+            </div>
+            <div class="fg-item fg-full">
+              <div class="fg-label">一句话介绍 <span class="vis-hint on">对外可见</span></div>
+              <textarea class="fg-textarea" placeholder="用一句话介绍现在的自己…">新到上海，想多认识老同学</textarea>
+            </div>
+          </div>
+          <div class="fg-help" style="margin-top:14px">基本资料编辑后会同步到公开主页与个人名片。个人名片上具体展示哪些字段，请在「个人名片」模块中开关。全局展示开关已移至「系统设置」（独立版本）。</div>
+        </div>
+      </section>
+
+      <!-- ============ 蹭饭资料 pane ============ -->
+      <section class="pane" data-pane="foodmap">
+        <div class="pane-scroll">
+          <div class="form-grid">
+            <div class="fg-item fg-full">
+              <div class="fg-label">居住地址 <span class="vis-hint on">地图可见</span></div>
+              <div class="cascade-select">
+                <select class="fg-select" id="provinceSelect">
+                  <option value="上海">上海</option>
+                  <option value="北京">北京</option>
+                  <option value="广东">广东</option>
+                  <option value="浙江">浙江</option>
+                  <option value="四川">四川</option>
+                  <option value="云南">云南</option>
+                </select>
+                <select class="fg-select" id="citySelect">
+                  <option>上海</option>
+                </select>
+              </div>
+              <div class="precision-row">
+                <div class="precision-seg" id="precisionSeg">
+                  <button type="button" class="on" data-precision="CITY">城市级</button>
+                  <button type="button" data-precision="DISTRICT">区级</button>
+                  <button type="button" data-precision="PRECISE">精确标记点</button>
+                </div>
+                <button class="mp-btn" type="button" id="btnMapPick">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                  地图选点
+                </button>
+              </div>
+              <div class="mp-result" id="mpResult"><span class="mp-tag">城市级</span><span id="mpResultText">上海 · 城市中心点</span></div>
+            </div>
+            <div class="fg-item fg-full">
+              <div class="fg-label">约饭状态</div>
+              <div class="opt-grid">
+                <div class="opt-card on">
+                  <div class="oi" style="background:var(--ym-film)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></div>
+                  <div class="ol">欢迎约饭</div><div class="od">主动公开位置</div>
+                </div>
+                <div class="opt-card">
+                  <div class="oi" style="background:var(--ym-text-light)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></div>
+                  <div class="ol">看情况</div><div class="od">私下可约</div>
+                </div>
+                <div class="opt-card">
+                  <div class="oi" style="background:var(--ym-border-light)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></div>
+                  <div class="ol">暂时不便</div><div class="od">不展示位置</div>
+                </div>
+              </div>
+            </div>
+            <div class="fg-item fg-full">
+              <div class="fg-label">标签（最多选 8 个）</div>
+              <div class="tag-pool">
+                <span class="tag-opt on">咖啡</span><span class="tag-opt on">火锅</span><span class="tag-opt on">城市漫步</span>
+                <span class="tag-opt">日料</span><span class="tag-opt">烧烤</span><span class="tag-opt">电影</span><span class="tag-opt">展览</span><span class="tag-opt">运动</span>
+              </div>
+            </div>
+            <div class="fg-item fg-full">
+              <div class="fg-label">给同学的留言 <span class="vis-hint on">公开可见</span></div>
+              <textarea class="fg-textarea" placeholder="写一段话告诉同学你的近况和约饭偏好…">新到上海，周末常在浦东。咖啡和火锅都欢迎，提前一天说一声就好。</textarea>
+            </div>
+            <div class="fg-item fg-full">
+              <div class="vis-row">
+                <div class="vl">
+                  <div class="vi film"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></div>
+                  <div><span class="vt">在蹭饭地图展示我的城市</span><span class="vd">关闭后立即从地图聚合与成员列表移除</span></div>
+                </div>
+                <div class="switch green on"></div>
+              </div>
+            </div>
+          </div>
+          <div class="privacy-confirm">
+            <div class="ck on"></div>
+            <span>我已确认：位置仅聚合到城市级，不会暴露精确住址或实时定位。其他已验证同学可在我所在城市看到我，并按我的约饭状态发起联系。</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 联系方式 pane ============ -->
+      <section class="pane" data-pane="contact">
+        <div class="pane-scroll">
+          <div class="ce-glabel">联系方式列表 <span class="ce-hint">可添加多种联系方式，逐条控制是否公开</span></div>
+          <div class="contact-list" id="contactList">
+            <div class="contact-item on" data-type="微信">
+              <div class="ci-head">
+                <div class="ci-type-wrap"></div>
+                <div class="ci-actions">
+                  <span class="ci-vis on">已公开</span>
+                  <div class="switch on" title="公开给已验证同学"></div>
+                  <div class="ci-del" title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg></div>
+                </div>
+              </div>
+              <input class="fg-input mono" type="text" value="lin_real_2026" />
+            </div>
+            <div class="contact-item" data-type="QQ">
+              <div class="ci-head">
+                <div class="ci-type-wrap"></div>
+                <div class="ci-actions">
+                  <span class="ci-vis">未公开</span>
+                  <div class="switch" title="公开给已验证同学"></div>
+                  <div class="ci-del" title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg></div>
+                </div>
+              </div>
+              <input class="fg-input mono" type="text" value="123456789" />
+            </div>
+            <div class="contact-item on" data-type="电话">
+              <div class="ci-head">
+                <div class="ci-type-wrap"></div>
+                <div class="ci-actions">
+                  <span class="ci-vis on">已公开</span>
+                  <div class="switch on" title="公开给已验证同学"></div>
+                  <div class="ci-del" title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg></div>
+                </div>
+              </div>
+              <input class="fg-input mono" type="text" value="138 0000 2026" />
+            </div>
+            <div class="contact-item" data-type="邮箱">
+              <div class="ci-head">
+                <div class="ci-type-wrap"></div>
+                <div class="ci-actions">
+                  <span class="ci-vis">未公开</span>
+                  <div class="switch" title="公开给已验证同学"></div>
+                  <div class="ci-del" title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg></div>
+                </div>
+              </div>
+              <input class="fg-input mono" type="text" value="lin@example.com" />
+            </div>
+          </div>
+          <div class="contact-add-wrap">
+            <button class="add-contact" type="button" id="btnAddContact">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+              添加联系方式
+            </button>
+            <div class="contact-type-menu" id="contactTypeMenu" aria-hidden="true">
+              <div class="contact-type-menu-title">选择联系方式类型</div>
+              <div class="contact-type-grid" id="contactTypeGrid"></div>
+            </div>
+          </div>
+
+          <div class="cp-preview">
+            <div class="fg-label">对外展示的脱敏值 <span class="vis-hint on">已公开项</span></div>
+            <div class="cp-chips">
+              <span class="cp-chip"><b>微信</b>lin_****_2026</span>
+              <span class="cp-chip"><b>电话</b>138****2026</span>
+            </div>
+            <div class="fg-help" style="margin-top:8px">访客查看明文会被审计记录，60 秒后自动恢复脱敏。登录邮箱永不外泄，仅用于认证。</div>
+          </div>
+
+          <div class="privacy-confirm">
+            <div class="ck on"></div>
+            <span>联系方式与登录邮箱分离，系统不会默认复制登录邮箱作为公开联系方式。可随时关闭或删除某项。全局可见性规则将并入「系统设置」。</span>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<!-- ============ 展示态预览层 ============ -->
+<div class="preview-overlay" id="previewOverlay">
+  <div class="preview-frame">
+    <div class="preview-head">
+      <div class="ph-l">
+        <div>
+          <div class="ph-title">这是同学看到的公开主页</div>
+          <div class="ph-sub">访客视角 · 只读 · 数据为当前编辑内容</div>
+        </div>
+      </div>
+      <div class="ph-close" id="btnClosePreview">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </div>
+    </div>
+    <div class="preview-body">
+      <div class="pv-hero">
+        <div class="pv-avatar">林</div>
+        <div style="flex:1;min-width:0">
+          <div class="pv-name">林同学 <span style="font-size:11px;color:var(--ym-primary);font-weight:600;font-family:var(--sans)">· 林××</span></div>
+          <div class="pv-bio">"新到上海，想多认识老同学"</div>
+          <div class="pv-chips">
+            <span class="pv-chip" style="color:var(--ym-film)">上海</span>
+            <span class="pv-chip">2026 届</span>
+            <span class="pv-chip" style="color:var(--ym-campus-blue)">计科 2 班</span>
+            <span class="pv-chip" style="color:var(--ym-campus-green)">工作中</span>
+          </div>
+        </div>
+      </div>
+      <div class="pv-section">
+        <div class="pv-section-title"><div class="pv-ic" style="background:var(--ym-primary)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/></svg></div>个人名片</div>
+        <div class="pv-kv"><span class="k">真实姓名标签</span><span class="v">林××</span></div>
+        <div class="pv-kv"><span class="k">一句话介绍</span><span class="v">新到上海，想多认识老同学</span></div>
+        <div class="pv-kv"><span class="k">展示标签</span><span class="v">上海 · 2026 届 · 计科 2 班 · 工作中</span></div>
+        <div class="pv-kv"><span class="k">背景纹样</span><span class="v">纸张纹理</span></div>
+        <div class="pv-kv"><span class="k">强调色</span><span class="v" style="color:var(--ym-primary)">档案棕</span></div>
+      </div>
+      <div class="pv-section">
+        <div class="pv-section-title"><div class="pv-ic" style="background:var(--ym-campus-blue)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="8" r="3.6"/></svg></div>基本资料</div>
+        <div class="pv-kv"><span class="k">昵称</span><span class="v">林同学</span></div>
+        <div class="pv-kv"><span class="k">毕业年份</span><span class="v" style="font-family:var(--mono)">2026</span></div>
+        <div class="pv-kv"><span class="k">班级</span><span class="v">计科 2 班</span></div>
+        <div class="pv-kv"><span class="k">当前城市</span><span class="v">上海</span></div>
+      </div>
+      <div class="pv-section">
+        <div class="pv-section-title"><div class="pv-ic" style="background:var(--ym-film)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/></svg></div>蹭饭资料</div>
+        <div class="pv-kv"><span class="k">居住地址</span><span class="v">上海 · 城市级</span></div>
+        <div class="pv-kv"><span class="k">约饭状态</span><span class="v" style="color:var(--ym-film)">欢迎约饭</span></div>
+        <div class="pv-kv"><span class="k">标签</span><span class="v">咖啡 · 火锅 · 城市漫步</span></div>
+      </div>
+      <div class="pv-section">
+        <div class="pv-section-title"><div class="pv-ic" style="background:var(--ym-campus-blue)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 6h16v12H4z"/><path d="M4 6l8 7 8-7"/></svg></div>联系方式</div>
+        <div class="pv-kv"><span class="k">微信</span><span class="v" style="font-family:var(--mono);color:var(--ym-text-light)">lin_****_2026（脱敏）</span></div>
+        <div class="pv-kv"><span class="k">电话</span><span class="v" style="font-family:var(--mono);color:var(--ym-text-light)">138****2026（脱敏）</span></div>
+        <div class="pv-kv"><span class="k">QQ / 邮箱</span><span class="v" style="color:var(--ym-text-light)">未公开</span></div>
+      </div>
+      <div style="text-align:center;padding:12px;font-size:10px;color:var(--ym-text-light);font-family:var(--mono);letter-spacing:.05em">资料更新于 2026-07-05 · ARCHIVE No. 2026-0421</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 地图选点浮层 ============ -->
+<div class="map-modal" id="mapModal" aria-hidden="true">
+  <div class="map-modal-frame">
+    <div class="map-modal-head">
+      <div>
+        <div class="mm-title">地图选点</div>
+        <div class="mm-sub" id="mmSub">点击地图放置标记 · 位置由你手动选定，不采集实时定位</div>
+      </div>
+      <div class="mm-close" id="btnCloseMap">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </div>
+    </div>
+    <div class="map-modal-body">
+      <!-- 搜索选点 -->
+      <div class="map-search">
+        <div class="map-search-input">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+          <input type="text" id="mapSearchInput" placeholder="搜索地点、小区、街道、商圈…" />
+          <button type="button" id="btnMapSearch">搜索</button>
+        </div>
+        <div class="map-search-results" id="mapSearchResults">
+          <div class="map-search-hint">输入关键词搜索地点，点击结果即可定位标记。<br>搜索能力由高德 POI 接口提供，此处为占位容器。</div>
+        </div>
+      </div>
+      <!-- 地图选点 -->
+      <div class="mock-map" id="mockMap">
+        <div class="map-hint-overlay">点击地图或拖动标记选点</div>
+        <svg class="contour" viewBox="0 0 360 300" preserveAspectRatio="none">
+          <g fill="none" stroke="#b89a73" stroke-width="1" opacity=".5">
+            <path d="M-10,80 C60,40 120,90 200,60 C260,38 320,80 380,55"/>
+            <path d="M-10,130 C70,95 140,140 220,110 C280,88 340,130 380,108"/>
+            <path d="M-10,180 C60,150 130,195 210,165 C280,140 330,185 380,165"/>
+            <path d="M-10,230 C80,200 150,245 230,215 C290,193 340,235 380,215"/>
+          </g>
+          <g fill="none" stroke="#9c7f5a" stroke-width="0.6" opacity=".35" stroke-dasharray="3 4">
+            <path d="M180,-10 L180,310"/><path d="M90,-10 L90,310"/><path d="M270,-10 L270,310"/>
+            <path d="M-10,75 L370,75"/><path d="M-10,150 L370,150"/><path d="M-10,225 L370,225"/>
+          </g>
+        </svg>
+        <div class="mock-pin" id="mockPin">
+          <div class="bub" id="mockPinBub">我的位置</div>
+          <div class="dot"></div>
+        </div>
+      </div>
+      <div class="map-coord">
+        <span>经度 <b id="coordLng">—</b> · 纬度 <b id="coordLat">—</b></span>
+        <span style="color:var(--ym-text-light)">高德底图加载后替换示意图</span>
+      </div>
+    </div>
+    <div class="map-modal-foot">
+      <button class="mm-action ghost" id="btnMapClear" type="button">清除选点</button>
+      <button class="mm-action primary" id="btnMapConfirm" type="button">确认选点</button>
+    </div>
+  </div>
+</div>
+
+<!-- 浮动按钮 -->
+<button class="tg-fab" id="tweakFab" title="参数面板">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06-.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+</button>
+
+<!-- Tweaks 面板 -->
+<div class="tweaks" id="tweaks">
+  <div class="tweaks-h">
+    <span class="t">Tweaks</span>
+    <div class="x" id="tweakClose"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12"/></svg></div>
+  </div>
+  <div class="tweaks-body">
+    <div class="tg-group">
+      <span class="tg-label">主题</span>
+      <div class="tg-seg" id="segTheme">
+        <button class="on" data-theme="light">浅色</button>
+        <button data-theme="dark">暗色</button>
+      </div>
+    </div>
+    <div class="tg-group">
+      <span class="tg-label">设计要点</span>
+      <div class="tg-hint">
+        &middot; 左右双栏：左导航 + 右编辑区<br>
+        &middot; 4 个独立模块，新增模块只需加导航项<br>
+        &middot; 个人名片实时预览（背景/头像/强调色）<br>
+        &middot; 系统设置独立为禁用项，明示边界<br>
+        &middot; 字段级可见性留在各模块内<br>
+        &middot; 窄屏自动塌缩为顶部横向导航
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  // ===== 模块元信息 =====
+  const MODULES = {
+    card:{ic:'<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M14 10h5M14 14h5"/>',bg:'linear-gradient(135deg,var(--ym-primary),#6b4423)',tt:'个人名片',ts:'编辑名片的背景、头像与其他可自定义设置',stamp:'可自定义',stampCls:'stamp-primary'},
+    info:{ic:'<circle cx="12" cy="8" r="3.6"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',bg:'linear-gradient(135deg,var(--ym-campus-blue),#36556f)',tt:'基本资料',ts:'昵称 · 班级 · 专业 · 状态等基础信息',stamp:'编辑中',stampCls:'stamp-blue'},
+    foodmap:{ic:'<path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',bg:'linear-gradient(135deg,var(--ym-film),#a84e24)',tt:'蹭饭资料',ts:'城市级位置 · 约饭状态 · 标签 · 留言',stamp:'欢迎约饭',stampCls:'stamp-open'},
+    contact:{ic:'<path d="M4 6h16v12H4z"/><path d="M4 6l8 7 8-7"/>',bg:'linear-gradient(135deg,var(--ym-campus-green),#4a6b44)',tt:'联系方式',ts:'微信 · 邮箱 · 默认脱敏 · 访客查看留痕',stamp:'已授权',stampCls:'stamp-green'}
+  };
+
+  // ===== 导航切换 =====
+  const navItems=document.querySelectorAll('.nav-item[data-nav], .mn-item[data-nav]');
+  const panes=document.querySelectorAll('.pane');
+  const mhIc=document.getElementById('mhIc'),mhTt=document.getElementById('mhTt'),mhTs=document.getElementById('mhTs'),mhStamp=document.getElementById('mhStamp');
+  function switchNav(key){
+    document.querySelectorAll('.nav-item[data-nav]').forEach(n=>n.classList.toggle('on',n.dataset.nav===key));
+    document.querySelectorAll('.mn-item[data-nav]').forEach(n=>n.classList.toggle('on',n.dataset.nav===key));
+    panes.forEach(p=>p.classList.toggle('active',p.dataset.pane===key));
+    const m=MODULES[key];if(!m)return;
+    mhIc.style.background=m.bg;
+    mhIc.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2">'+m.ic+'</svg>';
+    mhTt.textContent=m.tt;mhTs.textContent=m.ts;
+    mhStamp.className='stamp '+m.stampCls;mhStamp.textContent=m.stamp;
+    // 滚动复位
+    const sc=document.querySelector('.pane.active .pane-scroll');if(sc)sc.scrollTop=0;
+  }
+  navItems.forEach(n=>n.addEventListener('click',()=>{if(n.classList.contains('disabled'))return;switchNav(n.dataset.nav)}));
+
+  // ===== 个人名片实时预览 =====
+  const card=document.getElementById('bizCard');
+  const bcAvatar=document.getElementById('bcAvatar');
+  const bcBadgeText=document.getElementById('bcBadgeText');
+  const bcBio=document.getElementById('bcBio');
+  const fileAvatar=document.getElementById('fileAvatar');
+  const fileBg=document.getElementById('fileBg');
+
+  // 背景纹样 / 上传
+  document.getElementById('bgPool').addEventListener('click',e=>{
+    const s=e.target.closest('.bg-swatch');if(!s)return;
+    if(s.dataset.bg==='custom'){fileBg.click();return;}
+    document.querySelectorAll('.bg-swatch').forEach(x=>x.classList.remove('on'));
+    s.classList.add('on');
+    card.dataset.bg=s.dataset.bg;
+    card.style.backgroundImage='';
+  });
+  // 上传背景
+  fileBg.addEventListener('change',e=>{
+    const f=e.target.files[0];if(!f)return;
+    const reader=new FileReader();
+    reader.onload=ev=>{
+      document.querySelectorAll('.bg-swatch').forEach(x=>x.classList.remove('on'));
+      document.getElementById('swatchUploadBg').classList.add('on');
+      card.dataset.bg='custom';
+      card.style.backgroundImage='url('+ev.target.result+')';
+      card.style.backgroundSize='cover';
+      card.style.backgroundPosition='center';
+    };
+    reader.readAsDataURL(f);
+  });
+  // 上传头像
+  function handleAvatarFile(file){
+    if(!file)return;
+    const reader=new FileReader();
+    reader.onload=e=>{
+      bcAvatar.style.backgroundImage='url('+e.target.result+')';
+      bcAvatar.textContent='';
+      bcAvatar.querySelector('.bc-avatar-hint')?.remove();
+    };
+    reader.readAsDataURL(file);
+  }
+  bcAvatar.addEventListener('click',()=>fileAvatar.click());
+  document.getElementById('btnUploadAvatar').addEventListener('click',()=>fileAvatar.click());
+  fileAvatar.addEventListener('change',e=>handleAvatarFile(e.target.files[0]));
+  document.getElementById('btnUploadBg').addEventListener('click',()=>fileBg.click());
+
+  // 强调色
+  document.getElementById('accentPool').addEventListener('click',e=>{
+    const s=e.target.closest('.accent-swatch');if(!s)return;
+    document.querySelectorAll('.accent-swatch').forEach(x=>x.classList.remove('on'));
+    s.classList.add('on');
+    card.dataset.accent=s.dataset.accent;
+  });
+  // 头像形状
+  document.getElementById('shapePool').addEventListener('click',e=>{
+    const o=e.target.closest('.shape-opt');if(!o)return;
+    document.querySelectorAll('.shape-opt').forEach(x=>x.classList.remove('on'));
+    o.classList.add('on');
+    card.dataset.avatarShape=o.dataset.shape;
+  });
+  // 名片展示开关（内容由「基本资料」编辑，此处仅控制是否展示）
+  document.querySelectorAll('.switch[data-card]').forEach(sw=>{
+    sw.addEventListener('click',()=>{
+      sw.classList.toggle('on');
+      const on=sw.classList.contains('on');
+      const k=sw.dataset.card;
+      const map={
+        badge:'.bc-real-badge',
+        bio:'.bc-bio-row',
+        city:'.bc-chip.city',
+        year:'.bc-chip.year',
+        cls:'.bc-chip.cls',
+        status:'.bc-chip.status'
+      };
+      const el=card.querySelector(map[k]);
+      if(el)el.style.display=on?'':'none';
+    });
+  });
+  // 卡片内预览按钮
+  document.getElementById('btnCardPreview').addEventListener('click',openPreview);
+
+  // ===== 通用交互 =====
+  document.querySelectorAll('.switch:not([data-card]):not(.contact-item .switch)').forEach(sw=>sw.addEventListener('click',()=>sw.classList.toggle('on')));
+  document.querySelectorAll('.opt-card').forEach(c=>c.addEventListener('click',()=>{
+    c.parentElement.querySelectorAll('.opt-card').forEach(x=>x.classList.remove('on'));c.classList.add('on');
+  }));
+  document.querySelectorAll('.tag-opt').forEach(t=>t.addEventListener('click',()=>t.classList.toggle('on')));
+  document.querySelectorAll('.privacy-confirm .ck').forEach(ck=>ck.addEventListener('click',()=>ck.classList.toggle('on')));
+
+  // ===== 联系方式图标映射 =====
+  const TYPE_META={
+    微信:{name:'微信',bg:'var(--ym-campus-green)',svg:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 11c-2.2 0-4-1.8-4-4s1.8-4 4-4 4 1.8 4 4-1.8 4-4 4z"/><path d="M17 18c-2.2 0-4-1.8-4-4s1.8-4 4-4 4 1.8 4 4-1.8 4-4 4z"/><path d="M4 11l-2 3 3-1"/><path d="M20 14l2 2-3 1"/></svg>'},
+    QQ:{name:'QQ',bg:'var(--ym-campus-blue)',svg:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c-2.8 0-5 2.2-5 5.5V12c0 1.5-.8 2.8-2.2 3.8.6 1.2 1.8 1.7 3.2 1.7h8c1.4 0 2.6-.5 3.2-1.7-1.4-1-2.2-2.3-2.2-3.8V8.5C17 5.2 14.8 3 12 3z"/><circle cx="9" cy="9" r="1"/><circle cx="15" cy="9" r="1"/><path d="M12 12l-1 1.5h2z"/><path d="M8 14l-1.5 4"/><path d="M16 14l1.5 4"/></svg>'},
+    电话:{name:'电话',bg:'var(--ym-film)',svg:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13 1 .35 1.97.66 2.91a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.94.31 1.91.53 2.91.66A2 2 0 0 1 22 16.92z"/></svg>'},
+    邮箱:{name:'邮箱',bg:'var(--ym-primary)',svg:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="M4 6l8 7 8-7"/></svg>'},
+    微博:{name:'微博',bg:'var(--ym-film)',svg:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.5 13.5l7 4"/><path d="M8.5 10.5l7-4"/></svg>'},
+    小红书:{name:'小红书',bg:'var(--ym-text-sub)',svg:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M8 4v16"/><path d="M16 4v16"/><path d="M12 9v6"/></svg>'},
+    抖音:{name:'抖音',bg:'var(--ym-text-main)',svg:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg>'},
+    其他:{name:'其他',bg:'var(--ym-text-light)',svg:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>'}
+  };
+
+  // ===== 联系方式列表：增删 / 开关联动 =====
+  const contactList=document.getElementById('contactList');
+  const contactTypeMenu=document.getElementById('contactTypeMenu');
+  const contactTypeGrid=document.getElementById('contactTypeGrid');
+
+  function contactIconHTML(type){
+    const m=TYPE_META[type]||TYPE_META['其他'];
+    return '<div class="ci-type-ic" style="background:'+m.bg+'">'+m.svg+'</div><span class="ci-type-name">'+m.name+'</span>';
+  }
+  function renderContactItem(item){
+    const type=item.dataset.type||'其他';
+    const wrap=item.querySelector('.ci-type-wrap');
+    if(wrap) wrap.innerHTML=contactIconHTML(type);
+    syncContactItem(item);
+  }
+  function syncContactItem(item){
+    const sw=item.querySelector('.switch');
+    const vis=item.querySelector('.ci-vis');
+    const on=sw.classList.contains('on');
+    item.classList.toggle('on',on);
+    if(vis){vis.classList.toggle('on',on);vis.textContent=on?'已公开':'未公开'}
+  }
+  // 初始化已有图标
+  document.querySelectorAll('#contactList .contact-item').forEach(renderContactItem);
+
+  // 构建添加类型选择器
+  contactTypeGrid.innerHTML=Object.keys(TYPE_META).map(k=>{
+    const m=TYPE_META[k];
+    return '<div class="contact-type-option" data-type="'+k+'"><div class="ci-type-ic" style="background:'+m.bg+'">'+m.svg+'</div><span class="ci-type-name">'+m.name+'</span></div>';
+  }).join('');
+
+  function addContact(type){
+    const m=TYPE_META[type]||TYPE_META['其他'];
+    const item=document.createElement('div');
+    item.className='contact-item';
+    item.dataset.type=type;
+    item.innerHTML=
+      '<div class="ci-head">'+
+        '<div class="ci-type-wrap"></div>'+
+        '<div class="ci-actions">'+
+          '<span class="ci-vis">未公开</span>'+
+          '<div class="switch" title="公开给已验证同学"></div>'+
+          '<div class="ci-del" title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg></div>'+
+        '</div>'+
+      '</div>'+
+      '<input class="fg-input mono" type="text" placeholder="填写'+m.name+'账号" />';
+    contactList.appendChild(item);
+    renderContactItem(item);
+  }
+
+  // 开关联动 / 删除
+  contactList.addEventListener('click',e=>{
+    const sw=e.target.closest('.switch');if(sw){sw.classList.toggle('on');syncContactItem(sw.closest('.contact-item'));return}
+    const del=e.target.closest('.ci-del');if(del){del.closest('.contact-item').remove();return}
+  });
+  // 添加按钮：打开/关闭类型选择器
+  document.getElementById('btnAddContact').addEventListener('click',e=>{
+    e.stopPropagation();
+    contactTypeMenu.classList.toggle('open');
+    contactTypeMenu.setAttribute('aria-hidden',!contactTypeMenu.classList.contains('open'));
+  });
+  // 选择类型后添加
+  contactTypeGrid.addEventListener('click',e=>{
+    e.stopPropagation();
+    const opt=e.target.closest('.contact-type-option');if(!opt)return;
+    addContact(opt.dataset.type);
+    contactTypeMenu.classList.remove('open');
+    contactTypeMenu.setAttribute('aria-hidden','true');
+  });
+  // 点击其它区域关闭选择器
+  document.addEventListener('click',()=>{
+    contactTypeMenu.classList.remove('open');
+    contactTypeMenu.setAttribute('aria-hidden','true');
+  });
+
+  // ===== 居住地址级联选择器 =====
+  const cityData={
+    '上海':['上海'],
+    '北京':['北京'],
+    '广东':['广州','深圳','珠海','东莞'],
+    '浙江':['杭州','宁波','温州'],
+    '四川':['成都','绵阳'],
+    '云南':['昆明','大理']
+  };
+  document.getElementById('provinceSelect').addEventListener('change',e=>{
+    const cities=cityData[e.target.value]||[];
+    document.getElementById('citySelect').innerHTML=cities.map(c=>'<option>'+c+'</option>').join('');
+  });
+
+  // ===== 位置精度选择 + 地图选点 =====
+  const precisionSeg=document.getElementById('precisionSeg');
+  const btnMapPick=document.getElementById('btnMapPick');
+  const mapModal=document.getElementById('mapModal');
+  const mockMap=document.getElementById('mockMap');
+  const mockPin=document.getElementById('mockPin');
+  const mockPinBub=document.getElementById('mockPinBub');
+  const coordLng=document.getElementById('coordLng');
+  const coordLat=document.getElementById('coordLat');
+  const mpResult=document.getElementById('mpResult');
+  const mpResultText=document.getElementById('mpResultText');
+  const mmSub=document.getElementById('mmSub');
+  let curPrecision='CITY';
+  let picked={lng:null,lat:null,placed:false};
+
+  // 上海中心点作为示意基准经纬度
+  const CITY_CENTER={lng:121.4737,lat:31.2304};
+
+  function precisionLabel(p){return {CITY:'城市级',DISTRICT:'区级',PRECISE:'精确标记点'}[p]||p;}
+  function updateResult(){
+    const city=document.getElementById('citySelect').value||'上海';
+    const tag=mpResult.querySelector('.mp-tag');
+    if(curPrecision==='CITY'){
+      tag.textContent='城市级';
+      mpResultText.textContent=city+' · 城市中心点（不暴露精确位置）';
+      btnMapPick.setAttribute('disabled','');
+    }else if(curPrecision==='DISTRICT'){
+      tag.textContent='区级';
+      mpResultText.textContent=picked.placed?city+' · '+picked.district+'（区级）':city+' · 待选点';
+      btnMapPick.removeAttribute('disabled');
+    }else{
+      tag.textContent='精确标记点';
+      mpResultText.textContent=picked.placed?city+' · 精确标记点（经度 '+picked.lng.toFixed(4)+'）':city+' · 待选点';
+      btnMapPick.removeAttribute('disabled');
+    }
+  }
+  precisionSeg.addEventListener('click',e=>{
+    const b=e.target.closest('button[data-precision]');if(!b)return;
+    precisionSeg.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+    curPrecision=b.dataset.precision;
+    mmSub.textContent=curPrecision==='CITY'?'城市级仅使用城市中心点，无需选点':'点击地图放置标记 · 位置由你手动选定，不采集实时定位';
+    updateResult();
+  });
+  // 省市切换时刷新结果
+  document.getElementById('citySelect').addEventListener('change',updateResult);
+
+  function openMap(){mapModal.classList.add('open');mapModal.setAttribute('aria-hidden','false');document.body.style.overflow='hidden'}
+  function closeMap(){mapModal.classList.remove('open');mapModal.setAttribute('aria-hidden','true');document.body.style.overflow=''}
+  btnMapPick.addEventListener('click',()=>{if(btnMapPick.hasAttribute('disabled'))return;openMap()});
+  document.getElementById('btnCloseMap').addEventListener('click',closeMap);
+  mapModal.addEventListener('click',e=>{if(e.target===mapModal)closeMap()});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&mapModal.classList.contains('open'))closeMap()});
+
+  // 放置标记（复用：点击 / 搜索结果 / 拖动结束）
+  function placePin(xPct,yPct,label){
+    mockPin.style.left=(xPct*100)+'%';
+    mockPin.style.top=(yPct*100)+'%';
+    mockPin.classList.add('show');
+    const lng=CITY_CENTER.lng+(xPct-0.5)*0.08;
+    const lat=CITY_CENTER.lat-(yPct-0.5)*0.06;
+    picked={lng:lng,lat:lat,placed:true,district:yPct<0.4?'浦东':yPct>0.6?'徐汇':'静安'};
+    coordLng.textContent=lng.toFixed(4);
+    coordLat.textContent=lat.toFixed(4);
+    mockPinBub.textContent=label||(curPrecision==='DISTRICT'?picked.district:'我的位置');
+  }
+  // 点击地图放置标记
+  mockMap.addEventListener('click',e=>{
+    if(e.target.closest('.mock-pin'))return;
+    const rect=mockMap.getBoundingClientRect();
+    placePin((e.clientX-rect.left)/rect.width,(e.clientY-rect.top)/rect.height);
+  });
+  // 拖动标记
+  let dragging=false;
+  function onDragMove(e){
+    if(!dragging)return;
+    const rect=mockMap.getBoundingClientRect();
+    const cx=e.touches?e.touches[0].clientX:e.clientX;
+    const cy=e.touches?e.touches[0].clientY:e.clientY;
+    let xPct=Math.max(0,Math.min(1,(cx-rect.left)/rect.width));
+    let yPct=Math.max(0,Math.min(1,(cy-rect.top)/rect.height));
+    placePin(xPct,yPct);
+  }
+  function onDragEnd(){if(dragging){dragging=false;mockPin.classList.remove('dragging');document.body.style.cursor=''}}
+  mockPin.addEventListener('mousedown',e=>{e.stopPropagation();dragging=true;mockPin.classList.add('dragging');document.body.style.cursor='grabbing'});
+  mockPin.addEventListener('touchstart',e=>{e.stopPropagation();dragging=true;mockPin.classList.add('dragging')},{passive:true});
+  document.addEventListener('mousemove',onDragMove);
+  document.addEventListener('touchmove',onDragMove,{passive:true});
+  document.addEventListener('mouseup',onDragEnd);
+  document.addEventListener('touchend',onDragEnd);
+
+  // 搜索选点（占位：演示数据，真实接入高德 POI）
+  const mapSearchInput=document.getElementById('mapSearchInput');
+  const mapSearchResults=document.getElementById('mapSearchResults');
+  const MOCK_POIS=[
+    {name:'复旦大学（邯郸校区）',addr:'上海市杨浦区邯郸路 220 号',x:0.42,y:0.30},
+    {name:'人民广场',addr:'上海市黄浦区人民大道',x:0.50,y:0.46},
+    {name:'陆家嘴',addr:'上海市浦东新区世纪大道',x:0.66,y:0.42},
+    {name:'徐家汇',addr:'上海市徐汇区漕溪北路',x:0.38,y:0.62},
+    {name:'静安寺',addr:'上海市静安区南京西路',x:0.44,y:0.52}
+  ];
+  function renderSearchResults(query){
+    if(!query||!query.trim()){mapSearchResults.innerHTML='<div class="map-search-hint">输入关键词搜索地点，点击结果即可定位标记。<br>搜索能力由高德 POI 接口提供，此处为占位容器。</div>';return}
+    const q=query.trim().toLowerCase();
+    const list=MOCK_POIS.filter(p=>p.name.toLowerCase().includes(q)||p.addr.toLowerCase().includes(q));
+    if(!list.length){mapSearchResults.innerHTML='<div class="map-search-hint">未找到相关地点，可尝试其他关键词，或直接在地图上选点。</div>';return}
+    mapSearchResults.innerHTML=list.map(p=>(
+      '<div class="map-search-item" data-idx="'+MOCK_POIS.indexOf(p)+'">'+
+      '<div class="msi-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></div>'+
+      '<div class="msi-tx"><b>'+p.name+'</b><span>'+p.addr+'</span></div>'+
+      '</div>'
+    )).join('');
+  }
+  function doSearch(){renderSearchResults(mapSearchInput.value)}
+  document.getElementById('btnMapSearch').addEventListener('click',doSearch);
+  mapSearchInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();doSearch()}});
+  mapSearchResults.addEventListener('click',e=>{
+    const item=e.target.closest('.map-search-item');if(!item)return;
+    const p=MOCK_POIS[parseInt(item.dataset.idx,10)];if(!p)return;
+    placePin(p.x,p.y,p.name);
+    mapSearchInput.value='';renderSearchResults('');
+  });
+
+  document.getElementById('btnMapClear').addEventListener('click',()=>{
+    mockPin.classList.remove('show');picked={lng:null,lat:null,placed:false};
+    coordLng.textContent='—';coordLat.textContent='—';updateResult();
+  });
+  document.getElementById('btnMapConfirm').addEventListener('click',()=>{
+    if(!picked.placed){return}
+    updateResult();closeMap();
+  });
+  updateResult();
+
+  // ===== 主题切换 =====
+  const segTheme=document.getElementById('segTheme');
+  segTheme.addEventListener('click',e=>{
+    const b=e.target.closest('button[data-theme]');if(!b)return;
+    segTheme.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+    document.documentElement.setAttribute('data-theme',b.dataset.theme);
+  });
+
+  // ===== 预览公开主页 =====
+  const overlay=document.getElementById('previewOverlay');
+  function openPreview(){overlay.classList.add('show')}
+  function closePreview(){overlay.classList.remove('show')}
+  document.getElementById('btnPreview').addEventListener('click',openPreview);
+  document.getElementById('btnClosePreview').addEventListener('click',closePreview);
+  overlay.addEventListener('click',e=>{if(e.target===overlay)closePreview()});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&overlay.classList.contains('show'))closePreview()});
+
+  // ===== Tweaks =====
+  document.getElementById('tweakFab').addEventListener('click',function(){this.classList.remove('show');document.getElementById('tweaks').classList.remove('hidden')});
+  document.getElementById('tweakClose').addEventListener('click',function(){document.getElementById('tweaks').classList.add('hidden');document.getElementById('tweakFab').classList.add('show')});
+  setTimeout(()=>document.getElementById('tweakFab').classList.add('show'),1200);
+})();
+</script>
+</body>
+</html>
