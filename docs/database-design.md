@@ -132,7 +132,7 @@ P0 使用 `text + CHECK` 约束，不使用 PostgreSQL 原生 `enum`。原因：
 |---|---|
 | `user_role` | `USER`、`ADMIN` |
 | `account_status` | `PENDING`、`ACTIVE`、`REJECTED`、`DISABLED`、`DELETED` |
-| `contact_type` | `WECHAT`、`EMAIL` |
+| `contact_type` | `WECHAT`、`QQ`、`PHONE`、`EMAIL`、`WEIBO`、`XIAOHONGSHU`、`DOUYIN`、`OTHER` |
 | `availability_status` | `OPEN_TO_MEET`、`LIMITED_AVAILABILITY`、`PASSING_BY` |
 | `food_tag` | `COFFEE`、`MILK_TEA`、`HOT_POT`、`BBQ`、`CANTEEN_MEMORY`、`CITY_WALK`、`WEEKEND_MEAL`、`OTHER` |
 | `moderation_status` | `NORMAL`、`HIDDEN` |
@@ -255,7 +255,7 @@ CREATE INDEX idx_users_current_city
 |---|---|---|---|
 | `id` | `uuid` | PK | 联系方式 ID |
 | `user_id` | `uuid` | NOT NULL FK `users(id)` | 所属用户 |
-| `contact_type` | `text` | NOT NULL | `WECHAT` / `EMAIL` |
+| `contact_type` | `contact_type`（枚举） | NOT NULL | `WECHAT` / `QQ` / `PHONE` / `EMAIL` / `WEIBO` / `XIAOHONGSHU` / `DOUYIN` / `OTHER` |
 | `encrypted_value` | `bytea` | NOT NULL | 应用层 AES-256-GCM 加密结果 |
 | `encryption_key_id` | `varchar(64)` | NOT NULL | 密钥版本 |
 | `visible_to_active_users` | `boolean` | NOT NULL DEFAULT `false` | 用户主动开启后才可返回 |
@@ -275,7 +275,7 @@ CREATE INDEX idx_user_contacts_user
 
 **约束：**
 
-- `CHECK contact_type IN ('WECHAT', 'EMAIL')`
+- `CHECK contact_type IN ('WECHAT', 'QQ', 'PHONE', 'EMAIL', 'WEIBO', 'XIAOHONGSHU', 'DOUYIN', 'OTHER')`
 - `CHECK length(encrypted_value) > 0`
 - `CHECK length(encryption_key_id) > 0`
 
@@ -290,6 +290,10 @@ CREATE INDEX idx_user_contacts_user
 | `id` | `uuid` | PK | 地图资料 ID |
 | `user_id` | `uuid` | NOT NULL FK `users(id)` | 所属用户；有效资料由部分唯一索引保证一对一 |
 | `city_code` | `varchar(12)` | NOT NULL FK `city_catalog(city_code)` | 用户选择的城市 |
+| `location_precision` | `location_precision`（枚举） | NOT NULL DEFAULT `'CITY'` | 位置精度：`CITY` / `DISTRICT` / `PRECISE`，默认城市级 |
+| `location_lat` | `decimal(10,7)` | NULL | 标记点纬度，`DISTRICT` / `PRECISE` 时有值 |
+| `location_lng` | `decimal(10,7)` | NULL | 标记点经度，`DISTRICT` / `PRECISE` 时有值 |
+| `location_text` | `varchar(128)` | NULL | 选点文本描述，如「上海 · 浦东」 |
 | `availability_status` | `text` | NOT NULL | 三态可约状态 |
 | `message` | `varchar(120)` | NULL | 留言，禁含联系方式和精确地址 |
 | `visible` | `boolean` | NOT NULL DEFAULT `false` | 用户展示开关 |
@@ -336,6 +340,9 @@ CREATE INDEX idx_food_map_profiles_moderation
 - `CHECK availability_status IN ('OPEN_TO_MEET', 'LIMITED_AVAILABILITY', 'PASSING_BY')`
 - `CHECK moderation_status IN ('NORMAL', 'HIDDEN')`
 - `CHECK message IS NULL OR length(message) <= 120`
+- `CHECK (location_precision = 'CITY') OR (location_lat IS NOT NULL AND location_lng IS NOT NULL)`（非城市级必须有标记点坐标）
+- `CHECK location_lat IS NULL OR (location_lat BETWEEN 3 AND 54)`
+- `CHECK location_lng IS NULL OR (location_lng BETWEEN 73 AND 136)`
 - `CHECK visible = false OR (privacy_policy_version IS NOT NULL AND privacy_confirmed_at IS NOT NULL)`
 - `CHECK moderation_status <> 'HIDDEN' OR hidden_at IS NOT NULL`
 - `CHECK privacy_policy_version IS NULL OR privacy_policy_version >= 1`
@@ -773,7 +780,7 @@ P1 迁移需要：
 | 表 | 行数量级 | 说明 |
 |---|---:|---|
 | `users` | ~1,000 | 含待审核、拒绝、禁用账号会略高 |
-| `user_contacts` | ~2,000 | 每用户最多两类联系方式 |
+| `user_contacts` | ~6,000 | 每用户最多 8 类联系方式 |
 | `food_map_profiles` | ~1,000 | 每用户最多一条 |
 | `food_map_profile_tags` | ~5,000 | 每资料最多 5 个标签 |
 | `media_assets` | ~1,000-3,000 | P0 以头像和站点图为主 |

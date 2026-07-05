@@ -8,7 +8,7 @@
 CREATE TYPE user_role AS ENUM ('USER', 'ADMIN');
 CREATE TYPE account_status AS ENUM ('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED', 'DELETED');
 CREATE TYPE current_status AS ENUM ('WORKING', 'POSTGRADUATE', 'POSTGRADUATE_PREP', 'OVERSEAS', 'FREELANCE', 'JOB_SEEKING', 'OTHER');
-CREATE TYPE contact_type AS ENUM ('WECHAT', 'EMAIL');
+CREATE TYPE contact_type AS ENUM ('WECHAT', 'QQ', 'PHONE', 'EMAIL', 'WEIBO', 'XIAOHONGSHU', 'DOUYIN', 'OTHER');
 CREATE TYPE availability_status AS ENUM ('OPEN_TO_MEET', 'LIMITED_AVAILABILITY', 'PASSING_BY');
 CREATE TYPE food_tag AS ENUM ('COFFEE', 'MILK_TEA', 'HOT_POT', 'BBQ', 'CANTEEN_MEMORY', 'CITY_WALK', 'WEEKEND_MEAL', 'OTHER');
 CREATE TYPE moderation_status AS ENUM ('NORMAL', 'HIDDEN');
@@ -116,9 +116,11 @@ CREATE TABLE food_map_profiles (
   created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT chk_location_precise CHECK (
-    (location_precision <> 'PRECISE') OR
+    location_precision = 'CITY' OR
     (location_lat IS NOT NULL AND location_lng IS NOT NULL)
   ),
+  CONSTRAINT chk_location_lat_range CHECK (location_lat IS NULL OR (location_lat BETWEEN 3 AND 54)),
+  CONSTRAINT chk_location_lng_range CHECK (location_lng IS NULL OR (location_lng BETWEEN 73 AND 136)),
   CONSTRAINT chk_message_no_contact CHECK (message IS NULL OR length(message) <= 120)
 );
 

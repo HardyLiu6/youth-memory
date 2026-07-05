@@ -112,10 +112,10 @@ Controller → Service → Repository。
 
 ### 6.2 地图
 
-- 业务层只依赖 `MapRenderer` 接口。
+- 业务层只依赖 `MapRenderer` 接口，地图渲染与业务可见性解耦。
 - 城市目录由后端版本化提供，使用受控 `city_code`，不以城市中文名作主键。
 - 地图 SDK 加载失败时必须回退城市列表。
-- 不采集实时定位、精确住址或轨迹；P0 聚合始终到城市级。
+- 位置采集精度（城市级 / 区级 / 精确标记点）与聚合策略的产品边界见 [docs/requirements.md](docs/requirements.md) 蹭饭地图章节；数据库字段见 [docs/database-design.md](docs/database-design.md)。
 
 ### 6.3 数据与演进
 
