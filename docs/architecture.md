@@ -95,7 +95,7 @@ youth-memory/
 │   ├── vite.config.ts
 │   ├── tsconfig.json
 │   └── Dockerfile                  # H5 构建与 Nginx 镜像定义（待创建）
-├── .cnb.yml                       # CNB CI 流水线（前端类型检查/单测/构建 + 后端 Maven 测试/打包）
+├── .cnb.yml                       # CNB CI 流水线（前端类型检查/单测/视觉回归/构建 + 后端 Maven 测试/打包）
 ├── .env.example                   # 仅变量名和安全占位符
 ├── .gitignore
 ├── docker-compose.dev.yml         # 本地开发覆盖配置
@@ -113,7 +113,7 @@ youth-memory/
 | `backend/` | API、鉴权、业务规则、数据访问、媒体授权 | 页面样式、前端构建产物、Compose 编排 |
 | `deploy/` | Nginx、PostgreSQL、MinIO 的运行配置及运维脚本 | Java/Vue 业务代码、机密值 |
 | `docs/` | 可版本化的产品、架构、API、数据库和部署说明 | 密码、私钥、真实成员数据、运行日志 |
-| `.cnb.yml` | CNB CI 流水线（前端类型检查/单测/构建、后端 Maven 测试/打包、PR 检查） | 部署环境的真实凭据 |
+| `.cnb.yml` | CNB CI 流水线（前端类型检查/单测/视觉回归/构建、后端 Maven 测试/打包、PR 检查） | 部署环境的真实凭据 |
 | 根目录 Compose 文件 | 服务编排、网络、volume 与环境变量引用 | 业务逻辑和硬编码密钥 |
 
 ## 5. 后端模块边界
@@ -222,7 +222,7 @@ Git 不记录空目录。创建目录骨架时会为无内容的叶目录放置 
 - `.env.example`：仅含变量名与安全占位符（对应需求文档 §11.2），真实 `.env` 由本地/部署创建且被忽略；
 - `docker-compose.yml`：单机运行基线，默认启动 `postgres` + `minio` 并带健康检查；`backend`/`frontend` 服务经 `--profile app` 启用，待对应 Dockerfile 就绪；
 - `docker-compose.dev.yml`：本地开发覆盖，附加 `pgadmin` 并暴露端口，不进入生产；
-- `.cnb.yml`：CNB CI 流水线，覆盖前端类型检查/单测/构建与后端 Maven 测试/打包，PR 含提交信息校验与覆盖率上报；
+- `.cnb.yml`：CNB CI 流水线，覆盖前端类型检查、单测、视觉回归、构建与后端 Maven 测试/打包，PR 含提交信息校验与覆盖率上报；
 - `README.md`：项目入口、启动与开发说明；
 - `AGENTS.md`：面向 AI 编程助手的项目级工作指引。
 

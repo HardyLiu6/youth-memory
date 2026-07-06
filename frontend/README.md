@@ -83,6 +83,28 @@ pnpm build:h5
 pnpm type-check
 ```
 
+## 视觉回归
+
+首次使用或 Playwright 浏览器缓存缺失时安装 Chromium：
+
+```bash
+pnpm exec playwright install chromium
+```
+
+生成或更新个人中心、个人主页的截图基线：
+
+```bash
+pnpm test:visual:update
+```
+
+执行视觉回归：
+
+```bash
+pnpm test:visual
+```
+
+默认会自动启动 H5 开发服务。若要复用已启动的服务，可先运行 `pnpm dev:h5`，再通过 `PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 pnpm test:visual` 指定地址。
+
 ## 约定
 
 - 权限裁决在后端，前端隐藏按钮仅做展示控制。

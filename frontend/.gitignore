@@ -12,6 +12,9 @@ node_modules
 dist
 *.local
 coverage
+.playwright
+playwright-report
+test-results
 
 # Editor directories and files
 .idea

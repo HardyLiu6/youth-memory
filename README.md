@@ -106,6 +106,7 @@ pnpm dev:h5
 pnpm test:run
 pnpm type-check
 pnpm build:h5
+pnpm test:visual
 ```
 
 地图演示可通过环境变量启用 mock 数据：
@@ -189,6 +190,8 @@ cd frontend
 pnpm test:run
 pnpm type-check
 pnpm build:h5
+pnpm exec playwright install chromium # 首次运行视觉回归时需要
+pnpm test:visual
 
 # 后端
 mvn -f backend/pom.xml test

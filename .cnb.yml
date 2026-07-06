@@ -7,6 +7,7 @@
     image: node:20
     volumes:
       - frontend/node_modules
+      - /root/.cache/ms-playwright
   env:
     CI: "true"
 
@@ -24,10 +25,14 @@
     script: corepack enable
   - name: install-deps
     script: cd frontend && pnpm install --frozen-lockfile
+  - name: install-playwright-browser
+    script: cd frontend && pnpm exec playwright install --with-deps chromium
   - name: type-check
     script: cd frontend && pnpm type-check
   - name: unit-test
     script: cd frontend && pnpm test:coverage
+  - name: visual-regression
+    script: cd frontend && pnpm test:visual
 
 # ── 后端检查步骤（PR 与 push 共用） ────────────────────────────
 .backend-checks: &backend-checks
@@ -60,7 +65,7 @@ $:
 
 # 匹配 main 分支
 main:
-  # 推送：前端 CI（类型检查 + 单测 + 构建）与后端 CI（Maven 测试 + 打包）并行
+  # 推送：前端 CI（类型检查 + 单测 + 视觉回归 + 构建）与后端 CI（Maven 测试 + 打包）并行
   push:
     - name: frontend-ci
       <<: *node-env
