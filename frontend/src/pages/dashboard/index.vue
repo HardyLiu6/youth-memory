@@ -73,7 +73,7 @@
               <view class="qk-ic" style="background:var(--ym-campus-blue)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg></view>
               <view class="qk-tx"><text class="qk-b">同学录</text><text class="qk-s">按姓名 · 班级查找</text></view>
             </view>
-            <view class="qk-item" @tap="goProfile('privacy')">
+            <view class="qk-item" @tap="goSettings('visibility')">
               <view class="qk-ic" style="background:var(--ym-campus-green)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4"/></svg></view>
               <view class="qk-tx"><text class="qk-b">隐私设置</text><text class="qk-s">展示开关一览</text></view>
             </view>
@@ -101,7 +101,7 @@
         <view class="card dash-privacy">
           <view class="pv-head">
             <text class="pv-title">隐私状态总览</text>
-            <text class="pv-link" @tap="goProfile('privacy')">管理 ›</text>
+            <text class="pv-link" @tap="goSettings('visibility')">管理 ›</text>
           </view>
           <view class="pv-list">
             <view v-for="p in privacyItems" :key="p.label" class="pv-chip" :class="p.on ? 'on' : 'off'">
@@ -125,7 +125,7 @@
         </view>
       </view>
 
-      <view class="demo-hint">数据为示意，待接入后端接口</view>
+      <view class="demo-hint">资料状态会根据你的公开设置同步更新</view>
     </view>
   </view>
 </template>
@@ -134,7 +134,7 @@
 import { ref, computed, onMounted } from 'vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useAuthStore } from '@/stores/auth'
-import { navigateToProfile } from '@/utils/navigation'
+import { navigateToProfile, navigateToSettings } from '@/utils/navigation'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import type { AvailabilityStatus } from '@/types'
 
@@ -210,6 +210,9 @@ function go(path: string) {
 }
 function goProfile(tab: string) {
   navigateToProfile(tab)
+}
+function goSettings(section: string) {
+  navigateToSettings(section)
 }
 function goCityMembers() {
   uni.reLaunch({ url: '/pages/food-map/city?cityCode=shanghai&cityName=上海' })

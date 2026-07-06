@@ -1,13 +1,6 @@
 <template>
   <view class="page">
     <YmTopnav active="classmates" />
-    <YmNotice
-      :visible="privacyNoticeVisible"
-      title="隐私边界"
-      message="仅展示已公开资料，已关闭展示的同学不会进入搜索结果。"
-      tone="info"
-      @close="dismissPrivacyNotice"
-    />
 
     <view class="screen">
       <view class="page-head">
@@ -90,7 +83,19 @@
               <text class="section-title">{{ resultTitle }}</text>
               <text class="section-copy">{{ resultSubtitle }}</text>
             </view>
-            <text class="tiny">{{ pageLabel }}</text>
+            <view class="section-tools">
+              <view class="privacy-boundary" role="button" tabindex="0" aria-label="查看展示范围说明">
+                <svg class="privacy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 3l7 3v5c0 4.4-2.8 8.3-7 10-4.2-1.7-7-5.6-7-10V6l7-3z" />
+                  <path d="M9.5 12l1.7 1.7L15 9.8" />
+                </svg>
+                <view class="privacy-tooltip" role="tooltip">
+                  <text class="privacy-tooltip-title">隐私边界</text>
+                  <text class="privacy-tooltip-copy">仅展示已公开资料，已关闭展示的同学不会进入搜索结果。</text>
+                </view>
+              </view>
+              <text class="tiny">{{ pageLabel }}</text>
+            </view>
           </view>
 
           <view v-if="loading && users.length === 0 && !isUsingFallbackUsers" class="skeleton-grid">
@@ -142,9 +147,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
-import YmNotice from '@/components/ym-notice/ym-notice.vue'
 import { useClassmates } from '@/modules/classmates/use-classmates'
 import {
   CURRENT_STATUS_CONFIG,
@@ -169,8 +173,6 @@ const {
   cityCode,
   currentStatus,
 } = cls
-
-const privacyNoticeVisible = ref(true)
 
 const cityFilterOptions: FilterOption<string>[] = [
   { label: '全部城市', value: '' },
@@ -347,10 +349,6 @@ function onLoadMore() {
   if (hasMore.value && !loading.value) {
     cls.loadMore()
   }
-}
-
-function dismissPrivacyNotice() {
-  privacyNoticeVisible.value = false
 }
 
 function onUserTap(u: DirectoryUser) {
@@ -664,6 +662,110 @@ onMounted(() => {
   margin-bottom: 16px;
 }
 
+.section-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.privacy-boundary {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--ym-primary);
+  background: rgba(255, 253, 248, 0.7);
+  border: 1px solid rgba(139, 94, 60, 0.14);
+  box-shadow: 0 8px 22px -18px rgba(55, 42, 28, 0.34);
+  cursor: help;
+  outline: none;
+  transition: transform 0.18s, color 0.18s, background 0.18s, border-color 0.18s, box-shadow 0.18s;
+}
+
+.privacy-boundary:hover,
+.privacy-boundary:focus {
+  color: #fffdf8;
+  background: var(--ym-primary);
+  border-color: rgba(139, 94, 60, 0.22);
+  box-shadow: 0 12px 26px -16px rgba(55, 42, 28, 0.42);
+  transform: translateY(-1px);
+}
+
+.privacy-boundary:focus-visible {
+  box-shadow: 0 0 0 3px rgba(139, 94, 60, 0.14), 0 12px 26px -16px rgba(55, 42, 28, 0.42);
+}
+
+.privacy-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.privacy-tooltip {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: 0;
+  z-index: 8;
+  width: 260px;
+  padding: 12px 13px;
+  border-radius: 13px;
+  color: var(--ym-text-main);
+  background:
+    linear-gradient(135deg, rgba(255, 253, 248, 0.98), rgba(250, 245, 237, 0.94)),
+    radial-gradient(110% 80% at 0% 0%, rgba(139, 94, 60, 0.1), transparent 58%);
+  border: 1px solid rgba(139, 94, 60, 0.14);
+  box-shadow: 0 18px 42px -26px rgba(55, 42, 28, 0.36), 0 8px 18px -14px rgba(139, 94, 60, 0.3);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px) scale(0.98);
+  transform-origin: bottom right;
+  transition: opacity 0.18s, transform 0.18s;
+}
+
+.privacy-tooltip::before {
+  content: '';
+  position: absolute;
+  bottom: -5px;
+  right: 12px;
+  width: 9px;
+  height: 9px;
+  background: rgba(255, 253, 248, 0.98);
+  border-right: 1px solid rgba(139, 94, 60, 0.14);
+  border-bottom: 1px solid rgba(139, 94, 60, 0.14);
+  transform: rotate(45deg);
+}
+
+.privacy-boundary:hover .privacy-tooltip,
+.privacy-boundary:focus .privacy-tooltip,
+.privacy-boundary:focus-within .privacy-tooltip {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.privacy-tooltip-title,
+.privacy-tooltip-copy {
+  display: block;
+}
+
+.privacy-tooltip-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ym-text-main);
+}
+
+.privacy-tooltip-copy {
+  margin-top: 4px;
+  color: var(--ym-text-sub);
+  font-size: 11.5px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
 .section-title,
 .section-copy {
   display: block;
@@ -924,7 +1026,9 @@ onMounted(() => {
   .cl-card,
   .search-action,
   .state-action,
-  .load-more {
+  .load-more,
+  .privacy-boundary,
+  .privacy-tooltip {
     transition: none;
   }
 }
@@ -976,6 +1080,23 @@ onMounted(() => {
   .section-head {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .section-tools {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .privacy-tooltip {
+    left: 0;
+    right: auto;
+    width: min(260px, calc(100vw - 56px));
+    transform-origin: bottom left;
+  }
+
+  .privacy-tooltip::before {
+    left: 12px;
+    right: auto;
   }
 
   .skeleton-grid,

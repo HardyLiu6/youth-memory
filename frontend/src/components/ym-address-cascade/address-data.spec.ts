@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { ADDRESS_CASCADE_OPTIONS, findAddressByCityCode } from './address-data'
+import {
+  ADDRESS_CASCADE_OPTIONS,
+  findAddressByAdcode,
+  findAddressByCityCode,
+  findAddressByLabels,
+} from './address-data'
 
 describe('address cascade data', () => {
   it('uses a complete province/city/district data source instead of the small demo list', () => {
@@ -40,6 +45,37 @@ describe('address cascade data', () => {
       cityCode: 'shanghai',
       cityAdcode: '310000',
       district: '浦东新区',
+    })
+  })
+
+  it('resolves reverse-geocoding adcodes back to controlled cascade values', () => {
+    expect(findAddressByAdcode('310115')).toMatchObject({
+      province: '上海',
+      city: '上海',
+      cityCode: 'shanghai',
+      cityAdcode: '310000',
+      district: '浦东新区',
+      districtCode: '310115',
+    })
+    expect(findAddressByAdcode('440300')).toMatchObject({
+      province: '广东',
+      city: '深圳',
+      cityCode: 'shenzhen',
+      cityAdcode: '440300',
+    })
+  })
+
+  it('resolves address labels from map SDK responses without free-form city names', () => {
+    expect(findAddressByLabels('上海市', '', '浦东新区')).toMatchObject({
+      province: '上海',
+      city: '上海',
+      district: '浦东新区',
+    })
+    expect(findAddressByLabels('广东省', '深圳市', '南山区')).toMatchObject({
+      province: '广东',
+      city: '深圳',
+      cityCode: 'shenzhen',
+      district: '南山区',
     })
   })
 })

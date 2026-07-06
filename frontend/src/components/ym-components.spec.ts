@@ -64,7 +64,20 @@ describe('ym business components', () => {
     const source = readFileSync(resolve(rootDir, 'src', 'components', 'ym-topnav', 'ym-topnav.vue'), 'utf8')
 
     expect(source).toContain('placeholder="搜索功能、页面..."')
+    expect(source).toContain("go('/pages/settings/index?section=overview')")
+    expect(source).toContain("path: '/pages/settings/index?section=overview'")
+    expect(source).toContain("keywords: ['系统设置', '隐私设置', '设置中心', '账号安全', '通知设置']")
     expect(source).not.toContain('placeholder="搜索同学、城市..."')
+  })
+
+  it('keeps avatar dropdown labels concise and routes privacy through system settings', () => {
+    const source = readFileSync(resolve(rootDir, 'src', 'components', 'ym-topnav', 'ym-topnav.vue'), 'utf8')
+
+    expect(source).toContain('<text>蹭饭资料</text>')
+    expect(source).toContain('<text>系统设置</text>')
+    expect(source).toContain("go('/pages/settings/index?section=overview')")
+    expect(source).not.toContain('<text>我的蹭饭资料</text>')
+    expect(source).not.toContain('<text>隐私设置</text>')
   })
 
   it('slides notice messages in from the right edge', () => {

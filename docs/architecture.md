@@ -19,7 +19,7 @@
 flowchart LR
     U[已验证用户] --> F[uni-app H5 前端]
     F -->|/api/v1| B[Spring Boot 后端]
-    F -->|仅地图渲染| A[高德 JS API]
+    F -->|地图渲染 / 用户主动定位辅助| A[高德 JS API]
     B --> P[(PostgreSQL)]
     B --> M[(MinIO 私有对象)]
     N[Nginx] --> F
@@ -29,7 +29,7 @@ flowchart LR
 关键边界：
 
 1. 前端只通过后端 API 读取业务数据和申请媒体访问链接，不能直连 PostgreSQL 或持有 MinIO 管理凭据。
-2. 高德地图只用于 H5 底图和城市标记渲染；城市目录、筛选、聚合与权限判断均由后端负责。
+2. 高德地图用于 H5 底图、城市标记渲染，以及个人中心由用户主动触发的一次性地址填充辅助；城市目录、筛选、聚合与权限判断均由后端负责。
 3. 后端是身份、隐私、地图可见性和媒体授权的唯一裁决点。
 4. Nginx 是外部入口；PostgreSQL、MinIO API 与 MinIO Console 不直接暴露到生产公网。
 
@@ -78,9 +78,12 @@ youth-memory/
 │   │   │   ├── auth/
 │   │   │   ├── classmates/
 │   │   │   ├── food-map/
-│   │   │   └── profile/
+│   │   │   ├── profile/
+│   │   │   └── settings/
 │   │   ├── pages/
 │   │   ├── platform/
+│   │   │   ├── amap-loader.ts
+│   │   │   ├── location/
 │   │   │   └── map/
 │   │   ├── stores/
 │   │   ├── static/                   # 本地静态资源
@@ -147,6 +150,8 @@ youth-memory/
 | `components/` | 无特定页面归属的展示组件；只通过 props/events 或明确 store 协作 |
 | `modules/` | 按业务域收纳页面状态、领域组件、表单校验和用例编排 |
 | `pages/` | uni-app 路由入口；保持薄，只组装模块和处理页面生命周期 |
+| `platform/amap-loader.ts` | 高德 JS API 脚本、插件与安全配置加载；不承载业务规则 |
+| `platform/location/` | 用户主动触发的一次性定位与逆地理编码辅助，输出受控地址模型 |
 | `platform/map/` | `MapRenderer` 与 H5 高德实现；为 P1 小程序实现预留替换点 |
 | `stores/` | 跨页面状态，如认证态和当前用户；不能成为任意业务数据的缓存桶 |
 | `types/` | API DTO、领域枚举和跨模块公共类型 |
@@ -155,7 +160,7 @@ youth-memory/
 
 前端依赖方向为：`pages → modules/components → api/platform/stores/types/utils`。模块之间不直接导入彼此内部组件；确有复用需求时，先抽取为 `components/`、`types/` 或明确的公共 API。
 
-地图页必须同时实现地图视图与城市列表视图，二者共用 `food-map` 模块的数据模型和筛选条件。`platform/map` 不能决定成员可见性、城市聚合或联系方式展示。
+地图页必须同时实现地图视图与城市列表视图，二者共用 `food-map` 模块的数据模型和筛选条件。`platform/map` 不能决定成员可见性、城市聚合或联系方式展示。`platform/location` 只能作为表单填充辅助，不能绕过受控城市目录或替用户开启地图展示。
 
 ## 7. 数据与运行数据流
 
@@ -206,7 +211,7 @@ youth-memory/
 
 ### 11.1 目录骨架
 
-- `frontend/src` 下的 `api`、`components`、`modules/{admin,auth,classmates,food-map,profile}`、`pages`、`platform/map`、`stores`、`types`、`utils`；
+- `frontend/src` 下的 `api`、`components`、`modules/{admin,auth,classmates,food-map,profile,settings}`、`pages`、`platform/{amap-loader.ts,location,map}`、`stores`、`types`、`utils`；
 - `backend/src/main/java/com/youthmemory` 下的应用入口 `YouthMemoryApplication`，业务模块 `common`、`config`、`modules/{admin,auth,foodmap,media,user}` 随实现逐步创建；
 - `backend/src/main/resources/db/migration` 与 `backend/src/test/java/com/youthmemory`；
 - `deploy/{minio,nginx,postgres,scripts}`；

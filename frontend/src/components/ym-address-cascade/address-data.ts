@@ -105,18 +105,69 @@ export function findAddressByCityCode(cityCode?: string, districtLabel?: string)
       )) || city.districts[0]
 
       return {
-        province: province.label,
-        provinceCode: province.code,
-        city: city.label,
-        cityCode: city.code,
-        cityAdcode: city.adcode,
-        district: district?.label || '',
-        districtCode: district?.code,
+        ...buildAddressValue(province, city, district),
       }
     }
   }
 
   return { ...DEFAULT_ADDRESS_VALUE }
+}
+
+export function findAddressByAdcode(adcode?: string): AddressCascadeValue | null {
+  const normalized = adcode ? normalizeAdcode(adcode) : ''
+  if (!normalized) return null
+
+  for (const province of ADDRESS_CASCADE_OPTIONS) {
+    for (const city of province.cities) {
+      const district = city.districts.find((item) => item.code === normalized)
+      if (district) return buildAddressValue(province, city, district)
+      if (city.adcode === normalized || city.code === normalized) {
+        return buildAddressValue(province, city, city.districts[0])
+      }
+    }
+    if (province.code === normalized && province.cities[0]) {
+      return buildAddressValue(province, province.cities[0], province.cities[0].districts[0])
+    }
+  }
+
+  return null
+}
+
+export function findAddressByLabels(provinceLabel?: string, cityLabel?: string, districtLabel?: string): AddressCascadeValue | null {
+  const normalizedProvince = provinceLabel ? normalizeProvinceLabel(provinceLabel) : ''
+  const normalizedCity = cityLabel ? normalizeCityLabel(cityLabel) : ''
+  const normalizedDistrict = districtLabel || ''
+
+  for (const province of ADDRESS_CASCADE_OPTIONS) {
+    if (normalizedProvince && province.label !== normalizedProvince) continue
+
+    for (const city of province.cities) {
+      const cityMatches = !normalizedCity || city.label === normalizedCity || city.label === normalizedProvince
+      if (!cityMatches) continue
+
+      const district = city.districts.find((item) => item.label === normalizedDistrict)
+        || city.districts[0]
+      return buildAddressValue(province, city, district)
+    }
+  }
+
+  return null
+}
+
+function buildAddressValue(
+  province: AddressProvinceOption,
+  city: AddressCityOption,
+  district?: AddressDistrictOption,
+): AddressCascadeValue {
+  return {
+    province: province.label,
+    provinceCode: province.code,
+    city: city.label,
+    cityCode: city.code,
+    cityAdcode: city.adcode,
+    district: district?.label || '',
+    districtCode: district?.code,
+  }
 }
 
 function normalizeAdcode(code: string): string {

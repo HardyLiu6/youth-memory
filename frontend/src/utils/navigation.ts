@@ -45,6 +45,19 @@ export function navigateToProfile(tab?: string): void {
   })
 }
 
+export function navigateToSettings(section?: string): void {
+  const query = section ? `?section=${encodeURIComponent(section)}` : ''
+  const url = `/pages/settings/index${query}`
+  uni.navigateTo({
+    url,
+    fail: () => uni.reLaunch({ url }),
+  })
+}
+
+export function navigateToDashboard(): void {
+  uni.reLaunch({ url: '/pages/dashboard/index' })
+}
+
 export function navigateBackOrReturnToProfileEntry(fallback = '/pages/dashboard/index'): void {
   const pages = getCurrentPages()
   if (pages.length > 1) {

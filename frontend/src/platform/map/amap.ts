@@ -6,6 +6,7 @@ import type {
   MapRenderer,
   MapScope,
 } from './types';
+import { loadAmapSdk } from '@/platform/amap-loader';
 
 /**
  * 高德地图 H5 实现（platform/map 适配层）
@@ -13,25 +14,10 @@ import type {
  * 仅负责 H5 底图与城市标记渲染，不参与成员可见性、城市聚合或
  * 联系方式展示等业务裁决。业务层通过 MapRenderer 接口使用。
  *
- * 安全密钥配置（高德 JS API 2.0 要求）：
- * - 开发环境：通过 VITE_AMAP_SECURITY_CODE 明文设置（window._AMapSecurityConfig.securityJsCode）
- * - 生产环境：通过 VITE_AMAP_SERVICE_HOST 代理服务器转发（window._AMapSecurityConfig.serviceHost）
- * 必须在加载高德脚本之前设置，否则无效。
+ * SDK 加载与安全密钥配置统一由 platform/amap-loader 处理。
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-declare global {
-  interface Window {
-    AMap?: any;
-    _AMapSecurityConfig?: {
-      securityJsCode?: string;
-      serviceHost?: string;
-    };
-  }
-}
-
-const AMAP_JS_API = 'https://webapi.amap.com/maps?v=2.0';
-const SCRIPT_TIMEOUT = 10000;
 const CONTAINER_WAIT_TIMEOUT = 3000;
 const CONTAINER_WAIT_INTERVAL = 50;
 const NATIVE_CONTAINER_CLASS = 'amap-native-container';
@@ -45,97 +31,8 @@ const DISTRICT_HIGHLIGHT_Z_INDEX = 11;
 const DISTRICT_BOUNDARY_Z_INDEX = 12;
 const MARKER_CLICK_DELAY = 180;
 
-let amapLoaderPromise: Promise<any> | null = null;
-let callbackId = 0;
 let canvasContextPatchRefCount = 0;
 let restoreCanvasContextPatch: (() => void) | null = null;
-
-/** 在加载高德脚本前设置安全密钥 */
-function setupSecurityConfig() {
-  if (typeof window === 'undefined') return;
-  if (window._AMapSecurityConfig) return;
-  const securityJsCode = import.meta.env.VITE_AMAP_SECURITY_CODE?.trim();
-  const serviceHost = import.meta.env.VITE_AMAP_SERVICE_HOST?.trim();
-  window._AMapSecurityConfig = {};
-  if (serviceHost) {
-    // 生产环境：代理服务器转发，密钥不暴露在前端
-    window._AMapSecurityConfig.serviceHost = serviceHost;
-  } else if (securityJsCode) {
-    // 开发环境：明文安全密钥
-    window._AMapSecurityConfig.securityJsCode = securityJsCode;
-  }
-}
-
-function isAmapDebugEnabled(): boolean {
-  return import.meta.env.VITE_AMAP_DEBUG === 'true';
-}
-
-/** 动态加载高德 JS API（使用 callback + onload 双保险） */
-function loadAmap(): Promise<any> {
-  if (typeof window === 'undefined') return Promise.reject(new Error('非浏览器环境'));
-  if (window.AMap) return Promise.resolve(window.AMap);
-  if (amapLoaderPromise) return amapLoaderPromise;
-
-  amapLoaderPromise = new Promise((resolve, reject) => {
-    const key = import.meta.env.VITE_AMAP_WEB_KEY?.trim();
-    if (!key) {
-      reject(new Error('缺少 VITE_AMAP_WEB_KEY 配置'));
-      return;
-    }
-
-    // 必须在脚本加载前设置安全密钥
-    setupSecurityConfig();
-
-    const id = ++callbackId;
-    const cbName = `__amapLoaderCallback${id}`;
-    const timeout = setTimeout(() => {
-      cleanup();
-      reject(new Error('高德地图脚本加载超时'));
-    }, SCRIPT_TIMEOUT);
-
-    function cleanup() {
-      clearTimeout(timeout);
-      // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
-      delete (window as any)[cbName];
-      const existing = document.getElementById(script.id);
-      if (existing) existing.remove();
-    }
-
-    (window as any)[cbName] = () => {
-      cleanup();
-      if (window.AMap) resolve(window.AMap);
-      else reject(new Error('高德地图未就绪'));
-    };
-
-    const script = document.createElement('script');
-    script.id = `amap-loader-${id}`;
-    script.async = false;
-    script.src = `${AMAP_JS_API}&key=${key}&callback=${cbName}`;
-    // 显式开启时才输出带掩码脚本 URL，避免开发控制台常驻噪声。
-    if (isAmapDebugEnabled()) {
-      const maskedKey = `${key.slice(0, 4)}****${key.slice(-4)}`;
-      // eslint-disable-next-line no-console
-      console.log('[AMap] loading script:', `${AMAP_JS_API}&key=${maskedKey}&callback=${cbName}`);
-    }
-    script.onerror = () => {
-      cleanup();
-      reject(new Error('高德地图脚本加载失败'));
-    };
-    script.onload = () => {
-      // 若 callback 未被触发，兜底检查
-      if (window.AMap) {
-        cleanup();
-        resolve(window.AMap);
-      }
-    };
-    document.head.appendChild(script);
-  }).catch((err) => {
-    amapLoaderPromise = null;
-    throw err;
-  });
-
-  return amapLoaderPromise;
-}
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -363,7 +260,7 @@ export class AmapRenderer implements MapRenderer {
     this.releaseCanvasReadbackPatch?.();
     this.releaseCanvasReadbackPatch = installCanvasReadbackPatch();
     try {
-      const AMap = await loadAmap();
+      const AMap = await loadAmapSdk();
       // uni-app H5 的真实 DOM 可能晚于 Vue nextTick 出现，短暂等待可避免误判失败。
       const el = await resolveMapContainer(container);
       if (!el) {

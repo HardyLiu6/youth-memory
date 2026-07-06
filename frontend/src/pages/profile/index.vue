@@ -7,6 +7,10 @@
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 18l-6-6 6-6" /></svg>
           <text>返回</text>
         </view>
+        <view class="crumb-back dashboard-link" @tap="goDashboard">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-9 9 9" /><path d="M5 10v10h14V10" /></svg>
+          <text>回主页</text>
+        </view>
       </view>
       <view class="tb-r">
         <text v-if="dirtyCount > 0" class="dirty"><text class="d" />{{ dirtyCount }} 项未保存</text>
@@ -46,19 +50,19 @@
 
         <view class="nav-group">
           <text class="nav-label">系统</text>
-          <view class="nav-item disabled">
+          <view class="nav-item settings-entry" @tap="openSettings">
             <view class="nav-ic muted">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" /></svg>
             </view>
             <view class="nav-tx"><text class="nav-b">系统设置</text><text>展示 · 隐私 · 账号</text></view>
-            <text class="nav-soon">即将独立设计</text>
+            <text class="nav-soon">进入</text>
           </view>
         </view>
 
         <view class="sb-foot">
           <view class="ft-top"><text class="ft-lab">资料完整度</text><text class="ft-val">{{ completion }}%</text></view>
           <view class="ft-bar"><view class="ft-fill" :style="{ width: `${completion}%` }" /></view>
-          <text class="ft-hint">完善个人名片与联系方式可提升完整度。系统设置独立后另行计算。</text>
+          <text class="ft-hint">完善个人名片与联系方式可提升完整度。展示与账号偏好可在系统设置维护。</text>
         </view>
       </aside>
 
@@ -267,8 +271,16 @@
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>
                       <text>地图选点</text>
                     </view>
+                    <view class="mp-btn locate-btn" :class="{ loading: locatingAddress }" @tap="useCurrentLocation">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M19.07 4.93l-2.12 2.12M7.05 16.95l-2.12 2.12" /></svg>
+                      <text>{{ locatingAddress ? '定位中' : '使用当前位置' }}</text>
+                    </view>
                   </view>
                   <view class="mp-result"><text class="mp-tag">{{ precisionLabel }}</text><text>{{ locationSummary }}</text></view>
+                  <view v-if="locationAssistMessage" class="location-assist-note" :class="locationAssistTone">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path v-if="locationAssistTone === 'error'" d="M12 9v4M12 17h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" /><path v-else d="M20 6L9 17l-5-5" /></svg>
+                    <text>{{ locationAssistMessage }}</text>
+                  </view>
                 </view>
                 <view class="fg-item fg-full">
                   <view class="fg-label">约饭状态</view>
@@ -505,9 +517,12 @@ import { useProfile } from '@/modules/profile/use-profile'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import { getStatusLabel } from '@/modules/classmates/config'
+import { formatLocationError, locateCurrentAddress } from '@/platform/location'
 import {
   consumeProfileEntryTab,
   navigateBackOrReturnToProfileEntry,
+  navigateToDashboard,
+  navigateToSettings,
 } from '@/utils/navigation'
 import type {
   AvailabilityStatus,
@@ -554,6 +569,9 @@ const mapPickerOpen = ref(false)
 const tweaksHidden = ref(false)
 const contactTypeMenuOpen = ref(false)
 const mapKeyword = ref('')
+const locatingAddress = ref(false)
+const locationAssistMessage = ref('')
+const locationAssistTone = ref<'idle' | 'success' | 'error'>('idle')
 
 const form = reactive({
   userId: 'me',
@@ -851,6 +869,14 @@ function goBack() {
   navigateBackOrReturnToProfileEntry()
 }
 
+function goDashboard() {
+  navigateToDashboard()
+}
+
+function openSettings() {
+  navigateToSettings('overview')
+}
+
 function openPreview() {
   previewOpen.value = true
 }
@@ -887,6 +913,7 @@ function onStatusPick(event: any) {
 
 function onAddressChange(value: AddressCascadeValue) {
   applyAddress(value)
+  locationAssistMessage.value = ''
   markDirty()
 }
 
@@ -906,6 +933,7 @@ function applyAddress(value: AddressCascadeValue) {
 
 function setPrecision(value: LocationPrecision) {
   foodForm.locationPrecision = value
+  locationAssistMessage.value = ''
   if (value === 'CITY') {
     foodForm.locationText = ''
     foodForm.lng = ''
@@ -927,6 +955,54 @@ function setPrecision(value: LocationPrecision) {
 function openMapPicker() {
   if (foodForm.locationPrecision === 'CITY') return
   mapPickerOpen.value = true
+}
+
+async function useCurrentLocation() {
+  if (locatingAddress.value) return
+  locatingAddress.value = true
+  locationAssistTone.value = 'idle'
+  locationAssistMessage.value = '正在请求定位权限，仅用于填充这次地址'
+
+  try {
+    const located = await locateCurrentAddress()
+    if (!located.address) throw new Error('当前位置不在可选城市目录中')
+
+    applyAddress(located.address)
+    const lng = located.longitude.toFixed(6)
+    const lat = located.latitude.toFixed(6)
+    const nearbyLabel = `${located.address.city}${located.address.district ? ` · ${located.address.district}` : ''}附近`
+
+    if (foodForm.locationPrecision === 'PRECISE') {
+      pickedPoint.placed = true
+      pickedPoint.x = 0.52
+      pickedPoint.y = 0.48
+      pickedPoint.lng = lng
+      pickedPoint.lat = lat
+      pickedPoint.label = nearbyLabel
+      foodForm.locationText = nearbyLabel
+      foodForm.lng = lng
+      foodForm.lat = lat
+    } else if (foodForm.locationPrecision === 'DISTRICT') {
+      foodForm.locationText = located.address.district
+      foodForm.lng = ''
+      foodForm.lat = ''
+    } else {
+      foodForm.locationText = ''
+      foodForm.lng = ''
+      foodForm.lat = ''
+    }
+
+    locationAssistTone.value = 'success'
+    locationAssistMessage.value = foodForm.locationPrecision === 'PRECISE'
+      ? '已按当前位置放置标记点，可切回城市级隐藏精确坐标'
+      : `已填充到 ${located.address.city}${located.address.district ? ` · ${located.address.district}` : ''}，未公开精确坐标`
+    markDirty()
+  } catch (error) {
+    locationAssistTone.value = 'error'
+    locationAssistMessage.value = formatLocationError(error)
+  } finally {
+    locatingAddress.value = false
+  }
 }
 
 function onFoodMessageInput(event: any) {
@@ -1364,8 +1440,14 @@ onMounted(async () => {
 .seg-btn.on { background: var(--ym-paper); color: var(--ym-primary); box-shadow: 0 1px 3px rgba(55, 42, 28, 0.1); }
 .mp-btn { gap: 6px; font-size: 12px; font-weight: 600; color: var(--ym-primary); background: var(--ym-primary-light); border: 1px solid rgba(139, 94, 60, 0.2); padding: 8px 13px; border-radius: 10px; cursor: pointer; transition: 0.18s; }
 .mp-btn.disabled { opacity: 0.5; cursor: not-allowed; }
+.locate-btn { color: var(--ym-campus-green); background: rgba(91, 125, 91, 0.08); border-color: rgba(91, 125, 91, 0.2); }
+.locate-btn.loading { opacity: 0.72; pointer-events: none; }
 .mp-result { margin-top: 10px; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ym-text-sub); padding: 9px 12px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); border-radius: 10px; }
 .mp-tag { font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--ym-primary); background: var(--ym-primary-light); padding: 3px 8px; border-radius: 999px; text-transform: uppercase; font-family: var(--mono); flex-shrink: 0; }
+.location-assist-note { margin-top: 8px; display: flex; align-items: flex-start; gap: 7px; color: var(--ym-text-sub); font-size: 11px; line-height: 1.5; padding: 8px 10px; border-radius: 10px; background: rgba(91, 125, 91, 0.07); border: 1px solid rgba(91, 125, 91, 0.16); }
+.location-assist-note svg { flex: 0 0 auto; margin-top: 1px; }
+.location-assist-note.success { color: var(--ym-campus-green); }
+.location-assist-note.error { color: #a9473b; background: rgba(169, 71, 59, 0.07); border-color: rgba(169, 71, 59, 0.16); }
 
 .card-edit { display: flex; flex-direction: column; gap: 22px; align-items: stretch; }
 .card-preview-label { margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }

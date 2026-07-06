@@ -68,12 +68,12 @@
           </view>
           <view class="dd-item" @tap="go('/pages/profile/index?tab=foodmap')">
             <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
-            <text>我的蹭饭资料</text>
+            <text>蹭饭资料</text>
             <text class="arr">›</text>
           </view>
-          <view class="dd-item" @tap="go('/pages/profile/index?tab=privacy')">
+          <view class="dd-item" @tap="go('/pages/settings/index?section=overview')">
             <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>
-            <text>隐私设置</text>
+            <text>系统设置</text>
             <text class="arr">›</text>
           </view>
           <view v-if="authStore.isAdmin" class="dd-item" @tap="go('/pages/admin/index')">
@@ -97,7 +97,7 @@
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { userApi } from '@/api'
-import { navigateToProfile } from '@/utils/navigation'
+import { navigateToProfile, navigateToSettings } from '@/utils/navigation'
 import type { MyProfile } from '@/types'
 
 const props = withDefaults(
@@ -249,6 +249,11 @@ function go(path: string) {
     navigateToProfile(tab)
     return
   }
+  if (path.startsWith('/pages/settings/index')) {
+    const section = new URLSearchParams(path.split('?')[1] || '').get('section') || undefined
+    navigateToSettings(section)
+    return
+  }
   // tabBar 页面用 switchTab，其余用 reLaunch 保证顶部导航单例层级
   const tabPaths = [
     '/pages/food-map/index',
@@ -276,8 +281,12 @@ const featureSearchItems = [
     keywords: ['同学录', '同学列表', '通讯录', '名册'],
   },
   {
+    path: '/pages/settings/index?section=overview',
+    keywords: ['系统设置', '隐私设置', '设置中心', '账号安全', '通知设置'],
+  },
+  {
     path: '/pages/profile/index',
-    keywords: ['个人中心', '我的', '资料', '设置', '隐私'],
+    keywords: ['个人中心', '我的', '资料'],
   },
   {
     path: '/pages/profile/index?tab=foodmap',
@@ -298,7 +307,7 @@ function onSearch(e: any) {
   }
 
   uni.showToast({
-    title: '可搜索：蹭饭地图、同学录、个人中心',
+    title: '可搜索：蹭饭地图、同学录、个人中心、系统设置',
     icon: 'none',
   })
 }

@@ -17,6 +17,23 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('系统设置')
   })
 
+  it('links the reserved system settings item to the standalone settings page', () => {
+    expect(pageSource).toContain("from '@/utils/navigation'")
+    expect(pageSource).toContain('navigateToSettings')
+    expect(pageSource).toContain('@tap="openSettings"')
+    expect(pageSource).toContain('function openSettings()')
+    expect(pageSource).not.toContain('nav-item disabled')
+    expect(pageSource).not.toContain('即将独立设计')
+  })
+
+  it('offers a topbar dashboard shortcut to avoid profile/settings loops', () => {
+    expect(pageSource).toContain('navigateToDashboard')
+    expect(pageSource).toContain('@tap="goDashboard"')
+    expect(pageSource).toContain('<text>回主页</text>')
+    expect(pageSource).toContain('function goDashboard()')
+    expect(pageSource).toContain('navigateToDashboard()')
+  })
+
   it('uses the personal homepage design as the public preview surface', () => {
     expect(pageSource).toContain('class="preview-overlay show"')
     expect(pageSource).toContain('这是同学看到的公开主页')
@@ -30,6 +47,10 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain("import YmAddressCascade from '@/components/ym-address-cascade/ym-address-cascade.vue'")
     expect(pageSource).toContain('<YmScrollPanel class="pane-scroll">')
     expect(pageSource).toContain('<YmAddressCascade :model-value="addressValue" @update:model-value="onAddressChange" />')
+    expect(pageSource).toContain('locateCurrentAddress')
+    expect(pageSource).toContain('@tap="useCurrentLocation"')
+    expect(pageSource).toContain('使用当前位置')
+    expect(pageSource).toContain('location-assist-note')
     expect(pageSource).toContain('navigateBackOrReturnToProfileEntry')
     expect(pageSource).toContain('consumeProfileEntryTab')
     expect(pageSource).not.toContain('cascade-select')

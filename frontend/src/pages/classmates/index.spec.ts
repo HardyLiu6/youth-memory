@@ -40,14 +40,21 @@ describe('classmates page requirements', () => {
     expect(pageSource).not.toContain('公开详情后续开放')
   })
 
-  it('uses the shared notice component for a single privacy boundary hint', () => {
+  it('uses a quiet hover tooltip for the privacy boundary instead of a notice popup', () => {
     const privacyTitleOccurrences = pageSource.match(/隐私边界/g) || []
     const privacyCopyOccurrences = pageSource.match(/仅展示已公开资料/g) || []
 
-    expect(pageSource).toContain("import YmNotice from '@/components/ym-notice/ym-notice.vue'")
-    expect(pageSource).toContain('<YmNotice')
+    expect(pageSource).toContain('class="privacy-boundary"')
+    expect(pageSource).toContain('class="privacy-tooltip"')
+    expect(pageSource).toContain('tabindex="0"')
+    expect(pageSource).toContain(':hover .privacy-tooltip')
+    expect(pageSource).toContain(':focus-within .privacy-tooltip')
     expect(privacyTitleOccurrences).toHaveLength(1)
     expect(privacyCopyOccurrences).toHaveLength(1)
+    expect(pageSource).not.toContain("import YmNotice from '@/components/ym-notice/ym-notice.vue'")
+    expect(pageSource).not.toContain('<YmNotice')
+    expect(pageSource).not.toContain('privacyNoticeVisible')
+    expect(pageSource).not.toContain('dismissPrivacyNotice')
     expect(pageSource).not.toContain('privacy-strip')
     expect(pageSource).not.toContain('privacy-note')
     expect(pageSource).not.toContain('不会显示已关闭展示的同学')
