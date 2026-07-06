@@ -134,6 +134,7 @@
 import { ref, computed, onMounted } from 'vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useAuthStore } from '@/stores/auth'
+import { navigateToProfile } from '@/utils/navigation'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import type { AvailabilityStatus } from '@/types'
 
@@ -208,7 +209,7 @@ function go(path: string) {
   uni.reLaunch({ url: path })
 }
 function goProfile(tab: string) {
-  uni.reLaunch({ url: `/pages/profile/index?tab=${tab}` })
+  navigateToProfile(tab)
 }
 function goCityMembers() {
   uni.reLaunch({ url: '/pages/food-map/city?cityCode=shanghai&cityName=上海' })

@@ -97,6 +97,7 @@
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { userApi } from '@/api'
+import { navigateToProfile } from '@/utils/navigation'
 import type { MyProfile } from '@/types'
 
 const props = withDefaults(
@@ -243,11 +244,15 @@ function closeDropdown() {
 
 function go(path: string) {
   closeDropdown()
+  if (path.startsWith('/pages/profile/index')) {
+    const tab = new URLSearchParams(path.split('?')[1] || '').get('tab') || undefined
+    navigateToProfile(tab)
+    return
+  }
   // tabBar 页面用 switchTab，其余用 reLaunch 保证顶部导航单例层级
   const tabPaths = [
     '/pages/food-map/index',
     '/pages/classmates/index',
-    '/pages/profile/index',
   ]
   const cleanPath = path.split('?')[0]
   if (tabPaths.includes(cleanPath)) {

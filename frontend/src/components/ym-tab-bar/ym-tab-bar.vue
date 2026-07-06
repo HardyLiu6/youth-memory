@@ -32,6 +32,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { navigateToProfile } from '@/utils/navigation'
 
 const props = defineProps<{
   active: number
@@ -55,6 +56,10 @@ watch(
 function switchTab(path: string, idx: number) {
   if (idx === activeIndex.value) return
   activeIndex.value = idx
+  if (path === '/pages/profile/index') {
+    navigateToProfile()
+    return
+  }
   uni.switchTab({ url: path })
 }
 </script>
