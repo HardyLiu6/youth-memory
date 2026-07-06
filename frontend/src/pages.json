@@ -58,6 +58,13 @@
       }
     },
     {
+      "path": "pages/profile/public",
+      "style": {
+        "navigationBarTitleText": "个人主页",
+        "navigationStyle": "custom"
+      }
+    },
+    {
       "path": "pages/profile/edit",
       "style": {
         "navigationBarTitleText": "编辑资料",

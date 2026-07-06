@@ -1,331 +1,588 @@
 <template>
-  <view class="page">
-    <YmTopnav />
+  <view class="page" :class="{ 'theme-dark': theme === 'dark' }" :data-accent="cardAccent">
+    <nav class="topbar">
+      <view class="tb-l">
+        <view class="brand"><text class="mark">档</text><text>青春档案馆</text></view>
+        <view class="crumb-back" @tap="goBack">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 18l-6-6 6-6" /></svg>
+          <text>返回</text>
+        </view>
+      </view>
+      <view class="tb-r">
+        <text v-if="dirtyCount > 0" class="dirty"><text class="d" />{{ dirtyCount }} 项未保存</text>
+        <view class="tb-btn ghost" @tap="openPreview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+          <text>预览公开主页</text>
+        </view>
+        <view class="tb-btn primary" @tap="saveAll">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
+          <text>保存资料</text>
+        </view>
+      </view>
+    </nav>
 
-    <view class="screen">
-      <view class="page-head">
-        <view class="ph-left">
-          <view class="breadcrumb">
-            <view class="crumb current"><text>个人中心</text></view>
+    <view class="profile-center-shell">
+      <aside class="sidebar">
+        <view class="sb-head">
+          <text class="sb-eyebrow">Personal Center</text>
+          <view class="sb-title"><text>个人中心</text><text class="cnt">4 模块</text></view>
+        </view>
+
+        <view class="nav-group">
+          <text class="nav-label">资料模块</text>
+          <view
+            v-for="item in navItems"
+            :key="item.key"
+            class="nav-item"
+            :class="{ on: activePane === item.key }"
+            :data-nav="item.key"
+            @tap="setPane(item.key)"
+          >
+            <view class="nav-ic" :style="{ background: item.background }" v-html="item.icon" />
+            <view class="nav-tx"><text class="nav-b">{{ item.label }}</text><text>{{ item.desc }}</text></view>
+            <text class="nav-dot" :class="{ on: item.ready, off: !item.ready }" />
           </view>
-          <text class="h1">个人中心</text>
         </view>
-      </view>
 
-      <view class="pc-tabs">
-        <view
-          v-for="t in tabs"
-          :key="t.key"
-          class="pc-tab"
-          :class="{ active: activePane === t.key }"
-          @tap="setPane(t.key)"
-        >
-          <text>{{ t.label }}</text>
+        <view class="nav-group">
+          <text class="nav-label">系统</text>
+          <view class="nav-item disabled">
+            <view class="nav-ic muted">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" /></svg>
+            </view>
+            <view class="nav-tx"><text class="nav-b">系统设置</text><text>展示 · 隐私 · 账号</text></view>
+            <text class="nav-soon">即将独立设计</text>
+          </view>
         </view>
-      </view>
 
-      <!-- 个人资料 -->
-      <view v-show="activePane === 'info'" class="pc-pane active">
-        <view class="me-grid">
+        <view class="sb-foot">
+          <view class="ft-top"><text class="ft-lab">资料完整度</text><text class="ft-val">{{ completion }}%</text></view>
+          <view class="ft-bar"><view class="ft-fill" :style="{ width: `${completion}%` }" /></view>
+          <text class="ft-hint">完善个人名片与联系方式可提升完整度。系统设置独立后另行计算。</text>
+        </view>
+      </aside>
+
+      <main class="content">
+        <view class="mobile-nav">
+          <view
+            v-for="item in navItems"
+            :key="item.key"
+            class="mn-item"
+            :class="{ on: activePane === item.key }"
+            :data-nav="item.key"
+            @tap="setPane(item.key)"
+          >
+            <text class="mn-ic" :style="{ background: item.color }" v-html="item.mobileIcon" />
+            <text>{{ item.label }}</text>
+          </view>
+        </view>
+
+        <view class="module-head">
+          <view class="mh-l">
+            <view class="mh-ic" :style="{ background: activeModule.background }" v-html="activeModule.headIcon" />
+            <view><text class="mh-tt">{{ activeModule.label }}</text><text class="mh-ts">{{ activeModule.subtitle }}</text></view>
+          </view>
+          <view class="mh-r"><text class="stamp" :class="activeModule.stampClass">{{ activeModule.stamp }}</text></view>
+        </view>
+
+        <view class="pane-wrap">
+          <section v-show="activePane === 'card'" class="pane active" data-pane="card">
+            <YmScrollPanel class="pane-scroll">
+              <view class="card-edit">
+                <view class="card-preview-wrap">
+                  <view class="card-preview-label"><text class="live" />实时预览 · 同学看到的名片</view>
+                  <view
+                    class="business-card"
+                    :class="[`bg-${cardBackground}`, `avatar-${avatarShape}`]"
+                    :data-bg="cardBackground"
+                    :data-accent="cardAccent"
+                    :data-avatar-shape="avatarShape"
+                  >
+                    <view class="bc-texture" />
+                    <view class="bc-deco" />
+                    <view class="bc-inner">
+                      <view class="avatar-zone">
+                        <view class="avatar-ring">
+                          <image v-if="form.avatarUrl && showCard.avatar" class="bc-avatar image-avatar" :src="form.avatarUrl" mode="aspectFill" />
+                          <view v-else class="bc-avatar" @tap="chooseAvatar">
+                            <text>{{ avatarText }}</text>
+                            <view class="bc-avatar-hint">
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" /><circle cx="12" cy="13" r="4" /></svg>
+                              <text>换头像</text>
+                            </view>
+                          </view>
+                          <text class="bc-avatar-status" />
+                        </view>
+                      </view>
+                      <view class="bc-info">
+                        <view class="bc-name-row">
+                          <text class="bc-name">{{ displayName }}</text>
+                          <view v-if="showCard.badge && form.showRealName" class="bc-real-badge">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z" /></svg>
+                            <text>{{ maskedRealName }}</text>
+                          </view>
+                        </view>
+                        <view v-if="showCard.bio" class="bc-bio-row"><text class="bc-bio">{{ form.bio }}</text></view>
+                        <view class="bc-chips">
+                          <text v-if="showCard.city" class="bc-chip city">{{ currentCityName }}</text>
+                          <text v-if="showCard.year" class="bc-chip year">{{ form.graduationYear }} 届</text>
+                          <text v-if="showCard.className" class="bc-chip cls">{{ form.className }}</text>
+                          <text v-if="showCard.status" class="bc-chip status">{{ currentStatusLabel }}</text>
+                        </view>
+                      </view>
+                      <view class="bc-actions">
+                        <view class="bc-act-btn" title="上传头像" @tap="chooseAvatar">
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" /><circle cx="12" cy="13" r="4" /></svg>
+                          <text class="tooltip">上传头像</text>
+                        </view>
+                        <view class="bc-act-btn" title="上传背景" @tap="chooseBackground">
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
+                          <text class="tooltip">上传背景</text>
+                        </view>
+                        <view class="bc-act-btn primary" title="预览公开主页" @tap="openPreview">
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                          <text class="tooltip">预览公开主页</text>
+                        </view>
+                      </view>
+                    </view>
+                    <view class="bc-foot-bar">
+                      <view class="hf-capsule">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></svg>
+                        <text>档案编号</text><text class="hf-val">{{ archiveNo }}</text>
+                      </view>
+                      <view class="hf-capsule">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                        <text>已被查看</text><text class="hf-val">{{ viewCount }} 次</text>
+                      </view>
+                    </view>
+                  </view>
+                </view>
+
+                <view class="card-controls">
+                  <view class="ce-group">
+                    <view class="ce-glabel">名片背景 <text class="ce-hint">选择纹样或上传图片</text></view>
+                    <view class="bg-pool">
+                      <view
+                        v-for="bg in backgroundOptions"
+                        :key="bg.value"
+                        class="bg-swatch"
+                        :class="[{ on: cardBackground === bg.value }, `swatch-${bg.value}`]"
+                        :data-bg="bg.value"
+                        :data-name="bg.label"
+                        @tap="setBackground(bg.value)"
+                      />
+                      <view class="bg-swatch upload" :class="{ on: cardBackground === 'custom' }" data-bg="custom" data-name="上传" @tap="chooseBackground">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><path d="M17 8l-5-5-5 5" /><path d="M12 3v12" /></svg>
+                      </view>
+                    </view>
+                  </view>
+
+                  <view class="ce-group">
+                    <view class="ce-glabel">名片上展示的内容 <text class="ce-hint">内容由基本资料编辑，这里只控制是否展示</text></view>
+                    <view class="switch-grid">
+                      <view v-for="item in cardSwitches" :key="item.key" class="ce-switch-row">
+                        <view class="l"><text class="row-title">{{ item.title }}</text><text>{{ item.desc }}</text></view>
+                        <view class="switch" :class="{ on: showCard[item.key] }" :data-card="item.key" @tap="toggleCardSwitch(item.key)" />
+                      </view>
+                    </view>
+                  </view>
+
+                  <view class="ce-group">
+                    <view class="ce-glabel">强调色 <text class="ce-hint">影响徽章、操作按钮、装饰线</text></view>
+                    <view class="accent-pool">
+                      <view v-for="accent in accentOptions" :key="accent.value" class="accent-swatch" :class="{ on: cardAccent === accent.value }" :data-accent="accent.value" :style="{ background: accent.color }" @tap="cardAccent = accent.value" />
+                    </view>
+                  </view>
+
+                  <view class="ce-group">
+                    <view class="ce-glabel">头像 <text class="ce-hint">点击预览头像或右侧按钮上传</text></view>
+                    <view class="shape-pool">
+                      <view class="shape-opt" :class="{ on: avatarShape === 'circle' }" data-shape="circle" @tap="avatarShape = 'circle'"><text class="demo circle" />圆形</view>
+                      <view class="shape-opt" :class="{ on: avatarShape === 'squircle' }" data-shape="squircle" @tap="avatarShape = 'squircle'"><text class="demo squircle" />圆角方形</view>
+                    </view>
+                  </view>
+
+                  <view class="extend-slot">
+                    <view class="es-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14" /></svg></view>
+                    <text class="es-title">更多名片组件（规划中）</text>
+                    <text>名片模板 · 二维码 · 个性签名字体 · 社交链接，此模块为可扩展位。</text>
+                  </view>
+                </view>
+              </view>
+            </YmScrollPanel>
+          </section>
+
+          <section v-show="activePane === 'info'" class="pane active" data-pane="info">
+            <YmScrollPanel class="pane-scroll">
+              <view class="form-grid">
+                <view class="fg-item">
+                  <view class="fg-label">昵称 <text class="vis-hint on">对外可见</text></view>
+                  <input class="fg-input" :value="form.nickname" @input="onTextInput($event, 'nickname')" />
+                </view>
+                <view class="fg-item">
+                  <view class="fg-label">真实姓名 <text class="vis-hint" :class="{ on: form.showRealName }">{{ form.showRealName ? '已开启展示' : '未公开' }}</text></view>
+                  <view class="fg-with-switch">
+                    <input class="fg-input" :value="form.realName" @input="onTextInput($event, 'realName')" />
+                    <view class="switch" :class="{ on: form.showRealName }" @tap="form.showRealName = !form.showRealName; markDirty()" />
+                  </view>
+                </view>
+                <view class="fg-item">
+                  <view class="fg-label">毕业年份 <text class="vis-hint on">对外可见</text></view>
+                  <input class="fg-input mono" :value="String(form.graduationYear)" type="number" @input="onYearInput" />
+                </view>
+                <view class="fg-item">
+                  <view class="fg-label">班级 <text class="vis-hint on">对外可见</text></view>
+                  <input class="fg-input" :value="form.className" @input="onTextInput($event, 'className')" />
+                </view>
+                <view class="fg-item">
+                  <view class="fg-label">专业 <text class="vis-hint on">对外可见</text></view>
+                  <input class="fg-input" :value="form.major" @input="onTextInput($event, 'major')" />
+                </view>
+                <view class="fg-item">
+                  <view class="fg-label">当前状态 <text class="vis-hint on">对外可见</text></view>
+                  <picker :range="statusPickerLabels" :value="statusPickerIndex" @change="onStatusPick">
+                    <view class="fg-select">{{ currentStatusLabel }}</view>
+                  </picker>
+                </view>
+                <view class="fg-item fg-full">
+                  <view class="fg-label">一句话介绍 <text class="vis-hint on">对外可见</text></view>
+                  <textarea class="fg-textarea" :value="form.bio" maxlength="80" placeholder="用一句话介绍现在的自己..." @input="onTextInput($event, 'bio')" />
+                </view>
+              </view>
+              <text class="fg-help">基本资料编辑后会同步到公开主页与个人名片。个人名片上具体展示哪些字段，请在「个人名片」模块中开关。</text>
+            </YmScrollPanel>
+          </section>
+
+          <section v-show="activePane === 'foodmap'" class="pane active" data-pane="foodmap">
+            <YmScrollPanel class="pane-scroll">
+              <view class="form-grid">
+                <view class="fg-item fg-full">
+                  <view class="fg-label">居住地址 <text class="vis-hint on">地图可见</text></view>
+                  <YmAddressCascade :model-value="addressValue" @update:model-value="onAddressChange" />
+                  <view class="precision-row">
+                    <view class="precision-seg">
+                      <view v-for="p in precisionOptions" :key="p.value" class="seg-btn" :class="{ on: foodForm.locationPrecision === p.value }" @tap="setPrecision(p.value)">{{ p.label }}</view>
+                    </view>
+                    <view class="mp-btn" :class="{ disabled: foodForm.locationPrecision === 'CITY' }" @tap="openMapPicker">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>
+                      <text>地图选点</text>
+                    </view>
+                  </view>
+                  <view class="mp-result"><text class="mp-tag">{{ precisionLabel }}</text><text>{{ locationSummary }}</text></view>
+                </view>
+                <view class="fg-item fg-full">
+                  <view class="fg-label">约饭状态</view>
+                  <view class="opt-grid">
+                    <view v-for="s in availabilityOptions" :key="s.value" class="opt-card" :class="{ on: foodForm.status === s.value }" @tap="foodForm.status = s.value; markDirty()">
+                      <view class="oi" :style="{ background: s.color }" v-html="s.icon" />
+                      <text class="ol">{{ s.label }}</text><text class="od">{{ s.desc }}</text>
+                    </view>
+                  </view>
+                </view>
+                <view class="fg-item fg-full">
+                  <view class="fg-label">标签（最多选 8 个）</view>
+                  <view class="tag-pool">
+                    <text v-for="tag in allTags" :key="tag.value" class="tag-opt" :class="{ on: foodForm.tags.includes(tag.value) }" @tap="toggleTag(tag.value)">{{ tag.label }}</text>
+                  </view>
+                </view>
+                <view class="fg-item fg-full">
+                  <view class="fg-label">给同学的留言 <text class="vis-hint on">公开可见</text></view>
+                  <textarea class="fg-textarea" :value="foodForm.message" maxlength="120" placeholder="写一段话告诉同学你的近况和约饭偏好..." @input="onFoodMessageInput" />
+                </view>
+                <view class="fg-item fg-full">
+                  <view class="vis-row">
+                    <view class="vl">
+                      <view class="vi film"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg></view>
+                      <view><text class="vt">在蹭饭地图展示我的城市</text><text class="vd">关闭后立即从地图聚合与成员列表移除</text></view>
+                    </view>
+                    <view class="switch green" :class="{ on: foodForm.visible }" @tap="foodForm.visible = !foodForm.visible; markDirty()" />
+                  </view>
+                </view>
+              </view>
+              <view class="privacy-confirm" @tap="foodForm.consent = !foodForm.consent; markDirty()">
+                <text class="ck" :class="{ on: foodForm.consent }">✓</text>
+                <text>我已确认：位置仅聚合到城市级，不会暴露精确住址或实时定位。其他已验证同学可在我所在城市看到我，并按我的约饭状态发起联系。</text>
+              </view>
+            </YmScrollPanel>
+          </section>
+
+          <section v-show="activePane === 'contact'" class="pane active" data-pane="contact">
+            <YmScrollPanel class="pane-scroll">
+              <view class="ce-glabel">联系方式列表 <text class="ce-hint">可添加多种联系方式，逐条控制是否公开</text></view>
+              <view class="contact-list">
+                <view v-for="contact in contacts" :key="contact.id" class="contact-item" :class="{ on: contact.visible }" :data-type="contact.label">
+                  <view class="ci-head">
+                    <view class="ci-type-wrap">
+                      <view class="ci-type-ic" :style="{ background: contact.color }" v-html="contact.icon" />
+                      <text class="ci-type-name">{{ contact.label }}</text>
+                    </view>
+                    <view class="ci-actions">
+                      <text class="ci-vis" :class="{ on: contact.visible }">{{ contact.visible ? '已公开' : '未公开' }}</text>
+                      <view class="switch" :class="{ on: contact.visible }" @tap="contact.visible = !contact.visible; markDirty()" />
+                      <view class="ci-del" @tap="removeContact(contact.id)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" /></svg>
+                      </view>
+                    </view>
+                  </view>
+                  <input class="fg-input mono" :value="contact.value" @input="onContactInput($event, contact.id)" />
+                </view>
+              </view>
+              <view class="contact-add-wrap">
+                <view class="add-contact" @tap="contactTypeMenuOpen = !contactTypeMenuOpen">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14" /></svg>
+                  <text>添加联系方式</text>
+                </view>
+                <view v-if="contactTypeMenuOpen" class="contact-type-menu open">
+                  <text class="contact-type-menu-title">选择联系方式类型</text>
+                  <view class="contact-type-grid">
+                    <view v-for="type in contactTypes" :key="type.type" class="contact-type-option" @tap="addContact(type.type)">
+                      <view class="ci-type-ic" :style="{ background: type.color }" v-html="type.icon" />
+                      <text class="ci-type-name">{{ type.label }}</text>
+                    </view>
+                  </view>
+                </view>
+              </view>
+
+              <view class="cp-preview">
+                <view class="fg-label">对外展示的脱敏值 <text class="vis-hint on">已公开项</text></view>
+                <view class="cp-chips">
+                  <text v-for="contact in visibleContacts" :key="contact.id" class="cp-chip"><text>{{ contact.label }}</text>{{ maskContact(contact) }}</text>
+                </view>
+                <text class="fg-help">访客查看明文会被审计记录，60 秒后自动恢复脱敏。登录邮箱永不外泄，仅用于认证。</text>
+              </view>
+
+              <view class="privacy-confirm">
+                <text class="ck on">✓</text>
+                <text>联系方式与登录邮箱分离，系统不会默认复制登录邮箱作为公开联系方式。可随时关闭或删除某项。</text>
+              </view>
+            </YmScrollPanel>
+          </section>
+        </view>
+      </main>
+    </view>
+
+    <view v-if="previewOpen" class="preview-overlay show" @tap="onPreviewMaskTap">
+      <view class="preview-frame" @tap.stop>
+        <view class="preview-head">
           <view>
-            <view class="card me-hero-card">
-              <view class="avatar av">{{ avatarText }}</view>
-              <text class="hero-name">{{ displayName }}</text>
-              <view><text class="hero-st">{{ statusLabel }}</text></view>
-              <text class="hero-bio">{{ heroBio }}</text>
-            </view>
-            <view v-if="authStore.isAdmin" class="admin-entry" @tap="go('/pages/admin/index')">
-              <view class="ae-l">
-                <view class="ae-ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg></view>
-                <view><text class="ae-b">管理后台</text><text class="ae-s">审核 · 邀请码 · 地图治理 · 审计</text></view>
-              </view>
-              <text class="ae-arr">›</text>
-            </view>
+            <text class="ph-title">这是同学看到的公开主页</text>
+            <text class="ph-sub">访客视角 · 只读 · 数据为当前编辑内容</text>
           </view>
-
-          <view class="me-cols">
-            <view>
-              <view class="section-head">
-                <text class="section-title">基本资料</text>
-                <text class="section-action" @tap="go('/pages/profile/edit')">编辑</text>
-              </view>
-              <view class="card me-card">
-                <view class="row">
-                  <view class="l"><text class="r-b">昵称</text><text class="r-s">{{ displayName }}</text></view>
-                  <text class="tiny">已设置</text>
-                </view>
-                <view class="row">
-                  <view class="l"><text class="r-b">真实姓名</text><text class="r-s">仅审核可见，默认不展示</text></view>
-                  <view class="switch" :class="{ on: form.showRealName }" @tap="form.showRealName = !form.showRealName" />
-                </view>
-                <view class="row">
-                  <view class="l"><text class="r-b">头像</text><text class="r-s">开启后仅验证用户可见</text></view>
-                  <view class="switch on" :class="{ on: form.showAvatar }" @tap="form.showAvatar = !form.showAvatar" />
-                </view>
-                <view class="row">
-                  <view class="l"><text class="r-b">当前城市</text><text class="r-s">与地图城市可不同</text></view>
-                  <text class="tiny">{{ form.city || '未设置' }}</text>
-                </view>
-                <view class="row">
-                  <view class="l"><text class="r-b">一句话介绍</text><text class="r-s">{{ form.bio || '点击编辑' }}</text></view>
-                  <text class="tiny" @tap="go('/pages/profile/edit')">编辑</text>
-                </view>
-              </view>
-            </view>
-
-            <view>
-              <view class="section-head">
-                <text class="section-title">联系方式</text>
-                <text class="section-action">添加</text>
-              </view>
-              <view class="card me-card">
-                <view class="row">
-                  <view class="l"><text class="r-b">微信</text><text class="r-s">{{ form.wechat || '未填写' }}</text></view>
-                  <view class="switch" :class="{ on: form.wechatVisible }" @tap="form.wechatVisible = !form.wechatVisible" />
-                </view>
-                <view class="row">
-                  <view class="l"><text class="r-b">联系邮箱</text><text class="r-s">与登录邮箱分离</text></view>
-                  <view class="switch" :class="{ on: form.emailVisible }" @tap="form.emailVisible = !form.emailVisible" />
-                </view>
-              </view>
-              <view class="section-head" style="margin-top:24px">
-                <text class="section-title">账号</text>
-              </view>
-              <view class="card me-card">
-                <view class="me-link" @tap="showTokenInfo">
-                  <view class="ml-l">
-                    <view class="ml-ic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></view>
-                    <text>登录与令牌</text>
-                  </view>
-                  <text class="tiny">≤2h 有效</text>
-                </view>
-                <view class="me-link" @tap="onLogout">
-                  <view class="ml-l">
-                    <view class="ml-ic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 17l5-5-5-5M21 12H9M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/></svg></view>
-                    <text>退出登录</text>
-                  </view>
-                  <text class="tiny">仅清除本地令牌</text>
-                </view>
-              </view>
-            </view>
+          <view class="ph-close" @tap="previewOpen = false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12" /></svg>
           </view>
         </view>
-      </view>
-
-      <!-- 蹭饭资料 -->
-      <view v-show="activePane === 'foodmap'" class="pc-pane active">
-        <view class="fmp-grid">
-          <view class="fmp-main">
-            <!-- 所在城市 -->
-            <view class="card field-card">
-              <view class="fh">
-                <text class="ft">所在城市</text>
-                <text class="fh-hint">不采集精确位置</text>
-              </view>
-              <view class="city-box">
-                <view class="city-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></view>
-                <view class="city-info">
-                  <text class="city-b">{{ fmForm.city || '未选择' }}</text>
-                  <text class="tiny">城市中心点 · city_code 已校验</text>
+        <view class="preview-body">
+          <view class="profile-stage preview-stage">
+            <section class="public-hero">
+              <view class="hero-deco-line" />
+              <view class="hero-texture" />
+              <view class="hero-inner">
+                <view class="avatar-zone">
+                  <view class="avatar-ring"><view class="avatar">{{ avatarText }}</view></view>
+                  <view class="avatar-status" />
                 </view>
-                <text class="section-action" @tap="onChangeCity">更换</text>
-              </view>
-            </view>
-
-            <!-- 约饭状态 -->
-            <view class="card field-card">
-              <view class="fh"><text class="ft">约饭状态</text></view>
-              <view class="opt-list">
-                <view
-                  v-for="s in statusOpts"
-                  :key="s.value"
-                  class="opt"
-                  :class="{ on: fmForm.status === s.value }"
-                  @tap="fmForm.status = s.value"
-                >
-                  <view class="od" :style="{ background: s.dot }">{{ s.char }}</view>
-                  <view class="ot"><text class="ot-b">{{ s.label }}</text><text class="ot-s">{{ s.desc }}</text></view>
-                  <view class="chk" />
-                </view>
-              </view>
-            </view>
-
-            <!-- 标签 -->
-            <view class="card field-card">
-              <view class="fh">
-                <text class="ft">标签</text>
-                <text class="fh-hint">最多 5 个</text>
-              </view>
-              <view class="taggrid">
-                <view
-                  v-for="t in allTags"
-                  :key="t.value"
-                  class="chip"
-                  :class="{ active: fmForm.tags.includes(t.value) }"
-                  @tap="toggleTag(t.value)"
-                >
-                  <text>{{ t.label }}</text>
-                </view>
-              </view>
-            </view>
-
-            <!-- 留言 -->
-            <view class="card field-card">
-              <view class="fh">
-                <text class="ft">留言</text>
-                <text class="fh-hint">不得含联系方式或精确地址</text>
-              </view>
-              <textarea
-                class="textarea"
-                :maxlength="120"
-                :value="fmForm.message"
-                @input="onMsgInput"
-                placeholder="写一句留言，让同学知道怎么约你..."
-              />
-              <view class="count">{{ fmForm.message.length }} / 120</view>
-            </view>
-          </view>
-
-          <view class="fmp-aside">
-            <view class="card field-card">
-              <view class="fh"><text class="ft">地图展示</text></view>
-              <view class="vis-row">
-                <view class="l">
-                  <text class="r-b">在蹭饭地图上展示我</text>
-                  <text class="r-s">关闭后立即从聚合与列表移除</text>
-                </view>
-                <view class="switch" :class="{ on: fmForm.visible }" @tap="toggleVisible" />
-              </view>
-            </view>
-
-            <view class="privacy">
-              <view class="pt">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>
-                <text>隐私确认 · 版本 v2</text>
-              </view>
-              <text class="pb">加入后，已验证同学可以看到你选择的城市、约饭状态和主动公开的资料。系统不会获取实时定位，也不会展示精确地址。可随时关闭地图展示。</text>
-              <view class="consent" :class="{ on: fmForm.consent }" @tap="toggleConsent">
-                <view class="box" />
-                <text>我已了解并同意仅展示城市级位置信息。</text>
-              </view>
-            </view>
-
-            <view class="card preview-card">
-              <text class="ph-label">卡片预览（他人视角）</text>
-              <view class="pm">
-                <view class="member-top">
-                  <view class="avatar av sm">{{ avatarText }}</view>
-                  <view class="mi">
-                    <text class="mi-b">{{ displayName }}</text>
-                    <text class="mi-ct">{{ fmForm.city || '未选择' }}</text>
+                <view class="hero-info">
+                  <view class="name-row">
+                    <text class="name">{{ displayName }}</text>
+                    <text class="real-name-badge">{{ maskedRealName }}</text>
                   </view>
-                  <view class="stamp" :class="stampClass">{{ statusTextLabel }}</view>
-                </view>
-                <text class="member-msg">{{ fmForm.message || '暂无留言' }}</text>
-                <view v-if="previewTags.length" class="member-tags">
-                  <text v-for="t in previewTags" :key="t" class="tag-mini">{{ t }}</text>
+                  <view class="bio-row"><text class="bio">"{{ form.bio }}"</text></view>
+                  <view class="chips-row">
+                    <text class="chip city">{{ currentCityName }}</text>
+                    <text class="chip year">{{ form.graduationYear }} 届</text>
+                    <text class="chip cls">{{ form.className }}</text>
+                    <text class="chip status">{{ currentStatusLabel }}</text>
+                  </view>
                 </view>
               </view>
+              <view class="hero-foot-bar">
+                <view class="hf-capsule">档案编号 <text class="hf-val">{{ archiveNo }}</text></view>
+                <view class="hf-capsule">已被查看 <text class="hf-val">{{ viewCount }} 次</text></view>
+              </view>
+            </section>
+            <view class="public-tabs">
+              <view class="public-tab on" data-pane="info">基本资料</view>
+              <view class="public-tab" data-pane="foodmap">蹭饭资料</view>
+              <view class="public-tab" data-pane="contact">联系方式</view>
             </view>
-
-            <view class="btn btn-primary btn-lg" @tap="onSaveFoodMap">保存资料</view>
-            <view class="btn btn-ghost btn-exit" @tap="onExitFoodMap">退出蹭饭地图</view>
-          </view>
-        </view>
-      </view>
-
-      <!-- 展示设置 -->
-      <view v-show="activePane === 'privacy'" class="pc-pane active">
-        <view class="me-grid single">
-          <view class="me-cols">
-            <view>
-              <view class="section-head">
-                <text class="section-title">资料展示</text>
-              </view>
-              <view class="card me-card">
-                <view class="row">
-                  <view class="l"><text class="r-b">出现在同学录</text><text class="r-s">directory_visible</text></view>
-                  <view class="switch" :class="{ on: form.directoryVisible }" @tap="form.directoryVisible = !form.directoryVisible" />
+            <view class="preview-detail-grid">
+              <view class="card detail-card">
+                <view class="dc-head">
+                  <view class="lt"><view class="ic blue"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="8" r="3.6" /><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" /></svg></view><view><text class="tt">基本资料</text><text class="ts">对方主动公开的信息</text></view></view>
+                  <text class="stamp stamp-blue">已公开</text>
                 </view>
-                <view class="row">
-                  <view class="l"><text class="r-b">出现在蹭饭地图</text><text class="r-s">food_map.visible</text></view>
-                  <view class="switch" :class="{ on: form.foodMapVisible }" @tap="form.foodMapVisible = !form.foodMapVisible" />
-                </view>
-                <view class="row">
-                  <view class="l"><text class="r-b">展示真实姓名</text><text class="r-s">show_real_name</text></view>
-                  <view class="switch" :class="{ on: form.showRealName }" @tap="form.showRealName = !form.showRealName" />
-                </view>
-                <view class="row">
-                  <view class="l"><text class="r-b">展示头像</text><text class="r-s">show_avatar</text></view>
-                  <view class="switch" :class="{ on: form.showAvatar }" @tap="form.showAvatar = !form.showAvatar" />
+                <view class="info-grid">
+                  <view v-for="item in previewInfoRows" :key="item.key" class="kv"><text class="k">{{ item.key }}</text><text class="v">{{ item.value }}</text></view>
                 </view>
               </view>
-            </view>
-            <view>
-              <view class="section-head">
-                <text class="section-title">联系方式展示</text>
-              </view>
-              <view class="card me-card">
-                <view class="row">
-                  <view class="l"><text class="r-b">微信可见</text><text class="r-s">visible_to_active_users</text></view>
-                  <view class="switch" :class="{ on: form.wechatVisible }" @tap="form.wechatVisible = !form.wechatVisible" />
+              <view class="card detail-card">
+                <view class="dc-head">
+                  <view class="lt"><view class="ic film"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg></view><view><text class="tt">蹭饭资料</text><text class="ts">城市级位置 · 不采集实时定位</text></view></view>
+                  <text class="stamp stamp-open">{{ availabilityLabel }}</text>
                 </view>
-                <view class="row">
-                  <view class="l"><text class="r-b">联系邮箱可见</text><text class="r-s">visible_to_active_users</text></view>
-                  <view class="switch" :class="{ on: form.emailVisible }" @tap="form.emailVisible = !form.emailVisible" />
-                </view>
-              </view>
-              <view class="section-head" style="margin-top:24px">
-                <text class="section-title">隐私确认</text>
-              </view>
-              <view class="card me-card pad">
-                <text class="tiny lines">已确认隐私文案版本 v2，确认时间 2026-06-20 14:30。版本升级后需重新确认，旧版本资料暂时不参与展示。</text>
+                <view class="fm-msg">{{ foodForm.message }}</view>
+                <view class="tag-grid"><text v-for="tag in foodTagLabels" :key="tag" class="tag">{{ tag }}</text></view>
               </view>
             </view>
           </view>
         </view>
       </view>
     </view>
+
+    <view v-if="mapPickerOpen" class="map-modal open" @tap="mapPickerOpen = false">
+      <view class="map-modal-frame" @tap.stop>
+        <view class="map-modal-head">
+          <view><text class="mm-title">地图选点</text><text class="mm-sub">点击地图放置标记 · 位置由你手动选定，不采集实时定位</text></view>
+          <view class="mm-close" @tap="mapPickerOpen = false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12" /></svg></view>
+        </view>
+        <view class="map-modal-body">
+          <view class="map-search-input">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4-4" /></svg>
+            <input :value="mapKeyword" placeholder="搜索地点、小区、街道、商圈..." @input="onMapKeywordInput" />
+            <view class="map-search-btn" @tap="searchPlace">搜索</view>
+          </view>
+          <view class="map-search-results">
+            <view v-for="place in filteredPlaces" :key="place.name" class="map-search-item" @tap="selectPlace(place)">
+              <view class="msi-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg></view>
+              <view class="msi-tx"><text>{{ place.name }}</text><text>{{ place.addr }}</text></view>
+            </view>
+          </view>
+          <view class="map-canvas" @tap="placePinFromTap">
+            <text class="map-hint-overlay">点击地图或选择搜索结果选点</text>
+            <svg class="contour" viewBox="0 0 360 300" preserveAspectRatio="none">
+              <g fill="none" stroke="#b89a73" stroke-width="1" opacity=".5">
+                <path d="M-10,80 C60,40 120,90 200,60 C260,38 320,80 380,55" />
+                <path d="M-10,130 C70,95 140,140 220,110 C280,88 340,130 380,108" />
+                <path d="M-10,180 C60,150 130,195 210,165 C280,140 330,185 380,165" />
+                <path d="M-10,230 C80,200 150,245 230,215 C290,193 340,235 380,215" />
+              </g>
+            </svg>
+            <view v-if="pickedPoint.placed" class="map-pin" :style="{ left: `${pickedPoint.x * 100}%`, top: `${pickedPoint.y * 100}%` }">
+              <text class="bub">{{ pickedPoint.label }}</text><text class="dot" />
+            </view>
+          </view>
+          <view class="map-coord"><text>经度 <text>{{ pickedPoint.lng || '—' }}</text> · 纬度 <text>{{ pickedPoint.lat || '—' }}</text></text><text>高德底图加载后替换示意图</text></view>
+        </view>
+        <view class="map-modal-foot">
+          <view class="mm-action ghost" @tap="clearPickedPoint">清除选点</view>
+          <view class="mm-action primary" @tap="confirmPickedPoint">确认选点</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="tweaks" :class="{ hidden: tweaksHidden }">
+      <view class="tweaks-h"><text class="t">Tweaks</text><view class="x" @tap="tweaksHidden = true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12" /></svg></view></view>
+      <view class="tweaks-body">
+        <view class="tg-group">
+          <text class="tg-label">主题</text>
+          <view class="tg-seg"><view class="tg-btn" :class="{ on: theme === 'light' }" @tap="theme = 'light'">浅色</view><view class="tg-btn" :class="{ on: theme === 'dark' }" @tap="theme = 'dark'">暗色</view></view>
+        </view>
+        <view class="tg-group"><text class="tg-label">设计要点</text><text class="tg-hint">左导航 + 右编辑区；4 个独立模块；个人名片实时预览；字段级可见性留在各模块内；窄屏自动塌缩为顶部横向导航。</text></view>
+      </view>
+    </view>
+    <view class="tg-fab" :class="{ show: tweaksHidden }" @tap="tweaksHidden = false">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" /></svg>
+    </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
-import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
-import { useAuthStore } from '@/stores/auth'
+import { computed, onMounted, reactive, ref } from 'vue'
+import YmAddressCascade from '@/components/ym-address-cascade/ym-address-cascade.vue'
+import YmScrollPanel from '@/components/ym-scroll-panel/ym-scroll-panel.vue'
+import {
+  DEFAULT_ADDRESS_VALUE,
+  findAddressByCityCode,
+  type AddressCascadeValue,
+} from '@/components/ym-address-cascade/address-data'
+import {
+  countDirtyFields,
+  toDirtySnapshot,
+  type DirtySnapshot,
+} from '@/modules/profile/dirty-state'
 import { useProfile } from '@/modules/profile/use-profile'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
-import type { AvailabilityStatus, FoodTag } from '@/types'
+import { getStatusLabel } from '@/modules/classmates/config'
+import {
+  consumeProfileEntryTab,
+  navigateBackOrReturnToProfileEntry,
+} from '@/utils/navigation'
+import type {
+  AvailabilityStatus,
+  CurrentStatus,
+  FoodTag,
+  LocationPrecision,
+} from '@/types'
 
-const authStore = useAuthStore()
+type PaneKey = 'card' | 'info' | 'foodmap' | 'contact'
+type CardAccent = 'default' | 'film' | 'blue' | 'green'
+type CardBackground = 'grain' | 'filmstrip' | 'contour' | 'blueprint' | 'campus' | 'warm' | 'custom'
+type AvatarShape = 'circle' | 'squircle'
+type ContactKind = 'wechat' | 'qq' | 'phone' | 'email' | 'weibo' | 'redbook' | 'douyin' | 'other'
+type CardSwitchKey = 'avatar' | 'badge' | 'bio' | 'city' | 'year' | 'className' | 'status'
+
+interface ContactDraft {
+  id: string
+  type: ContactKind
+  label: string
+  value: string
+  visible: boolean
+  color: string
+  icon: string
+}
+
+interface PlaceOption {
+  name: string
+  addr: string
+  x: number
+  y: number
+}
+
 const profileMod = useProfile()
-const fm = useFoodMap()
+const foodMapMod = useFoodMap()
 
-const tabs = [
-  { key: 'info', label: '个人资料' },
-  { key: 'foodmap', label: '蹭饭资料' },
-  { key: 'privacy', label: '展示设置' },
-]
-const activePane = ref('info')
+const activePane = ref<PaneKey>('card')
+const theme = ref<'light' | 'dark'>('light')
+const cardBackground = ref<CardBackground>('grain')
+const cardAccent = ref<CardAccent>('default')
+const avatarShape = ref<AvatarShape>('circle')
+const dirtyBaseline = ref<DirtySnapshot | null>(null)
+const previewOpen = ref(false)
+const mapPickerOpen = ref(false)
+const tweaksHidden = ref(false)
+const contactTypeMenuOpen = ref(false)
+const mapKeyword = ref('')
 
-// 个人资料表单（mock 兜底，待接入 useProfile）
 const form = reactive({
+  userId: 'me',
   nickname: '林同学',
-  city: '上海',
+  realName: '林小满',
+  className: '计科 2 班',
+  major: '计算机科学与技术',
+  graduationYear: 2026,
+  currentCityCode: 'shanghai',
+  currentStatus: 'WORKING' as CurrentStatus,
   bio: '新到上海，想多认识老同学',
-  showRealName: false,
+  showRealName: true,
   showAvatar: true,
   directoryVisible: true,
-  foodMapVisible: true,
-  wechat: 'lin_****_2026',
-  wechatVisible: true,
-  emailVisible: false,
+  avatarUrl: '',
 })
 
-// 蹭饭资料表单
-const fmForm = reactive({
-  city: '上海',
+const foodForm = reactive({
+  province: DEFAULT_ADDRESS_VALUE.province,
+  provinceCode: DEFAULT_ADDRESS_VALUE.provinceCode,
+  city: DEFAULT_ADDRESS_VALUE.city,
+  cityCode: DEFAULT_ADDRESS_VALUE.cityCode,
+  cityAdcode: DEFAULT_ADDRESS_VALUE.cityAdcode,
+  district: DEFAULT_ADDRESS_VALUE.district,
+  districtCode: DEFAULT_ADDRESS_VALUE.districtCode,
+  locationPrecision: 'CITY' as LocationPrecision,
+  locationText: '',
+  lng: '',
+  lat: '',
   status: 'OPEN_TO_MEET' as AvailabilityStatus,
   tags: ['COFFEE', 'HOT_POT', 'CITY_WALK'] as FoodTag[],
   message: '新到上海，周末常在浦东。咖啡和火锅都欢迎，提前一天说一声就好。',
@@ -333,914 +590,1006 @@ const fmForm = reactive({
   consent: true,
 })
 
-const statusOpts = [
-  { value: 'OPEN_TO_MEET' as AvailabilityStatus, label: '欢迎约饭', desc: '可主动联系', dot: 'var(--ym-film)', char: '饭' },
-  { value: 'LIMITED_AVAILABILITY' as AvailabilityStatus, label: '建议提前联系', desc: '需提前协调', dot: 'var(--ym-campus-blue)', char: '约' },
-  { value: 'PASSING_BY' as AvailabilityStatus, label: '路过可问', desc: '不保证有空', dot: 'var(--ym-text-sub)', char: '问' },
+const showCard = reactive<Record<CardSwitchKey, boolean>>({
+  avatar: true,
+  badge: true,
+  bio: true,
+  city: true,
+  year: true,
+  className: true,
+  status: true,
+})
+
+const contactTypes: Array<Omit<ContactDraft, 'id' | 'value' | 'visible'>> = [
+  { type: 'wechat', label: '微信', color: 'var(--ym-campus-green)', icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 11c-2.2 0-4-1.8-4-4s1.8-4 4-4 4 1.8 4 4-1.8 4-4 4z"/><path d="M17 18c-2.2 0-4-1.8-4-4s1.8-4 4-4 4 1.8 4 4-1.8 4-4 4z"/></svg>' },
+  { type: 'qq', label: 'QQ', color: 'var(--ym-campus-blue)', icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3c-2.8 0-5 2.2-5 5.5V12c0 1.5-.8 2.8-2.2 3.8.6 1.2 1.8 1.7 3.2 1.7h8c1.4 0 2.6-.5 3.2-1.7-1.4-1-2.2-2.3-2.2-3.8V8.5C17 5.2 14.8 3 12 3z"/><circle cx="9" cy="9" r="1"/><circle cx="15" cy="9" r="1"/></svg>' },
+  { type: 'phone', label: '电话', color: 'var(--ym-film)', icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.13 1 .35 1.97.66 2.91a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.94.31 1.91.53 2.91.66A2 2 0 0122 16.92z"/></svg>' },
+  { type: 'email', label: '邮箱', color: 'var(--ym-primary)', icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16v12H4z"/><path d="M4 6l8 7 8-7"/></svg>' },
+  { type: 'weibo', label: '微博', color: 'var(--ym-film)', icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>' },
+  { type: 'redbook', label: '小红书', color: 'var(--ym-text-sub)', icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"/><path d="M8 4v16M16 4v16M12 9v6"/></svg>' },
+  { type: 'douyin', label: '抖音', color: 'var(--ym-text-main)', icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></svg>' },
+  { type: 'other', label: '其他', color: 'var(--ym-text-light)', icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>' },
 ]
-const allTags = (Object.keys(FOOD_TAG_CONFIG) as FoodTag[]).map((k) => ({
-  value: k,
-  label: FOOD_TAG_CONFIG[k].label,
+
+const contacts = reactive<ContactDraft[]>([
+  createContact('wechat', 'lin_real_2026', true),
+  createContact('qq', '123456789', false),
+  createContact('phone', '138 0000 2026', true),
+  createContact('email', 'lin@example.com', false),
+])
+
+const cityNameMap: Record<string, string> = {
+  shanghai: '上海',
+  beijing: '北京',
+  shenzhen: '深圳',
+  guangzhou: '广州',
+  hangzhou: '杭州',
+  chengdu: '成都',
+}
+
+const placeOptions: PlaceOption[] = [
+  { name: '复旦大学（邯郸校区）', addr: '上海市杨浦区邯郸路 220 号', x: 0.42, y: 0.3 },
+  { name: '人民广场', addr: '上海市黄浦区人民大道', x: 0.5, y: 0.46 },
+  { name: '陆家嘴', addr: '上海市浦东新区世纪大道', x: 0.66, y: 0.42 },
+  { name: '徐家汇', addr: '上海市徐汇区漕溪北路', x: 0.38, y: 0.62 },
+  { name: '静安寺', addr: '上海市静安区南京西路', x: 0.44, y: 0.52 },
+]
+
+const pickedPoint = reactive({
+  placed: false,
+  x: 0.5,
+  y: 0.46,
+  lng: '',
+  lat: '',
+  label: '我的位置',
+})
+
+const navItems = [
+  {
+    key: 'card' as PaneKey,
+    label: '个人名片',
+    desc: '背景 · 头像 · 自定义',
+    subtitle: '编辑名片的背景、头像与其他可自定义设置',
+    stamp: '可自定义',
+    stampClass: 'stamp-primary',
+    ready: true,
+    color: 'var(--ym-primary)',
+    background: 'linear-gradient(135deg,var(--ym-primary),#6b4423)',
+    icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M14 10h5M14 14h5"/></svg>',
+    mobileIcon: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/></svg>',
+    headIcon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M14 10h5M14 14h5"/></svg>',
+  },
+  {
+    key: 'info' as PaneKey,
+    label: '基本资料',
+    desc: '昵称 · 班级 · 状态',
+    subtitle: '昵称 · 班级 · 专业 · 状态等基础信息',
+    stamp: '编辑中',
+    stampClass: 'stamp-blue',
+    ready: true,
+    color: 'var(--ym-campus-blue)',
+    background: 'linear-gradient(135deg,var(--ym-campus-blue),#36556f)',
+    icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="8" r="3.6"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>',
+    mobileIcon: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="8" r="3.6"/></svg>',
+    headIcon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="8" r="3.6"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>',
+  },
+  {
+    key: 'foodmap' as PaneKey,
+    label: '蹭饭资料',
+    desc: '城市 · 约饭 · 标签',
+    subtitle: '城市级位置 · 约饭状态 · 标签 · 留言',
+    stamp: '欢迎约饭',
+    stampClass: 'stamp-open',
+    ready: true,
+    color: 'var(--ym-film)',
+    background: 'linear-gradient(135deg,var(--ym-film),#a84e24)',
+    icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+    mobileIcon: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/></svg>',
+    headIcon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+  },
+  {
+    key: 'contact' as PaneKey,
+    label: '联系方式',
+    desc: '微信 · 邮箱 · 脱敏',
+    subtitle: '微信 · 邮箱 · 默认脱敏 · 访客查看留痕',
+    stamp: '已授权',
+    stampClass: 'stamp-green',
+    ready: false,
+    color: 'var(--ym-campus-green)',
+    background: 'linear-gradient(135deg,var(--ym-campus-green),#4a6b44)',
+    icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 6h16v12H4z"/><path d="M4 6l8 7 8-7"/></svg>',
+    mobileIcon: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 6h16v12H4z"/></svg>',
+    headIcon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 6h16v12H4z"/><path d="M4 6l8 7 8-7"/></svg>',
+  },
+]
+
+const backgroundOptions: Array<{ label: string; value: Exclude<CardBackground, 'custom'> }> = [
+  { label: '纸张', value: 'grain' },
+  { label: '胶片', value: 'filmstrip' },
+  { label: '等高', value: 'contour' },
+  { label: '蓝图', value: 'blueprint' },
+  { label: '校园', value: 'campus' },
+  { label: '暖光', value: 'warm' },
+]
+
+const accentOptions = [
+  { value: 'default' as CardAccent, color: '#8b5e3c' },
+  { value: 'film' as CardAccent, color: '#c46f3f' },
+  { value: 'blue' as CardAccent, color: '#4f6f8f' },
+  { value: 'green' as CardAccent, color: '#6f8b68' },
+]
+
+const cardSwitches: Array<{ key: CardSwitchKey; title: string; desc: string }> = [
+  { key: 'badge', title: '展示真实姓名标签', desc: '显示真实姓名徽章' },
+  { key: 'bio', title: '展示一句话介绍', desc: '显示个人简介' },
+  { key: 'city', title: '展示城市', desc: '名片标签：当前城市' },
+  { key: 'year', title: '展示毕业年份', desc: '名片标签：毕业届别' },
+  { key: 'className', title: '展示班级', desc: '名片标签：班级' },
+  { key: 'status', title: '展示当前状态', desc: '名片标签：当前状态' },
+]
+
+const statusValues: CurrentStatus[] = [
+  'WORKING',
+  'POSTGRADUATE',
+  'POSTGRADUATE_PREP',
+  'OVERSEAS',
+  'FREELANCE',
+  'JOB_SEEKING',
+  'OTHER',
+]
+
+const precisionOptions: Array<{ value: LocationPrecision; label: string }> = [
+  { value: 'CITY', label: '城市级' },
+  { value: 'DISTRICT', label: '区级' },
+  { value: 'PRECISE', label: '精确标记点' },
+]
+
+const availabilityOptions = [
+  {
+    value: 'OPEN_TO_MEET' as AvailabilityStatus,
+    label: '欢迎约饭',
+    desc: '主动公开位置',
+    color: 'var(--ym-film)',
+    icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+  },
+  {
+    value: 'LIMITED_AVAILABILITY' as AvailabilityStatus,
+    label: '看情况',
+    desc: '私下可约',
+    color: 'var(--ym-campus-blue)',
+    icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>',
+  },
+  {
+    value: 'PASSING_BY' as AvailabilityStatus,
+    label: '暂时不便',
+    desc: '不展示位置',
+    color: 'var(--ym-text-light)',
+    icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+  },
+]
+
+const allTags = (Object.keys(FOOD_TAG_CONFIG) as FoodTag[]).map((value) => ({
+  value,
+  label: FOOD_TAG_CONFIG[value].label,
 }))
 
+const statusPickerLabels = computed(() => statusValues.map((status) => getStatusLabel(status)))
+const statusPickerIndex = computed(() => Math.max(0, statusValues.indexOf(form.currentStatus)))
+const activeModule = computed(() => navItems.find((item) => item.key === activePane.value) || navItems[0])
 const displayName = computed(() => form.nickname || '同学')
-const avatarText = computed(() => displayName.value.charAt(0))
-const statusLabel = computed(() => {
-  if (!authStore.account) return ''
-  const s = authStore.account.accountStatus
-  if (s === 'ACTIVE') return '已验证 · ACTIVE'
-  if (s === 'PENDING') return '审核中 · PENDING'
-  return s
+const avatarText = computed(() => displayName.value.charAt(0) || '同')
+const maskedRealName = computed(() => maskName(form.realName))
+const currentCityName = computed(() => cityNameMap[form.currentCityCode] || foodForm.city || '上海')
+const currentStatusLabel = computed(() => getStatusLabel(form.currentStatus) || '工作中')
+const availabilityLabel = computed(() => AVAILABILITY_STATUS_CONFIG[foodForm.status]?.label || '欢迎约饭')
+const addressValue = computed<AddressCascadeValue>(() => ({
+  province: foodForm.province,
+  provinceCode: foodForm.provinceCode,
+  city: foodForm.city,
+  cityCode: foodForm.cityCode,
+  cityAdcode: foodForm.cityAdcode,
+  district: foodForm.district,
+  districtCode: foodForm.districtCode,
+}))
+const completion = computed(() => {
+  const fields = [form.nickname, form.realName, form.className, form.major, form.bio, form.currentCityCode, foodForm.cityCode, contacts.some((item) => item.visible)]
+  return Math.round((fields.filter(Boolean).length / fields.length) * 100)
 })
-const heroBio = computed(() => `2026 届 · 计算机科学与技术\n当前城市：${form.city || '未设置'}`)
-const statusTextLabel = computed(() => AVAILABILITY_STATUS_CONFIG[fmForm.status]?.label || '')
-const stampClass = computed(() => AVAILABILITY_STATUS_CONFIG[fmForm.status]?.stampClass || '')
-const previewTags = computed(() => fmForm.tags.slice(0, 3).map((t) => FOOD_TAG_CONFIG[t]?.label || t))
+const archiveNo = computed(() => `${form.graduationYear}-${String((hashText(form.userId) % 9000) + 1000).padStart(4, '0')}`)
+const viewCount = computed(() => 128 + (hashText(form.nickname) % 37))
+const visibleContacts = computed(() => contacts.filter((item) => item.visible))
+const foodTagLabels = computed(() => foodForm.tags.map((tag) => FOOD_TAG_CONFIG[tag]?.label || tag))
+const precisionLabel = computed(() => precisionOptions.find((item) => item.value === foodForm.locationPrecision)?.label || '城市级')
+const locationSummary = computed(() => {
+  if (foodForm.locationPrecision === 'CITY') return `${foodForm.city} · 城市中心点（不暴露精确位置）`
+  if (foodForm.locationPrecision === 'DISTRICT') return `${foodForm.city} · ${foodForm.district || '区级位置'}（不暴露门牌号）`
+  if (pickedPoint.placed) return `${foodForm.city} · ${foodForm.locationText || pickedPoint.label}`
+  return `${foodForm.city} · 待选点`
+})
+const filteredPlaces = computed(() => {
+  const q = mapKeyword.value.trim().toLowerCase()
+  if (!q) return placeOptions
+  return placeOptions.filter((place) => place.name.toLowerCase().includes(q) || place.addr.toLowerCase().includes(q))
+})
+const previewInfoRows = computed(() => [
+  { key: '昵称', value: displayName.value },
+  { key: '真实姓名', value: form.showRealName ? maskedRealName.value : '未公开' },
+  { key: '毕业年份', value: String(form.graduationYear) },
+  { key: '班级', value: form.className },
+  { key: '专业', value: form.major },
+  { key: '当前城市', value: currentCityName.value },
+  { key: '当前状态', value: currentStatusLabel.value },
+  { key: '一句话介绍', value: form.bio },
+])
+const currentDirtySnapshot = computed(() => toDirtySnapshot(buildDirtySource()))
+const dirtyCount = computed(() => (
+  dirtyBaseline.value ? countDirtyFields(currentDirtySnapshot.value, dirtyBaseline.value) : 0
+))
 
-function setPane(key: string) {
+function createContact(type: ContactKind, value = '', visible = false): ContactDraft {
+  const meta = contactTypes.find((item) => item.type === type) || contactTypes[contactTypes.length - 1]
+  return {
+    id: `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    type,
+    label: meta.label,
+    value,
+    visible,
+    color: meta.color,
+    icon: meta.icon,
+  }
+}
+
+function markDirty() {
+  // 未保存计数由 currentDirtySnapshot 与 dirtyBaseline 自动计算。
+}
+
+function setPane(key: PaneKey) {
   activePane.value = key
 }
 
-function toggleTag(t: FoodTag) {
-  const idx = fmForm.tags.indexOf(t)
-  if (idx >= 0) {
-    fmForm.tags.splice(idx, 1)
-  } else if (fmForm.tags.length < 5) {
-    fmForm.tags.push(t)
-  } else {
-    uni.showToast({ title: '最多 5 个标签', icon: 'none' })
+function goBack() {
+  navigateBackOrReturnToProfileEntry()
+}
+
+function openPreview() {
+  previewOpen.value = true
+}
+
+function onPreviewMaskTap() {
+  previewOpen.value = false
+}
+
+function setBackground(value: CardBackground) {
+  cardBackground.value = value
+  markDirty()
+}
+
+function toggleCardSwitch(key: CardSwitchKey) {
+  showCard[key] = !showCard[key]
+  markDirty()
+}
+
+function onTextInput(event: any, key: 'nickname' | 'realName' | 'className' | 'major' | 'bio') {
+  form[key] = event?.detail?.value || ''
+  markDirty()
+}
+
+function onYearInput(event: any) {
+  const value = Number(event?.detail?.value)
+  form.graduationYear = Number.isFinite(value) ? value : form.graduationYear
+  markDirty()
+}
+
+function onStatusPick(event: any) {
+  form.currentStatus = statusValues[Number(event?.detail?.value) || 0]
+  markDirty()
+}
+
+function onAddressChange(value: AddressCascadeValue) {
+  applyAddress(value)
+  markDirty()
+}
+
+function applyAddress(value: AddressCascadeValue) {
+  foodForm.province = value.province
+  foodForm.provinceCode = value.provinceCode
+  foodForm.city = value.city
+  foodForm.cityCode = value.cityCode
+  foodForm.cityAdcode = value.cityAdcode
+  foodForm.district = value.district
+  foodForm.districtCode = value.districtCode
+  form.currentCityCode = value.cityCode
+  if (foodForm.locationPrecision === 'DISTRICT') {
+    foodForm.locationText = value.district
   }
 }
 
-function onMsgInput(e: any) {
-  fmForm.message = e?.detail?.value || ''
+function setPrecision(value: LocationPrecision) {
+  foodForm.locationPrecision = value
+  if (value === 'CITY') {
+    foodForm.locationText = ''
+    foodForm.lng = ''
+    foodForm.lat = ''
+  }
+  if (value === 'DISTRICT') {
+    foodForm.locationText = foodForm.district
+    foodForm.lng = ''
+    foodForm.lat = ''
+  }
+  if (value === 'PRECISE' && !pickedPoint.placed) {
+    foodForm.locationText = ''
+    foodForm.lng = ''
+    foodForm.lat = ''
+  }
+  markDirty()
 }
 
-function toggleVisible() {
-  fmForm.visible = !fmForm.visible
-}
-function toggleConsent() {
-  fmForm.consent = !fmForm.consent
-  if (fmForm.consent) fmForm.visible = true
+function openMapPicker() {
+  if (foodForm.locationPrecision === 'CITY') return
+  mapPickerOpen.value = true
 }
 
-function onChangeCity() {
-  uni.showToast({ title: '城市选择待实现', icon: 'none' })
+function onFoodMessageInput(event: any) {
+  foodForm.message = event?.detail?.value || ''
+  markDirty()
 }
 
-async function onSaveFoodMap() {
-  if (!fmForm.consent) {
+function toggleTag(value: FoodTag) {
+  const idx = foodForm.tags.indexOf(value)
+  if (idx >= 0) {
+    foodForm.tags.splice(idx, 1)
+  } else if (foodForm.tags.length < 8) {
+    foodForm.tags.push(value)
+  } else {
+    uni.showToast({ title: '最多选择 8 个标签', icon: 'none' })
+  }
+  markDirty()
+}
+
+function onContactInput(event: any, id: string) {
+  const contact = contacts.find((item) => item.id === id)
+  if (!contact) return
+  contact.value = event?.detail?.value || ''
+  markDirty()
+}
+
+function addContact(type: ContactKind) {
+  contacts.push(createContact(type))
+  contactTypeMenuOpen.value = false
+  markDirty()
+}
+
+function removeContact(id: string) {
+  const idx = contacts.findIndex((item) => item.id === id)
+  if (idx >= 0) contacts.splice(idx, 1)
+  markDirty()
+}
+
+function onMapKeywordInput(event: any) {
+  mapKeyword.value = event?.detail?.value || ''
+}
+
+function searchPlace() {
+  if (!mapKeyword.value.trim()) {
+    uni.showToast({ title: '请输入地点关键词', icon: 'none' })
+  }
+}
+
+function selectPlace(place: PlaceOption) {
+  applyPickedPoint(place.x, place.y, place.name)
+}
+
+function placePinFromTap(event: any) {
+  const x = typeof event?.detail?.x === 'number' ? Math.min(0.9, Math.max(0.1, event.detail.x / 360)) : 0.52
+  const y = typeof event?.detail?.y === 'number' ? Math.min(0.9, Math.max(0.1, event.detail.y / 300)) : 0.48
+  applyPickedPoint(x, y, '我的位置')
+}
+
+function applyPickedPoint(x: number, y: number, label: string) {
+  const lng = 121.4737 + (x - 0.5) * 0.08
+  const lat = 31.2304 - (y - 0.5) * 0.06
+  pickedPoint.placed = true
+  pickedPoint.x = x
+  pickedPoint.y = y
+  pickedPoint.lng = lng.toFixed(4)
+  pickedPoint.lat = lat.toFixed(4)
+  pickedPoint.label = label
+  foodForm.locationText = label
+}
+
+function clearPickedPoint() {
+  pickedPoint.placed = false
+  pickedPoint.lng = ''
+  pickedPoint.lat = ''
+  foodForm.locationText = ''
+}
+
+function confirmPickedPoint() {
+  if (!pickedPoint.placed) {
+    uni.showToast({ title: '请先选择位置', icon: 'none' })
+    return
+  }
+  foodForm.lng = pickedPoint.lng
+  foodForm.lat = pickedPoint.lat
+  mapPickerOpen.value = false
+  markDirty()
+}
+
+function chooseAvatar() {
+  uni.chooseImage({
+    count: 1,
+    success: (res) => {
+      form.avatarUrl = res.tempFilePaths[0] || ''
+      markDirty()
+    },
+  })
+}
+
+function chooseBackground() {
+  cardBackground.value = 'custom'
+  markDirty()
+  uni.chooseImage({ count: 1 })
+}
+
+function maskName(name: string) {
+  if (!name) return '同学'
+  if (name.length <= 1) return name
+  return `${name.charAt(0)}${'×'.repeat(Math.max(1, name.length - 1))}`
+}
+
+function maskContact(contact: ContactDraft) {
+  const clean = contact.value.replace(/\s/g, '')
+  if (!clean) return '未填写'
+  if (contact.type === 'phone') return `${clean.slice(0, 3)}****${clean.slice(-4)}`
+  if (contact.type === 'email') {
+    const [name, domain] = clean.split('@')
+    return `${name.slice(0, 2)}****@${domain || 'mail'}`
+  }
+  if (clean.length <= 6) return `${clean.slice(0, 1)}****`
+  return `${clean.slice(0, 4)}****${clean.slice(-4)}`
+}
+
+function hashText(text: string) {
+  return text.split('').reduce((sum, char) => sum + char.charCodeAt(0), 0)
+}
+
+function buildDirtySource(): Record<string, unknown> {
+  return {
+    'form.avatarUrl': form.avatarUrl,
+    'form.bio': form.bio,
+    'form.className': form.className,
+    'form.currentCityCode': form.currentCityCode,
+    'form.currentStatus': form.currentStatus,
+    'form.directoryVisible': form.directoryVisible,
+    'form.graduationYear': form.graduationYear,
+    'form.major': form.major,
+    'form.nickname': form.nickname,
+    'form.realName': form.realName,
+    'form.showAvatar': form.showAvatar,
+    'form.showRealName': form.showRealName,
+    'card.accent': cardAccent.value,
+    'card.avatarShape': avatarShape.value,
+    'card.background': cardBackground.value,
+    'card.show': { ...showCard },
+    contacts: contacts.map(({ type, value, visible }) => ({ type, value, visible })),
+    'food.city': foodForm.city,
+    'food.cityAdcode': foodForm.cityAdcode,
+    'food.cityCode': foodForm.cityCode,
+    'food.consent': foodForm.consent,
+    'food.district': foodForm.district,
+    'food.districtCode': foodForm.districtCode,
+    'food.lat': foodForm.lat,
+    'food.lng': foodForm.lng,
+    'food.locationPrecision': foodForm.locationPrecision,
+    'food.locationText': foodForm.locationText,
+    'food.message': foodForm.message,
+    'food.province': foodForm.province,
+    'food.provinceCode': foodForm.provinceCode,
+    'food.status': foodForm.status,
+    'food.tags': [...foodForm.tags],
+    'food.visible': foodForm.visible,
+  }
+}
+
+function resetDirtyBaseline() {
+  dirtyBaseline.value = currentDirtySnapshot.value
+}
+
+async function saveAll() {
+  if (!foodForm.consent && foodForm.visible) {
     uni.showToast({ title: '请先确认隐私声明', icon: 'none' })
     return
   }
-  try {
-    const ok = await fm.saveMyProfile({
-      cityCode: fmForm.city,
-      availabilityStatus: fmForm.status,
-      foodTags: fmForm.tags,
-      message: fmForm.message,
-      visible: fmForm.visible,
-      consentVersion: 'v2',
-    } as any)
-    if (ok) {
-      uni.showToast({ title: '保存成功', icon: 'success' })
-    } else {
-      uni.showToast({ title: '示意保存成功', icon: 'success' })
-    }
-  } catch {
-    uni.showToast({ title: '示意保存成功', icon: 'success' })
-  }
-}
 
-function onExitFoodMap() {
-  uni.showModal({
-    title: '退出蹭饭地图',
-    content: '退出后将立即从蹭饭地图移除，同学将无法看到你。可随时重新加入。',
-    success: (r) => {
-      if (r.confirm) {
-        fmForm.visible = false
-        uni.showToast({ title: '已退出蹭饭地图', icon: 'success' })
-      }
-    },
+  await profileMod.updateProfile({
+    nickname: form.nickname,
+    realName: form.realName,
+    className: form.className,
+    major: form.major,
+    graduationYear: form.graduationYear,
+    currentCityCode: form.currentCityCode,
+    currentStatus: form.currentStatus,
+    bio: form.bio,
+    directoryVisible: form.directoryVisible,
+    showRealName: form.showRealName,
+    showAvatar: form.showAvatar,
   })
-}
 
-function showTokenInfo() {
-  uni.showToast({ title: '令牌信息待实现', icon: 'none' })
-}
-
-function onLogout() {
-  uni.showModal({
-    title: '退出登录',
-    content: '确定退出当前账号吗？',
-    success: (r) => {
-      if (r.confirm) {
-        authStore.logout()
-        uni.reLaunch({ url: '/pages/auth/index' })
-      }
-    },
+  await foodMapMod.saveMyProfile({
+    cityCode: foodForm.cityCode,
+    locationPrecision: foodForm.locationPrecision,
+    locationLng: foodForm.lng ? Number(foodForm.lng) : undefined,
+    locationLat: foodForm.lat ? Number(foodForm.lat) : undefined,
+    locationText: foodForm.locationPrecision === 'CITY'
+      ? undefined
+      : foodForm.locationPrecision === 'DISTRICT'
+        ? (foodForm.locationText || foodForm.district)
+        : (foodForm.locationText || undefined),
+    availabilityStatus: foodForm.status,
+    foodTags: foodForm.tags,
+    message: foodForm.message,
+    visible: foodForm.visible,
+    privacyPolicyVersion: 'v2',
   })
-}
 
-function go(path: string) {
-  uni.navigateTo({ url: path })
+  resetDirtyBaseline()
+  uni.showToast({ title: '保存成功', icon: 'success' })
 }
 
 onMounted(async () => {
   const pages = getCurrentPages()
   const cur = pages[pages.length - 1] as any
-  const tab = cur?.options?.tab
-  if (tab && tabs.some((t) => t.key === tab)) {
-    activePane.value = tab
+  const tab = cur?.options?.tab || consumeProfileEntryTab()
+  if (tab && navItems.some((item) => item.key === tab)) {
+    activePane.value = tab as PaneKey
   }
-  // 尝试加载真实资料（失败则用 mock）
-  try {
-    await profileMod.loadProfile()
-    if (profileMod.profile.value) {
-      const p = profileMod.profile.value
-      if (p.nickname) form.nickname = p.nickname
-      if (p.bio) form.bio = p.bio
-      form.showRealName = p.showRealName
-      form.showAvatar = p.showAvatar
-      form.directoryVisible = p.directoryVisible
+
+  await profileMod.loadProfile()
+  const profile = profileMod.profile.value
+  if (profile) {
+    form.userId = profile.userId
+    form.nickname = profile.nickname || form.nickname
+    form.realName = profile.realName || form.realName
+    form.className = profile.className || form.className
+    form.major = profile.major || form.major
+    form.graduationYear = profile.graduationYear || form.graduationYear
+    form.currentCityCode = profile.currentCityCode || form.currentCityCode
+    form.currentStatus = profile.currentStatus || form.currentStatus
+    form.bio = profile.bio || form.bio
+    form.showRealName = profile.showRealName
+    form.showAvatar = profile.showAvatar
+    form.directoryVisible = profile.directoryVisible
+    const profileContacts = profile.contacts || []
+    for (const contact of profileContacts) {
+      const type = contact.contactType === 'EMAIL' ? 'email' : 'wechat'
+      contacts.push(createContact(type, contact.maskedValue || '', contact.visibleToActiveUsers))
     }
-  } catch {
-    // 使用 mock
   }
-  try {
-    await fm.loadMyProfile()
-    const mp = fm.myProfile.value as any
-    if (mp) {
-      if (mp.cityCode) fmForm.city = mp.cityCode
-      if (mp.availabilityStatus) fmForm.status = mp.availabilityStatus
-      if (mp.foodTags) fmForm.tags = [...mp.foodTags]
-      if (mp.message) fmForm.message = mp.message
-      if (typeof mp.visible === 'boolean') fmForm.visible = mp.visible
+
+  await foodMapMod.loadMyProfile()
+  const foodProfile = foodMapMod.myProfile.value
+  if (foodProfile) {
+    applyAddress(findAddressByCityCode(foodProfile.cityCode || foodForm.cityCode, foodProfile.locationText))
+    foodForm.locationPrecision = foodProfile.locationPrecision || foodForm.locationPrecision
+    foodForm.locationText = foodProfile.locationText || foodForm.locationText
+    if (foodForm.locationPrecision === 'DISTRICT' && !foodForm.locationText) {
+      foodForm.locationText = foodForm.district
     }
-  } catch {
-    // 使用 mock
+    foodForm.status = foodProfile.availabilityStatus || foodForm.status
+    foodForm.tags = [...foodProfile.foodTags]
+    foodForm.message = foodProfile.message || foodForm.message
+    foodForm.visible = foodProfile.visible
   }
+
+  resetDirtyBaseline()
 })
 </script>
 
 <style lang="scss" scoped>
 .page {
+  --ym-primary: #8b5e3c;
+  --ym-primary-soft: #a87a52;
+  --ym-primary-light: #f4e8d8;
+  --ym-bg: #f8f5ef;
+  --ym-bg-soft: #fbfaf7;
+  --ym-paper: #fffdf8;
+  --ym-film: #c46f3f;
+  --ym-campus-blue: #4f6f8f;
+  --ym-campus-green: #6f8b68;
+  --ym-text-main: #2f2a25;
+  --ym-text-sub: #8a8178;
+  --ym-text-light: #b6aaa0;
+  --ym-border-light: #ebe2d7;
+  --ym-border-faint: rgba(139, 94, 60, 0.1);
+  --ym-accent: #8b5e3c;
+  --ym-accent-light: #f4e8d8;
+  --display: 'Noto Serif SC', Georgia, 'Songti SC', serif;
+  --sans: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   min-height: 100vh;
-  background: radial-gradient(50% 40% at 8% 0%, #efe6d6 0%, transparent 55%),
-    radial-gradient(45% 50% at 100% 100%, #e7dcc9 0%, transparent 50%),
+  color: var(--ym-text-main);
+  font-family: var(--sans);
+  background:
+    radial-gradient(50% 35% at 12% 0%, #efe6d6 0%, transparent 55%),
+    radial-gradient(40% 45% at 100% 100%, #e7dcc9 0%, transparent 50%),
     linear-gradient(165deg, #ece3d3, #ddd0bb);
+  overflow: hidden;
 }
 
-.screen {
+.page[data-accent='film'] { --ym-accent: #c46f3f; --ym-accent-light: #f6e4d6; }
+.page[data-accent='blue'] { --ym-accent: #4f6f8f; --ym-accent-light: #e2eaf0; }
+.page[data-accent='green'] { --ym-accent: #6f8b68; --ym-accent-light: #e8efe4; }
+
+.page.theme-dark {
+  --ym-primary: #c79a6e;
+  --ym-primary-soft: #d8b48c;
+  --ym-primary-light: #3a2f24;
+  --ym-bg: #1b1713;
+  --ym-bg-soft: #221d18;
+  --ym-paper: #241f1a;
+  --ym-film: #d98a5c;
+  --ym-campus-blue: #7fa0c0;
+  --ym-campus-green: #94b08c;
+  --ym-text-main: #f2ece2;
+  --ym-text-sub: #a89c8c;
+  --ym-text-light: #6f655a;
+  --ym-border-light: #3a322a;
+  --ym-border-faint: rgba(216, 180, 140, 0.1);
+  background:
+    radial-gradient(50% 35% at 12% 0%, #2a221b 0%, transparent 55%),
+    radial-gradient(40% 45% at 100% 100%, #1f1812 0%, transparent 50%),
+    linear-gradient(165deg, #15110d, #0e0b08);
+}
+
+.topbar {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  background: rgba(248, 245, 239, 0.72);
+  backdrop-filter: blur(18px) saturate(1.6);
+  border-bottom: 1px solid var(--ym-border-faint);
+  position: relative;
+  z-index: 20;
+}
+.theme-dark .topbar { background: rgba(27, 23, 19, 0.72); }
+.tb-l, .tb-r, .brand, .crumb-back, .tb-btn, .mh-l, .mh-r, .nav-item, .mn-item, .fg-with-switch, .precision-row, .mp-btn, .vis-row, .vl, .ci-head, .ci-type-wrap, .ci-actions, .hf-capsule, .dc-head, .lt, .contact-row, .map-coord, .map-modal-foot, .tweaks-h { display: flex; align-items: center; }
+.tb-l { gap: 16px; }
+.tb-r { gap: 10px; }
+.brand { gap: 9px; font-family: var(--display); font-weight: 700; font-size: 15px; }
+.mark { width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, var(--ym-film), var(--ym-primary)); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 13px; }
+.crumb-back { gap: 6px; font-size: 12px; color: var(--ym-text-sub); padding: 6px 13px; border-radius: 999px; background: rgba(255, 253, 248, 0.55); border: 1px solid var(--ym-border-faint); cursor: pointer; transition: 0.2s; font-weight: 500; }
+.dirty { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ym-film); font-weight: 600; padding: 5px 11px; border-radius: 999px; background: rgba(196, 111, 63, 0.09); border: 1px solid rgba(196, 111, 63, 0.18); }
+.dirty .d, .live { width: 7px; height: 7px; border-radius: 50%; background: var(--ym-film); animation: pulse 1.6s infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+.tb-btn { gap: 6px; font-size: 12px; font-weight: 600; padding: 8px 14px; border-radius: 10px; cursor: pointer; transition: 0.18s; border: 1.2px solid transparent; }
+.tb-btn svg { width: 13px; height: 13px; }
+.tb-btn.ghost { background: var(--ym-bg-soft); color: var(--ym-campus-green); border-color: rgba(111, 139, 104, 0.25); }
+.tb-btn.primary { background: var(--ym-primary); color: #fff; box-shadow: 0 4px 12px -3px rgba(139, 94, 60, 0.4); }
+
+.profile-center-shell {
+  height: calc(100vh - 56px);
+  display: flex;
+  gap: 18px;
+  padding: 18px 24px 20px;
   max-width: 1280px;
-  margin: 0 auto;
-  padding: 32px 40px 64px;
-  position: relative;
-  z-index: 1;
-  animation: screenIn 0.5s cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-@keyframes screenIn {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: none; }
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  margin-bottom: 24px;
-  flex-wrap: wrap;
-  gap: 16px;
-}
-.ph-left {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.h1 {
-  font-family: var(--display);
-  font-size: 30px;
-  font-weight: 700;
-  color: var(--ym-text-main);
-}
-.breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.crumb {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  font-weight: 500;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(255, 253, 248, 0.55);
-  backdrop-filter: blur(14px) saturate(1.6);
-  border: 1px solid rgba(139, 94, 60, 0.1);
-  color: var(--ym-text-sub);
-}
-.crumb.current {
-  color: var(--ym-primary);
-  font-weight: 600;
-  background: rgba(244, 232, 216, 0.7);
-  border-color: rgba(139, 94, 60, 0.22);
-}
-
-/* tabs */
-.pc-tabs {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 24px;
-  padding: 5px;
-  background: var(--ym-paper);
-  border: 1px solid var(--ym-border-faint);
-  border-radius: 999px;
-  width: fit-content;
-  box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 8px 24px -8px rgba(55, 42, 28, 0.1);
-}
-.pc-tab {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ym-text-sub);
-  padding: 9px 18px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: 0.2s;
-}
-.pc-tab:hover {
-  color: var(--ym-text-main);
-}
-.pc-tab.active {
-  background: var(--ym-primary);
-  color: #fff;
-  box-shadow: 0 4px 12px -3px rgba(139, 94, 60, 0.45);
-}
-
-.card {
-  background: var(--ym-paper);
-  border: 1px solid var(--ym-border-faint);
-  border-radius: 18px;
-  box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 8px 24px -8px rgba(55, 42, 28, 0.1);
-}
-
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-.section-title {
-  font-family: var(--display);
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--ym-text-main);
-}
-.section-action {
-  font-size: 12px;
-  color: var(--ym-primary);
-  background: rgba(139, 94, 60, 0.1);
-  padding: 6px 13px;
-  border-radius: 999px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: 0.2s;
-}
-.section-action:hover {
-  background: var(--ym-primary);
-  color: #fff;
-}
-.tiny {
-  font-size: 11px;
-  color: var(--ym-text-light);
-}
-.tiny.lines {
-  line-height: 1.7;
-}
-
-/* 个人资料 */
-.me-grid {
-  display: grid;
-  grid-template-columns: 300px 1fr;
-  gap: 24px;
-  align-items: start;
-}
-.me-grid.single {
-  grid-template-columns: 1fr;
-}
-.me-hero-card {
-  padding: 26px;
-  text-align: center;
-}
-.avatar {
-  width: 74px;
-  height: 74px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--display);
-  font-weight: 700;
-  color: #fff;
-  font-size: 28px;
-  margin: 0 auto 15px;
-  background: var(--ym-film);
-}
-.avatar.sm {
-  width: 38px;
-  height: 38px;
-  font-size: 13px;
-  margin: 0;
-}
-.hero-name {
-  font-family: var(--display);
-  font-size: 21px;
-  font-weight: 700;
-  display: block;
-  color: var(--ym-text-main);
-}
-.hero-st {
-  font-size: 11px;
-  color: var(--ym-primary);
-  background: var(--ym-primary-light);
-  padding: 4px 13px;
-  border-radius: 999px;
-  display: inline-block;
-  margin-top: 9px;
-  font-weight: 600;
-}
-.hero-bio {
-  font-size: 12px;
-  color: var(--ym-text-sub);
-  margin-top: 15px;
-  line-height: 1.7;
-  white-space: pre-line;
-  display: block;
-}
-
-.admin-entry {
-  margin-top: 16px;
-  padding: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: linear-gradient(135deg, rgba(196, 111, 63, 0.14), rgba(139, 94, 60, 0.07));
-  border: 1px solid rgba(196, 111, 63, 0.28);
-  border-radius: 14px;
-  cursor: pointer;
-  transition: 0.2s;
-}
-.admin-entry:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 8px 24px -8px rgba(55, 42, 28, 0.1);
-}
-.ae-l {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-}
-.ae-ic {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: rgba(196, 111, 63, 0.18);
-  color: var(--ym-film);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.ae-b {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ym-film);
-  display: block;
-}
-.ae-s {
-  font-size: 11px;
-  color: var(--ym-text-sub);
-  display: block;
-  margin-top: 2px;
-}
-.ae-arr {
-  color: var(--ym-film);
-}
-
-.me-cols {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-}
-.me-card {
-  padding: 6px 22px;
-}
-.me-card.pad {
-  padding: 18px 22px;
-}
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 15px 0;
-  border-bottom: 1px solid var(--ym-border-faint);
-}
-.row:last-child {
-  border-bottom: 0;
-}
-.row .l {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.r-b {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ym-text-main);
-}
-.r-s {
-  font-size: 12px;
-  color: var(--ym-text-sub);
-}
-.me-link {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--ym-border-faint);
-  cursor: pointer;
-  transition: 0.16s;
-}
-.me-link:hover {
-  padding-left: 4px;
-}
-.me-link:last-child {
-  border-bottom: 0;
-}
-.ml-l {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--ym-text-main);
-}
-.ml-ic {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: var(--ym-primary-light);
-  color: var(--ym-primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.switch {
-  width: 42px;
-  height: 25px;
-  border-radius: 999px;
-  background: var(--ym-border-light);
-  position: relative;
-  cursor: pointer;
-  transition: 0.22s;
-  flex-shrink: 0;
-}
-.switch::after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 19px;
-  height: 19px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-  transition: 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-.switch.on {
-  background: var(--ym-primary);
-}
-.switch.on::after {
-  left: 20px;
-}
-
-/* 蹭饭资料 */
-.fmp-grid {
-  display: grid;
-  grid-template-columns: 1fr 360px;
-  gap: 24px;
-  align-items: start;
-}
-.fmp-main {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-.fmp-aside {
-  position: sticky;
-  top: 80px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.field-card {
-  padding: 22px 24px;
-}
-.fh {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 15px;
-}
-.ft {
-  font-family: var(--display);
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ym-text-main);
-}
-.fh-hint {
-  font-size: 11px;
-  color: var(--ym-text-light);
-}
-
-.city-box {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--ym-border-faint);
-  border-radius: 12px;
-  background: var(--ym-bg-soft);
-}
-.city-ic {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: var(--ym-primary-light);
-  color: var(--ym-primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.city-info {
-  flex: 1;
-}
-.city-b {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ym-text-main);
-}
-.city-info .tiny {
-  margin-top: 2px;
-  display: block;
-}
-
-.opt-list {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-}
-.opt {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 15px;
-  border: 1.5px solid var(--ym-border-faint);
-  border-radius: 13px;
-  cursor: pointer;
-  transition: 0.2s;
-  background: var(--ym-paper);
-}
-.opt:hover {
-  border-color: var(--ym-primary-soft);
-  transform: translateY(-2px);
-  box-shadow: 0 1px 2px rgba(55, 42, 28, 0.04), 0 8px 24px -8px rgba(55, 42, 28, 0.1);
-}
-.opt.on {
-  border-color: var(--ym-primary);
-  background: var(--ym-primary-light);
-}
-.od {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-}
-.ot-b {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ym-text-main);
-  display: block;
-}
-.ot-s {
-  font-size: 11px;
-  color: var(--ym-text-sub);
-  display: block;
-  margin-top: 2px;
-}
-.chk {
-  align-self: flex-end;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 1.5px solid var(--ym-border-light);
-  position: relative;
-  transition: 0.2s;
-}
-.opt.on .chk {
-  background: var(--ym-primary);
-  border-color: var(--ym-primary);
-}
-.opt.on .chk::after {
-  content: '';
-  position: absolute;
-  left: 5px;
-  top: 2px;
-  width: 5px;
-  height: 9px;
-  border: solid #fff;
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
-}
-
-.taggrid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  padding: 7px 13px;
-  border-radius: 999px;
-  background: var(--ym-paper);
-  border: 1px solid var(--ym-border-faint);
-  color: var(--ym-text-sub);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: 0.18s;
-  font-weight: 500;
-}
-.chip:hover {
-  border-color: var(--ym-primary-soft);
-  color: var(--ym-text-main);
-  transform: translateY(-1px);
-}
-.chip.active {
-  background: var(--ym-primary);
-  border-color: var(--ym-primary);
-  color: #fff;
-  box-shadow: 0 4px 12px -3px rgba(139, 94, 60, 0.45);
-}
-
-.textarea {
   width: 100%;
-  min-height: 86px;
-  border: 1px solid var(--ym-border-faint);
-  border-radius: 11px;
-  padding: 13px;
-  font-size: 13px;
-  resize: none;
-  background: var(--ym-bg-soft);
-  color: var(--ym-text-main);
-  transition: 0.2s;
+  margin: 0 auto;
+  animation: shellIn 0.5s cubic-bezier(0.22, 0.61, 0.36, 1);
   box-sizing: border-box;
 }
-.textarea:focus {
-  outline: none;
-  border-color: var(--ym-primary);
-  background: var(--ym-paper);
-  box-shadow: 0 0 0 3px rgba(139, 94, 60, 0.12);
-}
-.count {
-  font-size: 10px;
-  color: var(--ym-text-light);
-  text-align: right;
-  margin-top: 5px;
-}
-
-.vis-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-.vis-row .l {
+@keyframes shellIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.sidebar {
+  flex-shrink: 0;
+  width: 252px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-}
-
-.privacy {
-  padding: 20px;
+  gap: 14px;
+  background: var(--ym-paper);
   border: 1px solid var(--ym-border-faint);
-  border-radius: 14px;
-  background: linear-gradient(135deg, rgba(244, 232, 216, 0.7), rgba(255, 253, 248, 0.5));
+  border-radius: 20px;
+  box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1);
+  padding: 16px;
+  overflow-y: auto;
+  box-sizing: border-box;
 }
-.pt {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ym-primary);
-  margin-bottom: 10px;
-}
-.pb {
-  font-size: 12.5px;
-  line-height: 1.75;
-  color: var(--ym-text-sub);
-  display: block;
-}
-.consent {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  margin-top: 13px;
-  font-size: 12.5px;
-  color: var(--ym-text-main);
-  cursor: pointer;
-}
-.consent .box {
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  border: 1.5px solid var(--ym-primary);
-  flex-shrink: 0;
-  margin-top: 1px;
-  position: relative;
-  transition: 0.2s;
-}
-.consent.on .box {
-  background: var(--ym-primary);
-}
-.consent.on .box::after {
-  content: '';
-  position: absolute;
-  left: 5px;
-  top: 1px;
-  width: 5px;
-  height: 9px;
-  border: solid #fff;
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
-}
+.sb-head { padding: 2px 4px 10px; border-bottom: 1px solid var(--ym-border-faint); }
+.sb-eyebrow, .nav-label, .ce-glabel, .tg-label, .card-preview-label { font-size: 9.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ym-text-light); font-family: var(--mono); }
+.sb-title { font-family: var(--display); font-size: 16px; font-weight: 700; margin-top: 4px; display: flex; align-items: center; gap: 8px; }
+.cnt { font-family: var(--mono); font-size: 10px; color: var(--ym-primary); background: var(--ym-primary-light); padding: 2px 7px; border-radius: 999px; }
+.nav-group { display: flex; flex-direction: column; gap: 4px; }
+.nav-label { padding: 0 6px; margin: 6px 0 2px; }
+.nav-item { position: relative; gap: 11px; padding: 10px 11px; border-radius: 12px; cursor: pointer; transition: 0.2s; border: 1.2px solid transparent; }
+.nav-item.on { background: var(--ym-primary-light); border-color: rgba(139, 94, 60, 0.18); }
+.nav-item.on::before { content: ''; position: absolute; left: -16px; top: 50%; transform: translateY(-50%); width: 3px; height: 22px; border-radius: 0 3px 3px 0; background: var(--ym-primary); }
+.nav-ic { width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0; overflow: hidden; }
+.nav-ic.muted { background: var(--ym-bg-soft); color: var(--ym-text-light); }
+.nav-tx { flex: 1; min-width: 0; }
+.nav-b { font-size: 13px; font-weight: 600; color: var(--ym-text-main); display: block; line-height: 1.2; }
+.nav-tx > text:last-child { font-size: 9.5px; color: var(--ym-text-light); display: block; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-item.on .nav-b { color: var(--ym-primary); }
+.nav-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.nav-dot.on { background: var(--ym-campus-green); box-shadow: 0 0 0 2px rgba(111, 139, 104, 0.2); }
+.nav-dot.off { background: var(--ym-text-light); opacity: 0.4; }
+.nav-item.disabled { cursor: not-allowed; opacity: 0.55; }
+.nav-soon { font-size: 8.5px; font-weight: 700; letter-spacing: 0.05em; color: var(--ym-text-light); background: var(--ym-bg-soft); border: 1px dashed var(--ym-border-light); padding: 2px 6px; border-radius: 5px; font-family: var(--mono); flex-shrink: 0; }
+.sb-foot { margin-top: auto; padding: 12px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); border-radius: 12px; }
+.ft-top { display: flex; justify-content: space-between; margin-bottom: 8px; }
+.ft-lab { font-size: 10px; font-weight: 700; color: var(--ym-text-sub); letter-spacing: 0.04em; }
+.ft-val { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--ym-film); }
+.ft-bar { height: 6px; border-radius: 3px; background: var(--ym-border-light); overflow: hidden; }
+.ft-fill { height: 100%; background: linear-gradient(90deg, var(--ym-primary), var(--ym-film)); border-radius: 3px; }
+.ft-hint { font-size: 9.5px; color: var(--ym-text-light); margin-top: 7px; line-height: 1.5; display: block; }
 
-.preview-card {
-  padding: 20px;
-}
-.ph-label {
-  font-size: 11px;
-  color: var(--ym-text-light);
-  letter-spacing: 0.08em;
-  font-weight: 600;
-  text-transform: uppercase;
-  margin-bottom: 14px;
-  display: block;
-}
-.pm {
-  padding: 15px;
-  border: 1px solid var(--ym-border-faint);
-  border-radius: 11px;
-  background: var(--ym-bg-soft);
-}
-.member-top {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-}
-.mi {
-  flex: 1;
-  min-width: 0;
-}
-.mi-b {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ym-text-main);
-}
-.mi-ct {
-  font-size: 11px;
-  color: var(--ym-text-sub);
-  display: block;
-}
-.stamp {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  padding: 4px 9px;
-  border-radius: 6px;
-  border: 1.2px dashed currentColor;
-  transform: rotate(-1.5deg);
-  background: rgba(255, 253, 248, 0.6);
-}
-.stamp::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-}
+.content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+.mobile-nav { display: none; }
+.module-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 20px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 20px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); }
+.mh-l { gap: 13px; }
+.mh-ic { width: 38px; height: 38px; border-radius: 11px; display: flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0; }
+.mh-tt { font-family: var(--display); font-size: 18px; font-weight: 700; line-height: 1.15; display: block; }
+.mh-ts { font-size: 11px; color: var(--ym-text-light); margin-top: 3px; display: block; }
+.stamp { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 5px 11px; border-radius: 8px; border: 1.5px dashed currentColor; transform: rotate(-2deg); background: rgba(255, 253, 248, 0.75); font-family: var(--display); white-space: nowrap; }
+.stamp::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .stamp-open { color: var(--ym-film); }
-.stamp-limited { color: var(--ym-campus-blue); }
-.stamp-passing { color: var(--ym-text-sub); }
-.member-msg {
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--ym-text-sub);
-  margin-top: 9px;
-  display: block;
-}
-.member-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-.tag-mini {
-  font-size: 10.5px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--ym-primary-light);
-  color: var(--ym-primary);
-  border: 1px solid var(--ym-border-faint);
+.stamp-blue { color: var(--ym-campus-blue); }
+.stamp-green { color: var(--ym-campus-green); }
+.stamp-primary { color: var(--ym-primary); }
+
+.pane-wrap { flex: 1; min-height: 0; position: relative; }
+.pane { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 20px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); overflow: hidden; animation: paneIn 0.32s cubic-bezier(0.22, 0.61, 0.36, 1); }
+@keyframes paneIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.pane-scroll { flex: 1; overflow-y: auto; padding: 22px 24px; box-sizing: border-box; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; align-content: start; }
+.fg-full { grid-column: 1 / -1; }
+.fg-item { display: flex; flex-direction: column; gap: 6px; }
+.fg-label { display: flex; align-items: center; justify-content: space-between; font-size: 10px; font-weight: 700; color: var(--ym-text-light); letter-spacing: 0.05em; text-transform: uppercase; }
+.vis-hint { font-size: 9px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ym-text-light); }
+.vis-hint.on { color: var(--ym-campus-green); }
+.fg-input, .fg-select, .fg-textarea { width: 100%; font-family: var(--sans); font-size: 13px; color: var(--ym-text-main); background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); border-radius: 10px; padding: 10px 12px; transition: 0.18s; outline: none; box-sizing: border-box; min-height: 40px; }
+.fg-input:focus, .fg-textarea:focus { border-color: var(--ym-primary); background: var(--ym-paper); box-shadow: 0 0 0 3px rgba(139, 94, 60, 0.08); }
+.fg-input.mono, .mono { font-family: var(--mono); font-size: 12px; }
+.fg-textarea { resize: none; line-height: 1.6; min-height: 80px; }
+.fg-with-switch { gap: 10px; }
+.fg-with-switch .fg-input { flex: 1; }
+.fg-help { font-size: 10px; color: var(--ym-text-light); line-height: 1.5; margin-top: 14px; display: block; }
+.switch { width: 36px; height: 21px; border-radius: 999px; background: var(--ym-border-light); position: relative; cursor: pointer; transition: 0.22s; flex-shrink: 0; }
+.switch::after { content: ''; position: absolute; top: 2.5px; left: 2.5px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); transition: 0.22s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.switch.on { background: var(--ym-primary); }
+.switch.green.on { background: var(--ym-campus-green); }
+.switch.on::after { left: 17.5px; }
+.precision-row { margin-top: 10px; gap: 10px; flex-wrap: wrap; }
+.precision-seg { display: inline-flex; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); border-radius: 10px; padding: 3px; }
+.seg-btn { font-size: 11.5px; font-weight: 600; color: var(--ym-text-sub); padding: 7px 13px; border-radius: 7px; cursor: pointer; transition: 0.18s; }
+.seg-btn.on { background: var(--ym-paper); color: var(--ym-primary); box-shadow: 0 1px 3px rgba(55, 42, 28, 0.1); }
+.mp-btn { gap: 6px; font-size: 12px; font-weight: 600; color: var(--ym-primary); background: var(--ym-primary-light); border: 1px solid rgba(139, 94, 60, 0.2); padding: 8px 13px; border-radius: 10px; cursor: pointer; transition: 0.18s; }
+.mp-btn.disabled { opacity: 0.5; cursor: not-allowed; }
+.mp-result { margin-top: 10px; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ym-text-sub); padding: 9px 12px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); border-radius: 10px; }
+.mp-tag { font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--ym-primary); background: var(--ym-primary-light); padding: 3px 8px; border-radius: 999px; text-transform: uppercase; font-family: var(--mono); flex-shrink: 0; }
+
+.card-edit { display: flex; flex-direction: column; gap: 22px; align-items: stretch; }
+.card-preview-label { margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+.live { background: var(--ym-campus-green); }
+.business-card, .public-hero { position: relative; overflow: hidden; border-radius: 20px; background: linear-gradient(165deg, rgba(255, 253, 248, 0.98), rgba(248, 242, 232, 0.94)); border: 1px solid var(--ym-border-faint); box-shadow: 0 20px 60px rgba(75, 58, 39, 0.1); transition: background 0.3s; display: flex; flex-direction: column; }
+.business-card::before, .public-hero::before { content: ''; position: absolute; top: -40px; right: -40px; width: 180px; height: 180px; border-radius: 50%; background: radial-gradient(circle, rgba(196, 111, 63, 0.13), transparent 70%); pointer-events: none; }
+.business-card::after, .public-hero::after { content: ''; position: absolute; bottom: -30px; left: -30px; width: 140px; height: 140px; border-radius: 50%; background: radial-gradient(circle, rgba(79, 111, 143, 0.08), transparent 70%); pointer-events: none; }
+.bc-texture, .hero-texture { position: absolute; inset: 0; pointer-events: none; z-index: 0; opacity: 0.35; background-image: radial-gradient(circle at 2px 2px, rgba(139, 94, 60, 0.045) 1px, transparent 0); background-size: 16px 16px; }
+.bc-deco, .hero-deco-line { position: relative; z-index: 1; height: 3px; background: linear-gradient(90deg, transparent, var(--ym-accent), var(--ym-film), var(--ym-accent), transparent); opacity: 0.25; flex-shrink: 0; }
+.bc-inner, .hero-inner { position: relative; z-index: 2; display: flex; align-items: center; gap: 22px; padding: 22px 26px 18px; flex-shrink: 0; }
+.avatar-zone { position: relative; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.avatar-ring { position: relative; width: 96px; height: 96px; display: flex; align-items: center; justify-content: center; }
+.avatar-ring::before { content: ''; position: absolute; inset: -8px; border-radius: 50%; border: 1.6px dashed rgba(139, 94, 60, 0.22); animation: rotateSlow 48s linear infinite; }
+.avatar-ring::after { content: ''; position: absolute; inset: -18px; border-radius: 50%; border: 1px dotted rgba(196, 111, 63, 0.12); animation: rotateSlow 80s linear infinite reverse; }
+@keyframes rotateSlow { to { transform: rotate(360deg); } }
+.bc-avatar, .avatar { width: 82px; height: 82px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: var(--display); font-weight: 700; color: #fff; font-size: 32px; letter-spacing: -1px; background: linear-gradient(145deg, var(--ym-accent), color-mix(in srgb, var(--ym-accent) 50%, #2f2a25)); border: 3.5px solid var(--ym-paper); box-shadow: 0 8px 24px -4px rgba(139, 94, 60, 0.45), 0 4px 12px -2px rgba(196, 111, 63, 0.25), inset 0 2px 4px rgba(255, 255, 255, 0.15); position: relative; z-index: 1; overflow: hidden; transition: border-radius 0.25s, background 0.3s; }
+.image-avatar { display: block; }
+.avatar-squircle .bc-avatar { border-radius: 22px; }
+.bc-avatar-hint { position: absolute; inset: 0; border-radius: inherit; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 10px; font-weight: 600; opacity: 0; transition: 0.2s; flex-direction: column; gap: 2px; text-align: center; padding: 4px; }
+.bc-avatar:hover .bc-avatar-hint { opacity: 1; }
+.bc-avatar-hint svg { width: 16px; height: 16px; }
+.bc-avatar-status, .avatar-status { position: absolute; bottom: 2px; right: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--ym-campus-green); border: 3px solid var(--ym-paper); z-index: 2; box-shadow: 0 2px 6px rgba(111, 139, 104, 0.4); }
+.bc-info, .hero-info { flex: 1; min-width: 0; }
+.bc-name-row, .name-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.bc-name, .name { font-family: var(--display); font-size: 24px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
+.bc-real-badge, .real-name-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--ym-accent); padding: 2px 9px 2px 7px; border-radius: 999px; background: var(--ym-accent-light); border: 1px solid var(--ym-accent-light); }
+.bc-real-badge svg { width: 11px; height: 11px; opacity: 0.7; }
+.bc-bio-row, .bio-row { margin-top: 6px; position: relative; padding-left: 14px; }
+.bc-bio-row::before, .bio-row::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 2.5px; border-radius: 2px; background: var(--ym-primary-light); opacity: 0.6; }
+.bc-bio, .bio { font-size: 12.5px; color: var(--ym-text-sub); line-height: 1.65; font-style: italic; display: block; }
+.bc-chips, .chips-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
+.bc-chip, .chip { font-size: 10.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); color: var(--ym-text-sub); }
+.bc-chip.city, .chip.city { color: var(--ym-film); background: rgba(196, 111, 63, 0.07); border-color: rgba(196, 111, 63, 0.16); }
+.bc-chip.cls, .chip.cls { color: var(--ym-campus-blue); background: rgba(79, 111, 143, 0.07); border-color: rgba(79, 111, 143, 0.15); }
+.bc-chip.status, .chip.status { color: var(--ym-campus-green); background: rgba(111, 139, 104, 0.08); border-color: rgba(111, 139, 104, 0.18); }
+.bc-actions { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+.bc-act-btn { width: 44px; height: 44px; border-radius: 14px; background: var(--ym-paper); border: 1.2px solid var(--ym-border-faint); color: var(--ym-text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.22s cubic-bezier(0.22, 0.61, 0.36, 1); position: relative; }
+.bc-act-btn:hover { color: var(--ym-primary); border-color: var(--ym-primary); transform: translateY(-3px) scale(1.05); box-shadow: 0 8px 20px -4px rgba(139, 94, 60, 0.25); }
+.bc-act-btn.primary { background: var(--ym-primary); color: #fff; border-color: var(--ym-primary); }
+.tooltip { position: absolute; right: calc(100% + 10px); top: 50%; transform: translateY(-50%); font-size: 10.5px; font-weight: 600; color: var(--ym-text-main); background: var(--ym-paper); border: 1px solid var(--ym-border-faint); padding: 5px 10px; border-radius: 8px; white-space: nowrap; opacity: 0; pointer-events: none; transition: 0.2s; box-shadow: 0 4px 14px -4px rgba(55, 42, 28, 0.15); }
+.bc-act-btn:hover .tooltip { opacity: 1; transform: translateY(-50%) translateX(-3px); }
+.bc-foot-bar, .hero-foot-bar { margin: 0 20px 14px; display: flex; align-items: center; justify-content: space-between; position: relative; z-index: 2; flex-shrink: 0; }
+.hf-capsule { gap: 5px; font-size: 9px; color: var(--ym-text-light); letter-spacing: 0.04em; text-transform: uppercase; font-family: var(--mono); padding: 4px 11px; border-radius: 999px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); position: relative; z-index: 1; }
+.hf-val { color: var(--ym-primary); font-weight: 600; }
+.bg-filmstrip .bc-texture { opacity: 0; }
+.bg-contour .bc-texture { opacity: 0.5; background-image: repeating-linear-gradient(0deg, transparent 0 14px, rgba(139, 94, 60, 0.08) 14px 15px), repeating-linear-gradient(90deg, transparent 0 22px, rgba(139, 94, 60, 0.05) 22px 23px); }
+.bg-blueprint { background: linear-gradient(145deg, #eef2f5, #dde6ec); }
+.bg-blueprint .bc-texture { opacity: 0.6; background-image: linear-gradient(rgba(79, 111, 143, 0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(79, 111, 143, 0.1) 1px, transparent 1px); background-size: 18px 18px; }
+.bg-campus { background: linear-gradient(145deg, #f1f4ee, #e4ecdf); }
+.bg-campus .bc-texture { opacity: 0.45; background-image: radial-gradient(circle at 2px 2px, rgba(111, 139, 104, 0.12) 1px, transparent 0); background-size: 14px 14px; }
+.bg-warm { background: linear-gradient(145deg, #fbeee2, #f3dac4); }
+.bg-warm .bc-texture { opacity: 0.5; background: radial-gradient(circle at 80% 20%, rgba(196, 111, 63, 0.16), transparent 55%); }
+.bg-custom { background: linear-gradient(145deg, #fbeee2, #f3dac4); }
+.bg-custom .bc-texture { opacity: 0; }
+
+.ce-group { margin-bottom: 22px; }
+.ce-glabel { margin-bottom: 9px; display: flex; align-items: center; gap: 6px; }
+.ce-hint { font-size: 9.5px; color: var(--ym-text-light); text-transform: none; letter-spacing: 0; font-weight: 500; }
+.bg-pool { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+.bg-swatch { aspect-ratio: 1; border-radius: 10px; cursor: pointer; border: 1.6px solid var(--ym-border-faint); position: relative; overflow: hidden; transition: 0.18s; background: var(--ym-bg-soft); display: flex; align-items: center; justify-content: center; min-height: 42px; }
+.bg-swatch::after { content: attr(data-name); position: absolute; bottom: 3px; left: 0; right: 0; text-align: center; font-size: 8px; color: var(--ym-text-sub); font-weight: 600; }
+.bg-swatch.on { border-color: var(--ym-primary); box-shadow: 0 0 0 3px var(--ym-primary-light); }
+.swatch-grain { background: linear-gradient(145deg, #fbf6ec, #f0e6d2); background-image: radial-gradient(circle at 3px 3px, rgba(139, 94, 60, 0.18) 1px, transparent 0); background-size: 10px 10px; }
+.swatch-filmstrip { background: linear-gradient(145deg, #fbf6ec, #f0e6d2); }
+.swatch-contour { background: linear-gradient(145deg, #fbf6ec, #f0e6d2); background-image: repeating-linear-gradient(0deg, transparent 0 6px, rgba(139, 94, 60, 0.14) 6px 7px); }
+.swatch-blueprint { background: linear-gradient(145deg, #eef2f5, #dde6ec); background-image: linear-gradient(rgba(79, 111, 143, 0.18) 1px, transparent 1px), linear-gradient(90deg, rgba(79, 111, 143, 0.18) 1px, transparent 1px); background-size: 8px 8px; }
+.swatch-campus { background: linear-gradient(145deg, #f1f4ee, #e4ecdf); background-image: radial-gradient(circle at 3px 3px, rgba(111, 139, 104, 0.2) 1px, transparent 0); background-size: 10px 10px; }
+.swatch-warm { background: radial-gradient(circle at 70% 30%, rgba(196, 111, 63, 0.3), transparent 60%), linear-gradient(145deg, #fbeee2, #f3dac4); }
+.upload { color: var(--ym-text-light); flex-direction: column; gap: 3px; }
+.switch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ce-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 13px; border-radius: 11px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); }
+.ce-switch-row .l { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.row-title { font-size: 12.5px; font-weight: 600; color: var(--ym-text-main); }
+.ce-switch-row .l text:last-child { font-size: 10px; color: var(--ym-text-light); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.accent-pool, .shape-pool, .tag-pool, .tag-grid { display: flex; gap: 9px; flex-wrap: wrap; }
+.accent-swatch { width: 34px; height: 34px; border-radius: 50%; cursor: pointer; border: 2.5px solid transparent; transition: 0.15s; position: relative; }
+.accent-swatch.on { border-color: var(--ym-text-main); }
+.accent-swatch.on::after { content: ''; position: absolute; inset: 5px; border-radius: 50%; border: 2px solid #fff; }
+.shape-opt { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px; border: 1.2px solid var(--ym-border-faint); border-radius: 11px; cursor: pointer; transition: 0.18s; background: var(--ym-bg-soft); font-size: 11.5px; font-weight: 600; color: var(--ym-text-sub); }
+.shape-opt.on { border-color: var(--ym-primary); background: var(--ym-primary-light); color: var(--ym-primary); }
+.demo { width: 18px; height: 18px; background: currentColor; flex-shrink: 0; }
+.demo.circle { border-radius: 50%; }
+.demo.squircle { border-radius: 6px; }
+.extend-slot { margin-top: 18px; padding: 16px; border: 1.5px dashed var(--ym-border-light); border-radius: 12px; background: repeating-linear-gradient(135deg, transparent 0 8px, rgba(139, 94, 60, 0.025) 8px 16px); text-align: center; }
+.es-ic { width: 32px; height: 32px; border-radius: 9px; background: var(--ym-bg-soft); border: 1px dashed var(--ym-border-light); display: flex; align-items: center; justify-content: center; color: var(--ym-text-light); margin: 0 auto 8px; }
+.es-title { font-size: 12px; font-weight: 600; color: var(--ym-text-sub); display: block; }
+.extend-slot > text:last-child { font-size: 10px; color: var(--ym-text-light); margin-top: 3px; display: block; line-height: 1.5; }
+
+.opt-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+.opt-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 13px 6px; border: 1.2px solid var(--ym-border-faint); border-radius: 12px; cursor: pointer; transition: 0.2s; background: var(--ym-bg-soft); text-align: center; }
+.opt-card.on { border-color: var(--ym-primary); background: var(--ym-primary-light); }
+.oi { width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: #fff; overflow: hidden; }
+.ol { font-size: 11.5px; font-weight: 600; }
+.od { font-size: 9px; color: var(--ym-text-light); line-height: 1.3; }
+.tag-opt { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 500; padding: 6px 12px; border-radius: 999px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); color: var(--ym-text-sub); cursor: pointer; transition: 0.18s; }
+.tag-opt.on { background: rgba(196, 111, 63, 0.1); color: var(--ym-film); border-color: rgba(196, 111, 63, 0.25); }
+.tag-opt.on::before { content: '✓'; font-size: 9px; margin-right: 2px; }
+.privacy-confirm { margin-top: 18px; padding: 13px 15px; border-radius: 12px; background: rgba(79, 111, 143, 0.06); border: 1px solid rgba(79, 111, 143, 0.14); display: flex; gap: 10px; align-items: flex-start; font-size: 11px; color: var(--ym-text-sub); line-height: 1.6; }
+.ck { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--ym-campus-blue); flex-shrink: 0; margin-top: 1px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.18s; color: transparent; font-size: 10px; font-weight: 700; }
+.ck.on { background: var(--ym-campus-blue); color: #fff; }
+.vis-row { justify-content: space-between; gap: 14px; padding: 12px 14px; border-radius: 11px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); transition: 0.2s; }
+.vl { gap: 11px; min-width: 0; }
+.vi { width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.vi.film { background: rgba(196, 111, 63, 0.1); color: var(--ym-film); }
+.vt { font-size: 12.5px; font-weight: 600; display: block; }
+.vd { font-size: 10px; color: var(--ym-text-light); display: block; margin-top: 2px; }
+
+.contact-list { display: flex; flex-direction: column; gap: 10px; }
+.contact-item { border: 1px solid var(--ym-border-faint); border-radius: 12px; background: var(--ym-bg-soft); padding: 11px 13px; transition: 0.2s; }
+.contact-item.on { border-color: rgba(139, 94, 60, 0.25); background: var(--ym-paper); }
+.ci-head { justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.ci-type-wrap { gap: 8px; min-width: 0; }
+.ci-type-ic { width: 26px; height: 26px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0; overflow: hidden; }
+.ci-type-name { font-size: 12px; font-weight: 600; color: var(--ym-text-main); }
+.ci-actions { gap: 10px; flex-shrink: 0; }
+.ci-vis { font-size: 10px; color: var(--ym-text-light); font-weight: 600; }
+.ci-vis.on { color: var(--ym-campus-green); }
+.ci-del { width: 24px; height: 24px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: var(--ym-text-light); cursor: pointer; transition: 0.15s; flex-shrink: 0; }
+.ci-del svg { width: 13px; height: 13px; }
+.contact-add-wrap { margin-top: 4px; }
+.add-contact { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 11px; border: 1.5px dashed var(--ym-border-light); border-radius: 12px; background: transparent; color: var(--ym-text-sub); font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.18s; box-sizing: border-box; }
+.add-contact svg { width: 14px; height: 14px; }
+.contact-type-menu { margin-top: 8px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 12px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); padding: 12px; animation: menuIn 0.18s ease; }
+@keyframes menuIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.contact-type-menu-title { font-size: 11px; font-weight: 700; color: var(--ym-text-sub); margin-bottom: 10px; text-align: center; display: block; }
+.contact-type-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.contact-type-option { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 4px; border: 1.2px solid var(--ym-border-faint); border-radius: 10px; background: var(--ym-bg-soft); cursor: pointer; transition: 0.18s; }
+.cp-preview { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--ym-border-faint); border-radius: 12px; background: var(--ym-bg-soft); }
+.cp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cp-chip { font-size: 10.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); color: var(--ym-text-sub); font-family: var(--mono); }
+.cp-chip text { color: var(--ym-primary); font-weight: 700; margin-right: 4px; font-family: var(--sans); }
+
+.preview-overlay, .map-modal { position: fixed; inset: 0; z-index: 100; background: rgba(55, 42, 28, 0.5); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; }
+.preview-frame, .map-modal-frame { width: 100%; max-height: 90vh; background: var(--ym-bg); border-radius: 20px; box-shadow: 0 40px 100px rgba(0, 0, 0, 0.4); overflow: hidden; display: flex; flex-direction: column; }
+.preview-frame { max-width: 840px; }
+.preview-head, .map-modal-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; background: var(--ym-paper); border-bottom: 1px solid var(--ym-border-faint); }
+.ph-title, .mm-title { font-family: var(--display); font-size: 14px; font-weight: 600; display: block; }
+.ph-sub, .mm-sub { font-size: 10px; color: var(--ym-text-light); font-family: var(--mono); margin-top: 2px; display: block; }
+.ph-close, .mm-close { width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--ym-border-faint); background: var(--ym-bg-soft); display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--ym-text-sub); }
+.preview-body { flex: 1; overflow-y: auto; padding: 18px 20px; }
+.profile-stage { max-width: 800px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.public-tabs { display: flex; gap: 3px; padding: 5px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 16px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); flex-shrink: 0; }
+.public-tab { flex: 1; font-size: 13px; font-weight: 600; color: var(--ym-text-sub); padding: 10px 16px; border-radius: 12px; cursor: pointer; transition: 0.22s; display: flex; align-items: center; justify-content: center; gap: 7px; }
+.public-tab.on { background: var(--ym-primary); color: #fff; box-shadow: 0 4px 14px -3px rgba(139, 94, 60, 0.45); }
+.preview-detail-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 12px; }
+.card, .detail-card { background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 20px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); }
+.detail-card { padding: 22px 24px; }
+.dc-head { justify-content: space-between; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--ym-border-faint); gap: 12px; }
+.lt { gap: 12px; }
+.ic { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0; }
+.ic.blue { background: linear-gradient(135deg, var(--ym-campus-blue), #36556f); }
+.ic.film { background: linear-gradient(135deg, var(--ym-film), #a84e24); }
+.tt { font-family: var(--display); font-size: 16px; font-weight: 700; color: var(--ym-text-main); display: block; }
+.ts { font-size: 10px; color: var(--ym-text-light); display: block; margin-top: 2px; letter-spacing: 0.03em; }
+.info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; align-content: start; }
+.kv { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--ym-border-faint); }
+.kv .k { font-size: 10px; color: var(--ym-text-light); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; width: 76px; flex-shrink: 0; padding-top: 3px; }
+.kv .v { font-size: 13px; color: var(--ym-text-main); font-weight: 500; flex: 1; min-width: 0; word-break: break-word; line-height: 1.5; }
+.fm-msg { padding: 16px 18px; border-radius: 13px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); font-size: 12.5px; line-height: 1.75; color: var(--ym-text-main); font-style: italic; position: relative; margin-bottom: 12px; }
+.tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 500; padding: 5px 12px; border-radius: 999px; background: rgba(196, 111, 63, 0.1); color: var(--ym-film); border: 1px solid rgba(196, 111, 63, 0.2); }
+
+.map-modal-frame { max-width: 680px; }
+.map-modal-body { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.map-search-input { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 10px; }
+.map-search-input svg { width: 15px; height: 15px; color: var(--ym-text-sub); flex-shrink: 0; }
+.map-search-input input { flex: 1; border: 0; background: transparent; outline: none; font-family: var(--sans); font-size: 12.5px; color: var(--ym-text-main); min-width: 0; }
+.map-search-btn { font-size: 11.5px; font-weight: 600; color: #fff; background: var(--ym-primary); padding: 7px 14px; border-radius: 8px; cursor: pointer; flex-shrink: 0; }
+.map-search-results { max-height: 150px; overflow-y: auto; border: 1px solid var(--ym-border-faint); border-radius: 10px; background: var(--ym-paper); }
+.map-search-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--ym-border-faint); cursor: pointer; transition: 0.15s; }
+.msi-ic { width: 28px; height: 28px; border-radius: 8px; background: var(--ym-primary-light); color: var(--ym-primary); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.msi-ic svg { width: 14px; height: 14px; }
+.msi-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.msi-tx text:first-child { font-size: 12px; font-weight: 600; }
+.msi-tx text:last-child { font-size: 10px; color: var(--ym-text-light); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-canvas { position: relative; height: 320px; border-radius: 12px; overflow: hidden; cursor: crosshair; background: radial-gradient(80% 60% at 50% 40%, #f1ead9 0%, #e7dcc6 60%, #ddcfb4 100%); border: 1px solid var(--ym-border-faint); }
+.contour { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.5; pointer-events: none; }
+.map-hint-overlay { position: absolute; left: 12px; top: 12px; font-size: 10px; color: var(--ym-text-sub); background: rgba(255, 253, 248, 0.85); padding: 5px 11px; border-radius: 999px; border: 1px solid var(--ym-border-faint); z-index: 4; pointer-events: none; }
+.map-pin { position: absolute; transform: translate(-50%, -100%); z-index: 5; }
+.map-pin .dot { display: block; width: 18px; height: 18px; border-radius: 50% 50% 50% 2px; background: var(--ym-film); transform: rotate(-45deg); box-shadow: 0 4px 10px rgba(196, 111, 63, 0.4); border: 2px solid #fff; }
+.map-pin .bub { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: #fff; border: 1px solid var(--ym-border-faint); border-radius: 999px; padding: 3px 9px; font-size: 10px; font-weight: 700; color: var(--ym-text-main); white-space: nowrap; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); }
+.map-coord { justify-content: space-between; font-size: 11px; color: var(--ym-text-sub); font-family: var(--mono); }
+.map-modal-foot { padding: 12px 20px; background: var(--ym-paper); border-top: 1px solid var(--ym-border-faint); justify-content: flex-end; gap: 10px; flex-shrink: 0; }
+.mm-action { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 9px 16px; border-radius: 10px; cursor: pointer; border: 1.2px solid transparent; }
+.mm-action.ghost { background: var(--ym-bg-soft); color: var(--ym-text-sub); border-color: var(--ym-border-faint); }
+.mm-action.primary { background: var(--ym-primary); color: #fff; box-shadow: 0 4px 12px -3px rgba(139, 94, 60, 0.4); }
+
+.tweaks { position: fixed; right: 18px; bottom: 18px; z-index: 60; width: 262px; max-height: calc(100vh - 36px); overflow: auto; background: rgba(255, 253, 248, 0.92); backdrop-filter: blur(20px) saturate(1.6); border: 1px solid var(--ym-border-faint); border-radius: 18px; box-shadow: 0 24px 60px -12px rgba(55, 42, 28, 0.32); transition: transform 0.3s, opacity 0.3s; }
+.tweaks.hidden { transform: translateY(calc(100% + 40px)); opacity: 0; pointer-events: none; }
+.tweaks-h { justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--ym-border-faint); }
+.tweaks-h .t { font-family: var(--display); font-size: 13px; font-weight: 600; }
+.x { width: 22px; height: 22px; border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--ym-text-sub); }
+.tweaks-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 15px; }
+.tg-group { display: flex; flex-direction: column; gap: 7px; }
+.tg-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; background: var(--ym-bg-soft); padding: 4px; border-radius: 10px; border: 1px solid var(--ym-border-faint); }
+.tg-btn { height: 32px; border: none; background: transparent; font-size: 11.5px; font-weight: 600; color: var(--ym-text-sub); border-radius: 7px; cursor: pointer; transition: 0.18s; display: flex; align-items: center; justify-content: center; }
+.tg-btn.on { background: var(--ym-paper); color: var(--ym-primary); box-shadow: 0 1px 3px rgba(55, 42, 28, 0.1); }
+.tg-hint { font-size: 10.5px; color: var(--ym-text-light); line-height: 1.6; }
+.tg-fab { position: fixed; right: 18px; bottom: 18px; z-index: 59; width: 48px; height: 48px; border-radius: 50%; background: var(--ym-primary); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 10px 28px -4px rgba(139, 94, 60, 0.6); transition: 0.2s; opacity: 0; pointer-events: none; }
+.tg-fab.show { opacity: 1; pointer-events: auto; }
+
+@media (max-width: 860px) {
+  .page { overflow: auto; }
+  .topbar { padding: 0 14px; height: 50px; }
+  .dirty { display: none; }
+  .profile-center-shell { height: auto; flex-direction: column; padding: 12px 12px 24px; gap: 12px; }
+  .sidebar { display: none; }
+  .mobile-nav { display: flex; gap: 7px; overflow-x: auto; padding: 3px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 14px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); }
+  .mn-item { flex-shrink: 0; gap: 7px; padding: 9px 13px; border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--ym-text-sub); cursor: pointer; border: 1.2px solid transparent; transition: 0.18s; }
+  .mn-ic { width: 22px; height: 22px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: #fff; }
+  .mn-item.on { background: var(--ym-primary-light); color: var(--ym-primary); border-color: rgba(139, 94, 60, 0.18); }
+  .content { overflow: visible; }
+  .pane-wrap { position: static; min-height: auto; }
+  .pane { position: static; min-height: auto; }
+  .form-grid, .switch-grid, .opt-grid, .preview-detail-grid { grid-template-columns: 1fr; }
+  .bc-inner, .hero-inner { flex-direction: column; text-align: center; gap: 14px; padding: 18px 18px 14px; }
+  .bc-name-row, .name-row { justify-content: center; }
+  .bc-bio-row, .bio-row { padding-left: 0; }
+  .bc-bio-row::before, .bio-row::before { display: none; }
+  .bc-actions { flex-direction: row; justify-content: center; }
+  .bg-pool { grid-template-columns: repeat(4, 1fr); }
+  .contact-type-grid { grid-template-columns: repeat(2, 1fr); }
 }
 
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: 40px;
-  border-radius: 8px;
-  font-size: 13.5px;
-  font-weight: 600;
-  border: 1.5px solid transparent;
-  cursor: pointer;
-  transition: 0.15s;
-}
-.btn-lg {
-  height: 48px;
-  font-size: 14.5px;
-  padding: 0 24px;
-  border-radius: 999px;
-  width: 100%;
-}
-.btn-primary {
-  background: var(--ym-primary);
-  color: #fff;
-  box-shadow: 0 4px 12px -3px rgba(139, 94, 60, 0.45);
-}
-.btn-primary:hover {
-  background: var(--ym-primary-soft);
-  transform: translateY(-1px);
-}
-.btn-ghost {
-  background: transparent;
-  color: var(--ym-primary);
-  border-color: var(--ym-primary);
-}
-.btn-exit {
-  color: var(--ym-text-sub);
-  border-color: var(--ym-border-faint);
-}
-.btn-exit:hover {
-  color: #b85a4a;
-  border-color: #b85a4a;
-}
-
-@media (max-width: 1100px) {
-  .me-grid {
-    grid-template-columns: 1fr;
-  }
-  .fmp-grid {
-    grid-template-columns: 1fr;
-  }
-  .fmp-aside {
-    position: static;
-  }
-  .me-cols {
-    grid-template-columns: 1fr;
-  }
-  .screen {
-    padding: 20px 16px 48px;
-  }
-}
-@media (max-width: 640px) {
-  .opt-list {
-    grid-template-columns: 1fr;
-  }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
 }
 </style>

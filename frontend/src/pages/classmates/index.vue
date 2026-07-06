@@ -354,8 +354,7 @@ function dismissPrivacyNotice() {
 }
 
 function onUserTap(u: DirectoryUser) {
-  const name = userName(u)
-  uni.showToast({ title: `${name}的公开详情后续开放`, icon: 'none' })
+  uni.navigateTo({ url: `/pages/profile/public?userId=${encodeURIComponent(u.userId)}` })
 }
 
 onMounted(() => {

@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+const pageSource = readFileSync(resolve(__dirname, 'index.vue'), 'utf8')
+
+describe('profile center design implementation', () => {
+  it('rebuilds the real profile center around the double-column editor design', () => {
+    expect(pageSource).toContain('class="profile-center-shell"')
+    expect(pageSource).toContain('class="sidebar"')
+    expect(pageSource).toContain(':data-nav="item.key"')
+    expect(pageSource).toContain("key: 'card' as PaneKey")
+    expect(pageSource).toContain("key: 'foodmap' as PaneKey")
+    expect(pageSource).toContain('个人名片')
+    expect(pageSource).toContain('蹭饭资料')
+    expect(pageSource).toContain('联系方式')
+    expect(pageSource).toContain('系统设置')
+  })
+
+  it('uses the personal homepage design as the public preview surface', () => {
+    expect(pageSource).toContain('class="preview-overlay show"')
+    expect(pageSource).toContain('这是同学看到的公开主页')
+    expect(pageSource).toContain('class="profile-stage preview-stage"')
+    expect(pageSource).toContain('class="public-hero"')
+    expect(pageSource).toContain('class="public-tabs"')
+  })
+
+  it('uses shared navigation, scroll, and address components for profile editing', () => {
+    expect(pageSource).toContain("import YmScrollPanel from '@/components/ym-scroll-panel/ym-scroll-panel.vue'")
+    expect(pageSource).toContain("import YmAddressCascade from '@/components/ym-address-cascade/ym-address-cascade.vue'")
+    expect(pageSource).toContain('<YmScrollPanel class="pane-scroll">')
+    expect(pageSource).toContain('<YmAddressCascade :model-value="addressValue" @update:model-value="onAddressChange" />')
+    expect(pageSource).toContain('navigateBackOrReturnToProfileEntry')
+    expect(pageSource).toContain('consumeProfileEntryTab')
+    expect(pageSource).not.toContain('cascade-select')
+    expect(pageSource).not.toContain('onProvincePick')
+    expect(pageSource).not.toContain('onCityPick')
+  })
+
+  it('keeps engineering and fallback wording out of the user-facing center page', () => {
+    expect(pageSource).not.toContain('后端接通')
+    expect(pageSource).not.toContain('演示模式')
+    expect(pageSource).not.toContain('mock')
+    expect(pageSource).not.toContain('debug')
+  })
+})

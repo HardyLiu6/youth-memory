@@ -33,9 +33,11 @@ describe('classmates page requirements', () => {
   it('uses privacy-safe empty and detail affordance copy without debug controls', () => {
     expect(pageSource).toContain('暂时没有同学加入该筛选范围')
     expect(pageSource).toContain('可以切换城市或状态后再试。')
+    expect(pageSource).toContain("uni.navigateTo({ url: `/pages/profile/public?userId=${encodeURIComponent(u.userId)}` })")
     expect(pageSource).not.toContain('retry-action')
     expect(pageSource).not.toContain('资料未公开')
     expect(pageSource).not.toContain('同学详情待实现')
+    expect(pageSource).not.toContain('公开详情后续开放')
   })
 
   it('uses the shared notice component for a single privacy boundary hint', () => {
