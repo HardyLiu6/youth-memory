@@ -33,6 +33,14 @@ const componentCases = [
     name: 'ym-notice',
     props: ['visible', 'title', 'message', 'tone'],
   },
+  {
+    name: 'ym-scroll-panel',
+    props: ['padded'],
+  },
+  {
+    name: 'ym-address-cascade',
+    props: ['modelValue'],
+  },
 ]
 
 describe('ym business components', () => {
