@@ -1,0 +1,1244 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>系统设置 · 青春档案馆</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/@babel/standalone@7.25.6/babel.min.js"></script>
+  <style>
+    :root {
+      --ym-primary: #8b5e3c;
+      --ym-primary-soft: #a87a52;
+      --ym-primary-light: #f4e8d8;
+      --ym-bg: #f8f5ef;
+      --ym-bg-soft: #fbfaf7;
+      --ym-paper: #fffdf8;
+      --ym-film: #c46f3f;
+      --ym-campus-blue: #4f6f8f;
+      --ym-campus-green: #6f8b68;
+      --ym-danger: #b44a3a;
+      --ym-warn: #c8923f;
+      --ym-text-main: #2f2a25;
+      --ym-text-sub: #8a8178;
+      --ym-text-light: #b6aaa0;
+      --ym-border-light: #ebe2d7;
+      --ym-border-faint: rgba(139, 94, 60, 0.1);
+      --display: 'Noto Serif SC', Georgia, 'Songti SC', serif;
+      --sans: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+    svg:not([width]):not([height]) { max-width: 100%; }
+    html, body { margin: 0; padding: 0; font-family: var(--sans); color: var(--ym-text-main); background: var(--ym-bg); }
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(50% 35% at 12% 0%, #efe6d6 0%, transparent 55%),
+        radial-gradient(40% 45% at 100% 100%, #e7dcc9 0%, transparent 50%),
+        linear-gradient(165deg, #ece3d3, #ddd0bb);
+      -webkit-font-smoothing: antialiased; text-wrap: pretty;
+      display: flex; flex-direction: column;
+    }
+    button { font-family: inherit; cursor: pointer; }
+    a { color: inherit; text-decoration: none; }
+
+    .stage {
+      flex: 1; min-height: 0;
+      max-width: 1320px; width: 100%;
+      margin: 0 auto;
+      padding: 16px 24px 80px;
+      animation: screenIn .5s cubic-bezier(.22,.61,.36,1);
+    }
+    @keyframes screenIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+    /* ===== Layout: desktop 3-pane ===== */
+    .layout {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    .sidebar {
+      position: sticky;
+      top: 76px;
+      background: var(--ym-paper);
+      border: 1px solid var(--ym-border-faint);
+      border-radius: 20px;
+      box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .sb-user {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--ym-border-faint);
+    }
+    .sb-avatar {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: linear-gradient(145deg, var(--ym-primary), #6b4423);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--display);
+      font-weight: 700;
+      font-size: 17px;
+      border: 2.5px solid var(--ym-paper);
+      box-shadow: 0 6px 14px -4px rgba(139, 94, 60, 0.4);
+      flex-shrink: 0;
+    }
+    .sb-uname { font-family: var(--display); font-size: 15px; font-weight: 700; }
+    .sb-uemail { font-size: 11px; color: var(--ym-text-light); font-family: var(--mono); margin-top: 2px; }
+    .sb-uemail .lock { display: inline-flex; align-items: center; gap: 3px; }
+    .sb-uemail .lock svg { width: 10px; height: 10px; flex-shrink: 0; }
+
+    .sb-nav { display: flex; flex-direction: column; gap: 14px; }
+    .sb-group-label {
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--ym-text-light);
+      font-family: var(--mono);
+      padding: 0 4px;
+    }
+    .sb-items { display: flex; flex-direction: column; gap: 2px; }
+    .sb-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: 0.18s;
+      border: 1.2px solid transparent;
+      text-align: left;
+      background: transparent;
+      width: 100%;
+    }
+    .sb-item:hover { background: var(--ym-bg-soft); }
+    .sb-item.on {
+      background: var(--ym-primary-light);
+      border-color: rgba(139, 94, 60, 0.18);
+    }
+    .sb-item.on::before {
+      content: '';
+      position: absolute;
+      left: -18px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 3px;
+      height: 22px;
+      border-radius: 0 3px 3px 0;
+      background: var(--ym-primary);
+    }
+    .sb-ic {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .sb-ic svg { width: 14px; height: 14px; }
+    .sb-tx { flex: 1; min-width: 0; }
+    .sb-b { font-size: 13px; font-weight: 600; color: var(--ym-text-main); display: block; line-height: 1.2; }
+    .sb-sub { font-size: 10px; color: var(--ym-text-light); display: block; margin-top: 2px; }
+    .sb-item.on .sb-b { color: var(--ym-primary); }
+    .sb-tag {
+      font-size: 9px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-family: var(--mono);
+      letter-spacing: 0.04em;
+      background: var(--ym-bg-soft);
+      color: var(--ym-text-light);
+    }
+    .sb-tag.danger { background: rgba(180, 74, 58, 0.1); color: var(--ym-danger); }
+    .sb-tag.warn { background: rgba(200, 146, 63, 0.12); color: var(--ym-warn); }
+
+    .sb-foot {
+      margin-top: 4px;
+      padding: 12px;
+      background: var(--ym-bg-soft);
+      border-radius: 12px;
+      border: 1px solid var(--ym-border-faint);
+    }
+    .sb-foot-t { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .sb-foot-l { font-size: 10.5px; font-weight: 700; color: var(--ym-text-sub); }
+    .sb-foot-v { font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--ym-film); }
+    .sb-bar { height: 5px; background: var(--ym-border-light); border-radius: 3px; overflow: hidden; }
+    .sb-fill { height: 100%; background: linear-gradient(90deg, var(--ym-primary), var(--ym-film)); border-radius: 3px; }
+    .sb-hint { font-size: 9.5px; color: var(--ym-text-light); margin-top: 7px; line-height: 1.5; display: block; }
+
+    /* ===== Main column ===== */
+    .main { min-width: 0; }
+    .crumb {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--ym-text-light);
+      margin-bottom: 10px;
+      font-family: var(--mono);
+    }
+    .crumb .sep { opacity: 0.5; }
+    .crumb .now { color: var(--ym-text-sub); }
+
+    .page-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .page-head h2 {
+      font-family: var(--display);
+      font-size: 22px;
+      font-weight: 700;
+      margin: 0 0 4px;
+      letter-spacing: -0.01em;
+    }
+    .page-head p {
+      font-size: 12.5px;
+      color: var(--ym-text-sub);
+      margin: 0;
+      max-width: 560px;
+      line-height: 1.6;
+    }
+    .head-actions { display: flex; gap: 10px; align-items: center; flex-shrink: 0; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 9px 14px;
+      border-radius: 10px;
+      border: 1.2px solid transparent;
+      transition: 0.18s;
+    }
+    .btn svg { width: 13px; height: 13px; }
+    .btn.ghost { background: var(--ym-bg-soft); color: var(--ym-text-sub); border-color: var(--ym-border-faint); }
+    .btn.primary { background: var(--ym-primary); color: #fff; box-shadow: 0 4px 12px -3px rgba(139, 94, 60, 0.4); }
+    .btn.danger { background: rgba(180, 74, 58, 0.08); color: var(--ym-danger); border-color: rgba(180, 74, 58, 0.22); }
+    .btn.danger-solid { background: var(--ym-danger); color: #fff; }
+
+    .seg {
+      display: inline-flex;
+      background: var(--ym-bg-soft);
+      border: 1px solid var(--ym-border-faint);
+      border-radius: 10px;
+      padding: 3px;
+    }
+    .seg button {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ym-text-sub);
+      padding: 7px 13px;
+      border-radius: 7px;
+      border: 0;
+      background: transparent;
+      transition: 0.18s;
+    }
+    .seg button.on { background: var(--ym-paper); color: var(--ym-primary); box-shadow: 0 1px 3px rgba(55, 42, 28, 0.1); }
+    .seg button svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+    /* Cards / sections */
+    .sec {
+      background: var(--ym-paper);
+      border: 1px solid var(--ym-border-faint);
+      border-radius: 20px;
+      box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1);
+      padding: 22px 24px;
+      margin-bottom: 16px;
+    }
+    .sec-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+    .sec-l { display: flex; gap: 13px; min-width: 0; }
+    .sec-ic {
+      width: 38px; height: 38px;
+      border-radius: 11px;
+      display: flex; align-items: center; justify-content: center;
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .sec-ic svg { width: 17px; height: 17px; }
+    .sec-ic.brown { background: linear-gradient(135deg, var(--ym-primary), #6b4423); }
+    .sec-ic.film { background: linear-gradient(135deg, var(--ym-film), #a84e24); }
+    .sec-ic.blue { background: linear-gradient(135deg, var(--ym-campus-blue), #36556f); }
+    .sec-ic.green { background: linear-gradient(135deg, var(--ym-campus-green), #4a6b44); }
+    .sec-ic.warn { background: linear-gradient(135deg, var(--ym-warn), #a07234); }
+    .sec-ic.danger { background: linear-gradient(135deg, var(--ym-danger), #8a3527); }
+    .sec-ic.gray { background: linear-gradient(135deg, #6b6258, #4a433b); }
+    .sec-tt { font-family: var(--display); font-size: 16px; font-weight: 700; line-height: 1.2; }
+    .sec-ts { font-size: 11px; color: var(--ym-text-light); margin-top: 3px; }
+    .sec-r { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .badge {
+      font-size: 10px; font-weight: 700; padding: 4px 9px; border-radius: 6px;
+      font-family: var(--mono); letter-spacing: 0.04em;
+      background: var(--ym-bg-soft); color: var(--ym-text-light);
+    }
+    .badge.green { background: rgba(111, 139, 104, 0.12); color: var(--ym-campus-green); }
+    .badge.film { background: rgba(196, 111, 63, 0.1); color: var(--ym-film); }
+    .badge.warn { background: rgba(200, 146, 63, 0.12); color: var(--ym-warn); }
+    .badge.danger { background: rgba(180, 74, 58, 0.1); color: var(--ym-danger); }
+    .badge svg { width: 11px; height: 11px; flex-shrink: 0; }
+
+    /* Setting row */
+    .row {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 14px 0;
+      border-bottom: 1px dashed var(--ym-border-faint);
+    }
+    .row:last-child { border-bottom: 0; }
+    .row-l { min-width: 0; }
+    .row-tt { font-size: 13.5px; font-weight: 600; color: var(--ym-text-main); display: flex; align-items: center; gap: 8px; }
+    .row-ts { font-size: 11.5px; color: var(--ym-text-sub); margin-top: 3px; line-height: 1.55; max-width: 520px; }
+    .row-r { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+
+    .switch { width: 38px; height: 22px; border-radius: 999px; background: var(--ym-border-light); position: relative; cursor: pointer; transition: 0.22s; flex-shrink: 0; }
+    .switch::after { content: ''; position: absolute; top: 2.5px; left: 2.5px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.2); transition: 0.22s cubic-bezier(0.34, 1.56, 0.64, 1); }
+    .switch.on { background: var(--ym-primary); }
+    .switch.on::after { left: 18.5px; }
+    .switch.green.on { background: var(--ym-campus-green); }
+    .switch.danger.on { background: var(--ym-danger); }
+    .switch.film.on { background: var(--ym-film); }
+    .switch.warn.on { background: var(--ym-warn); }
+
+    .chev {
+      width: 30px; height: 30px; border-radius: 9px;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--ym-text-light); background: var(--ym-bg-soft);
+      border: 1px solid var(--ym-border-faint);
+    }
+    .chev svg { width: 13px; height: 13px; }
+
+    .tag-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 10.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+      background: var(--ym-bg-soft); color: var(--ym-text-sub);
+      border: 1px solid var(--ym-border-faint);
+    }
+    .tag-chip.film { background: rgba(196, 111, 63, 0.1); color: var(--ym-film); border-color: rgba(196, 111, 63, 0.2); }
+    .tag-chip.blue { background: rgba(79, 111, 143, 0.1); color: var(--ym-campus-blue); border-color: rgba(79, 111, 143, 0.18); }
+    .tag-chip.green { background: rgba(111, 139, 104, 0.12); color: var(--ym-campus-green); border-color: rgba(111, 139, 104, 0.2); }
+    .tag-chip.warn { background: rgba(200, 146, 63, 0.12); color: var(--ym-warn); border-color: rgba(200, 146, 63, 0.22); }
+
+    .info-block {
+      padding: 14px 16px;
+      background: rgba(79, 111, 143, 0.05);
+      border: 1px solid rgba(79, 111, 143, 0.14);
+      border-radius: 12px;
+      font-size: 12px; color: var(--ym-text-sub); line-height: 1.7;
+      display: flex; gap: 11px;
+      margin-top: 14px;
+    }
+    .info-block.film { background: rgba(196, 111, 63, 0.06); border-color: rgba(196, 111, 63, 0.18); }
+    .info-block.warn { background: rgba(200, 146, 63, 0.07); border-color: rgba(200, 146, 63, 0.2); }
+    .info-block.danger { background: rgba(180, 74, 58, 0.05); border-color: rgba(180, 74, 58, 0.2); }
+    .info-block svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--ym-campus-blue); margin-top: 2px; }
+    .info-block.film svg { color: var(--ym-film); }
+    .info-block.warn svg { color: var(--ym-warn); }
+    .info-block.danger svg { color: var(--ym-danger); }
+
+    .account-card {
+      display: flex; align-items: center; gap: 14px;
+      padding: 14px 16px; border-radius: 14px;
+      background: linear-gradient(165deg, rgba(255, 253, 248, 0.98), rgba(248, 242, 232, 0.94));
+      border: 1px solid var(--ym-border-faint);
+      box-shadow: 0 8px 24px -8px rgba(75, 58, 39, 0.08);
+    }
+    .account-card .l { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+    .account-card .t { font-family: var(--display); font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .account-card .s { font-size: 11px; color: var(--ym-text-light); font-family: var(--mono); display: flex; align-items: center; gap: 5px; }
+    .account-card .s svg { width: 12px; height: 12px; flex-shrink: 0; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+
+    .stat {
+      padding: 12px 14px; border-radius: 12px; background: var(--ym-bg-soft);
+      border: 1px solid var(--ym-border-faint);
+    }
+    .stat-t { font-size: 10px; font-weight: 700; color: var(--ym-text-light); letter-spacing: 0.05em; text-transform: uppercase; font-family: var(--mono); }
+    .stat-v { font-family: var(--display); font-size: 20px; font-weight: 700; color: var(--ym-text-main); margin-top: 4px; }
+    .stat-s { font-size: 10.5px; color: var(--ym-text-sub); margin-top: 2px; }
+
+    .device-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .device {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 12px; border-radius: 11px;
+      background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint);
+    }
+    .device.cur { border-color: rgba(111, 139, 104, 0.3); background: rgba(111, 139, 104, 0.05); }
+    .device-ic {
+      width: 32px; height: 32px; border-radius: 9px;
+      background: var(--ym-paper); border: 1px solid var(--ym-border-faint);
+      display: flex; align-items: center; justify-content: center;
+      color: var(--ym-text-sub);
+    }
+    .device-ic svg { width: 14px; height: 14px; }
+    .device-cur-ic { background: var(--ym-campus-green); color: #fff; border-color: var(--ym-campus-green); }
+    .device-tx { flex: 1; min-width: 0; }
+    .device-t { font-size: 12.5px; font-weight: 600; }
+    .device-s { font-size: 10.5px; color: var(--ym-text-light); margin-top: 1px; }
+
+    .policy {
+      padding: 14px 16px; border-radius: 12px;
+      background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint);
+      display: flex; align-items: flex-start; gap: 12px;
+    }
+    .policy-v {
+      width: 32px; height: 32px; border-radius: 9px;
+      background: var(--ym-primary-light); color: var(--ym-primary);
+      display: flex; align-items: center; justify-content: center;
+      font-family: var(--display); font-weight: 700; font-size: 12.5px;
+      flex-shrink: 0;
+    }
+    .policy-l { flex: 1; min-width: 0; }
+    .policy-tt { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .policy-tt .cur-v { font-size: 9.5px; font-weight: 700; color: var(--ym-campus-green); background: rgba(111, 139, 104, 0.12); padding: 2px 6px; border-radius: 5px; font-family: var(--mono); }
+    .policy-ts { font-size: 11px; color: var(--ym-text-sub); margin-top: 4px; line-height: 1.6; }
+
+    .danger-zone {
+      border: 1.5px dashed rgba(180, 74, 58, 0.3);
+      background: rgba(180, 74, 58, 0.03);
+      border-radius: 16px; padding: 18px 20px;
+    }
+    .danger-zone .row { border-color: rgba(180, 74, 58, 0.18); }
+
+    /* Tab nav (mobile) */
+    .tabbar { display: none; }
+
+    /* ===== Topbar （与个人中心保持一致） ===== */
+    .topbar {
+      flex-shrink: 0; height: 52px;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 28px;
+      background: rgba(248, 245, 239, 0.72);
+      backdrop-filter: blur(18px) saturate(1.6);
+      border-bottom: 1px solid var(--ym-border-faint);
+      z-index: 10;
+    }
+    .tb-l { display: flex; align-items: center; gap: 14px; }
+    .brand {
+      display: flex; align-items: center; gap: 9px;
+      font-family: var(--display); font-weight: 700; font-size: 15px;
+    }
+    .brand .mark {
+      width: 24px; height: 24px; border-radius: 7px;
+      background: linear-gradient(135deg, var(--ym-film), var(--ym-primary));
+      display: flex; align-items: center; justify-content: center;
+      color: #fff; font-size: 12px;
+    }
+    .crumb-back {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 12px; color: var(--ym-text-sub);
+      padding: 5px 12px; border-radius: 999px;
+      background: rgba(255, 253, 248, 0.55);
+      border: 1px solid var(--ym-border-faint);
+      cursor: pointer; transition: 0.2s; font-weight: 500;
+    }
+    .crumb-back:hover { color: var(--ym-primary); border-color: rgba(139, 94, 60, 0.22); }
+    .crumb-back svg { width: 11px; height: 11px; flex-shrink: 0; }
+    .tb-r { display: flex; align-items: center; gap: 10px; }
+    .tb-pending {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+      font-family: var(--mono); padding: 4px 11px; border-radius: 999px;
+      color: var(--ym-film); background: rgba(196, 111, 63, 0.1);
+      border: 1px solid rgba(196, 111, 63, 0.22);
+      cursor: pointer; transition: 0.2s;
+    }
+    .tb-pending:hover { background: rgba(196, 111, 63, 0.16); }
+    .tb-pending .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse 1.6s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+    .tb-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 12px; font-weight: 600; padding: 7px 14px;
+      border-radius: 10px; border: 1.2px solid transparent;
+      cursor: pointer; transition: 0.18s; white-space: nowrap;
+      background: transparent; font-family: inherit; line-height: 1;
+    }
+    .tb-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+    .tb-btn.ghost { color: var(--ym-text-sub); background: rgba(255, 253, 248, 0.55); border-color: var(--ym-border-faint); }
+    .tb-btn.ghost:hover { color: var(--ym-primary); background: var(--ym-paper); border-color: rgba(139, 94, 60, 0.22); transform: translateY(-1px); }
+    .tb-btn.primary { color: #fff; background: var(--ym-primary); box-shadow: 0 3px 10px -3px rgba(139, 94, 60, 0.45); }
+    .tb-btn.primary:hover { background: var(--ym-primary-soft); box-shadow: 0 4px 14px -3px rgba(139, 94, 60, 0.55); transform: translateY(-1px); }
+
+    .sticker.green { background: rgba(111, 139, 104, 0.12); color: var(--ym-campus-green); }
+    .sticker .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+
+    .jump-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+    .jump-card {
+      display: flex; align-items: flex-start; gap: 12px;
+      padding: 14px; border-radius: 14px;
+      background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint);
+      cursor: pointer; transition: 0.18s;
+    }
+    .jump-card:hover { background: var(--ym-paper); border-color: var(--ym-primary); transform: translateY(-2px); box-shadow: 0 12px 28px -10px rgba(55, 42, 28, 0.18); }
+    .jc-ic { width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0; }
+    .jc-ic svg { width: 14px; height: 14px; }
+    .jc-ic.brown { background: linear-gradient(135deg, var(--ym-primary), #6b4423); }
+    .jc-ic.film { background: linear-gradient(135deg, var(--ym-film), #a84e24); }
+    .jc-ic.green { background: linear-gradient(135deg, var(--ym-campus-green), #4a6b44); }
+    .jc-l { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .jc-tt { font-size: 13.5px; font-weight: 600; color: var(--ym-text-main); }
+    .jc-ts { font-size: 11px; color: var(--ym-text-sub); line-height: 1.55; }
+    .jc-meta { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+
+    .check {
+      width: 18px; height: 18px; border-radius: 5px;
+      border: 1.5px solid var(--ym-border-light);
+      display: inline-flex; align-items: center; justify-content: center;
+      color: transparent; font-size: 10px; font-weight: 700;
+      flex-shrink: 0; cursor: pointer; transition: 0.18s;
+      background: var(--ym-paper);
+    }
+    .check.on { background: var(--ym-campus-blue); color: #fff; border-color: var(--ym-campus-blue); }
+
+    .toggles-row { display: flex; gap: 8px; }
+    .toggle {
+      flex: 1; display: flex; align-items: center; gap: 7px; padding: 8px 10px;
+      background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); border-radius: 9px;
+      font-size: 11px; font-weight: 600; color: var(--ym-text-sub);
+    }
+    .toggle.on { background: rgba(196, 111, 63, 0.08); border-color: rgba(196, 111, 63, 0.25); color: var(--ym-film); }
+
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel" data-presets="react">
+    const { useState, useMemo } = React;
+
+    // ---------- Icons (inline SVG) ----------
+    const I = {
+      shield: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>,
+      eye: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>,
+      eyeOff: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><path d="M1 1l22 22"/></svg>,
+      map: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>,
+      mail: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16v12H4z"/><path d="M4 6l8 7 8-7"/></svg>,
+      lock: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 118 0v4"/></svg>,
+      globe: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>,
+      bell: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg>,
+      phone: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.13 1 .35 1.97.66 2.91a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.94.31 1.91.53 2.91.66A2 2 0 0122 16.92z"/></svg>,
+      monitor: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>,
+      smartphone: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>,
+      tablet: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M11 18h2"/></svg>,
+      clock: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>,
+      download: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>,
+      trash: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>,
+      user: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="8" r="3.6"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>,
+      userCheck: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M16 11l2 2 4-4"/></svg>,
+      settings: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>,
+      image: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>,
+      file: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>,
+      history: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>,
+      key: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>,
+      info: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>,
+      alert: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>,
+      moon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>,
+      sun: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>,
+      search: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>,
+      chev: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M9 18l6-6-6-6"/></svg>,
+      chevDown: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M6 9l6 6 6-6"/></svg>,
+      back: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M15 18l-6-6 6-6"/></svg>,
+      logout: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>,
+      users: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>,
+      home: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/></svg>,
+      compass: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><path d="M16 8l-2 6-6 2 2-6 6-2z"/></svg>,
+      qr: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3M21 14v3M14 21h3M21 18v3M18 18h3"/></svg>,
+      wifi: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12.55a11 11 0 0114 0M1.42 9a16 16 0 0121.16 0M8.53 16.11a6 6 0 016.95 0M12 20h.01"/></svg>,
+      help: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3M12 17h.01"/></svg>,
+      activity: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>,
+      edit: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 113 3L7 19l-4 1 1-4z"/></svg>,
+    };
+
+    // ---------- Data ----------
+    const SECTIONS = [
+      {
+        key: 'overview',
+        group: '账号',
+        label: '账号总览',
+        sub: '当前状态 · 完成度',
+        color: 'brown',
+        icon: I.userCheck,
+        tag: '',
+      },
+      {
+        key: 'auth',
+        group: '账号',
+        label: '登录与安全',
+        sub: '密码 · 邮箱 · 设备',
+        color: 'brown',
+        icon: I.lock,
+        tag: '推荐',
+      },
+      {
+        key: 'visibility',
+        group: '隐私',
+        label: '可见性总览',
+        sub: '同学录 · 地图 · 联系方式',
+        color: 'blue',
+        icon: I.eye,
+        tag: '',
+      },
+      {
+        key: 'memory',
+        group: '隐私',
+        label: '回忆墙展示',
+        sub: '默认隐藏 · P1',
+        color: 'film',
+        icon: I.image,
+        tag: 'P1',
+      },
+      {
+        key: 'consent',
+        group: '隐私',
+        label: '隐私文案版本',
+        sub: '确认记录 · 历史',
+        color: 'green',
+        icon: I.file,
+        tag: 'v2 当前',
+      },
+      {
+        key: 'notify',
+        group: '偏好',
+        label: '通知与提醒',
+        sub: '站内 · 邮件',
+        color: 'gray',
+        icon: I.bell,
+        tag: '',
+      },
+      {
+        key: 'appearance',
+        group: '偏好',
+        label: '外观与语言',
+        sub: '主题 · 时区',
+        color: 'gray',
+        icon: I.moon,
+        tag: '',
+      },
+      {
+        key: 'data',
+        group: '数据',
+        label: '我的数据',
+        sub: '导出 · 删除请求',
+        color: 'warn',
+        icon: I.download,
+        tag: '',
+      },
+      {
+        key: 'danger',
+        group: '账号',
+        label: '危险操作',
+        sub: '退出 · 申请删除',
+        color: 'danger',
+        icon: I.alert,
+        tag: '谨慎',
+      },
+    ];
+
+    const DEVICES = [
+      { type: 'mobile', name: 'iPhone 15 · Safari', loc: '上海 · 浦东', time: '当前会话', cur: true },
+      { type: 'desktop', name: 'MacBook Pro · Chrome 126', loc: '上海 · 浦东', time: '2 小时前登录', cur: false },
+      { type: 'tablet', name: 'iPad Air · Safari', loc: '上海 · 徐汇', time: '3 天前登录', cur: false },
+    ];
+
+    const POLICY_VERSIONS = [
+      { v: 'v2', date: '2026-06-23', title: '当前隐私文案 · v2', desc: '加入蹭饭地图、同学录展示、联系方式脱敏查看等条款', cur: true },
+      { v: 'v1', date: '2025-09-01', title: '初版隐私文案 · v1', desc: '注册准入、邮箱验证码、基础可见性规则', cur: false },
+    ];
+
+    const AUDIT_LOGS = [
+      { action: '查看联系方式明文', target: '陈同学的微信', time: '今天 14:23', ip: '上海' },
+      { action: '开启同学录展示', target: '—', time: '昨天 22:10', ip: '上海' },
+      { action: '修改头像', target: '—', time: '3 天前', ip: '上海' },
+      { action: '退出登录其他设备', target: 'iPad Air', time: '5 天前', ip: '上海' },
+    ];
+
+    // ---------- Components ----------
+    const Toggle = ({ on, onClick, color }) => (
+      <span className={'switch' + (on ? ' on' : '') + (color ? ' ' + color : '')} onClick={onClick} role="switch" aria-checked={on}></span>
+    );
+
+    const InfoBlock = ({ children, kind, icon }) => (
+      <div className={'info-block' + (kind ? ' ' + kind : '')}>
+        {icon || I.info}
+        <div>{children}</div>
+      </div>
+    );
+
+    const SecHead = ({ color, title, sub, badge, icon }) => (
+      <div className="sec-head">
+        <div className="sec-l">
+          <div className={'sec-ic ' + color}>{icon}</div>
+          <div>
+            <div className="sec-tt">{title}</div>
+            {sub && <div className="sec-ts">{sub}</div>}
+          </div>
+        </div>
+        {badge && <div className="sec-r">{badge}</div>}
+      </div>
+    );
+
+    // ============= DESKTOP: SIDEBAR =============
+    const Sidebar = ({ active, onPick }) => {
+      const groups = useMemo(() => {
+        const map = {};
+        SECTIONS.forEach((s) => {
+          if (!map[s.group]) map[s.group] = [];
+          map[s.group].push(s);
+        });
+        return map;
+      }, []);
+      return (
+        <aside className="sidebar">
+          <div className="sb-user">
+            <div className="sb-avatar">林</div>
+            <div style={{minWidth:0, flex:1}}>
+              <div className="sb-uname">林小满</div>
+              <div className="sb-uemail">
+                <span className="lock">{I.lock}<span>lin****@2026</span></span>
+              </div>
+            </div>
+            <span className="badge green">ACTIVE</span>
+          </div>
+
+          <div className="sb-nav">
+            {Object.entries(groups).map(([g, items]) => (
+              <div key={g}>
+                <div className="sb-group-label">{g === '账号' ? '账户与安全' : g === '隐私' ? '展示与隐私' : g === '偏好' ? '偏好设置' : '数据与资产'}</div>
+                <div className="sb-items" style={{marginTop:6}}>
+                  {items.map((it) => (
+                    <button key={it.key} className={'sb-item' + (active === it.key ? ' on' : '')} onClick={() => onPick(it.key)}>
+                      <span className={'sb-ic ' + it.color}>{it.icon}</span>
+                      <span className="sb-tx">
+                        <span className="sb-b">{it.label}</span>
+                        <span className="sb-sub">{it.sub}</span>
+                      </span>
+                      {it.tag && (
+                        <span className={'sb-tag' + (it.tag.includes('需') ? ' warn' : it.tag.includes('P1') || it.tag.includes('当前') ? '' : it.tag.includes('谨慎') ? ' danger' : '')}>{it.tag}</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="sb-foot">
+            <div className="sb-foot-t">
+              <span className="sb-foot-l">隐私健康度</span>
+              <span className="sb-foot-v">82%</span>
+            </div>
+            <div className="sb-bar"><div className="sb-fill" style={{width: '82%'}}></div></div>
+            <span className="sb-hint">开启关键可见性开关、确认当前隐私文案版本可提升健康度。</span>
+          </div>
+        </aside>
+      );
+    };
+
+    // ============= Section renderers =============
+    const SectionOverview = () => (
+      <>
+        <div className="sec">
+          <SecHead color="brown" title="账号总览" sub="登录身份、当前状态、最近一次敏感操作时间" icon={I.userCheck} />
+          <div className="account-card">
+            <div className="sb-avatar" style={{width:52, height:52, fontSize:20}}>林</div>
+            <div className="l">
+              <div className="t">林小满 <span className="badge green" style={{marginLeft:6}}>已验证 · ACTIVE</span></div>
+              <div className="s">{I.lock} 登录邮箱已脱敏 · 仅用于认证</div>
+            </div>
+            <button className="btn ghost">{I.edit}<span>修改昵称</span></button>
+          </div>
+          <div className="grid-3" style={{marginTop:14}}>
+            <div className="stat"><div className="stat-t">注册时间</div><div className="stat-v">2026.06.12</div><div className="stat-s">完成邮箱验证</div></div>
+            <div className="stat"><div className="stat-t">同学录</div><div className="stat-v" style={{color:'var(--ym-campus-blue)'}}>已开启</div><div className="stat-s">可被搜索与筛选</div></div>
+            <div className="stat"><div className="stat-t">蹭饭地图</div><div className="stat-v" style={{color:'var(--ym-film)'}}>已展示</div><div className="stat-s">上海 · 城市级</div></div>
+          </div>
+        </div>
+
+        <div className="sec">
+          <SecHead color="green" title="最近活动" sub="审计日志只展示脱敏摘要，不含联系方式明文与图片链接" badge={<span className="badge">{AUDIT_LOGS.length} 条 · 近 30 天</span>} icon={I.history} />
+          {AUDIT_LOGS.map((log, i) => (
+            <div className="row" key={i}>
+              <div className="row-l">
+                <div className="row-tt">{log.action} <span className="tag-chip">{log.target}</span></div>
+                <div className="row-ts">{log.time} · 来自 {log.ip}</div>
+              </div>
+              <span className="chev">{I.chev}</span>
+            </div>
+          ))}
+          <InfoBlock>日志仅记录脱敏摘要，不含密码、邀请码、完整联系方式、邮箱验证码、预签名 URL 等敏感数据。</InfoBlock>
+        </div>
+      </>
+    );
+
+    const SectionAuth = ({s, setS}) => (
+      <>
+        <div className="sec">
+          <SecHead color="brown" title="登录与安全" sub="登录邮箱、密码、登录设备与退出" badge={<span className="badge green">推荐</span>} icon={I.lock} />
+          <div className="row">
+            <div className="row-l">
+              <div className="row-tt">登录邮箱 <span className="tag-chip film">永不对外</span></div>
+              <div className="row-ts">注册邮箱是唯一登录身份，不出现在同学录、地图、公开接口中。</div>
+            </div>
+            <div className="row-r">
+              <span className="tag-chip" style={{fontFamily:'var(--mono)'}}>lin****@2026</span>
+              <button className="btn ghost">更换</button>
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-l">
+              <div className="row-tt">登录密码</div>
+              <div className="row-ts">至少 12 个字符，使用 BCrypt / Argon2id 哈希；明文永不写入日志或异常响应。</div>
+            </div>
+            <div className="row-r">
+              <span className="sticker green"><span className="dot"></span>已启用</span>
+              <button className="btn ghost">修改</button>
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-l">
+              <div className="row-tt">两步验证（P1）</div>
+              <div className="row-ts">除 JWT 验签外，校验账号状态以确保禁用立即生效。当前 P0 仅账号状态校验。</div>
+            </div>
+            <div className="row-r">
+              <span className="badge">暂未开启</span>
+              <Toggle on={s.totp} onClick={() => setS({...s, totp: !s.totp})} color="green" />
+            </div>
+          </div>
+        </div>
+
+        <div className="sec">
+          <SecHead color="brown" title="登录设备" sub={`共 ${DEVICES.length} 台 · 当前 ${DEVICES.filter(d=>d.cur).length} 台在线`} badge={<span className="badge">{I.wifi} 实时</span>} icon={I.monitor} />
+          <div className="device-list">
+            {DEVICES.map((d, i) => {
+              const ico = d.type === 'mobile' ? I.smartphone : d.type === 'tablet' ? I.tablet : I.monitor;
+              return (
+                <div className={'device' + (d.cur ? ' cur' : '')} key={i}>
+                  <div className={'device-ic' + (d.cur ? ' device-cur-ic' : '')}>{ico}</div>
+                  <div className="device-tx">
+                    <div className="device-t">{d.name} {d.cur && <span className="tag-chip green" style={{marginLeft:6}}>本机</span>}</div>
+                    <div className="device-s">{d.loc} · {d.time}</div>
+                  </div>
+                  {d.cur ? <span className="sticker green"><span className="dot"></span>活跃</span> : <button className="btn ghost">退出</button>}
+                </div>
+              );
+            })}
+          </div>
+          <div style={{marginTop:12, display:'flex', justifyContent:'space-between', alignItems:'center', flexWrap:'wrap', gap:8}}>
+            <span className="row-ts" style={{maxWidth:'unset'}}>所有非当前设备将在退出后立即失效，P0 不提供刷新型令牌。</span>
+            <button className="btn danger">退出全部其他设备</button>
+          </div>
+        </div>
+      </>
+    );
+
+    const SectionVisibility = ({s, setS}) => (
+      <>
+        <div className="sec">
+          <SecHead color="blue" title="可见性总览" sub="个人中心已能编辑资料字段，这里只保留跨模块的展示开关" badge={<span className="badge green">3 个模块</span>} icon={I.eye} />
+          <div className="row">
+            <div className="row-l">
+              <div className="row-tt">出现在同学录 <span className="tag-chip">directory_visible</span></div>
+              <div className="row-ts">基础资料、真实姓名、头像、班级等字段的编辑与逐项展示开关在「基本资料 / 个人名片」中。这里只控制总开关：开启后才会进入同学录列表与搜索结果。</div>
+            </div>
+            <Toggle on={s.directoryVisible} onClick={() => setS({...s, directoryVisible: !s.directoryVisible})} color="green" />
+          </div>
+          <div className="row">
+            <div className="row-l">
+              <div className="row-tt">允许按昵称/真实姓名搜索</div>
+              <div className="row-ts">未开启时仅支持按城市、年份、班级等公开筛选；真实姓名只对有权看到真实姓名的搜索者返回。</div>
+            </div>
+            <Toggle on={s.searchable} onClick={() => setS({...s, searchable: !s.searchable})} color="green" />
+          </div>
+          <div className="info-block" style={{marginTop:14}}>
+            {I.info}
+            <div>同学录、蹭饭资料、联系方式的资料编辑与逐项展示开关，已统一收敛到个人中心 <strong>基本资料 / 蹭饭资料 / 联系方式</strong> 三个模块，避免两侧重复维护同一字段。</div>
+          </div>
+        </div>
+
+        <div className="sec">
+          <SecHead color="gray" title="去个人中心编辑" sub="以下模块的展示字段已和个人中心打通" icon={I.user} />
+          <div className="jump-grid">
+            <a className="jump-card">
+              <div className="jc-ic brown">{I.userCheck}</div>
+              <div className="jc-l">
+                <div className="jc-tt">基本资料</div>
+                <div className="jc-ts">昵称 · 真实姓名 · 毕业年份 · 班级 · 专业 · 当前城市 · 状态 · 一句话介绍</div>
+                <div className="jc-meta"><span className="tag-chip blue">已开启 7 / 8 字段</span><span className="tag-chip">个人中心 · 基本资料</span></div>
+              </div>
+              <span className="chev">{I.chev}</span>
+            </a>
+            <a className="jump-card">
+              <div className="jc-ic film">{I.map}</div>
+              <div className="jc-l">
+                <div className="jc-tt">蹭饭资料</div>
+                <div className="jc-ts">城市级位置 · 位置精度 · 约饭状态 · 标签 · 留言 · 地图展示开关 · 隐私文案确认</div>
+                <div className="jc-meta"><span className="tag-chip film">上海 · 城市级</span><span className="tag-chip">个人中心 · 蹭饭资料</span></div>
+              </div>
+              <span className="chev">{I.chev}</span>
+            </a>
+            <a className="jump-card">
+              <div className="jc-ic green">{I.mail}</div>
+              <div className="jc-l">
+                <div className="jc-tt">联系方式</div>
+                <div className="jc-ts">微信号 / 联系邮箱 / 手机号等逐条添加、编辑、删除与公开；展示时默认脱敏，访客查看留痕 60s。</div>
+                <div className="jc-meta"><span className="tag-chip green">2 / 3 已公开</span><span className="tag-chip">个人中心 · 联系方式</span></div>
+              </div>
+              <span className="chev">{I.chev}</span>
+            </a>
+          </div>
+        </div>
+
+        <div className="sec">
+          <SecHead color="blue" title="全局可见性规则" sub="需求文档 §4.2 通用规则" icon={I.shield} />
+          <div className="grid-2">
+            <div className="stat"><div className="stat-t">登录邮箱</div><div className="stat-v" style={{color:'var(--ym-campus-green)'}}>绝不外泄</div><div className="stat-s">仅用于认证</div></div>
+            <div className="stat"><div className="stat-t">真实姓名</div><div className="stat-v">默认关</div><div className="stat-s">需主动开启</div></div>
+            <div className="stat"><div className="stat-t">联系方式</div><div className="stat-v">默认脱敏</div><div className="stat-s">查看留痕 60s</div></div>
+            <div className="stat"><div className="stat-t">实时定位</div><div className="stat-v" style={{color:'var(--ym-danger)'}}>不采集</div><div className="stat-s">位置由你手动选</div></div>
+          </div>
+        </div>
+      </>
+    );
+
+    const SectionMemory = ({s, setS}) => (
+      <div className="sec">
+        <SecHead color="film" title="回忆墙展示" sub="P1 能力：文字 + 单张图片，仅 ACTIVE 用户可发布" badge={<span className="badge">P1</span>} icon={I.image} />
+        <div className="row">
+          <div className="row-l">
+            <div className="row-tt">允许发布回忆</div>
+            <div className="row-ts">回忆标题 1–64 字，正文 1–2,000 字，最多一张图片（jpg / png / webp ≤ 10 MB）。</div>
+          </div>
+          <Toggle on={s.memoryPost} onClick={() => setS({...s, memoryPost: !s.memoryPost})} color="film" />
+        </div>
+        <div className="row">
+          <div className="row-l">
+            <div className="row-tt">回忆默认可见范围</div>
+            <div className="row-ts">未选择公开范围时，默认仅已验证同学可见；不提供公开访问与分享链接。</div>
+          </div>
+          <div className="seg">
+            <button className={s.memoryScope === 'all' ? 'on' : ''} onClick={() => setS({...s, memoryScope: 'all'})}>已验证同学</button>
+            <button className={s.memoryScope === 'admin' ? 'on' : ''} onClick={() => setS({...s, memoryScope: 'admin'})}>仅自己</button>
+          </div>
+        </div>
+        <div className="row">
+          <div className="row-l">
+            <div className="row-tt">评论 / 点赞 / 分享链接</div>
+            <div className="row-ts">回忆墙不支持评论、点赞、多图、视频、分享链接和公开访问。</div>
+          </div>
+          <span className="badge">功能未开放</span>
+        </div>
+        <InfoBlock kind="film">回忆内容删除后立即不再对其他用户可见；管理员可隐藏/恢复并保留审计记录。</InfoBlock>
+      </div>
+    );
+
+    const SectionConsent = () => (
+      <>
+        <div className="sec">
+          <SecHead color="green" title="隐私文案版本" sub="系统升级后旧版本确认的资料暂时不参与展示，需你重新确认" badge={<span className="badge green">v2 当前</span>} icon={I.file} />
+          {POLICY_VERSIONS.map((p) => (
+            <div className="policy" key={p.v} style={{marginBottom: 10}}>
+              <div className="policy-v">{p.v}</div>
+              <div className="policy-l">
+                <div className="policy-tt">
+                  {p.title}
+                  {p.cur && <span className="cur-v">当前</span>}
+                </div>
+                <div className="policy-ts">{p.desc}</div>
+                <div className="row-ts" style={{marginTop:6}}>{p.cur ? '已确认时间：2026-06-12 10:24 · 来自上海' : '发布日期：' + p.date}</div>
+              </div>
+              {!p.cur && <button className="btn ghost">查看差异</button>}
+            </div>
+          ))}
+          <InfoBlock kind="film">
+            隐私文案版本升级后，系统不会替你自动续同意；首次开启蹭饭地图展示时必须确认当前版本。
+          </InfoBlock>
+        </div>
+
+        <div className="sec">
+          <SecHead color="green" title="可见性规则自查" sub="需求文档 §4.2 通用规则" icon={I.shield} />
+          <div className="grid-2">
+            <div className="stat"><div className="stat-t">登录邮箱</div><div className="stat-v" style={{color:'var(--ym-campus-green)'}}>绝不外泄</div><div className="stat-s">仅用于认证</div></div>
+            <div className="stat"><div className="stat-t">真实姓名</div><div className="stat-v">默认关</div><div className="stat-s">需主动开启</div></div>
+            <div className="stat"><div className="stat-t">联系方式</div><div className="stat-v">默认脱敏</div><div className="stat-s">查看留痕 60s</div></div>
+            <div className="stat"><div className="stat-t">实时定位</div><div className="stat-v" style={{color:'var(--ym-danger)'}}>不采集</div><div className="stat-s">位置由你手动选</div></div>
+          </div>
+        </div>
+      </>
+    );
+
+    const SectionNotify = ({s, setS}) => (
+      <div className="sec">
+        <SecHead color="gray" title="通知与提醒" sub="P0 仅站内；P1 邮件通知待接入" icon={I.bell} />
+        <div className="row">
+          <div className="row-l">
+            <div className="row-tt">同学约我时通知</div>
+            <div className="row-ts">通过联系方式明文查看、留言等行为触发，5 分钟内最多 1 次合并通知。</div>
+          </div>
+          <Toggle on={s.notifyVisit} onClick={() => setS({...s, notifyVisit: !s.notifyVisit})} color="green" />
+        </div>
+        <div className="row">
+          <div className="row-l">
+            <div className="row-tt">同学录新匹配</div>
+            <div className="row-ts">同城或同届新同学加入同学录时通知（聚合后批量发送）。</div>
+          </div>
+          <Toggle on={s.notifyMatch} onClick={() => setS({...s, notifyMatch: !s.notifyMatch})} color="green" />
+        </div>
+        <div className="row">
+          <div className="row-l">
+            <div className="row-tt">资料更新提醒（自己）</div>
+            <div className="row-ts">当前不提供；P2 评估中。</div>
+          </div>
+          <span className="badge">P2 评估</span>
+        </div>
+        <div className="row">
+          <div className="row-l">
+            <div className="row-tt">勿扰时段</div>
+            <div className="row-ts">在该时段内通知静默，访客查看联系方式仍照常记录。</div>
+          </div>
+          <div className="seg">
+            <button className={s.dnd === 'off' ? 'on' : ''} onClick={() => setS({...s, dnd: 'off'})}>关</button>
+            <button className={s.dnd === 'night' ? 'on' : ''} onClick={() => setS({...s, dnd: 'night'})}>22:00 - 08:00</button>
+            <button className={s.dnd === 'custom' ? 'on' : ''} onClick={() => setS({...s, dnd: 'custom'})}>自定义</button>
+          </div>
+        </div>
+      </div>
+    );
+
+    const SectionAppearance = ({s, setS}) => (
+      <div className="sec">
+        <SecHead color="gray" title="外观与语言" sub="影响所有 H5 页面；管理后台由管理员自行控制" icon={I.moon} />
+        <div className="row">
+          <div className="row-l">
+            <div className="row-tt">主题</div>
+            <div className="row-ts">浅色 / 深色 / 跟随系统；切换不影响功能。</div>
+          </div>
+          <div className="seg">
+            <button className={s.theme === 'light' ? 'on' : ''} onClick={() => setS({...s, theme: 'light'})}>{I.sun} 浅色</button>
+            <button className={s.theme === 'dark' ? 'on' : ''} onClick={() => setS({...s, theme: 'dark'})}>{I.moon} 深色</button>
+            <button className={s.theme === 'sys' ? 'on' : ''} onClick={() => setS({...s, theme: 'sys'})}>系统</button>
+          </div>
+        </div>
+        <div className="row">
+          <div className="row-l">
+            <div className="row-tt">显示语言</div>
+            <div className="row-ts">首版仅支持中文；多语言运营列入 P1。</div>
+          </div>
+          <div className="seg">
+            <button className="on">简体中文</button>
+            <button>繁體中文</button>
+          </div>
+        </div>
+        <div className="row">
+          <div className="row-l">
+            <div className="row-tt">时区</div>
+            <div className="row-ts">所有时间字段以 UTC 存储，按此设置展示。</div>
+          </div>
+          <div className="row-r">
+            <span className="tag-chip" style={{fontFamily:'var(--mono)'}}>Asia / Shanghai (UTC+8)</span>
+            <span className="chev">{I.chev}</span>
+          </div>
+        </div>
+        <div className="row">
+          <div className="row-l">
+            <div className="row-tt">减少动效</div>
+            <div className="row-ts">尊重 <code>prefers-reduced-motion</code>；开启后页面切换与微交互动画停止。</div>
+          </div>
+          <Toggle on={s.reducedMotion} onClick={() => setS({...s, reducedMotion: !s.reducedMotion})} color="green" />
+        </div>
+      </div>
+    );
+
+    const SectionData = ({s, setS}) => (
+      <>
+        <div className="sec">
+          <SecHead color="warn" title="我的数据" sub="导出与备份按 P0 规则，删除请求将进入治理流程" icon={I.download} />
+          <div className="row">
+            <div className="row-l">
+              <div className="row-tt">导出我的资料</div>
+              <div className="row-ts">导出资料、联系方式、蹭饭资料、同学录活动。导出文件不包含登录邮箱、密码哈希、邀请码、联系方式明文以外的明文敏感数据。</div>
+            </div>
+            <button className="btn ghost">{I.download}<span>生成导出</span></button>
+          </div>
+          <div className="row">
+            <div className="row-l">
+              <div className="row-tt">导出我的媒体</div>
+              <div className="row-ts">头像与回忆图片打包，附带 EXIF 已被清除说明。</div>
+            </div>
+            <button className="btn ghost">{I.image}<span>打包媒体</span></button>
+          </div>
+        </div>
+
+        <div className="sec">
+          <SecHead color="warn" title="回忆与媒体删除" sub="P1 能力" icon={I.trash} />
+          <div className="row">
+            <div className="row-l">
+              <div className="row-tt">删除回忆时是否匿名化</div>
+              <div className="row-ts">按隐私流程：删除后业务记录匿名化，物理对象经治理任务清理；与「申请删除账号」独立。</div>
+            </div>
+            <div className="seg">
+              <button className={s.memoryAnonymize ? 'on' : ''} onClick={() => setS({...s, memoryAnonymize: true})}>匿名化</button>
+              <button className={!s.memoryAnonymize ? 'on' : ''} onClick={() => setS({...s, memoryAnonymize: false})}>彻底删除</button>
+            </div>
+          </div>
+        </div>
+      </>
+    );
+
+    const SectionDanger = () => (
+      <div className="sec">
+        <div className="danger-zone">
+          <div className="row">
+            <div className="row-l">
+              <div className="row-tt" style={{color:'var(--ym-danger)'}}>退出登录</div>
+              <div className="row-ts">客户端删除访问令牌；P0 不提供服务端失效接口，下次受保护请求仍会校验账号状态。</div>
+            </div>
+            <button className="btn danger">{I.logout}<span>退出登录</span></button>
+          </div>
+          <div className="row">
+            <div className="row-l">
+              <div className="row-tt" style={{color:'var(--ym-danger)'}}>申请删除账号</div>
+              <div className="row-ts">立即隐藏同学录与地图资料，注销当前会话，提交删除请求。管理员按隐私流程完成物理删除和对象清理。</div>
+            </div>
+            <button className="btn danger">{I.trash}<span>申请删除</span></button>
+          </div>
+          <div className="row">
+            <div className="row-l">
+              <div className="row-tt" style={{color:'var(--ym-danger)'}}>立即禁用账号（紧急）</div>
+              <div className="row-ts">账号被禁用后，所有已签发令牌在下一次请求即失效。需联系管理员恢复。</div>
+            </div>
+            <button className="btn danger-solid">紧急禁用</button>
+          </div>
+        </div>
+        <InfoBlock kind="danger" icon={I.alert}>
+          危险操作不可撤销。请先导出数据并确认无未处理内容；申请删除后将进入治理流程，保留期与恢复窗口见隐私政策。
+        </InfoBlock>
+      </div>
+    );
+
+    // ============= Main desktop content =============
+    const Content = ({active, s, setS}) => {
+      const title = SECTIONS.find(x => x.key === active) || SECTIONS[0];
+      const subMap = {
+        overview: { tt: '账号总览', ts: '当前账号状态、可见性规则与最近活动' },
+        auth: { tt: '登录与安全', ts: '登录邮箱、密码、登录设备与登出' },
+        visibility: { tt: '可见性总览', ts: '个人中心已能编辑资料字段，这里只保留跨模块的展示开关' },
+        memory: { tt: '回忆墙展示', ts: 'P1 能力：发布权限与可见范围' },
+        consent: { tt: '隐私文案版本', ts: '历史版本与确认记录' },
+        notify: { tt: '通知与提醒', ts: '站内、邮件与勿扰时段' },
+        appearance: { tt: '外观与语言', ts: '主题、时区与动效' },
+        data: { tt: '我的数据', ts: '导出与删除策略' },
+        danger: { tt: '危险操作', ts: '退出、申请删除与紧急禁用' },
+      };
+      const head = subMap[active] || { tt: '系统设置', ts: '个人中心 · 系统设置' };
+
+      let body = null;
+      if (active === 'overview') body = <SectionOverview />;
+      else if (active === 'auth') body = <SectionAuth s={s} setS={setS} />;
+      else if (active === 'visibility') body = <SectionVisibility s={s} setS={setS} />;
+      else if (active === 'memory') body = <SectionMemory s={s} setS={setS} />;
+      else if (active === 'consent') body = <SectionConsent />;
+      else if (active === 'notify') body = <SectionNotify s={s} setS={setS} />;
+      else if (active === 'appearance') body = <SectionAppearance s={s} setS={setS} />;
+      else if (active === 'data') body = <SectionData s={s} setS={setS} />;
+      else if (active === 'danger') body = <SectionDanger />;
+
+      return (
+        <main className="main">
+          <div className="page-head">
+            <div>
+              <h2>{head.tt}</h2>
+              <p>{head.ts}</p>
+            </div>
+          </div>
+          {body}
+        </main>
+      );
+    };
+
+    // ============= Topbar =============
+    const Topbar = () => (
+      <nav className="topbar">
+        <div className="tb-l">
+          <div className="brand"><span className="mark">档</span><span>青春档案馆</span></div>
+          <div className="crumb-back" onClick={() => history.back()}>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M15 18l-6-6 6-6" /></svg>
+            <span>返回</span>
+          </div>
+        </div>
+        <div className="tb-r">
+          <div className="tb-pending">
+            <span className="dot"></span>
+            <span>3 条待保存</span>
+          </div>
+          <div className="tb-btn ghost">
+            {I.history}
+            <span>查看变更历史</span>
+          </div>
+          <div className="tb-btn primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+            <span>保存设置</span>
+          </div>
+        </div>
+      </nav>
+    );
+
+    // ============= Page =============
+    const Page = () => {
+      const [active, setActive] = useState('overview');
+      const [s, setS] = useState({
+        directoryVisible: true, showRealName: true, showAvatar: true, searchable: true,
+        fieldClass: true, fieldMajor: false, fieldBio: true,
+        contactWechat: true, contactEmail: false, contactPhone: true,
+        foodVisible: true, foodStatus: 'OPEN', precision: 'CITY',
+        totp: false, memoryPost: true, memoryScope: 'all',
+        notifyVisit: true, notifyMatch: false, dnd: 'off',
+        theme: 'light', reducedMotion: false, memoryAnonymize: true,
+      });
+
+      return (
+        <>
+          <Topbar />
+          <div className="stage">
+            <div className="layout">
+              <Sidebar active={active} onPick={setActive} />
+              <Content active={active} s={s} setS={setS} />
+            </div>
+          </div>
+        </>
+      );
+    };
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<Page />);
+  </script>
+</body>
+</html>
