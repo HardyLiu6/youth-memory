@@ -72,14 +72,21 @@ bash deploy/scripts/prepare-local-env.sh --force
 
 ### 2. 启动基础设施
 
-默认只启动 PostgreSQL 和 MinIO：
+如果接下来要在宿主机运行后端（`source .env` 后执行 Maven），请使用本地开发覆盖配置启动 PostgreSQL 和 MinIO。`prepare-local-env.sh` 生成的 `.env` 默认让后端连接 `localhost:5432`，因此需要暴露数据库端口：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres minio
+bash deploy/scripts/verify-local-infra.sh --compose-file docker-compose.dev.yml
+```
+
+默认 Compose 只启动 PostgreSQL 和 MinIO，但不向宿主机暴露 PostgreSQL 端口，适合容器内服务访问或 `--profile app` 场景：
 
 ```bash
 docker compose up -d
 bash deploy/scripts/verify-local-infra.sh
 ```
 
-本地开发覆盖会额外启用 pgAdmin 并暴露开发端口：
+如果还需要 pgAdmin，本地开发覆盖可额外启用 pgAdmin 并暴露开发端口：
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up -d

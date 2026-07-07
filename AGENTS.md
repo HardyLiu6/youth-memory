@@ -139,12 +139,23 @@ bash deploy/scripts/prepare-local-env.sh
 
 ### 7.2 基础设施
 
+如果要在宿主机运行后端（`source .env` 后执行 Maven），使用本地开发覆盖暴露 PostgreSQL 端口：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres minio
+bash deploy/scripts/verify-local-infra.sh --compose-file docker-compose.dev.yml
+```
+
+仅容器内服务访问或验证 `--profile app` 编排时，可使用默认基础设施：
+
 ```bash
 docker compose up -d
 bash deploy/scripts/verify-local-infra.sh
 ```
 
 ### 7.3 本地开发覆盖
+
+需要 pgAdmin 时启用 `dev` profile：
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up -d
