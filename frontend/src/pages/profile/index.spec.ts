@@ -64,4 +64,22 @@ describe('profile center design implementation', () => {
     expect(pageSource).not.toContain('mock')
     expect(pageSource).not.toContain('debug')
   })
+
+  it('uses recognizable contact method icons instead of misleading custom marks', () => {
+    expect(pageSource).toContain('data-icon="wechat-bubbles"')
+    expect(pageSource).toContain('data-icon="qq-brand-logo"')
+    expect(pageSource).toContain('data-icon="phone-handset"')
+    expect(pageSource).toContain('data-icon="email-envelope"')
+    expect(pageSource).toContain('data-icon="weibo-brand-logo"')
+    expect(pageSource).toContain('data-icon="redbook-brand-logo"')
+    expect(pageSource).toContain('data-icon="douyin-note"')
+    expect(pageSource).toContain('data-icon="other-more"')
+
+    expect(pageSource).not.toContain('M8 11c-2.2 0-4-1.8-4-4s1.8-4 4-4')
+    expect(pageSource).not.toContain('M12 3c-2.8 0-5 2.2-5 5.5V12')
+    expect(pageSource).not.toContain('M8.6 13.5l6.8 4M15.4 6.5l-6.8 4')
+    expect(pageSource).not.toContain('data-icon="qq-wordmark"')
+    expect(pageSource).not.toContain('data-icon="weibo-wordmark"')
+    expect(pageSource).not.toContain('data-icon="redbook-book"')
+  })
 })
