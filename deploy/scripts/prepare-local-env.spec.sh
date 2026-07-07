@@ -19,6 +19,8 @@ else
   test "$(stat -c '%a' "${target_file}")" = "600"
 fi
 grep -qx 'POSTGRES_HOST=localhost' "${target_file}"
+grep -qx 'COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml' "${target_file}"
+test "$(grep -c '^COMPOSE_FILE=' "${target_file}")" = "1"
 
 for variable_name in \
   POSTGRES_PASSWORD \

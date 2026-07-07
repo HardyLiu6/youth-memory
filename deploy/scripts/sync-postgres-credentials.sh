@@ -13,7 +13,7 @@ EOF
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 env_file="${project_root}/.env"
-compose_files=("${project_root}/docker-compose.yml")
+compose_file_overrides=()
 
 while (($# > 0)); do
   case "$1" in
@@ -30,7 +30,7 @@ while (($# > 0)); do
         printf '%s\n' 'Missing path after --compose-file.' >&2
         exit 2
       fi
-      compose_files+=("$2")
+      compose_file_overrides+=("$2")
       shift 2
       ;;
     --help|-h)
@@ -60,18 +60,28 @@ POSTGRES_USER="${POSTGRES_USER:?POSTGRES_USER is required}"
 POSTGRES_PASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
 
 compose_args=()
-for compose_file in "${compose_files[@]}"; do
-  compose_args+=("-f" "${compose_file}")
-done
+if ((${#compose_file_overrides[@]} > 0)); then
+  compose_args+=("-f" "${project_root}/docker-compose.yml")
+  for compose_file in "${compose_file_overrides[@]}"; do
+    if [[ "${compose_file}" != /* ]]; then
+      compose_file="${project_root}/${compose_file}"
+    fi
+    compose_args+=("-f" "${compose_file}")
+  done
+fi
 
-docker compose --env-file "${env_file}" "${compose_args[@]}" up -d postgres >/dev/null
+compose() {
+  docker compose --project-directory "${project_root}" --env-file "${env_file}" "${compose_args[@]}" "$@"
+}
 
-until docker compose --env-file "${env_file}" "${compose_args[@]}" exec -T postgres pg_isready >/dev/null 2>&1; do
+compose up -d postgres >/dev/null
+
+until compose exec -T postgres pg_isready >/dev/null 2>&1; do
   sleep 1
 done
 
 run_postgres_sync() {
-  docker compose --env-file "${env_file}" "${compose_args[@]}" exec -T \
+  compose exec -T \
     -e PGPASSWORD="${POSTGRES_PASSWORD}" \
     postgres \
     psql --dbname postgres \
@@ -93,9 +103,9 @@ SQL
 repair_configured_role() {
   printf '%s\n' 'Configured PostgreSQL role is not ready; repairing the local role catalog.'
 
-  docker compose --env-file "${env_file}" "${compose_args[@]}" stop postgres >/dev/null
+  compose stop postgres >/dev/null
 
-  docker compose --env-file "${env_file}" "${compose_args[@]}" run --rm --no-deps \
+  compose run --rm --no-deps \
     --user postgres \
     --entrypoint sh \
     -e APP_USER="${POSTGRES_USER}" \
@@ -132,8 +142,8 @@ SQL
 postgres --single -D "${PGDATA}" postgres < "${sql_file}" >/dev/null
 ' >/dev/null
 
-  docker compose --env-file "${env_file}" "${compose_args[@]}" up -d postgres >/dev/null
-  until docker compose --env-file "${env_file}" "${compose_args[@]}" exec -T postgres pg_isready >/dev/null 2>&1; do
+  compose up -d postgres >/dev/null
+  until compose exec -T postgres pg_isready >/dev/null 2>&1; do
     sleep 1
   done
 }
@@ -143,7 +153,7 @@ if ! run_postgres_sync >/dev/null 2>&1; then
   run_postgres_sync >/dev/null
 fi
 
-docker compose --env-file "${env_file}" "${compose_args[@]}" exec -T \
+compose exec -T \
   -e PGPASSWORD="${POSTGRES_PASSWORD}" \
   postgres \
   psql --dbname "${POSTGRES_DB}" \

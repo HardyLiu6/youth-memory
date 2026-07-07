@@ -135,18 +135,11 @@ Controller → Service → Repository。
 bash deploy/scripts/prepare-local-env.sh
 ```
 
-脚本默认写入根目录 `.env`，若文件已存在会拒绝覆盖；需要重建时使用 `--force`，并同步或重建本地数据库和 MinIO 凭据。
+脚本默认写入根目录 `.env`，并写入 `COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml` 让本地 Compose 默认加载开发覆盖；若文件已存在会拒绝覆盖，需要重建时使用 `--force`，并同步或重建本地数据库和 MinIO 凭据。
 
 ### 7.2 基础设施
 
-如果要在宿主机运行后端（`source .env` 后执行 Maven），使用本地开发覆盖暴露 PostgreSQL 端口：
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres minio
-bash deploy/scripts/verify-local-infra.sh --compose-file docker-compose.dev.yml
-```
-
-仅容器内服务访问或验证 `--profile app` 编排时，可使用默认基础设施：
+使用 `prepare-local-env.sh` 生成 `.env` 后，默认加载本地开发覆盖并暴露 PostgreSQL / MinIO 开发端口：
 
 ```bash
 docker compose up -d
@@ -158,8 +151,8 @@ bash deploy/scripts/verify-local-infra.sh
 需要 pgAdmin 时启用 `dev` profile：
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up -d
-bash deploy/scripts/verify-local-infra.sh --compose-file docker-compose.dev.yml
+docker compose --profile dev up -d
+bash deploy/scripts/verify-local-infra.sh
 ```
 
 ### 7.4 前端

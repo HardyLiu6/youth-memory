@@ -18,7 +18,7 @@ EOF
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 env_file="${project_root}/.env"
-compose_files=("${project_root}/docker-compose.yml")
+compose_file_overrides=()
 
 while (($# > 0)); do
   case "$1" in
@@ -35,7 +35,7 @@ while (($# > 0)); do
         printf '%s\n' 'Missing path after --compose-file.' >&2
         exit 2
       fi
-      compose_files+=("$2")
+      compose_file_overrides+=("$2")
       shift 2
       ;;
     --help|-h)
@@ -67,12 +67,18 @@ set +a
 : "${MINIO_SECRET_KEY:?MINIO_SECRET_KEY is required}"
 
 compose_args=()
-for compose_file in "${compose_files[@]}"; do
-  compose_args+=("-f" "${compose_file}")
-done
+if ((${#compose_file_overrides[@]} > 0)); then
+  compose_args+=("-f" "${project_root}/docker-compose.yml")
+  for compose_file in "${compose_file_overrides[@]}"; do
+    if [[ "${compose_file}" != /* ]]; then
+      compose_file="${project_root}/${compose_file}"
+    fi
+    compose_args+=("-f" "${compose_file}")
+  done
+fi
 
 compose() {
-  docker compose --env-file "${env_file}" "${compose_args[@]}" "$@"
+  docker compose --project-directory "${project_root}" --env-file "${env_file}" "${compose_args[@]}" "$@"
 }
 
 fail() {
