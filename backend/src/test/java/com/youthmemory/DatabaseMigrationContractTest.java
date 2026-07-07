@@ -6,6 +6,7 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
@@ -24,6 +25,154 @@ class DatabaseMigrationContractTest {
             "invite_codes",
             "admin_audit_logs",
             "contact_view_logs");
+
+    private static final Map<String, Set<String>> P0_TABLE_COLUMNS = Map.ofEntries(
+            Map.entry("city_catalog", Set.of(
+                    "id",
+                    "city_code",
+                    "city_name",
+                    "province_name",
+                    "province_adcode",
+                    "city_adcode",
+                    "longitude",
+                    "latitude",
+                    "enabled",
+                    "catalog_version",
+                    "created_at",
+                    "updated_at",
+                    "created_by",
+                    "updated_by",
+                    "deleted_at",
+                    "version")),
+            Map.entry("users", Set.of(
+                    "id",
+                    "real_name",
+                    "nickname",
+                    "email_normalized",
+                    "password_hash",
+                    "role",
+                    "account_status",
+                    "class_name",
+                    "major",
+                    "graduation_year",
+                    "current_city_code",
+                    "current_status",
+                    "bio",
+                    "avatar_asset_id",
+                    "directory_visible",
+                    "show_real_name",
+                    "show_avatar",
+                    "rejection_reason",
+                    "approved_at",
+                    "approved_by",
+                    "disabled_at",
+                    "disabled_by",
+                    "deletion_requested_at",
+                    "reapply_count",
+                    "created_at",
+                    "updated_at",
+                    "created_by",
+                    "updated_by",
+                    "deleted_at",
+                    "version")),
+            Map.entry("user_contacts", Set.of(
+                    "id",
+                    "user_id",
+                    "contact_type",
+                    "encrypted_value",
+                    "encryption_key_id",
+                    "visible_to_active_users",
+                    "created_at",
+                    "updated_at",
+                    "created_by",
+                    "updated_by",
+                    "deleted_at",
+                    "version")),
+            Map.entry("food_map_profiles", Set.of(
+                    "id",
+                    "user_id",
+                    "city_code",
+                    "location_precision",
+                    "location_lat",
+                    "location_lng",
+                    "location_text",
+                    "availability_status",
+                    "message",
+                    "visible",
+                    "moderation_status",
+                    "hidden_at",
+                    "hidden_by",
+                    "privacy_policy_version",
+                    "privacy_confirmed_at",
+                    "created_at",
+                    "updated_at",
+                    "created_by",
+                    "updated_by",
+                    "deleted_at",
+                    "version")),
+            Map.entry("food_map_profile_tags", Set.of(
+                    "id",
+                    "profile_id",
+                    "tag",
+                    "created_at",
+                    "updated_at",
+                    "created_by",
+                    "updated_by",
+                    "deleted_at",
+                    "version")),
+            Map.entry("media_assets", Set.of(
+                    "id",
+                    "owner_id",
+                    "bucket_name",
+                    "object_key",
+                    "content_type",
+                    "size_bytes",
+                    "width",
+                    "height",
+                    "sha256",
+                    "purpose",
+                    "status",
+                    "created_at",
+                    "updated_at",
+                    "created_by",
+                    "updated_by",
+                    "deleted_at",
+                    "version")),
+            Map.entry("invite_codes", Set.of(
+                    "id",
+                    "code_hash",
+                    "hash_algorithm",
+                    "max_uses",
+                    "used_count",
+                    "expires_at",
+                    "disabled",
+                    "disabled_at",
+                    "disabled_by",
+                    "note",
+                    "created_at",
+                    "updated_at",
+                    "created_by",
+                    "updated_by",
+                    "deleted_at",
+                    "version")),
+            Map.entry("admin_audit_logs", Set.of(
+                    "id",
+                    "actor_id",
+                    "actor_ip",
+                    "target_type",
+                    "target_id",
+                    "action",
+                    "reason_summary",
+                    "metadata",
+                    "created_at")),
+            Map.entry("contact_view_logs", Set.of(
+                    "id",
+                    "viewer_id",
+                    "target_user_id",
+                    "contact_type",
+                    "viewer_ip",
+                    "user_agent",
+                    "created_at")));
 
     @Test
     void initialMigrationOnlyContainsP0Tables() throws Exception {
@@ -88,6 +237,25 @@ class DatabaseMigrationContractTest {
                 .doesNotContain("EMAIL_NORMALIZED")
                 .doesNotContain("PASSWORD_HASH")
                 .doesNotContain("ENCRYPTED_VALUE");
+    }
+
+    @Test
+    void initialMigrationDocumentsP0TablesAndColumns() throws Exception {
+        String normalizedSql = normalize(migrationSql());
+
+        for (String tableName : P0_TABLES) {
+            assertThat(normalizedSql)
+                    .as("%s should have a Chinese table comment", tableName)
+                    .contains("COMMENT ON TABLE " + tableName.toUpperCase(Locale.ROOT) + " IS");
+        }
+
+        P0_TABLE_COLUMNS.forEach((tableName, columnNames) -> columnNames.forEach(columnName -> assertThat(normalizedSql)
+                .as("%s.%s should have a Chinese column comment", tableName, columnName)
+                .contains("COMMENT ON COLUMN "
+                        + tableName.toUpperCase(Locale.ROOT)
+                        + "."
+                        + columnName.toUpperCase(Locale.ROOT)
+                        + " IS")));
     }
 
     private static String migrationSql() throws Exception {
