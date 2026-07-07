@@ -1,12 +1,12 @@
 # 青春档案馆数据库设计书
 
-> 文档版本：v1.1
+> 文档版本：v1.2
 > 状态：MVP 实施基线
 > 对应需求文档：[requirements.md](requirements.md)
 > 对应架构文档：[architecture.md](architecture.md)
 > 数据库：PostgreSQL 16+
 > 编写日期：2026-06-26
-> 最近审阅：2026-06-26
+> 最近审阅：2026-07-07
 
 ---
 
@@ -28,6 +28,7 @@
 | `idx_city_catalog_enabled ... ORDER BY` 等 SQL 不可执行 | Flyway 会直接失败 | 修正为 PostgreSQL 合法索引语句 |
 | 强制 keyset 分页与需求文档的 `page/pageSize` API 不一致 | 前后端契约冲突 | P0 对小数据列表允许页码分页；审计日志和未来大列表优先游标分页 |
 | “禁止物理删除”与用户最终删除流程冲突 | 无法满足后续隐私删除或对象清理 | 应用角色禁止 `DELETE`；受控维护流程可执行最终擦除并留审计记录 |
+| 前端页面已出现毕业年份、8 类联系方式、省/市 adcode、三档位置精度和字符串隐私版本，但设计稿/迁移未完全对齐 | 建库后需破坏性补列或类型转换 | 以现有前端设计字段为主收敛 P0 最小建库，P1/P2 能力只标注后续迁移 |
 
 ---
 
@@ -95,6 +96,7 @@
 | 表 | 例外原因 |
 |---|---|
 | `admin_audit_logs` | 只追加，不允许更新和软删除，只保留 `created_at` |
+| `contact_view_logs` | 联系方式查看审计日志，只追加，不允许更新和软删除，只保留 `created_at` |
 | `audit.logged_actions` | 安全取证日志，只追加，不作为业务表 |
 
 ### 3.2 通用触发器
@@ -132,6 +134,7 @@ P0 使用 `text + CHECK` 约束，不使用 PostgreSQL 原生 `enum`。原因：
 |---|---|
 | `user_role` | `USER`、`ADMIN` |
 | `account_status` | `PENDING`、`ACTIVE`、`REJECTED`、`DISABLED`、`DELETED` |
+| `current_status` | `WORKING`、`POSTGRADUATE`、`POSTGRADUATE_PREP`、`OVERSEAS`、`FREELANCE`、`JOB_SEEKING`、`OTHER` |
 | `contact_type` | `WECHAT`、`QQ`、`PHONE`、`EMAIL`、`WEIBO`、`XIAOHONGSHU`、`DOUYIN`、`OTHER` |
 | `availability_status` | `OPEN_TO_MEET`、`LIMITED_AVAILABILITY`、`PASSING_BY` |
 | `food_tag` | `COFFEE`、`MILK_TEA`、`HOT_POT`、`BBQ`、`CANTEEN_MEMORY`、`CITY_WALK`、`WEEKEND_MEAL`、`OTHER` |
@@ -142,6 +145,28 @@ P0 使用 `text + CHECK` 约束，不使用 PostgreSQL 原生 `enum`。原因：
 | `audit_action` | `APPROVE`、`REJECT`、`DISABLE`、`ENABLE`、`HIDE`、`RESTORE`、`INVITE_CREATE`、`INVITE_DISABLE`、`DELETE_REQUEST`、`MEDIA_DELETE` |
 
 P1 回忆墙开始时，通过新增迁移把 `MEMORY_IMAGE`、`MEMORY`、回忆标签和回忆状态加入对应 CHECK 约束，同时新增 `memories` 表。P0 不在接口或数据库约束中接受未实现业务枚举。
+
+### 4.3 逐界面模块字段审查
+
+本次审查以现有前端类型和页面字段为主要输入，同时维持 P0 最小建库。前端已经出现但不进入 P0 后端持久化的设置，必须标注为本地草稿或后续迁移，不能在 V1 迁移中提前建表。
+
+| 界面模块 | 前端字段/行为 | P0 落库决策 | 审查结论 |
+|---|---|---|---|
+| 认证 / 审核 | 登录邮箱、邮箱验证码、密码、邀请码、真实姓名、昵称、毕业年份、班级、专业；拒绝后重审页也展示毕业年份 | `users` 保存 `real_name`、`nickname`、`email_normalized`、`password_hash`、`graduation_year`、`class_name`、`major`、账号状态和审核字段；`invite_codes` 保存邀请码哈希与次数；邮箱验证码走短时缓存，不落业务表 | `frontend/src/pages/auth/index.vue` 有 `graduationYear`，但 `RegisterPayload` 和实际 `register()` 调用尚未携带，后端契约实现前必须补齐 payload |
+| 仪表盘 | 当前账号能力、资料完整度、地图和同学录入口 | 不单独建表；从 `users`、`food_map_profiles`、`user_contacts` 派生 | 仪表盘为聚合展示，不引入 dashboard 表 |
+| 蹭饭地图 / 城市成员 / 我的蹭饭资料 | `cityCode`、省/市 adcode、中心经纬度、`locationPrecision`、经纬度、地址文本、约饭状态、标签、留言、展示开关、治理状态、隐私版本 | `city_catalog` 保存受控城市和 `province_adcode`、`city_adcode`；`food_map_profiles` 保存 `CITY` / `DISTRICT` / `PRECISE` 所需字段；`food_map_profile_tags` 保存最多 5 个有效标签 | 城市聚合仍只到城市级；`frontend/src/pages/profile/index.vue` 个人中心整合页写“最多选 8 个”是前端遗留，独立蹭饭资料页和数据库均按 5 个收敛 |
+| 同学录 / 公开资料 | 昵称、真实姓名开关、头像开关、班级、专业、毕业年份、城市、当前状态、一句话介绍、联系方式脱敏值 | `users`、`user_contacts`、`media_assets` 支撑；普通用户 DTO 必须白名单过滤 | 隐藏真实姓名不得参与普通用户搜索；登录邮箱不得作为公开联系方式 |
+| 我的资料 / 联系方式 / 头像 | 个人名片、头像资源、背景/强调色草稿、8 类联系方式逐条公开、联系方式明文查看审计 | `users` 保存资料与头像引用；`user_contacts` 保存 8 类联系方式、密文和 `encryption_key_id`；`media_assets` P0 只保存 `AVATAR` / `SITE_IMAGE`；`contact_view_logs` 记录查看明文 | 名片背景、强调色、形状等个性化设置 P0 不建表，先作为前端本地草稿或后续独立设置迁移 |
+| 系统设置 | 账号、安全、可见性、通知、外观、数据等本地开关 | P0 不建立系统设置表；不落库通知、TOTP、设备列表 | 当前前端为本地草稿保存，后端仅在账号、资料、联系方式、地图开关等既有表中保存已进入业务闭环的设置 |
+| 后台治理 | 审核、拒绝、禁用/启用、邀请码、隐藏/恢复地图资料、媒体治理、审计日志 | `users`、`invite_codes`、`food_map_profiles`、`media_assets`、`admin_audit_logs` | P1 回忆墙治理通过后续 `memories` 迁移加入；P0 后台不得假设 `memories` 已建 |
+
+### 4.4 P0 / 后续迁移边界
+
+P0 只落以下 9 张业务表：`users`、`user_contacts`、`city_catalog`、`food_map_profiles`、`food_map_profile_tags`、`media_assets`、`invite_codes`、`admin_audit_logs`、`contact_view_logs`。
+
+P0 不落库：系统设置本地草稿、通知、TOTP、设备列表、动态首页 CMS、回忆墙 `memories` 表、回忆墙图片用途 `MEMORY_IMAGE`、回忆墙后台治理目标 `MEMORY`。这些能力如进入 P1/P2，必须通过新增 Flyway 迁移扩展表、CHECK 约束、前后端类型和测试，不能在 P0 V1 中提前创建。
+
+`city_code` 在 P0 是受控业务键，不是主键；后续建议统一为高德 `adcode`。当前前端 mock 和部分筛选仍使用 `shanghai`、`beijing` 等 legacy slug，这是联调遗留风险，真实城市目录种子和后端校验应以受控编码为准。
 
 ---
 
@@ -157,6 +182,8 @@ P1 回忆墙开始时，通过新增迁移把 `MEMORY_IMAGE`、`MEMORY`、回忆
 | `city_code` | `varchar(12)` | NOT NULL UNIQUE | 高德行政区划编码，业务稳定键；被业务表外键引用，不随软删除复用 |
 | `city_name` | `varchar(64)` | NOT NULL | 城市名 |
 | `province_name` | `varchar(64)` | NOT NULL | 省份名 |
+| `province_adcode` | `varchar(12)` | NOT NULL | 省级高德 adcode，用于前端地址级联和地图钻取 |
+| `city_adcode` | `varchar(12)` | NOT NULL | 市级高德 adcode；P0 可与 `city_code` 同值，后续统一编码时以此为准 |
 | `longitude` | `numeric(10,6)` | NOT NULL | 城市中心经度 |
 | `latitude` | `numeric(10,6)` | NOT NULL | 城市中心纬度 |
 | `enabled` | `boolean` | NOT NULL DEFAULT `true` | 是否启用 |
@@ -178,6 +205,8 @@ CREATE INDEX idx_city_catalog_enabled_name
 **约束：**
 
 - `CONSTRAINT uk_city_catalog_city_code UNIQUE (city_code)`
+- `CHECK length(province_adcode) > 0`
+- `CHECK length(city_adcode) > 0`
 - `CHECK longitude BETWEEN 73 AND 136`
 - `CHECK latitude BETWEEN 3 AND 54`
 - `CHECK catalog_version >= 1`
@@ -197,8 +226,9 @@ CREATE INDEX idx_city_catalog_enabled_name
 | `account_status` | `text` | NOT NULL DEFAULT `'PENDING'` | 账号状态 |
 | `class_name` | `varchar(64)` | NULL | 班级 |
 | `major` | `varchar(64)` | NULL | 专业 |
+| `graduation_year` | `smallint` | NULL | 毕业年份；认证/重审 UI 已有字段，用于同学录按届筛选 |
 | `current_city_code` | `varchar(12)` | NULL FK `city_catalog(city_code)` | 当前城市，与地图城市可不同 |
-| `current_status` | `varchar(64)` | NULL | 当前状态文案 |
+| `current_status` | `text` | NULL | 当前状态 |
 | `bio` | `varchar(200)` | NULL | 一句话介绍 |
 | `avatar_asset_id` | `uuid` | NULL FK `media_assets(id)` | 当前头像资源，建表后补外键 |
 | `directory_visible` | `boolean` | NOT NULL DEFAULT `false` | 同学录展示开关 |
@@ -233,15 +263,25 @@ CREATE INDEX idx_users_directory_visible
 CREATE INDEX idx_users_current_city
     ON users(current_city_code)
     WHERE deleted_at IS NULL AND account_status = 'ACTIVE';
+
+CREATE INDEX idx_users_graduation_year
+    ON users(graduation_year)
+    WHERE deleted_at IS NULL AND account_status = 'ACTIVE';
+
+CREATE INDEX idx_users_class_name
+    ON users(class_name)
+    WHERE deleted_at IS NULL AND account_status = 'ACTIVE';
 ```
 
 **约束：**
 
 - `CHECK role IN ('USER', 'ADMIN')`
 - `CHECK account_status IN ('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED', 'DELETED')`
+- `CHECK current_status IS NULL OR current_status IN ('WORKING', 'POSTGRADUATE', 'POSTGRADUATE_PREP', 'OVERSEAS', 'FREELANCE', 'JOB_SEEKING', 'OTHER')`
 - `CHECK email_normalized = lower(email_normalized)`
 - `CHECK length(password_hash) > 0`
 - `CHECK reapply_count >= 0`
+- `CHECK graduation_year IS NULL OR (graduation_year BETWEEN 1990 AND 2100)`
 - `CHECK account_status <> 'REJECTED' OR rejection_reason IS NOT NULL`
 - `CHECK account_status <> 'DELETED' OR deletion_requested_at IS NOT NULL`
 
@@ -255,7 +295,7 @@ CREATE INDEX idx_users_current_city
 |---|---|---|---|
 | `id` | `uuid` | PK | 联系方式 ID |
 | `user_id` | `uuid` | NOT NULL FK `users(id)` | 所属用户 |
-| `contact_type` | `contact_type`（枚举） | NOT NULL | `WECHAT` / `QQ` / `PHONE` / `EMAIL` / `WEIBO` / `XIAOHONGSHU` / `DOUYIN` / `OTHER` |
+| `contact_type` | `text` | NOT NULL | `WECHAT` / `QQ` / `PHONE` / `EMAIL` / `WEIBO` / `XIAOHONGSHU` / `DOUYIN` / `OTHER` |
 | `encrypted_value` | `bytea` | NOT NULL | 应用层 AES-256-GCM 加密结果 |
 | `encryption_key_id` | `varchar(64)` | NOT NULL | 密钥版本 |
 | `visible_to_active_users` | `boolean` | NOT NULL DEFAULT `false` | 用户主动开启后才可返回 |
@@ -290,9 +330,9 @@ CREATE INDEX idx_user_contacts_user
 | `id` | `uuid` | PK | 地图资料 ID |
 | `user_id` | `uuid` | NOT NULL FK `users(id)` | 所属用户；有效资料由部分唯一索引保证一对一 |
 | `city_code` | `varchar(12)` | NOT NULL FK `city_catalog(city_code)` | 用户选择的城市 |
-| `location_precision` | `location_precision`（枚举） | NOT NULL DEFAULT `'CITY'` | 位置精度：`CITY` / `DISTRICT` / `PRECISE`，默认城市级 |
-| `location_lat` | `decimal(10,7)` | NULL | 标记点纬度，`DISTRICT` / `PRECISE` 时有值 |
-| `location_lng` | `decimal(10,7)` | NULL | 标记点经度，`DISTRICT` / `PRECISE` 时有值 |
+| `location_precision` | `text` | NOT NULL DEFAULT `'CITY'` | 位置精度：`CITY` / `DISTRICT` / `PRECISE`，默认城市级 |
+| `location_lat` | `decimal(10,7)` | NULL | 标记点纬度，`CITY` 时必须为空，`DISTRICT` / `PRECISE` 时有值 |
+| `location_lng` | `decimal(10,7)` | NULL | 标记点经度，`CITY` 时必须为空，`DISTRICT` / `PRECISE` 时有值 |
 | `location_text` | `varchar(128)` | NULL | 选点文本描述，如「上海 · 浦东」 |
 | `availability_status` | `text` | NOT NULL | 三态可约状态 |
 | `message` | `varchar(120)` | NULL | 留言，禁含联系方式和精确地址 |
@@ -300,7 +340,7 @@ CREATE INDEX idx_user_contacts_user
 | `moderation_status` | `text` | NOT NULL DEFAULT `'NORMAL'` | 管理员治理状态 |
 | `hidden_at` | `timestamptz` | NULL | 管理员隐藏时间 |
 | `hidden_by` | `uuid` | NULL FK `users(id)` | 隐藏操作者 |
-| `privacy_policy_version` | `int` | NULL | 用户确认的隐私文案版本 |
+| `privacy_policy_version` | `varchar(32)` | NULL | 用户确认的隐私文案版本；按前端类型和 options API 使用字符串 |
 | `privacy_confirmed_at` | `timestamptz` | NULL | 隐私确认时间 |
 | 通用列 | - | - | `updated_at` 即卡片资料更新时间 |
 
@@ -338,14 +378,15 @@ CREATE INDEX idx_food_map_profiles_moderation
 **约束：**
 
 - `CHECK availability_status IN ('OPEN_TO_MEET', 'LIMITED_AVAILABILITY', 'PASSING_BY')`
+- `CHECK location_precision IN ('CITY', 'DISTRICT', 'PRECISE')`
 - `CHECK moderation_status IN ('NORMAL', 'HIDDEN')`
 - `CHECK message IS NULL OR length(message) <= 120`
-- `CHECK (location_precision = 'CITY') OR (location_lat IS NOT NULL AND location_lng IS NOT NULL)`（非城市级必须有标记点坐标）
+- `CHECK (location_precision = 'CITY' AND location_lat IS NULL AND location_lng IS NULL) OR (location_precision IN ('DISTRICT', 'PRECISE') AND location_lat IS NOT NULL AND location_lng IS NOT NULL)`（城市级不得保留经纬度；区级和精确标记点必须有用户确认的坐标）
 - `CHECK location_lat IS NULL OR (location_lat BETWEEN 3 AND 54)`
 - `CHECK location_lng IS NULL OR (location_lng BETWEEN 73 AND 136)`
 - `CHECK visible = false OR (privacy_policy_version IS NOT NULL AND privacy_confirmed_at IS NOT NULL)`
 - `CHECK moderation_status <> 'HIDDEN' OR hidden_at IS NOT NULL`
-- `CHECK privacy_policy_version IS NULL OR privacy_policy_version >= 1`
+- `CHECK privacy_policy_version IS NULL OR length(privacy_policy_version) > 0`
 
 当前隐私文案版本由后端配置或轻量配置表提供。查询城市聚合和成员列表时必须额外判断 `privacy_policy_version = 当前版本`；数据库 CHECK 只能保证“开启时曾确认过”，不能替代版本比较。
 
@@ -359,7 +400,11 @@ CREATE INDEX idx_food_map_profiles_moderation
 | `profile_id` | `uuid` | NOT NULL FK `food_map_profiles(id)` | 地图资料 |
 | `tag` | `text` | NOT NULL | 预设标签 |
 | `created_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | 更新时间，由触发器维护 |
+| `created_by` | `uuid` | NULL | 创建者；系统操作为 `NULL` |
+| `updated_by` | `uuid` | NULL | 最后修改者 |
 | `deleted_at` | `timestamptz` | NULL | 软删除标记 |
+| `version` | `int` | NOT NULL DEFAULT `0` | 乐观锁版本 |
 
 **索引：**
 
@@ -522,6 +567,40 @@ CREATE INDEX idx_admin_audit_logs_action
 
 写入前应用层必须脱敏，`reason_summary` 和 `metadata` 不得包含密码、邀请码原文、完整联系方式、登录邮箱、图片访问链接或 MinIO 对象 Key。该表只追加，不设 `updated_at`、`deleted_at`，并通过权限和触发器禁止 UPDATE/DELETE。
 
+### 5.9 `contact_view_logs` - 联系方式查看日志
+
+每次查看联系方式明文都必须记录审计日志。该表只追加，不保存联系方式明文或密文，不参与普通用户列表展示。
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | `uuid` | PK | 日志 ID |
+| `viewer_id` | `uuid` | NOT NULL FK `users(id)` | 查看者 |
+| `target_user_id` | `uuid` | NOT NULL FK `users(id)` | 被查看资料的用户 |
+| `contact_type` | `text` | NOT NULL | 被查看的联系方式类型 |
+| `viewer_ip` | `inet` | NULL | 脱敏后的来源 IP 或网段 |
+| `user_agent` | `varchar(512)` | NULL | 请求 UA，必要时截断 |
+| `created_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | 查看时间 |
+
+**索引：**
+
+```sql
+CREATE INDEX idx_contact_view_logs_viewer
+    ON contact_view_logs(viewer_id, created_at DESC);
+
+CREATE INDEX idx_contact_view_logs_target
+    ON contact_view_logs(target_user_id, created_at DESC);
+
+CREATE INDEX idx_contact_view_logs_frequency
+    ON contact_view_logs(viewer_id, target_user_id, contact_type, created_at DESC);
+```
+
+**约束：**
+
+- `CHECK contact_type IN ('WECHAT', 'QQ', 'PHONE', 'EMAIL', 'WEIBO', 'XIAOHONGSHU', 'DOUYIN', 'OTHER')`
+- `CHECK viewer_id <> target_user_id`
+
+频率限制由应用层按 `idx_contact_view_logs_frequency` 查询执行；数据库只负责审计不可丢失和基础防呆。
+
 ---
 
 ## 6. 关系图
@@ -533,6 +612,7 @@ erDiagram
     users ||--o{ media_assets : "uploads"
     users ||--o{ invite_codes : "creates"
     users ||--o{ admin_audit_logs : "performs"
+    users ||--o{ contact_view_logs : "views_contacts"
     city_catalog ||--o{ food_map_profiles : "locates_by_city_code"
     city_catalog ||--o{ users : "current_city_code"
     food_map_profiles ||--o{ food_map_profile_tags : "tagged"
@@ -668,7 +748,7 @@ P0 可以先只落 `admin_audit_logs`，底层审计触发器在安全评估后�
 |---|---|---|
 | 登录邮箱 | `users.email_normalized` 明文规范化存储 | 永不进入普通用户 DTO；管理员接口也仅在必要时脱敏展示 |
 | 密码 | BCrypt 或 Argon2id 哈希 | 永不返回 |
-| 联系方式 | `user_contacts.encrypted_value` 应用层 AES-256-GCM 加密 | 仅双方均为 `ACTIVE` 且用户主动开启时返回解密后的对应字段 |
+| 联系方式 | `user_contacts.encrypted_value` 应用层 AES-256-GCM 加密 | 列表和详情默认仅返回脱敏值；完整明文只通过 reveal 接口返回，需记录 `contact_view_logs`，前端限时展示 |
 | 邀请码 | HMAC-SHA256 确定性哈希 | 创建时只显示一次，后续不返回原文 |
 | 对象 Key | 随机化字符串 | 不对前端持久暴露；读取时返回短时授权链接或受控下载响应 |
 | 审计日志 | 脱敏摘要和必要 UUID | 管理员可查，普通用户不可查 |
@@ -704,9 +784,10 @@ backend/src/main/resources/db/migration/
 `V1__init_extensions_and_schema.sql` 至少包含：
 
 - `CREATE EXTENSION IF NOT EXISTS pgcrypto`；
-- 8 张 P0 表：`city_catalog`、`users`、`user_contacts`、`food_map_profiles`、`food_map_profile_tags`、`media_assets`、`invite_codes`、`admin_audit_logs`；
+- 9 张 P0 表：`city_catalog`、`users`、`user_contacts`、`food_map_profiles`、`food_map_profile_tags`、`media_assets`、`invite_codes`、`admin_audit_logs`、`contact_view_logs`；
 - 所有 CHECK 约束、外键、唯一索引、普通索引和部分索引；
 - `trg_set_updated_at()` 及业务表触发器；
+- `trg_limit_food_map_profile_tags()` 或等价触发器，限制每条地图资料最多 5 个有效标签；
 - `trg_block_physical_delete()` 及普通应用角色的 DELETE 阻断；
 - `v_directory_users` 视图；
 - 如启用底层审计，则包含 `audit` schema、脱敏函数和触发器。
@@ -787,6 +868,7 @@ P1 迁移需要：
 | `city_catalog` | ~400 | 受控城市目录 |
 | `invite_codes` | ~500 | 视邀请策略而定 |
 | `admin_audit_logs` | ~10,000/年 | 管理操作审计 |
+| `contact_view_logs` | ~20,000/年 | 联系方式明文查看审计，按频率限制和实际活跃度增长 |
 
 单机 PostgreSQL 足以支撑 P0，无需分库分表。优化重点应放在正确索引、可见性过滤、图片私有授权和备份恢复，而不是提前引入复杂架构。
 
@@ -822,9 +904,57 @@ P1 迁移需要：
 
 ---
 
-## 17. 变更记录
+## 17. 建库前质量审查结论
+
+本次审查结论：旧版 `backend/src/main/resources/db/migration/V1__init_schema.sql` 修正前不可用于正式建库；本分支已按下列阻塞项重写 V1，并新增迁移契约测试。2026-07-07 已按“独立质量审查 → PostgreSQL 临时库执行 → Flyway 临时库迁移”的顺序完成建库前验证。
+
+通过项：
+
+| 项目 | 结论 |
+|---|---|
+| P0 核心领域 | 用户、联系方式、城市目录、蹭饭地图、媒体、邀请码、管理员审计、联系方式查看审计的领域边界成立 |
+| 隐私边界 | 登录邮箱、联系方式、对象 Key、邀请码原文、短时访问链接均已有不外泄约束 |
+| 地图字段 | P0 可支持 `CITY` / `DISTRICT` / `PRECISE` 字段落库，城市聚合仍只到城市级 |
+| 联系方式 | 按个人中心 UI 和需求收敛为 8 类，并要求 `encryption_key_id` 支持密钥轮换 |
+| P1/P2 边界 | 回忆墙、动态首页 CMS、通知、TOTP、设备列表、系统设置草稿均不进入 P0 建库范围 |
+
+必须先修复项：
+
+| 阻塞项 | 修复要求 |
+|---|---|
+| V1 使用 PostgreSQL 原生 enum | 改为 `text + CHECK`，并与前端/后端枚举测试保持一致 |
+| `city_catalog`、`food_map_profiles`、`food_map_profile_tags` 仍存在非 UUID 主键或组合主键口径 | 所有业务表使用 `id uuid` 主键；`city_code`、`user_id`、`(profile_id, tag)` 只做唯一业务键 |
+| V1 提前创建 `memories` 和 P1 enum / `MEMORY_IMAGE` | 从 P0 V1 移除，回忆墙由 P1 新增迁移创建 |
+| `user_contacts` 缺少 `encryption_key_id` | 增加非空密钥版本字段，并禁止日志回显明文或密文 |
+| `city_catalog` 缺少 `province_adcode`、`city_adcode` | 增加字段以支撑前端地址级联和地图钻取 |
+| `privacy_policy_version` 类型口径不一致 | 使用 `varchar(32)` / 字符串，不使用 int |
+| `contact_view_logs` 未纳入 V1 最小范围 | 作为 P0 表落库，支撑联系方式明文查看审计和频率限制 |
+
+验证记录：
+
+| 验证项 | 结果 |
+|---|---|
+| 独立质量审查 | 第一轮发现 3 个问题：城市级位置坐标残留、标签表缺少审计列、契约测试表名解析盲区；修复后复审 `APPROVED` |
+| 迁移契约测试 | `mvn -f backend/pom.xml -Dtest=DatabaseMigrationContractTest test` 通过，覆盖 P0 表边界、UUID 主键、前端字段、隐私视图和安全触发器 |
+| 后端测试 | `mvn -f backend/pom.xml test` 通过，当前 4 个测试全部成功 |
+| PostgreSQL 临时库执行 | 当前 V1 可在空库执行，生成 9 张 P0 业务表和 1 个 `v_directory_users` 视图 |
+| Flyway 临时库迁移 | Flyway 成功验证并应用 1 个迁移，schema 到达版本 `v1`；表数量为 9 张业务表 + `flyway_schema_history` |
+| 临时库清理 | `ym_*_check_*` 临时库清理后剩余数量为 0 |
+
+后续遗留项：
+
+| 遗留项 | 下一步 |
+|---|---|
+| 前端 `RegisterPayload` / 注册提交暂未携带 `graduationYear` | 后端 auth 契约实现时同步补齐前端类型、模块调用和接口测试 |
+| 前端 `ContactType` 类型仍只含 `WECHAT` / `EMAIL`，个人中心 UI 已有 8 类 | 后续前端类型和 API DTO 同步扩展到 8 类 |
+| 个人中心整合页标签文案为“最多选 8 个” | 前端修正为最多 5 个，与独立蹭饭资料页、需求和数据库一致 |
+| legacy 城市 slug | 城市目录种子和联调时统一受控编码，必要时提供一次性映射迁移 |
+| P1 回忆墙和动态首页 | 需要独立需求确认、迁移、接口、前后端类型和测试后再上线 |
+
+## 18. 变更记录
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| v1.2 | 2026-07-07 | 增加逐界面字段审查和建库前质量审查，收敛 P0/P1 边界、城市 adcode、联系方式、隐私版本、联系方式查看日志和现有 V1 阻塞项 |
 | v1.1 | 2026-06-26 | 审阅并修正主键、外键、索引、迁移、审计脱敏、分页与 P0/P1 边界问题 |
 | v1.0 | 2026-06-26 | 初版，覆盖 P0 表结构、枚举、索引、触发器、迁移与 P1 预留 |
