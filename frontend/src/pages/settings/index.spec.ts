@@ -57,6 +57,36 @@ describe('system settings page implementation', () => {
     expect(pageSource).toContain(':icon="SETTINGS_HEADER_ICONS.monitor"')
   })
 
+  it('keeps section header metadata subdued and visually scoped', () => {
+    expect(pageSource).toContain("class: ['sec-meta', props.badgeClass]")
+    expect(pageSource).toContain(':global(.settings-page .sec-meta.green)')
+    expect(pageSource).toContain(':global(.settings-page .sec-meta.film)')
+    expect(pageSource).not.toContain("props.badgeClass === 'meta' ? 'sec-meta' : ['badge', props.badgeClass]")
+    expect(pageSource).not.toContain('badge="实时"')
+    expect(pageSource).toContain('badge="当前会话"')
+  })
+
+  it('keeps system settings copy product-facing rather than engineering-facing', () => {
+    expect(pageSource).not.toContain('ACTIVE')
+    expect(pageSource).not.toContain('P0')
+    expect(pageSource).not.toContain('P1')
+    expect(pageSource).not.toContain('P2')
+    expect(pageSource).not.toContain('directory_visible')
+    expect(pageSource).not.toContain('Asia / Shanghai')
+    expect(pageSource).not.toContain('实时定位')
+    expect(pageSource).toContain('上海时间（UTC+8）')
+    expect(pageSource).toContain('后台定位')
+    expect(pageSource).toContain('仅在你手动选择时更新')
+  })
+
+  it('uses visual device icons instead of text placeholders', () => {
+    expect(pageSource).toContain('SETTINGS_DEVICE_ICONS')
+    expect(pageSource).toContain('v-html="SETTINGS_DEVICE_ICONS[device.type]"')
+    expect(pageSource).toContain(':global(.settings-page .device-ic svg)')
+    expect(pageSource).not.toContain("? '手' :")
+    expect(pageSource).not.toContain("? '板' : '屏'")
+  })
+
   it('removes policy-version settings and recommendation badges from user settings', () => {
     expect(pageSource).not.toContain("activeSection === 'consent'")
     expect(pageSource).not.toContain('隐私文案版本')

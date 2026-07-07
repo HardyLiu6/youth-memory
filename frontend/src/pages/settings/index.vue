@@ -28,7 +28,7 @@
             <text class="sb-uname">{{ displayName }}</text>
             <text class="sb-uemail">登录邮箱已脱敏 · 仅用于认证</text>
           </view>
-          <text class="badge green">ACTIVE</text>
+          <text class="badge green">已验证</text>
         </view>
 
         <view class="sb-nav">
@@ -88,7 +88,7 @@
               <view class="account-card">
                 <view class="sb-avatar large">{{ avatarText }}</view>
                 <view class="account-main">
-                  <view class="account-name">{{ displayName }} <text class="badge green">已验证 · ACTIVE</text></view>
+                  <view class="account-name">{{ displayName }} <text class="badge green">已验证</text></view>
                   <text class="account-desc">登录邮箱已脱敏，仅用于认证，不出现在同学录、地图或公开接口中。</text>
                 </view>
                 <view class="btn ghost" @tap="goProfileTab('info')">修改资料</view>
@@ -124,17 +124,17 @@
                 <text class="badge green">已启用</text>
                 <view class="btn ghost" @tap="showUnavailable('修改密码')">修改</view>
               </SettingRow>
-              <SettingRow title="两步验证（P1）" desc="P0 使用账号状态校验；两步验证将在后续版本开放。">
-                <text class="badge">暂未开放</text>
+              <SettingRow title="两步验证" desc="后续版本开放；当前会校验账号状态，确保禁用后下次请求失效。">
+                <text class="badge">后续开放</text>
                 <view class="switch green" :class="{ on: draft.totp }" @tap="toggle('totp')" />
               </SettingRow>
             </section>
 
             <section class="sec">
-              <SecHeadStub title="登录设备" :subtitle="`共 ${SETTINGS_DEVICES.length} 台 · 当前会话 1 台`" color="brown" :icon="SETTINGS_HEADER_ICONS.monitor" badge="实时" />
+              <SecHeadStub title="登录设备" :subtitle="`共 ${SETTINGS_DEVICES.length} 台 · 当前会话 1 台`" color="brown" :icon="SETTINGS_HEADER_ICONS.monitor" badge="当前会话" badge-class="green" />
               <view class="device-list">
                 <view v-for="device in SETTINGS_DEVICES" :key="device.name" class="device" :class="{ cur: device.current }">
-                  <view class="device-ic">{{ device.type === 'mobile' ? '手' : device.type === 'tablet' ? '板' : '屏' }}</view>
+                  <view class="device-ic" :class="{ current: device.current }" v-html="SETTINGS_DEVICE_ICONS[device.type]" />
                   <view class="device-tx">
                     <text class="device-t">{{ device.name }} <text v-if="device.current" class="tag-chip green">本机</text></text>
                     <text class="device-s">{{ device.location }} · {{ device.time }}</text>
@@ -144,7 +144,7 @@
                 </view>
               </view>
               <view class="inline-foot">
-                <text>所有非当前设备将在退出后立即失效，P0 不提供刷新型令牌。</text>
+                <text>所有非当前设备将在退出后立即失效，当前版本不提供刷新型令牌。</text>
                 <view class="btn danger" @tap="showUnavailable('退出全部其他设备')">退出全部其他设备</view>
               </view>
             </section>
@@ -154,7 +154,7 @@
             <section class="sec">
               <SecHeadStub title="可见性总览" subtitle="个人中心已能编辑资料字段，这里只保留跨模块的展示开关" color="blue" :icon="SETTINGS_HEADER_ICONS.eye" badge="3 个模块" badge-class="green" />
               <SettingRow title="出现在同学录" desc="开启后才会进入同学录列表与搜索结果。">
-                <text class="tag-chip">directory_visible</text>
+                <text class="tag-chip">由你决定</text>
                 <view class="switch green" :class="{ on: draft.directoryVisible }" @tap="toggle('directoryVisible')" />
               </SettingRow>
               <SettingRow title="允许按昵称/真实姓名搜索" desc="真实姓名只对有权看到真实姓名的搜索者返回。">
@@ -190,14 +190,14 @@
                 <view class="stat"><text class="stat-t">登录邮箱</text><text class="stat-v green">绝不外泄</text><text class="stat-s">仅用于认证</text></view>
                 <view class="stat"><text class="stat-t">真实姓名</text><text class="stat-v">默认关</text><text class="stat-s">需主动开启</text></view>
                 <view class="stat"><text class="stat-t">联系方式</text><text class="stat-v">默认脱敏</text><text class="stat-s">查看留痕 60s</text></view>
-                <view class="stat"><text class="stat-t">实时定位</text><text class="stat-v danger-text">不采集</text><text class="stat-s">位置由你手动选</text></view>
+                <view class="stat"><text class="stat-t">后台定位</text><text class="stat-v danger-text">不启用</text><text class="stat-s">仅在你手动选择时更新</text></view>
               </view>
             </section>
           </template>
 
           <template v-else-if="activeSection === 'memory'">
             <section class="sec">
-              <SecHeadStub title="回忆墙展示" subtitle="P1 能力：文字 + 单张图片，仅 ACTIVE 用户可发布" color="film" :icon="SETTINGS_HEADER_ICONS.image" badge="P1" />
+              <SecHeadStub title="回忆墙展示" subtitle="后续能力：文字 + 单张图片，仅已验证同学可发布" color="film" :icon="SETTINGS_HEADER_ICONS.image" badge="后续开放" badge-class="film" />
               <SettingRow title="允许发布回忆" desc="标题 1-64 字，正文 1-2,000 字，最多一张图片。">
                 <view class="switch film" :class="{ on: draft.memoryPost }" @tap="toggle('memoryPost')" />
               </SettingRow>
@@ -208,7 +208,7 @@
                 </view>
               </SettingRow>
               <SettingRow title="评论 / 点赞 / 分享链接" desc="回忆墙不支持评论、点赞、多图、视频、分享链接和公开访问。">
-                <text class="badge">功能未开放</text>
+                <text class="badge">后续开放</text>
               </SettingRow>
               <view class="info-block film">回忆内容删除后立即不再对其他用户可见；管理员可隐藏/恢复并保留审计记录。</view>
             </section>
@@ -216,15 +216,15 @@
 
           <template v-else-if="activeSection === 'notify'">
             <section class="sec">
-              <SecHeadStub title="通知与提醒" subtitle="P0 仅站内；邮件通知待后续接入" color="gray" :icon="SETTINGS_HEADER_ICONS.bell" />
+              <SecHeadStub title="通知与提醒" subtitle="站内提醒；邮件通知待后续接入" color="gray" :icon="SETTINGS_HEADER_ICONS.bell" />
               <SettingRow title="同学约我时通知" desc="联系方式明文查看、留言等行为触发，5 分钟内最多 1 次合并通知。">
                 <view class="switch green" :class="{ on: draft.notifyVisit }" @tap="toggle('notifyVisit')" />
               </SettingRow>
               <SettingRow title="同学录新匹配" desc="同城或同届新同学加入同学录时通知。">
                 <view class="switch green" :class="{ on: draft.notifyMatch }" @tap="toggle('notifyMatch')" />
               </SettingRow>
-              <SettingRow title="资料更新提醒（自己）" desc="当前不提供；P2 评估中。">
-                <text class="badge">P2 评估</text>
+              <SettingRow title="资料更新提醒（自己）" desc="当前不提供；后续评估中。">
+                <text class="badge">待评估</text>
               </SettingRow>
               <SettingRow title="勿扰时段" desc="该时段内通知静默，访客查看联系方式仍照常记录。">
                 <view class="seg">
@@ -246,11 +246,11 @@
                   <view class="seg-btn" :class="{ on: draft.theme === 'system' }" @tap="draft.theme = 'system'">系统</view>
                 </view>
               </SettingRow>
-              <SettingRow title="显示语言" desc="首版仅支持中文；多语言运营列入 P1。">
+              <SettingRow title="显示语言" desc="首版仅支持中文；多语言运营后续评估。">
                 <text class="tag-chip">简体中文</text>
               </SettingRow>
               <SettingRow title="时区" desc="所有时间字段以 UTC 存储，按此设置展示。">
-                <text class="tag-chip mono">Asia / Shanghai (UTC+8)</text>
+                <text class="tag-chip">上海时间（UTC+8）</text>
               </SettingRow>
               <SettingRow title="减少动效" desc="开启后页面切换与微交互动画停止。">
                 <view class="switch green" :class="{ on: draft.reducedMotion }" @tap="toggle('reducedMotion')" />
@@ -260,7 +260,7 @@
 
           <template v-else-if="activeSection === 'data'">
             <section class="sec">
-              <SecHeadStub title="我的数据" subtitle="导出与备份按 P0 规则，删除请求将进入治理流程" color="warn" :icon="SETTINGS_HEADER_ICONS.download" />
+              <SecHeadStub title="我的数据" subtitle="导出与备份按当前规则处理，删除请求将进入治理流程" color="warn" :icon="SETTINGS_HEADER_ICONS.download" />
               <SettingRow title="导出我的资料" desc="导出资料、联系方式、蹭饭资料、同学录活动。">
                 <view class="btn ghost" @tap="showUnavailable('资料导出')">生成导出</view>
               </SettingRow>
@@ -269,7 +269,7 @@
               </SettingRow>
             </section>
             <section class="sec">
-              <SecHeadStub title="回忆与媒体删除" subtitle="P1 能力" color="warn" :icon="SETTINGS_HEADER_ICONS.trash" />
+              <SecHeadStub title="回忆与媒体删除" subtitle="后续能力" color="warn" :icon="SETTINGS_HEADER_ICONS.trash" />
               <SettingRow title="删除回忆时是否匿名化" desc="删除后业务记录匿名化，物理对象经治理任务清理。">
                 <view class="seg">
                   <view class="seg-btn" :class="{ on: draft.memoryAnonymize }" @tap="draft.memoryAnonymize = true">匿名化</view>
@@ -282,7 +282,7 @@
           <template v-else>
             <section class="sec">
               <view class="danger-zone">
-                <SettingRow title="退出登录" desc="客户端删除访问令牌；P0 不提供服务端失效接口，下次受保护请求仍会校验账号状态。">
+                <SettingRow title="退出登录" desc="客户端删除访问令牌；下次受保护请求仍会校验账号状态。">
                   <view class="btn danger" @tap="logout">退出登录</view>
                 </SettingRow>
                 <SettingRow title="申请删除账号" desc="立即隐藏同学录与地图资料，注销当前会话，提交删除请求。">
@@ -307,6 +307,7 @@ import { useAuthStore } from '@/stores/auth'
 import { navigateBackOrFallback, navigateToDashboard, navigateToProfile } from '@/utils/navigation'
 import {
   SETTINGS_AUDIT_LOGS,
+  SETTINGS_DEVICE_ICONS,
   SETTINGS_DEVICES,
   SETTINGS_HEADER_ICONS,
   SETTINGS_SECTIONS,
@@ -346,7 +347,7 @@ const SETTINGS_PAGE_HEADS: Record<SettingsSectionKey, { title: string; subtitle:
   overview: { title: '账号总览', subtitle: '当前账号状态、可见性规则与最近活动' },
   auth: { title: '登录与安全', subtitle: '登录邮箱、密码、登录设备与登出' },
   visibility: { title: '可见性总览', subtitle: '个人中心已能编辑资料字段，这里只保留跨模块的展示开关' },
-  memory: { title: '回忆墙展示', subtitle: 'P1 能力：发布权限与可见范围' },
+  memory: { title: '回忆墙展示', subtitle: '后续能力：发布权限与可见范围' },
   notify: { title: '通知与提醒', subtitle: '站内、邮件与勿扰时段' },
   appearance: { title: '外观与语言', subtitle: '主题、时区与动效' },
   data: { title: '我的数据', subtitle: '导出与删除策略' },
@@ -433,7 +434,7 @@ const SecHeadStub = defineComponent({
         ]),
       ]),
       props.badge ? h('view', { class: 'sec-r' }, [
-        h('text', { class: props.badgeClass === 'meta' ? 'sec-meta' : ['badge', props.badgeClass] }, props.badge),
+        h('text', { class: ['sec-meta', props.badgeClass] }, props.badge),
       ]) : null,
     ])
   },
@@ -862,6 +863,18 @@ const SettingRow = defineComponent({
   line-height: 1;
   letter-spacing: 0;
   white-space: nowrap;
+}
+
+:global(.settings-page .sec-meta.green) {
+  background: rgba(111, 139, 104, 0.12);
+  border-color: rgba(111, 139, 104, 0.2);
+  color: var(--ym-campus-green);
+}
+
+:global(.settings-page .sec-meta.film) {
+  background: rgba(196, 111, 63, 0.1);
+  border-color: rgba(196, 111, 63, 0.2);
+  color: var(--ym-film);
 }
 
 :global(.settings-page .sec-ic) {
@@ -1340,6 +1353,19 @@ const SettingRow = defineComponent({
   justify-content: center;
   color: var(--ym-text-sub);
   font-weight: 700;
+}
+
+.device-ic.current {
+  background: var(--ym-campus-green);
+  border-color: var(--ym-campus-green);
+  color: #fff;
+}
+
+:global(.settings-page .device-ic svg) {
+  width: 14px !important;
+  height: 14px !important;
+  display: block;
+  flex-shrink: 0;
 }
 
 .device-t {
