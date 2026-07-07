@@ -34,10 +34,10 @@
 
 `backend/` 当前是 Spring Boot 3.5 + Java 21 基础服务：
 
-- 已有应用入口、Maven 构建、Actuator 健康检查集成测试。
-- 已配置 PostgreSQL、JPA validate、Flyway。
+- 已有应用入口、Maven 构建、SecurityConfig、统一 API/错误响应、JWT 登录与 `/api/v1/auth/me`、Actuator 健康检查集成测试。
+- 已配置 PostgreSQL、MyBatis-Plus、Flyway，并已有 `user` 模块的 Entity / Mapper / Repository 与账号查询服务初始化模板。
 - `V1__init_schema.sql` 已包含用户、城市目录、蹭饭地图、媒体、邀请码、审计、联系方式查看日志等基础表结构草案，并预留了 `memories` 表。
-- 业务 Controller / Service / Repository 尚未按模块落地；除健康检查外，不应假设后端业务 API 已可用。
+- 除 auth 登录/当前账号外，业务 Controller / Service / Repository 尚未按模块落地；不应假设其他后端业务 API 已可用。
 
 ### 2.3 部署与运行
 
@@ -195,10 +195,11 @@ curl -fsS http://localhost:8080/actuator/health
 3. 先理解现有实现，再选择最小可运行方案。
 4. 不做无关重构；必要的小幅重构要能解释其收益。
 5. 后端保持 DTO 与 Entity 分离；前端保持 API 类型、模块状态和页面展示分层。
-6. 前端页面不得把调试信息、联调说明、mock/fallback 标识或“后端接通后...”这类工程说明写入用户可见界面；演示数据可存在于代码或测试中，但页面必须呈现最终产品效果。
-7. 新增或修改业务行为时，同步更新需求、架构、数据库或前端规范中受影响的部分。
-8. 提交前按影响范围运行验证：前端至少 `pnpm type-check` 和相关 `pnpm test:run`；后端至少 `mvn -f backend/pom.xml test`。
-9. 不提交 `node_modules`、`dist`、`target`、`.env`、`.idea`、真实日志或本地缓存。
+6. 所有后端 Java 生产代码的 public 类型、公开接口和关键业务方法必须添加规范 JavaDoc；类型注释统一包含 `@author LJD`。
+7. 前端页面不得把调试信息、联调说明、mock/fallback 标识或“后端接通后...”这类工程说明写入用户可见界面；演示数据可存在于代码或测试中，但页面必须呈现最终产品效果。
+8. 新增或修改业务行为时，同步更新需求、架构、数据库或前端规范中受影响的部分。
+9. 提交前按影响范围运行验证：前端至少 `pnpm type-check` 和相关 `pnpm test:run`；后端至少 `mvn -f backend/pom.xml test`。
+10. 不提交 `node_modules`、`dist`、`target`、`.env`、`.idea`、真实日志或本地缓存。
 
 ## 9. 文档维护规则
 

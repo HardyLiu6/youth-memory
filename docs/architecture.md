@@ -137,7 +137,7 @@ youth-memory/
 依赖规则：
 
 1. Controller 只完成 HTTP 输入输出、身份上下文提取和 DTO 映射，不直接访问 Repository。
-2. Service 承载事务、授权和业务状态转换；Repository 只处理持久化查询。
+2. Service 承载事务、授权和业务状态转换；Repository 只处理持久化查询，可在内部封装 MyBatis-Plus Mapper。
 3. 不允许业务模块互相访问对方 Entity 或 Repository。跨模块协作只调用对方公开的应用服务/查询接口。
 4. `common` 只能承载真正跨域、无业务语义的能力；“方便复用”不是将业务代码放入 `common` 的理由。
 5. 外部客户端（MinIO、高德服务端接口）只由明确的适配/配置类封装，不能散落在 Controller 或 Entity 中。

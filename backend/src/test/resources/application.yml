@@ -3,10 +3,22 @@ spring:
     url: jdbc:h2:mem:youth_memory;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
     username: sa
     password: ""
-  jpa:
-    open-in-view: false
   flyway:
     enabled: false
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-handlers-package: com.youthmemory.common.persistence
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+app:
+  security:
+    jwt:
+      secret: test-jwt-secret-for-youth-memory-32-bytes
+      expires-in-seconds: 7200
 
 logging:
   level:
