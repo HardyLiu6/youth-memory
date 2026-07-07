@@ -39,6 +39,7 @@ export interface RegisterPayload {
   emailVerifyCode: string;
   password: string;
   inviteCode: string;
+  graduationYear?: number;
   className?: string;
   major?: string;
 }

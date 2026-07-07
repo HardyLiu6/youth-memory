@@ -27,35 +27,89 @@ vi.mock('@/utils', () => ({
   getNavBarHeight: vi.fn(() => 44),
 }))
 
+vi.mock('@/api', () => ({
+  ApiError: class ApiError extends Error {
+    code: string
+    statusCode: number
+    constructor(code: string, message: string, statusCode: number) {
+      super(message)
+      this.name = 'ApiError'
+      this.code = code
+      this.statusCode = statusCode
+    }
+  },
+  authApi: {
+    login: vi.fn(),
+    register: vi.fn(),
+    me: vi.fn(),
+    reapply: vi.fn(),
+    sendVerifyCode: vi.fn(),
+  },
+}))
+
 import { useAuth } from '@/modules/auth/use-auth'
 import { useAuthStore } from '@/stores/auth'
+import { authApi } from '@/api'
 
-describe('useAuth composable (mock implementation)', () => {
+describe('useAuth composable', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
+    vi.mocked(authApi.register).mockResolvedValue(undefined)
+    vi.mocked(authApi.sendVerifyCode).mockResolvedValue(undefined)
+    vi.mocked(authApi.reapply).mockResolvedValue(undefined)
   })
 
   describe('login', () => {
-    it('should mock login success as ACTIVE and redirect to food-map', async () => {
+    it('should login through auth API, store token, fetch account, and redirect ACTIVE user', async () => {
+      vi.mocked(authApi.login).mockResolvedValue({
+        accessToken: 'jwt-token',
+        expiresAt: '2026-12-31T00:00:00Z',
+      })
+      vi.mocked(authApi.me).mockResolvedValue({
+        userId: 'admin-user-id',
+        role: 'ADMIN',
+        accountStatus: 'ACTIVE',
+        capabilities: ['food-map', 'classmates', 'profile', 'admin'],
+      })
+
       const { login, loading, errorMsg } = useAuth()
-      const result = await login('test@test.com', 'password123456')
+      const store = useAuthStore()
+      const result = await login('admin@example.com', 'admin123456')
 
       expect(result).toBe(true)
       expect(loading.value).toBe(false)
       expect(errorMsg.value).toBe('')
+      expect(authApi.login).toHaveBeenCalledWith({
+        email: 'admin@example.com',
+        password: 'admin123456',
+      })
+      expect(authApi.me).toHaveBeenCalled()
+      expect(store.token).toBe('jwt-token')
+      expect(store.account?.role).toBe('ADMIN')
       expect(mockReLaunch).toHaveBeenCalledWith({ url: '/pages/dashboard/index' })
     })
 
-    it('should fail when password is empty', async () => {
+    it('should show backend login error message', async () => {
+      vi.mocked(authApi.login).mockRejectedValue(new Error('邮箱或密码错误'))
       const { login, errorMsg } = useAuth()
-      const result = await login('test@test.com', '')
+      const result = await login('admin@example.com', 'wrong-password')
 
       expect(result).toBe(false)
-      expect(errorMsg.value).toBe('请输入密码')
+      expect(errorMsg.value).toBe('邮箱或密码错误')
     })
 
     it('should set loading during login', async () => {
+      vi.mocked(authApi.login).mockResolvedValue({
+        accessToken: 'jwt-token',
+        expiresAt: '2026-12-31T00:00:00Z',
+      })
+      vi.mocked(authApi.me).mockResolvedValue({
+        userId: 'u1',
+        role: 'USER',
+        accountStatus: 'ACTIVE',
+        capabilities: ['food-map'],
+      })
       const { login, loading } = useAuth()
       const promise = login('test@test.com', 'password123456')
       expect(loading.value).toBe(true)

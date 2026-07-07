@@ -65,6 +65,15 @@ describe('profile center design implementation', () => {
     expect(pageSource).not.toContain('debug')
   })
 
+  it('limits food map profile tags to five in copy and behavior', () => {
+    expect(pageSource).toContain('const MAX_FOOD_TAGS = 5')
+    expect(pageSource).toContain('标签（最多选 5 个）')
+    expect(pageSource).toContain('foodForm.tags.length < MAX_FOOD_TAGS')
+    expect(pageSource).toContain('最多选择 5 个标签')
+    expect(pageSource).not.toContain('最多选 8 个')
+    expect(pageSource).not.toContain('最多选择 8 个标签')
+  })
+
   it('uses recognizable contact method icons instead of misleading custom marks', () => {
     expect(pageSource).toContain('data-icon="wechat-bubbles"')
     expect(pageSource).toContain('data-icon="qq-brand-logo"')

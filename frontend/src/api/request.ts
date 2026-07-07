@@ -80,7 +80,7 @@ function request<T>(options: RequestOptions): Promise<T> {
         const body = res.data as ApiResponse<T>;
         const statusCode = res.statusCode;
         if (statusCode >= 200 && statusCode < 300) {
-          if (body.code === 'OK') {
+          if (body.code === 'OK' || body.code === 0) {
             resolve(body.data);
             return;
           }

@@ -127,7 +127,7 @@
                     {{ codeCountdown > 0 ? codeCountdown + 's 后重发' : '发送验证码' }}
                   </button>
                 </view>
-                <view class="field-hint">同一邮箱每分钟最多请求 1 次，验证码 5 分钟内有效。mock 验证码为 123456。</view>
+                <view class="field-hint">同一邮箱每分钟最多请求 1 次，验证码 5 分钟内有效。</view>
               </view>
 
               <view class="field">
@@ -178,10 +178,11 @@
               <view class="field-row">
                 <view class="field">
                   <view class="field-label">毕业年份<text class="opt">选填</text></view>
-                  <view class="field-control">
+                  <view class="field-control" :class="{ error: !!errors.graduationYear }">
                     <view class="field-icon"><view class="ym-svg" v-html="iconCap" /></view>
-                    <input class="field-input" type="text" v-model="regForm.graduationYear" placeholder="如 2026" />
+                    <input class="field-input" type="text" v-model="regForm.graduationYear" placeholder="如 2026" @input="errors.graduationYear = ''" />
                   </view>
+                  <view v-if="errors.graduationYear" class="field-hint danger">{{ errors.graduationYear }}</view>
                 </view>
                 <view class="field">
                   <view class="field-label">班级<text class="opt">选填</text></view>
@@ -209,6 +210,9 @@
             <button v-if="regStep === 1" class="ym-btn primary" :class="{ loading }" :disabled="loading" @tap.stop="goToStep2">
               <text v-if="!loading" class="btn-label">继续完善资料</text>
               <text v-else class="btn-label spinner" />
+            </button>
+            <button v-if="regStep === 1" class="ym-btn ghost preview-details-btn" :disabled="loading" @tap.stop="previewRegisterDetails">
+              <text class="btn-label">先查看完善资料</text>
             </button>
             <view v-else class="btn-row">
               <button class="ym-btn ghost" @tap.stop="regStep = 1">返回</button>
@@ -428,12 +432,16 @@ async function onSendCode() {
   await sendVerifyCode({ email: regForm.email.trim().toLowerCase(), purpose: 'REGISTER' })
 }
 
-function goToStep2() {
+function clearAccountErrors() {
   errors.inviteCode = ''
   errors.email = ''
   errors.emailVerifyCode = ''
   errors.password = ''
   errors.confirm = ''
+}
+
+function validateAccountStep() {
+  clearAccountErrors()
   let valid = true
   if (!regForm.inviteCode.trim()) { errors.inviteCode = '请输入邀请码'; valid = false }
   if (!regForm.email.trim()) { errors.email = '请输入邮箱'; valid = false }
@@ -442,19 +450,57 @@ function goToStep2() {
   if (!regForm.password) { errors.password = '请输入密码'; valid = false }
   else if (regForm.password.length < 12) { errors.password = '密码至少 12 位'; valid = false }
   if (!confirmOk.value) { errors.confirm = '两次输入的密码不一致'; valid = false }
-  if (!valid) return
+  return valid
+}
+
+function enterRegisterDetailsStep() {
   regStep.value = 2
   animKey.value++
 }
 
-async function onRegister() {
+function goToStep2() {
+  if (!validateAccountStep()) return
+  enterRegisterDetailsStep()
+}
+
+function previewRegisterDetails() {
+  clearAccountErrors()
+  enterRegisterDetailsStep()
+}
+
+function parseOptionalGraduationYear(value: string) {
+  const trimmed = value.trim()
+  if (!trimmed) return undefined
+  const year = Number(trimmed)
+  return Number.isInteger(year) ? year : undefined
+}
+
+function validateProfileStep() {
   errors.realName = ''
-  if (!regForm.realName.trim()) { errors.realName = '请输入真实姓名'; return }
-  if (regForm.realName.trim().length > 64) { errors.realName = '姓名不超过 64 个字符'; return }
+  errors.graduationYear = ''
+  let valid = true
+  if (!regForm.realName.trim()) { errors.realName = '请输入真实姓名'; valid = false }
+  if (regForm.realName.trim().length > 64) { errors.realName = '姓名不超过 64 个字符'; valid = false }
+
+  const graduationYear = parseOptionalGraduationYear(regForm.graduationYear)
+  if (regForm.graduationYear.trim() && (!graduationYear || graduationYear < 1990 || graduationYear > 2100)) {
+    errors.graduationYear = '毕业年份需为 1990-2100 之间的年份'
+    valid = false
+  }
+  return valid
+}
+
+async function onRegister() {
+  if (!validateAccountStep()) {
+    regStep.value = 1
+    return
+  }
+  if (!validateProfileStep()) return
 
   await register({
     realName: regForm.realName.trim(),
     nickname: regForm.nickname.trim() || undefined,
+    graduationYear: parseOptionalGraduationYear(regForm.graduationYear),
     email: regForm.email.trim().toLowerCase(),
     emailVerifyCode: regForm.emailVerifyCode,
     password: regForm.password,
@@ -462,8 +508,6 @@ async function onRegister() {
     className: regForm.className.trim() || undefined,
     major: regForm.major.trim() || undefined,
   })
-  // mock register 已重定向，真实后端可继续切换
-  // switchView('pending')
 }
 
 async function onReapply() {

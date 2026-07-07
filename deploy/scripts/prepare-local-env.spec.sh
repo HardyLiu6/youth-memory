@@ -21,6 +21,7 @@ fi
 grep -qx 'POSTGRES_HOST=localhost' "${target_file}"
 grep -qx 'COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml' "${target_file}"
 test "$(grep -c '^COMPOSE_FILE=' "${target_file}")" = "1"
+grep -qx 'ADMIN_BOOTSTRAP_PASSWORD=admin123456' "${target_file}"
 
 for variable_name in \
   POSTGRES_PASSWORD \
@@ -28,7 +29,6 @@ for variable_name in \
   MINIO_SECRET_KEY \
   JWT_SECRET \
   CONTACT_ENCRYPTION_KEY \
-  ADMIN_BOOTSTRAP_PASSWORD \
   PGADMIN_DEFAULT_PASSWORD; do
   if ! grep -Eq "^${variable_name}=" "${target_file}"; then
     printf 'The generated file is missing %s.\n' "${variable_name}" >&2

@@ -17,6 +17,11 @@ mybatis-plus:
     banner: false
 
 app:
+  admin:
+    bootstrap:
+      enabled: ${ADMIN_BOOTSTRAP_ENABLED:true}
+      email: ${ADMIN_BOOTSTRAP_EMAIL:}
+      password: ${ADMIN_BOOTSTRAP_PASSWORD:}
   security:
     jwt:
       secret: ${JWT_SECRET}

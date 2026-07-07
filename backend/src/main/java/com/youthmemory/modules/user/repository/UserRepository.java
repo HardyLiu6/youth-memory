@@ -21,6 +21,15 @@ public class UserRepository {
     }
 
     /**
+     * 插入用户实体。
+     *
+     * @param user 用户实体
+     */
+    public void insert(UserEntity user) {
+        userMapper.insert(user);
+    }
+
+    /**
      * 按规范化邮箱查询未删除用户。
      *
      * @param emailNormalized 规范化后的登录邮箱

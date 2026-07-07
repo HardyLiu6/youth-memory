@@ -619,12 +619,15 @@ page {
   font-weight: 700;
   font-size: 15px;
   width: 100%;
-  min-height: 42px;
+  height: 56px;
+  min-height: 56px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 11px 20px;
+  padding: 0 20px;
+  line-height: 1;
+  box-sizing: border-box;
   transition: transform 0.18s cubic-bezier(0.32, 0.72, 0.28, 1), box-shadow 0.24s, opacity 0.2s;
   cursor: pointer;
   position: relative;
@@ -690,6 +693,10 @@ page {
   .ym-btn {
     flex: 1;
   }
+}
+
+.preview-details-btn {
+  margin-top: 10px;
 }
 
 /* ============ 链接/提示/错误 ============ */

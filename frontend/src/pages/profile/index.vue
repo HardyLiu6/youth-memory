@@ -292,7 +292,7 @@
                   </view>
                 </view>
                 <view class="fg-item fg-full">
-                  <view class="fg-label">标签（最多选 8 个）</view>
+                  <view class="fg-label">标签（最多选 5 个）</view>
                   <view class="tag-pool">
                     <text v-for="tag in allTags" :key="tag.value" class="tag-opt" :class="{ on: foodForm.tags.includes(tag.value) }" @tap="toggleTag(tag.value)">{{ tag.label }}</text>
                   </view>
@@ -607,6 +607,7 @@ const foodForm = reactive({
   visible: true,
   consent: true,
 })
+const MAX_FOOD_TAGS = 5
 
 const showCard = reactive<Record<CardSwitchKey, boolean>>({
   avatar: true,
@@ -1066,10 +1067,10 @@ function toggleTag(value: FoodTag) {
   const idx = foodForm.tags.indexOf(value)
   if (idx >= 0) {
     foodForm.tags.splice(idx, 1)
-  } else if (foodForm.tags.length < 8) {
+  } else if (foodForm.tags.length < MAX_FOOD_TAGS) {
     foodForm.tags.push(value)
   } else {
-    uni.showToast({ title: '最多选择 8 个标签', icon: 'none' })
+    uni.showToast({ title: '最多选择 5 个标签', icon: 'none' })
   }
   markDirty()
 }

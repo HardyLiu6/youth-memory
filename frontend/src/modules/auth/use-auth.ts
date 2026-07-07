@@ -5,19 +5,12 @@ import type { CurrentAccount, SendVerifyCodePayload } from '@/types'
 /**
  * 认证模块：登录/注册/审核状态
  *
- * 当前为 mock 实现：本地模拟网络请求与后端响应，不调用真实接口。
- * 后端实现完成后，将各 mock 方法体内的延迟与本地判定替换为 authApi 真实调用即可。
- * 路由守卫暂未加入，待前后端联调通过后再补全。
+ * 登录已接入真实后端 JWT 接口；注册、验证码和重新提交审核等待后端接口落地。
  */
 
 /** mock 网络延迟 */
 function mockDelay(ms = 800): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-/** mock 令牌 */
-function mockToken(): string {
-  return 'mock.' + Math.random().toString(36).slice(2) + '.' + Date.now().toString(36)
 }
 
 export function useAuth() {
@@ -69,26 +62,18 @@ export function useAuth() {
     }, 1000)
   }
 
-  /**
-   * 登录（mock）
-   * 真实实现：await authStore.login({ email, password })
-   */
+  /** 登录并按后端返回的账号状态跳转。 */
   async function login(email: string, password: string): Promise<boolean> {
     loading.value = true
     errorMsg.value = ''
     try {
-      await mockDelay()
-      // mock：密码非空即通过，构造 ACTIVE 账号
-      if (!password) throw new Error('请输入密码')
-      const acc: CurrentAccount = {
-        userId: 'mock-user-001',
-        role: 'USER',
-        accountStatus: 'ACTIVE',
-        capabilities: ['food-map', 'classmates', 'profile'],
+      await authStore.login({
+        email: email.trim().toLowerCase(),
+        password,
+      })
+      if (authStore.account) {
+        redirectByStatus(authStore.account)
       }
-      authStore.token = mockToken()
-      authStore.account = acc
-      redirectByStatus(acc)
       return true
     } catch (err) {
       handleError(err)
@@ -109,6 +94,7 @@ export function useAuth() {
     emailVerifyCode: string
     password: string
     inviteCode: string
+    graduationYear?: number
     className?: string
     major?: string
   }): Promise<boolean> {

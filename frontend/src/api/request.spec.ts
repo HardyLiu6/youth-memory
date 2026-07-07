@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { http, ApiError } from './request'
 import { getToken, clearToken } from '@/utils'
+import type { ResponseCode } from '@/types'
 
 // Mock uni.request
 const mockRequest = vi.fn()
@@ -25,7 +26,7 @@ vi.mock('@/utils', () => ({
 // Stub import.meta.env
 vi.stubEnv('VITE_API_BASE_URL', '/api/v1')
 
-function mockSuccess(data: unknown, code = 'OK') {
+function mockSuccess(data: unknown, code: ResponseCode = 'OK') {
   return {
     statusCode: 200,
     data: { code, message: 'ok', data },
@@ -61,6 +62,14 @@ describe('http.get', () => {
     })
     const result = await http.get('/users')
     expect(result).toEqual({ id: 1 })
+  })
+
+  it('should resolve with data when backend returns numeric success code', async () => {
+    mockRequest.mockImplementation((opts: any) => {
+      opts.success(mockSuccess({ accessToken: 'jwt-token' }, 0))
+    })
+    const result = await http.post('/auth/login', { email: 'admin@example.com' }, false)
+    expect(result).toEqual({ accessToken: 'jwt-token' })
   })
 
   it('should append query params to URL', async () => {

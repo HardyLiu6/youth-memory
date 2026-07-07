@@ -5,6 +5,17 @@
 
 /** 统一响应码 */
 export type ResponseCode =
+  | 0
+  | 40000
+  | 40100
+  | 40101
+  | 40300
+  | 40301
+  | 40400
+  | 40500
+  | 40900
+  | 42900
+  | 50000
   | 'OK'
   | 'UNAUTHENTICATED'
   | 'FORBIDDEN'

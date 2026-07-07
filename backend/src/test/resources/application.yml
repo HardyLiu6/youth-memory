@@ -15,6 +15,9 @@ mybatis-plus:
     banner: false
 
 app:
+  admin:
+    bootstrap:
+      enabled: false
   security:
     jwt:
       secret: test-jwt-secret-for-youth-memory-32-bytes
