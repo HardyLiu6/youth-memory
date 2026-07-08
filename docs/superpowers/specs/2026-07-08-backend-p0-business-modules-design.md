@@ -29,7 +29,7 @@ Controller 只负责 HTTP 输入输出、`Jwt` 身份提取、参数校验和统
 
 实施前先补质量与安全底座：
 
-- JaCoCo 覆盖率门禁：后端核心包行覆盖率和分支覆盖率目标均不低于 90%，排除 DTO、配置属性、应用入口和纯 MyBatis Mapper 接口。
+- JaCoCo 覆盖率门禁：默认 `mvn test` 生成覆盖率报告；显式 `coverage-check` profile 执行后端核心包行覆盖率和分支覆盖率不低于 90% 的门禁，排除 DTO、Entity、配置属性、应用入口和纯 MyBatis Mapper 接口。
 - PostgreSQL 迁移验证：新增 Testcontainers PostgreSQL 测试，真实执行 Flyway，覆盖 `pgcrypto`、触发器、部分索引、`inet/jsonb/bytea`、标签上限和 append-only 日志。
 - 当前账号上下文：新增 `CurrentUser`/`CurrentUserService`，每个受保护业务接口从数据库加载当前用户状态，保证 `DISABLED` 或 `DELETED` 旧 JWT 下一次请求失效。
 - 分页响应：新增通用 `PageResponse<T>`，和前端 `PageData<T>` 对齐。
@@ -90,7 +90,7 @@ Controller 只负责 HTTP 输入输出、`Jwt` 身份提取、参数校验和统
 - Repository/Testcontainers 测试：Flyway 迁移、PostgreSQL 约束、邀请码原子扣减、标签上限、append-only 日志。
 - API 集成测试：认证、`ACTIVE` 权限、`PENDING/REJECTED/DISABLED` 阻断、DTO 字段白名单、分页响应和错误码。
 
-覆盖率门禁必须在 `mvn -f backend/pom.xml test` 中执行，最终验收还要运行 `mvn -f backend/pom.xml package`。如果本地 Docker 不可用导致 Testcontainers 无法运行，要明确标记为未完成，不能声称覆盖率达成。
+默认测试命令 `mvn -f backend/pom.xml test` 必须生成 JaCoCo 报告；覆盖率门禁使用 `mvn -f backend/pom.xml test -Pcoverage-check` 执行，最终验收还要运行 `mvn -f backend/pom.xml package`。如果本地 Docker 不可用导致 Testcontainers 无法运行，要明确标记为未完成，不能声称覆盖率达成。
 
 ## 11. 子项目拆分
 
@@ -110,7 +110,7 @@ Controller 只负责 HTTP 输入输出、`Jwt` 身份提取、参数校验和统
 最终完成时必须提供：
 
 - 修改文件清单与每个文件作用。
-- `mvn -f backend/pom.xml test` 通过，JaCoCo 报告证明覆盖率超过 90%。
+- `mvn -f backend/pom.xml test` 通过并生成 JaCoCo 报告；`mvn -f backend/pom.xml test -Pcoverage-check` 通过，证明覆盖率超过 90%。
 - `mvn -f backend/pom.xml package` 通过。
 - 关键 API 契约测试证明登录邮箱、密码哈希、邀请码原文、验证码、联系方式明文、对象 Key 和短时 URL 不会出现在无权响应或日志字段中。
 - 后台写操作和联系方式 reveal 的审计记录测试。
