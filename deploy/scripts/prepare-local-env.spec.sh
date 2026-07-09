@@ -28,6 +28,7 @@ for variable_name in \
   MINIO_ACCESS_KEY \
   MINIO_SECRET_KEY \
   JWT_SECRET \
+  INVITE_CODE_PEPPER \
   CONTACT_ENCRYPTION_KEY \
   PGADMIN_DEFAULT_PASSWORD; do
   if ! grep -Eq "^${variable_name}=" "${target_file}"; then

@@ -605,7 +605,7 @@ H5 TabBar 建议为“蹭饭地图 / 同学录 / 我的”；回忆墙在 P1 开
 2. PostgreSQL 与 MinIO 使用命名 volume 持久化；生产环境不将数据库、MinIO API 或管理控制台直接暴露到公网。
 3. 外部只暴露反向代理的 HTTPS 端口；本地开发端口由 `.env` 配置。不得把密码、密钥和令牌写入 Compose 文件、镜像或 Git。
 4. 镜像版本在实际 `docker-compose.yml` 中固定并定期升级；需求文档不锁定过期的具体 MinIO Release 标签。
-5. `.env.example` 只能包含占位符。生产环境至少提供数据库密码、MinIO 凭据、JWT 签名密钥、联系方式加密密钥和管理员初始化密钥。
+5. `.env.example` 只能包含占位符。生产环境至少提供数据库密码、MinIO 凭据、JWT 签名密钥、邀请码哈希 Pepper、联系方式加密密钥和管理员初始化密钥。
 6. 上线前必须完成一次 PostgreSQL 备份与恢复演练，并记录 MinIO 对象数据的备份方案；“有 volume”不等于有备份。
 
 ### 11.2 环境变量最小集
@@ -624,6 +624,7 @@ MINIO_SECRET_KEY=change_me
 
 JWT_SECRET=change_me_at_least_32_bytes
 JWT_EXPIRE_SECONDS=7200
+INVITE_CODE_PEPPER=change_me_from_secret_manager
 CONTACT_ENCRYPTION_KEY=change_me_from_secret_manager
 ADMIN_BOOTSTRAP_EMAIL=admin@example.invalid
 ADMIN_BOOTSTRAP_PASSWORD=change_me_once
@@ -638,7 +639,7 @@ MAIL_PASSWORD=change_me
 MAIL_FROM=noreply@example.com
 ```
 
-`ADMIN_BOOTSTRAP_PASSWORD` 只在首次初始化时使用，成功创建管理员后必须从运行环境移除或替换；部署脚本不得输出它的值。邮件 SMTP 凭据同属运行时密钥，不得进入仓库或镜像。
+`INVITE_CODE_PEPPER`、`CONTACT_ENCRYPTION_KEY` 与 `ADMIN_BOOTSTRAP_PASSWORD` 同属运行时密钥，不得进入仓库或镜像。`ADMIN_BOOTSTRAP_PASSWORD` 只在首次初始化时使用，成功创建管理员后必须从运行环境移除或替换；部署脚本不得输出它的值。邮件 SMTP 凭据同属运行时密钥，不得进入仓库或镜像。
 
 ---
 

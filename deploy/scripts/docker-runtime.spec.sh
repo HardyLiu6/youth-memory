@@ -12,7 +12,7 @@ test -f "${project_root}/deploy/nginx/frontend.conf"
 test -x "${project_root}/deploy/scripts/sync-postgres-credentials.sh"
 test -x "${project_root}/deploy/scripts/verify-local-infra.sh"
 
-if grep -RInE '(POSTGRES_PASSWORD|MINIO_SECRET_KEY|JWT_SECRET|CONTACT_ENCRYPTION_KEY)=.+' \
+if grep -RInE '(POSTGRES_PASSWORD|MINIO_SECRET_KEY|JWT_SECRET|INVITE_CODE_PEPPER|CONTACT_ENCRYPTION_KEY)=.+' \
   "${project_root}/backend/Dockerfile" \
   "${project_root}/frontend/Dockerfile" \
   "${project_root}/deploy/nginx/frontend.conf" \

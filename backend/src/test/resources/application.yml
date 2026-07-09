@@ -15,6 +15,17 @@ mybatis-plus:
     banner: false
 
 app:
+  admission:
+    invite-code-pepper: test-invite-code-pepper-not-secret
+    email-code-ttl-seconds: 300
+    email-code-resend-seconds: 60
+    email-code-hourly-limit: 5
+    email-code-max-attempts: 5
+    register-minute-limit: 5
+    login-minute-limit: 10
+    reapply-minute-limit: 3
+    admin-write-minute-limit: 60
+    email-from: test@example.com
   admin:
     bootstrap:
       enabled: false

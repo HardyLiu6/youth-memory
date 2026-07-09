@@ -17,6 +17,17 @@ mybatis-plus:
     banner: false
 
 app:
+  admission:
+    invite-code-pepper: ${INVITE_CODE_PEPPER:}
+    email-code-ttl-seconds: ${APP_ADMISSION_EMAIL_CODE_TTL_SECONDS:300}
+    email-code-resend-seconds: ${APP_ADMISSION_EMAIL_CODE_RESEND_SECONDS:60}
+    email-code-hourly-limit: ${APP_ADMISSION_EMAIL_CODE_HOURLY_LIMIT:5}
+    email-code-max-attempts: ${APP_ADMISSION_EMAIL_CODE_MAX_ATTEMPTS:5}
+    register-minute-limit: ${APP_ADMISSION_REGISTER_MINUTE_LIMIT:5}
+    login-minute-limit: ${APP_ADMISSION_LOGIN_MINUTE_LIMIT:10}
+    reapply-minute-limit: ${APP_ADMISSION_REAPPLY_MINUTE_LIMIT:3}
+    admin-write-minute-limit: ${APP_ADMISSION_ADMIN_WRITE_MINUTE_LIMIT:60}
+    email-from: ${APP_ADMISSION_EMAIL_FROM:}
   admin:
     bootstrap:
       enabled: ${ADMIN_BOOTSTRAP_ENABLED:true}
