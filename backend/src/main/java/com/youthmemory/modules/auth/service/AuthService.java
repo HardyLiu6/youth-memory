@@ -30,14 +30,26 @@ public class AuthService {
     private final UserAccountService userAccountService;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService jwtTokenService;
+    private final AdmissionRateLimiter admissionRateLimiter;
 
+    /**
+     * 创建认证应用服务。
+     *
+     * @param userAccountService 用户账号查询服务
+     * @param passwordEncoder 密码编码器
+     * @param jwtTokenService JWT 签发服务
+     * @param admissionRateLimiter 准入限流服务
+     * @author LJD
+     */
     public AuthService(
             UserAccountService userAccountService,
             PasswordEncoder passwordEncoder,
-            JwtTokenService jwtTokenService) {
+            JwtTokenService jwtTokenService,
+            AdmissionRateLimiter admissionRateLimiter) {
         this.userAccountService = userAccountService;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenService = jwtTokenService;
+        this.admissionRateLimiter = admissionRateLimiter;
     }
 
     /**
@@ -45,9 +57,11 @@ public class AuthService {
      *
      * @param request 登录请求
      * @return 登录响应
+     * @author LJD
      */
     public LoginResponse login(LoginRequest request) {
         String emailNormalized = normalizeEmail(request.email());
+        admissionRateLimiter.checkLogin(emailNormalized, null);
         UserAccountSnapshot account = userAccountService.findByEmailNormalized(emailNormalized)
                 .filter(candidate -> passwordEncoder.matches(request.password(), candidate.passwordHash()))
                 .orElseThrow(() -> new BusinessException(ApiResultCode.INVALID_CREDENTIALS));

@@ -3,6 +3,7 @@ package com.youthmemory.modules.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.youthmemory.common.api.ApiResultCode;
+import com.youthmemory.modules.auth.config.AdmissionProperties;
 import com.youthmemory.modules.auth.dto.LoginRequest;
 import com.youthmemory.modules.auth.dto.LoginResponse;
 import com.youthmemory.modules.auth.service.AuthService;
@@ -20,7 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.jdbc.Sql;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "debug=false")
 @Sql(scripts = "/db/testdata/auth-users.sql")
 class AuthIntegrationTest {
 
@@ -32,6 +33,9 @@ class AuthIntegrationTest {
 
     @Autowired
     private AuthService authService;
+
+    @Autowired
+    private AdmissionProperties admissionProperties;
 
     @Test
     void authServiceIssuesJwtForActiveAccount() {
@@ -85,6 +89,31 @@ class AuthIntegrationTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertApiResponse(response.getBody(), ApiResultCode.INVALID_CREDENTIALS.getCode(), "邮箱或密码错误");
         assertThat(response.getBody()).doesNotContainKey("accessToken");
+    }
+
+    @Test
+    void repeatedWrongPasswordLoginAttemptsAreRateLimitedBeforePasswordVerification() {
+        int loginLimit = admissionProperties.getLoginMinuteLimit();
+        for (int attempt = 0; attempt < loginLimit; attempt++) {
+            ResponseEntity<Map> response = restTemplate.postForEntity(
+                    url("/api/v1/auth/login"),
+                    Map.of("email", "admin@example.com", "password", "wrong-password"),
+                    Map.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+            assertApiResponse(response.getBody(), ApiResultCode.INVALID_CREDENTIALS.getCode(), "邮箱或密码错误");
+        }
+
+        ResponseEntity<Map> limitedResponse = restTemplate.postForEntity(
+                url("/api/v1/auth/login"),
+                Map.of("email", " ADMIN@EXAMPLE.COM ", "password", "wrong-password"),
+                Map.class);
+
+        assertThat(limitedResponse.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertApiResponse(
+                limitedResponse.getBody(),
+                ApiResultCode.TOO_MANY_REQUESTS.getCode(),
+                ApiResultCode.TOO_MANY_REQUESTS.getMessage());
     }
 
     @Test
