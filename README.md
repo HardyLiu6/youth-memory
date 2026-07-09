@@ -160,6 +160,7 @@ docker compose --profile app up -d --build
 
 - `.env` 必须被 Git 忽略，不得包含在提交中。
 - `deploy/scripts/prepare-local-env.sh` 会为本地开发生成 `INVITE_CODE_PEPPER`；生产环境必须从密钥管理器或等价的安全密钥源注入，不得复用样例值或提交到仓库。
+- 邮箱验证码发送使用 Spring Boot Mail，需要在运行环境提供 `SPRING_MAIL_HOST`、`SPRING_MAIL_PORT`、`SPRING_MAIL_USERNAME`、`SPRING_MAIL_PASSWORD`、`SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH`、`SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE` 和 `APP_ADMISSION_EMAIL_FROM`；SMTP 凭据属于 runtime-only secrets，本地 `.env` 生成脚本不会生成真实 SMTP 配置。
 - 本地默认引导管理员为 `admin@example.com` / `admin123456`；`ADMIN_BOOTSTRAP_PASSWORD` 仅首次初始化管理员使用，创建后应从运行环境移除或关闭 `ADMIN_BOOTSTRAP_ENABLED`。
 - `VITE_AMAP_WEB_KEY` 需在高德后台配置域名/Referer 限制；H5 地图渲染和用户主动定位辅助都会使用它。
 - `VITE_AMAP_SECURITY_CODE` 如用于开发环境，不得写入仓库；生产优先使用 `VITE_AMAP_SERVICE_HOST` 代理方式。

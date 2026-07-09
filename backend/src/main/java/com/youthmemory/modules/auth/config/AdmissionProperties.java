@@ -30,6 +30,9 @@ public class AdmissionProperties {
 
     private int adminWriteMinuteLimit = 60;
 
+    /**
+     * 系统发送邮箱地址，由 APP_ADMISSION_EMAIL_FROM 在运行时注入。
+     */
     private String emailFrom;
 
     /**
