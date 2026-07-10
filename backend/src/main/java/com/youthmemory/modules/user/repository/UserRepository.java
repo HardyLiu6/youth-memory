@@ -2,6 +2,7 @@ package com.youthmemory.modules.user.repository;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.youthmemory.modules.user.entity.UserEntity;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
@@ -81,5 +82,48 @@ public class UserRepository {
                         .isNull(UserEntity::getDeletedAt)
                         .last("LIMIT 1"));
         return Optional.ofNullable(user);
+    }
+
+    /**
+     * 仅当账号仍为被拒状态时，原子更新重新提交审核资料并切回待审核状态。
+     *
+     * @param userId 用户主键
+     * @param realName 真实姓名
+     * @param nickname 昵称
+     * @param graduationYear 毕业年份
+     * @param className 班级名称
+     * @param major 专业名称
+     * @param now 当前时间
+     * @return 成功更新一行时返回 true
+     * @author LJD
+     */
+    public boolean updateRejectedAuditProfileForReapply(
+            UUID userId,
+            String realName,
+            String nickname,
+            Short graduationYear,
+            String className,
+            String major,
+            OffsetDateTime now) {
+        int updatedRows = userMapper.update(
+                null,
+                Wrappers.lambdaUpdate(UserEntity.class)
+                        .eq(UserEntity::getId, userId)
+                        .eq(UserEntity::getAccountStatus, "REJECTED")
+                        .isNull(UserEntity::getDeletedAt)
+                        .set(UserEntity::getRealName, realName)
+                        .set(UserEntity::getNickname, nickname)
+                        .set(UserEntity::getGraduationYear, graduationYear)
+                        .set(UserEntity::getClassName, className)
+                        .set(UserEntity::getMajor, major)
+                        .set(UserEntity::getAccountStatus, "PENDING")
+                        .setSql("reapply_count = COALESCE(reapply_count, 0) + 1")
+                        .set(UserEntity::getRejectionReason, null)
+                        .set(UserEntity::getApprovedAt, null)
+                        .set(UserEntity::getApprovedBy, null)
+                        .set(UserEntity::getDisabledAt, null)
+                        .set(UserEntity::getDisabledBy, null)
+                        .set(UserEntity::getUpdatedAt, now));
+        return updatedRows == 1;
     }
 }

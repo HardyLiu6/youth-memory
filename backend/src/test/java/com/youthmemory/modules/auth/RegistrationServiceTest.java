@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.modules.auth.dto.RegisterRequest;
+import com.youthmemory.modules.auth.dto.ReapplyRequest;
 import com.youthmemory.modules.auth.dto.SendVerifyCodeRequest;
 import com.youthmemory.modules.auth.service.AdmissionRateLimiter;
 import com.youthmemory.modules.auth.service.EmailVerificationCodeService;
@@ -22,7 +23,9 @@ import com.youthmemory.modules.auth.service.RegistrationService;
 import com.youthmemory.modules.invite.repository.InviteCodeRepository;
 import com.youthmemory.modules.user.entity.UserEntity;
 import com.youthmemory.modules.user.service.UserAccountService;
+import com.youthmemory.modules.user.service.UserReapplyProfile;
 import java.lang.reflect.Method;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -76,6 +79,13 @@ class RegistrationServiceTest {
     @Test
     void registerIsTransactional() throws NoSuchMethodException {
         Method method = RegistrationService.class.getMethod("register", RegisterRequest.class);
+
+        assertThat(method.isAnnotationPresent(Transactional.class)).isTrue();
+    }
+
+    @Test
+    void reapplyIsTransactional() throws NoSuchMethodException {
+        Method method = RegistrationService.class.getMethod("reapply", UUID.class, ReapplyRequest.class);
 
         assertThat(method.isAnnotationPresent(Transactional.class)).isTrue();
     }
@@ -214,6 +224,55 @@ class RegistrationServiceTest {
         verifyNoInteractions(userAccountService, inviteCodeHashService, inviteCodeRepository, passwordEncoder);
     }
 
+    @Test
+    void rejectedUserCanUpdateAuditProfileFieldsAndMoveToPending() {
+        UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000201");
+        when(userAccountService.reapplyRejectedAccount(eq(userId), any(UserReapplyProfile.class)))
+                .thenReturn(true);
+
+        registrationService.reapply(userId, validReapplyRequest());
+
+        ArgumentCaptor<UserReapplyProfile> profileCaptor = ArgumentCaptor.forClass(UserReapplyProfile.class);
+        InOrder ordered = inOrder(admissionRateLimiter, userAccountService);
+        ordered.verify(admissionRateLimiter).checkReapply(userId);
+        ordered.verify(userAccountService).reapplyRejectedAccount(eq(userId), profileCaptor.capture());
+
+        UserReapplyProfile profile = profileCaptor.getValue();
+        assertThat(profile.realName()).isEqualTo("王五");
+        assertThat(profile.nickname()).isEqualTo("五五");
+        assertThat(profile.graduationYear()).isEqualTo((short) 2026);
+        assertThat(profile.className()).isEqualTo("软工二班");
+        assertThat(profile.major()).isEqualTo("软件工程");
+    }
+
+    @Test
+    void reapplyRejectsWhenUserServiceDoesNotUpdateRejectedAccount() {
+        UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000202");
+        when(userAccountService.reapplyRejectedAccount(eq(userId), any(UserReapplyProfile.class)))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> registrationService.reapply(userId, validReapplyRequest()))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.FORBIDDEN));
+
+        verify(userAccountService).reapplyRejectedAccount(eq(userId), any(UserReapplyProfile.class));
+    }
+
+    @Test
+    void reapplyRateLimitUsesCurrentUserIdAndFailsBeforeDbMutation() {
+        UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000205");
+        doThrow(new BusinessException(ApiResultCode.TOO_MANY_REQUESTS))
+                .when(admissionRateLimiter)
+                .checkReapply(userId);
+
+        assertThatThrownBy(() -> registrationService.reapply(userId, validReapplyRequest()))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.TOO_MANY_REQUESTS));
+
+        verify(admissionRateLimiter).checkReapply(userId);
+        verifyNoInteractions(userAccountService);
+    }
+
     private static RegisterRequest validRequest(String email) {
         return new RegisterRequest(
                 " 张三 ",
@@ -226,4 +285,14 @@ class RegistrationServiceTest {
                 " 计科一班 ",
                 " 计算机科学与技术 ");
     }
+
+    private static ReapplyRequest validReapplyRequest() {
+        return new ReapplyRequest(
+                " 王五 ",
+                " 五五 ",
+                2026,
+                " 软工二班 ",
+                " 软件工程 ");
+    }
+
 }

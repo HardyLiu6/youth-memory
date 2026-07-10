@@ -168,6 +168,98 @@ class AuthIntegrationTest {
     }
 
     @Test
+    void reapplyEndpointRequiresAuthentication() {
+        ResponseEntity<Map> response = restTemplate.postForEntity(
+                url("/api/v1/auth/reapply"),
+                Map.of("realName", "重新提交同学"),
+                Map.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertApiResponse(response.getBody(), ApiResultCode.UNAUTHORIZED.getCode(), ApiResultCode.UNAUTHORIZED.getMessage());
+    }
+
+    @Test
+    void rejectedUserCanLoginSeeRejectionReasonAndReapplyToPending() {
+        ResponseEntity<Map> loginResponse = restTemplate.postForEntity(
+                url("/api/v1/auth/login"),
+                Map.of("email", "rejected@example.com", "password", "password123456"),
+                Map.class);
+
+        assertThat(loginResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map loginData = data(loginResponse.getBody());
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth((String) loginData.get("accessToken"));
+
+        ResponseEntity<Map> beforeMeResponse = restTemplate.exchange(
+                url("/api/v1/auth/me"),
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                Map.class);
+
+        assertThat(beforeMeResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map beforeMeData = data(beforeMeResponse.getBody());
+        assertThat(beforeMeData).containsEntry("accountStatus", "REJECTED");
+        assertThat(beforeMeData).containsEntry("rejectionReason", "请补充真实班级信息");
+        assertThat(beforeMeData.get("capabilities")).isEqualTo(List.of());
+        assertThat(beforeMeData).doesNotContainKeys("email", "emailNormalized", "passwordHash");
+
+        ResponseEntity<Map> reapplyResponse = restTemplate.exchange(
+                url("/api/v1/auth/reapply"),
+                HttpMethod.POST,
+                new HttpEntity<>(
+                        Map.of(
+                                "realName", " 重新提交同学 ",
+                                "nickname", " 再试 ",
+                                "graduationYear", 2026,
+                                "className", " 软工二班 ",
+                                "major", " 软件工程 "),
+                        headers),
+                Map.class);
+
+        assertThat(reapplyResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertApiResponse(reapplyResponse.getBody(), ApiResultCode.SUCCESS.getCode(), ApiResultCode.SUCCESS.getMessage());
+        assertThat(reapplyResponse.getBody().get("data")).isNull();
+        assertThat(reapplyResponse.getBody().toString())
+                .doesNotContain("rejected@example.com")
+                .doesNotContain("password123456")
+                .doesNotContain("passwordHash");
+
+        ResponseEntity<Map> afterMeResponse = restTemplate.exchange(
+                url("/api/v1/auth/me"),
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                Map.class);
+
+        assertThat(afterMeResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map afterMeData = data(afterMeResponse.getBody());
+        assertThat(afterMeData).containsEntry("accountStatus", "PENDING");
+        assertThat(afterMeData.get("rejectionReason")).isNull();
+        assertThat(afterMeData.get("capabilities")).isEqualTo(List.of());
+
+        Map<String, Object> stored = jdbcTemplate.queryForMap(
+                """
+                SELECT real_name, nickname, graduation_year, class_name, major, account_status,
+                       reapply_count, rejection_reason, approved_at, approved_by, disabled_at, disabled_by
+                FROM users
+                WHERE id = ?
+                """,
+                java.util.UUID.fromString("00000000-0000-0000-0000-000000000105"));
+        assertThat(stored)
+                .containsEntry("REAL_NAME", "重新提交同学")
+                .containsEntry("NICKNAME", "再试")
+                .containsEntry("GRADUATION_YEAR", 2026)
+                .containsEntry("CLASS_NAME", "软工二班")
+                .containsEntry("MAJOR", "软件工程")
+                .containsEntry("ACCOUNT_STATUS", "PENDING")
+                .containsEntry("REAPPLY_COUNT", 2);
+        assertThat(stored.get("REJECTION_REASON")).isNull();
+        assertThat(stored.get("APPROVED_AT")).isNull();
+        assertThat(stored.get("APPROVED_BY")).isNull();
+        assertThat(stored.get("DISABLED_AT")).isNull();
+        assertThat(stored.get("DISABLED_BY")).isNull();
+    }
+
+    @Test
     void admissionFixtureEnforcesUndeletedEmailUniqueness() {
         assertThatThrownBy(() -> jdbcTemplate.update(
                 """

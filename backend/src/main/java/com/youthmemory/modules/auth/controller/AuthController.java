@@ -6,6 +6,7 @@ import com.youthmemory.modules.auth.dto.CurrentAccountResponse;
 import com.youthmemory.modules.auth.dto.LoginRequest;
 import com.youthmemory.modules.auth.dto.LoginResponse;
 import com.youthmemory.modules.auth.dto.RegisterRequest;
+import com.youthmemory.modules.auth.dto.ReapplyRequest;
 import com.youthmemory.modules.auth.dto.SendVerifyCodeRequest;
 import com.youthmemory.modules.auth.service.AuthService;
 import com.youthmemory.modules.auth.service.RegistrationService;
@@ -21,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 认证接口控制器，提供登录和当前账号查询能力。
+ * 认证接口控制器，提供登录、当前账号查询、注册申请和重新提交审核能力。
  *
  * @author LJD
  */
@@ -70,6 +71,22 @@ public class AuthController {
     @PostMapping("/register")
     public ApiResponse<Void> register(@Valid @RequestBody RegisterRequest request) {
         registrationService.register(request);
+        return ApiResponseFactory.success();
+    }
+
+    /**
+     * 当前被拒账号重新提交审核资料。
+     *
+     * @param jwt 当前认证 JWT
+     * @param request 重新提交审核请求
+     * @return 成功响应
+     * @author LJD
+     */
+    @PostMapping("/reapply")
+    public ApiResponse<Void> reapply(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody ReapplyRequest request) {
+        registrationService.reapply(UUID.fromString(jwt.getSubject()), request);
         return ApiResponseFactory.success();
     }
 

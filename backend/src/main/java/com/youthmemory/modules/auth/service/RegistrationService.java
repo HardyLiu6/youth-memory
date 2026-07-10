@@ -3,10 +3,12 @@ package com.youthmemory.modules.auth.service;
 import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.modules.auth.dto.RegisterRequest;
+import com.youthmemory.modules.auth.dto.ReapplyRequest;
 import com.youthmemory.modules.auth.dto.SendVerifyCodeRequest;
 import com.youthmemory.modules.invite.repository.InviteCodeRepository;
 import com.youthmemory.modules.user.entity.UserEntity;
 import com.youthmemory.modules.user.service.UserAccountService;
+import com.youthmemory.modules.user.service.UserReapplyProfile;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Locale;
@@ -16,7 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 注册应用服务，编排邮箱验证码、邀请码消费和待审核账号创建。
+ * 注册应用服务，编排邮箱验证码、邀请码消费、待审核账号创建和被拒账号重提交。
  *
  * @author LJD
  */
@@ -103,6 +105,21 @@ public class RegistrationService {
         userAccountService.createPendingUser(user);
     }
 
+    /**
+     * 被拒账号重新提交审核资料，并回到待审核状态。
+     *
+     * @param userId 当前用户主键
+     * @param request 重新提交审核请求
+     * @author LJD
+     */
+    @Transactional
+    public void reapply(UUID userId, ReapplyRequest request) {
+        admissionRateLimiter.checkReapply(userId);
+        if (!userAccountService.reapplyRejectedAccount(userId, toReapplyProfile(request))) {
+            throw forbidden();
+        }
+    }
+
     private UserEntity buildPendingUser(RegisterRequest request, String emailNormalized) {
         UserEntity user = new UserEntity();
         user.setId(UUID.randomUUID());
@@ -120,6 +137,15 @@ public class RegistrationService {
         user.setShowAvatar(false);
         user.setReapplyCount(0);
         return user;
+    }
+
+    private static UserReapplyProfile toReapplyProfile(ReapplyRequest request) {
+        return new UserReapplyProfile(
+                request.realName(),
+                request.nickname(),
+                toGraduationYear(request.graduationYear()),
+                request.className(),
+                request.major());
     }
 
     private static Short toGraduationYear(Integer graduationYear) {
@@ -141,5 +167,9 @@ public class RegistrationService {
 
     private static BusinessException genericConflict() {
         return new BusinessException(ApiResultCode.CONFLICT);
+    }
+
+    private static BusinessException forbidden() {
+        return new BusinessException(ApiResultCode.FORBIDDEN);
     }
 }

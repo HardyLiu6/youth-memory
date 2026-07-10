@@ -2,6 +2,8 @@ package com.youthmemory.modules.user.service;
 
 import com.youthmemory.modules.user.entity.UserEntity;
 import com.youthmemory.modules.user.repository.UserRepository;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -67,6 +69,25 @@ public class UserAccountService {
      */
     public void createPendingUser(UserEntity user) {
         userRepository.insert(user);
+    }
+
+    /**
+     * 将被拒账号的审核资料原子更新为重新提交内容，并切回待审核状态。
+     *
+     * @param userId 用户主键
+     * @param profile 重新提交审核资料
+     * @return 成功更新被拒账号时返回 true
+     * @author LJD
+     */
+    public boolean reapplyRejectedAccount(UUID userId, UserReapplyProfile profile) {
+        return userRepository.updateRejectedAuditProfileForReapply(
+                userId,
+                profile.realName(),
+                profile.nickname(),
+                profile.graduationYear(),
+                profile.className(),
+                profile.major(),
+                OffsetDateTime.now(ZoneOffset.UTC));
     }
 
     private UserAccountSnapshot toSnapshot(UserEntity entity) {

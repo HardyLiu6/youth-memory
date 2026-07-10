@@ -55,3 +55,17 @@ INSERT INTO users (
     '00000000-0000-0000-0000-000000000003', '王五', 'deleted@example.com', 'hash',
     'USER', 'ACTIVE', CURRENT_TIMESTAMP
 );
+
+INSERT INTO users (
+    id, real_name, nickname, email_normalized, password_hash, role, account_status,
+    class_name, major, graduation_year, rejection_reason, approved_at, approved_by,
+    disabled_at, disabled_by, reapply_count
+) VALUES (
+    '00000000-0000-0000-0000-000000000004', '被拒同学', '拒拒', 'rejected@example.com', 'hash',
+    'USER', 'REJECTED', '旧班级', '旧专业', 2024, '请补充真实班级信息',
+    TIMESTAMP WITH TIME ZONE '2026-07-01 00:00:00+00',
+    '00000000-0000-0000-0000-000000000001',
+    TIMESTAMP WITH TIME ZONE '2026-07-02 00:00:00+00',
+    '00000000-0000-0000-0000-000000000001',
+    1
+);

@@ -99,6 +99,22 @@ INSERT INTO users (
     'USER', 'DISABLED', '计科一班', '计算机科学与技术', 2024, false, false, false
 );
 
+INSERT INTO users (
+    id, real_name, nickname, email_normalized, password_hash, role, account_status,
+    class_name, major, graduation_year, directory_visible, show_real_name, show_avatar,
+    rejection_reason, approved_at, approved_by, disabled_at, disabled_by, reapply_count
+) VALUES (
+    '00000000-0000-0000-0000-000000000105', '被拒同学', '拒拒', 'rejected@example.com',
+    '$2a$10$9y8gNrjkh25TcuWz4Erh8Onv3fASoIsBxG3SZtc8xyN0Kgl/AUrl2',
+    'USER', 'REJECTED', '计科一班', '计算机科学与技术', 2024, false, false, false,
+    '请补充真实班级信息',
+    TIMESTAMP WITH TIME ZONE '2026-07-01 12:00:00+00',
+    '00000000-0000-0000-0000-000000000102',
+    TIMESTAMP WITH TIME ZONE '2026-07-02 12:00:00+00',
+    '00000000-0000-0000-0000-000000000102',
+    1
+);
+
 INSERT INTO invite_codes (
     id, code_hash, hash_algorithm, max_uses, used_count, expires_at, disabled, note
 ) VALUES (
