@@ -171,6 +171,7 @@ docker compose --profile app up -d --build
 - [宏观架构与目录规范](docs/architecture.md)
 - [数据库设计书](docs/database-design.md)
 - [前端 UI 技术体系](docs/frontend.md)
+- [项目质量保证与验收标准](docs/项目质量保证与验收标准.md)
 - [前端说明](frontend/README.md)
 
 ## 开发约定
