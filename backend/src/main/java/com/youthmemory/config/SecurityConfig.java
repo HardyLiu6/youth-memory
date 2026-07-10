@@ -71,7 +71,9 @@ public class SecurityConfig {
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",
                                 "/webjars/**",
-                                "/api/v1/auth/login")
+                                "/api/v1/auth/login",
+                                "/api/v1/auth/send-verify-code",
+                                "/api/v1/auth/register")
                         .permitAll()
                         .anyRequest().authenticated())
                 .build();

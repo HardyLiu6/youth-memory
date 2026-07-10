@@ -1,28 +1,37 @@
 package com.youthmemory.modules.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.modules.auth.config.AdmissionProperties;
 import com.youthmemory.modules.auth.dto.LoginRequest;
 import com.youthmemory.modules.auth.dto.LoginResponse;
 import com.youthmemory.modules.auth.service.AuthService;
+import com.youthmemory.modules.auth.service.EmailCodeSender;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.jdbc.Sql;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "debug=false")
-@Sql(scripts = "/db/testdata/auth-users.sql")
+@Sql(scripts = "/db/testdata/admission-api.sql")
 class AuthIntegrationTest {
 
     @LocalServerPort
@@ -36,6 +45,12 @@ class AuthIntegrationTest {
 
     @Autowired
     private AdmissionProperties admissionProperties;
+
+    @Autowired
+    private CapturingEmailCodeSender emailCodeSender;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void authServiceIssuesJwtForActiveAccount() {
@@ -77,6 +92,98 @@ class AuthIntegrationTest {
         assertThat(meData).containsEntry("accountStatus", "ACTIVE");
         assertThat(meData).doesNotContainKeys("email", "emailNormalized", "passwordHash");
         assertThat(meData.get("capabilities")).isEqualTo(List.of("food-map", "classmates", "profile"));
+    }
+
+    @Test
+    void sendVerifyCodeEndpointIsPublicAndNeutralForExistingEmail() {
+        ResponseEntity<Map> response = restTemplate.postForEntity(
+                url("/api/v1/auth/send-verify-code"),
+                Map.of("email", " STUDENT@EXAMPLE.COM ", "purpose", "REGISTER"),
+                Map.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertApiResponse(response.getBody(), ApiResultCode.SUCCESS.getCode(), ApiResultCode.SUCCESS.getMessage());
+        assertThat(emailCodeSender.lastCodeFor("student@example.com")).isNull();
+    }
+
+    @Test
+    void registerEndpointIsPublicAndNewPendingUserCanLoginWithNoCapabilities() {
+        String email = "fresh.registration@example.com";
+        String password = "RegistrationPwd123";
+        String inviteCode = "YM-2026-REGISTER";
+
+        ResponseEntity<Map> sendResponse = restTemplate.postForEntity(
+                url("/api/v1/auth/send-verify-code"),
+                Map.of("email", email, "purpose", "REGISTER"),
+                Map.class);
+        assertThat(sendResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertApiResponse(sendResponse.getBody(), ApiResultCode.SUCCESS.getCode(), ApiResultCode.SUCCESS.getMessage());
+        String verificationCode = emailCodeSender.lastCodeFor(email);
+        assertThat(verificationCode).matches("\\d{6}");
+
+        ResponseEntity<Map> registerResponse = restTemplate.postForEntity(
+                url("/api/v1/auth/register"),
+                Map.of(
+                        "realName", "新同学",
+                        "nickname", "新新",
+                        "email", " Fresh.Registration@Example.COM ",
+                        "emailVerifyCode", verificationCode,
+                        "password", password,
+                        "inviteCode", inviteCode,
+                        "graduationYear", 2026,
+                        "className", "计科一班",
+                        "major", "计算机科学与技术"),
+                Map.class);
+
+        assertThat(registerResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertApiResponse(registerResponse.getBody(), ApiResultCode.SUCCESS.getCode(), ApiResultCode.SUCCESS.getMessage());
+        assertThat(registerResponse.getBody().get("data")).isNull();
+        assertThat(registerResponse.getBody().toString())
+                .doesNotContain(password)
+                .doesNotContain(inviteCode)
+                .doesNotContain(verificationCode)
+                .doesNotContain("passwordHash");
+
+        ResponseEntity<Map> loginResponse = restTemplate.postForEntity(
+                url("/api/v1/auth/login"),
+                Map.of("email", email, "password", password),
+                Map.class);
+        assertThat(loginResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map loginData = data(loginResponse.getBody());
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth((String) loginData.get("accessToken"));
+        ResponseEntity<Map> meResponse = restTemplate.exchange(
+                url("/api/v1/auth/me"),
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                Map.class);
+
+        assertThat(meResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map meData = data(meResponse.getBody());
+        assertThat(meData).containsEntry("role", "USER");
+        assertThat(meData).containsEntry("accountStatus", "PENDING");
+        assertThat(meData.get("capabilities")).isEqualTo(List.of());
+        assertThat(meData).doesNotContainKeys("email", "emailNormalized", "passwordHash");
+    }
+
+    @Test
+    void admissionFixtureEnforcesUndeletedEmailUniqueness() {
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                """
+                INSERT INTO users (
+                    id, real_name, email_normalized, password_hash, role, account_status
+                ) VALUES (
+                    ?, ?, ?, ?, ?, ?
+                )
+                """,
+                "00000000-0000-0000-0000-000000000199",
+                "重复邮箱同学",
+                "student@example.com",
+                "$2a$10$9y8gNrjkh25TcuWz4Erh8Onv3fASoIsBxG3SZtc8xyN0Kgl/AUrl2",
+                "USER",
+                "PENDING"))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
@@ -165,5 +272,29 @@ class AuthIntegrationTest {
         assertThat(body).containsEntry("code", code);
         assertThat(body).containsEntry("message", message);
         assertThat(body).containsKey("timestamp");
+    }
+
+    @TestConfiguration
+    static class EmailCodeTestConfiguration {
+
+        @Bean
+        @Primary
+        CapturingEmailCodeSender capturingEmailCodeSender() {
+            return new CapturingEmailCodeSender();
+        }
+    }
+
+    static final class CapturingEmailCodeSender implements EmailCodeSender {
+
+        private final ConcurrentMap<String, String> codesByEmail = new ConcurrentHashMap<>();
+
+        @Override
+        public void sendCode(String email, String code) {
+            codesByEmail.put(email, code);
+        }
+
+        private String lastCodeFor(String email) {
+            return codesByEmail.get(email);
+        }
     }
 }
