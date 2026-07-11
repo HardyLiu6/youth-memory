@@ -1,0 +1,113 @@
+package com.youthmemory.modules.user.repository;
+
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.youthmemory.modules.user.entity.UserContactEntity;
+import com.youthmemory.modules.user.service.ContactType;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Repository;
+
+/**
+ * 用户联系方式仓储，集中处理活跃记录、可见性和软删除语义。
+ *
+ * @author LJD
+ */
+@Repository
+public class UserContactRepository {
+
+    private final UserContactMapper userContactMapper;
+
+    /**
+     * 创建用户联系方式仓储。
+     *
+     * @param userContactMapper 联系方式 Mapper
+     * @author LJD
+     */
+    public UserContactRepository(UserContactMapper userContactMapper) {
+        this.userContactMapper = userContactMapper;
+    }
+
+    /**
+     * 按用户和类型更新现有活跃记录，不存在时插入新记录。
+     *
+     * @param contact 待持久化的加密联系方式
+     * @author LJD
+     */
+    public void upsert(UserContactEntity contact) {
+        userContactMapper.upsertActive(contact);
+    }
+
+    /**
+     * 软删除用户未出现在保留集合中的活跃联系方式。
+     *
+     * @param userId 用户主键
+     * @param retainedTypes 保留类型集合
+     * @param actorId 操作用户主键
+     * @return 软删除记录数
+     * @author LJD
+     */
+    public int softDeleteTypesExcept(UUID userId, Collection<ContactType> retainedTypes, UUID actorId) {
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        var update = Wrappers.lambdaUpdate(UserContactEntity.class)
+                .eq(UserContactEntity::getUserId, userId)
+                .isNull(UserContactEntity::getDeletedAt)
+                .set(UserContactEntity::getDeletedAt, now)
+                .set(UserContactEntity::getUpdatedAt, now)
+                .set(UserContactEntity::getUpdatedBy, actorId);
+        if (retainedTypes != null && !retainedTypes.isEmpty()) {
+            update.notIn(UserContactEntity::getContactType, retainedTypes);
+        }
+        return userContactMapper.update(null, update);
+    }
+
+    /**
+     * 查询用户全部活跃联系方式。
+     *
+     * @param userId 用户主键
+     * @return 活跃联系方式
+     * @author LJD
+     */
+    public List<UserContactEntity> findActiveByUserId(UUID userId) {
+        return userContactMapper.selectList(Wrappers.lambdaQuery(UserContactEntity.class)
+                .eq(UserContactEntity::getUserId, userId)
+                .isNull(UserContactEntity::getDeletedAt)
+                .orderByAsc(UserContactEntity::getContactType));
+    }
+
+    /**
+     * 按用户和类型查询活跃联系方式。
+     *
+     * @param userId 用户主键
+     * @param contactType 联系方式类型
+     * @return 活跃联系方式
+     * @author LJD
+     */
+    public Optional<UserContactEntity> findActiveByUserIdAndType(UUID userId, ContactType contactType) {
+        return Optional.ofNullable(userContactMapper.selectOne(Wrappers.lambdaQuery(UserContactEntity.class)
+                .eq(UserContactEntity::getUserId, userId)
+                .eq(UserContactEntity::getContactType, contactType)
+                .isNull(UserContactEntity::getDeletedAt)
+                .last("LIMIT 1")));
+    }
+
+    /**
+     * 按用户和类型查询对活跃用户可见的活跃联系方式。
+     *
+     * @param userId 用户主键
+     * @param contactType 联系方式类型
+     * @return 可见联系方式
+     * @author LJD
+     */
+    public Optional<UserContactEntity> findVisibleActiveByUserIdAndType(UUID userId, ContactType contactType) {
+        return Optional.ofNullable(userContactMapper.selectOne(Wrappers.lambdaQuery(UserContactEntity.class)
+                .eq(UserContactEntity::getUserId, userId)
+                .eq(UserContactEntity::getContactType, contactType)
+                .eq(UserContactEntity::getVisibleToActiveUsers, true)
+                .isNull(UserContactEntity::getDeletedAt)
+                .last("LIMIT 1")));
+    }
+}
