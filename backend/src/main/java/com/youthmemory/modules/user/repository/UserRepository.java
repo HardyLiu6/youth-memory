@@ -4,10 +4,15 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.youthmemory.modules.user.entity.UserEntity;
 import java.sql.Statement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -141,6 +146,149 @@ public class UserRepository {
                 (resultSet, rowNum) -> resultSet.getString(1),
                 userId);
         return statuses.stream().findFirst();
+    }
+
+    /**
+     * 按 UUID 稳定顺序锁定两个用户行，供跨用户事务避免反向获取锁造成死锁。
+     * 调用返回时，事务已同时持有 viewer 与 target 的 PostgreSQL 行锁。
+     *
+     * @param firstUserId 参与事务的第一个用户主键
+     * @param secondUserId 参与事务的第二个用户主键
+     * @return 未删除且存在的用户主键到账号状态映射；缺失用户不会出现在映射中
+     * @throws IllegalStateException 未在 Spring 事务中调用时抛出
+     * @author LJD
+     */
+    public Map<UUID, String> lockAccountStatusesInStableOrder(UUID firstUserId, UUID secondUserId) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("User row locks require an active transaction");
+        }
+        List<UUID> orderedIds = java.util.stream.Stream.of(firstUserId, secondUserId)
+                .distinct()
+                .sorted()
+                .toList();
+        Map<UUID, String> statuses = new LinkedHashMap<>();
+        for (UUID userId : orderedIds) {
+            lockAccountStatusById(userId).ifPresent(status -> statuses.put(userId, status));
+        }
+        return Map.copyOf(statuses);
+    }
+
+    /**
+     * 分页查询应用统一可见谓词和展示字段过滤后的同学录。
+     * 查询列显式排除登录邮箱和密码哈希。
+     *
+     * @param keyword 昵称或允许展示的真实姓名关键字
+     * @param cityCode 受控城市编码
+     * @param currentStatus 当前状态
+     * @param className 班级名称
+     * @param graduationYear 毕业年份
+     * @param page 从 1 开始的页码
+     * @param pageSize 每页记录数
+     * @return 当前页安全投影和过滤后的总记录数
+     * @author LJD
+     */
+    public DirectoryPage pageDirectory(
+            String keyword, String cityCode, String currentStatus, String className,
+            Short graduationYear, int page, int pageSize) {
+        DirectoryQuery query = directoryQuery(keyword, cityCode, currentStatus, className, graduationYear);
+        Long total = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM users u " + query.whereClause(), Long.class, query.arguments().toArray());
+        List<Object> pageArguments = new ArrayList<>(query.arguments());
+        pageArguments.add(pageSize);
+        pageArguments.add(Math.multiplyExact((long) page - 1L, (long) pageSize));
+        List<DirectoryUserProjection> items = jdbcTemplate.query(
+                directorySelect() + query.whereClause()
+                        + " ORDER BY u.updated_at DESC, u.id DESC LIMIT ? OFFSET ?",
+                UserRepository::mapDirectoryUser,
+                pageArguments.toArray());
+        return new DirectoryPage(items, total == null ? 0 : total);
+    }
+
+    /**
+     * 按主键查询应用同一可见谓词和字段过滤后的目录用户。
+     *
+     * @param userId 目标用户主键
+     * @return 可见目录安全投影
+     * @author LJD
+     */
+    public Optional<DirectoryUserProjection> findDirectoryById(UUID userId) {
+        List<DirectoryUserProjection> users = jdbcTemplate.query(
+                directorySelect()
+                        + " WHERE u.id = ? AND u.account_status = 'ACTIVE'"
+                        + " AND u.directory_visible = true AND u.deleted_at IS NULL",
+                UserRepository::mapDirectoryUser,
+                userId);
+        return users.stream().findFirst();
+    }
+
+    private static DirectoryQuery directoryQuery(
+            String keyword, String cityCode, String currentStatus, String className, Short graduationYear) {
+        StringBuilder where = new StringBuilder(
+                " WHERE u.account_status = 'ACTIVE' AND u.directory_visible = true AND u.deleted_at IS NULL");
+        List<Object> arguments = new ArrayList<>();
+        appendEquals(where, arguments, "u.current_city_code", normalize(cityCode));
+        appendEquals(where, arguments, "u.current_status", normalize(currentStatus));
+        appendEquals(where, arguments, "u.class_name", normalize(className));
+        if (graduationYear != null) {
+            where.append(" AND u.graduation_year = ?");
+            arguments.add(graduationYear);
+        }
+        String normalizedKeyword = normalize(keyword);
+        if (normalizedKeyword != null) {
+            where.append(" AND (lower(COALESCE(u.nickname, '')) LIKE ? ESCAPE '!'")
+                    .append(" OR (u.show_real_name = true AND lower(u.real_name) LIKE ? ESCAPE '!'))");
+            String pattern = "%" + escapeLike(normalizedKeyword.toLowerCase(java.util.Locale.ROOT)) + "%";
+            arguments.add(pattern);
+            arguments.add(pattern);
+        }
+        return new DirectoryQuery(where.toString(), arguments);
+    }
+
+    private static void appendEquals(
+            StringBuilder where, List<Object> arguments, String column, String value) {
+        if (value != null) {
+            where.append(" AND ").append(column).append(" = ?");
+            arguments.add(value);
+        }
+    }
+
+    private static String normalize(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.strip();
+    }
+
+    private static String escapeLike(String value) {
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+    }
+
+    private static String directorySelect() {
+        return """
+                SELECT u.id, u.nickname,
+                       CASE WHEN u.show_real_name THEN u.real_name ELSE NULL END AS real_name,
+                       u.class_name, u.major, u.graduation_year, u.current_city_code,
+                       u.current_status, u.bio,
+                       CASE WHEN u.show_avatar THEN u.avatar_asset_id ELSE NULL END AS avatar_asset_id
+                FROM users u
+                """;
+    }
+
+    private static DirectoryUserProjection mapDirectoryUser(ResultSet resultSet, int rowNumber) throws SQLException {
+        return new DirectoryUserProjection(
+                resultSet.getObject("id", UUID.class),
+                resultSet.getString("nickname"),
+                resultSet.getString("real_name"),
+                resultSet.getString("class_name"),
+                resultSet.getString("major"),
+                resultSet.getObject("graduation_year", Short.class),
+                resultSet.getString("current_city_code"),
+                resultSet.getString("current_status"),
+                resultSet.getString("bio"),
+                resultSet.getObject("avatar_asset_id", UUID.class));
+    }
+
+    private record DirectoryQuery(String whereClause, List<Object> arguments) {
     }
 
     /**

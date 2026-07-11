@@ -27,23 +27,13 @@ public class ContactRevealRateLimiter {
     private final Clock clock;
 
     /**
-     * 使用系统 UTC 时钟创建限流器。
+     * 使用可注入时钟创建限流器，所有每日限额均按 UTC 自然日计算。
      *
      * @param viewLogRepository 查看日志仓储
+     * @param clock 提供当前时间的应用时钟
      * @author LJD
      */
     @Autowired
-    public ContactRevealRateLimiter(ContactViewLogRepository viewLogRepository) {
-        this(viewLogRepository, Clock.systemUTC());
-    }
-
-    /**
-     * 使用指定时钟创建限流器，便于验证时间边界。
-     *
-     * @param viewLogRepository 查看日志仓储
-     * @param clock 时钟
-     * @author LJD
-     */
     public ContactRevealRateLimiter(ContactViewLogRepository viewLogRepository, Clock clock) {
         this.viewLogRepository = viewLogRepository;
         this.clock = clock;

@@ -77,8 +77,7 @@ public class ContactEncryptionProperties {
      */
     public void validate() {
         if (!StringUtils.hasText(currentKeyId) || !keys.containsKey(currentKeyId)) {
-            throw new IllegalArgumentException(
-                    "Current contact encryption key id is not configured: " + safeKeyId(currentKeyId));
+            throw new IllegalArgumentException("Current contact encryption key is not configured");
         }
         keys.forEach(ContactEncryptionProperties::validateKey);
     }
@@ -88,20 +87,15 @@ public class ContactEncryptionProperties {
         try {
             keyBytes = Base64.getDecoder().decode(encodedKey == null ? "" : encodedKey);
         } catch (IllegalArgumentException exception) {
-            throw new IllegalArgumentException(
-                    "Invalid Base64 for contact encryption key id: " + safeKeyId(keyId), exception);
+            throw new IllegalArgumentException("Invalid contact encryption key encoding", exception);
         }
         try {
             if (keyBytes.length != 16 && keyBytes.length != 24 && keyBytes.length != 32) {
-                throw new IllegalArgumentException(
-                        "Invalid AES key length for contact encryption key id: " + safeKeyId(keyId));
+                throw new IllegalArgumentException("Invalid contact encryption key length");
             }
         } finally {
             java.util.Arrays.fill(keyBytes, (byte) 0);
         }
     }
 
-    private static String safeKeyId(String keyId) {
-        return StringUtils.hasText(keyId) ? keyId : "<blank>";
-    }
 }

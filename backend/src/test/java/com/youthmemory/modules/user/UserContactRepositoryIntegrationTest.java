@@ -249,6 +249,19 @@ class UserContactRepositoryIntegrationTest extends PostgresTestContainerSupport 
     }
 
     @Test
+    void batchVisibleContactQueryFiltersHiddenDeletedAndUnrequestedRows() {
+        contactRepository.upsert(contact(TARGET_ID, ContactType.WECHAT, new byte[] {1}, true));
+        contactRepository.upsert(contact(TARGET_ID, ContactType.PHONE, new byte[] {2}, false));
+        contactRepository.upsert(contact(ACTOR_ID, ContactType.EMAIL, new byte[] {3}, true));
+        contactRepository.upsert(contact(VIEWER_ID, ContactType.QQ, new byte[] {4}, true));
+        contactRepository.softDeleteTypesExcept(ACTOR_ID, Set.of(), ACTOR_ID, OffsetDateTime.now(ZoneOffset.UTC));
+
+        assertThat(contactRepository.findVisibleActiveByUserIds(List.of(TARGET_ID, ACTOR_ID)))
+                .extracting(UserContactEntity::getUserId, UserContactEntity::getContactType)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(TARGET_ID, ContactType.WECHAT));
+    }
+
+    @Test
     void upsertAfterSoftDeleteKeepsHistoryAndCreatesOneNewActiveRecord() {
         UserContactEntity original = contact(TARGET_ID, ContactType.EMAIL, new byte[] {51}, true);
         contactRepository.upsert(original);

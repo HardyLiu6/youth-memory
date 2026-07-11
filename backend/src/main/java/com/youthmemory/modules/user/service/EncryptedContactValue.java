@@ -82,6 +82,6 @@ public record EncryptedContactValue(String keyId, byte[] ciphertext) {
      */
     @Override
     public String toString() {
-        return "EncryptedContactValue[keyId=" + keyId + ", ciphertext=<redacted>]";
+        return "EncryptedContactValue[keyId=<redacted>, ciphertext=<redacted>]";
     }
 }

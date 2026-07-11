@@ -97,6 +97,11 @@ public class UserProfileService {
     public MyProfileResponse updateProfile(UUID userId, UpdateMyProfileRequest request) {
         currentUserService.requireActive(userId);
         validateProfile(request);
+        String lockedStatus = userRepository.lockAccountStatusById(userId)
+                .orElseThrow(() -> new BusinessException(ApiResultCode.NOT_FOUND));
+        if (!"ACTIVE".equals(lockedStatus)) {
+            throw new BusinessException(ApiResultCode.ACCOUNT_NOT_ACTIVE);
+        }
         UserProfileUpdateCommand command = new UserProfileUpdateCommand(
                 request.nickname(), request.realName(), request.className(), request.major(),
                 request.graduationYear(), request.currentCityCode(), request.currentStatus(), request.bio(),

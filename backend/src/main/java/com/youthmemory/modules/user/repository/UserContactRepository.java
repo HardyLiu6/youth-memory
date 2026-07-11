@@ -82,6 +82,41 @@ public class UserContactRepository {
     }
 
     /**
+     * 查询用户对活跃成员可见的全部未删除联系方式。
+     *
+     * @param userId 用户主键
+     * @return 按类型排序的可见联系方式
+     * @author LJD
+     */
+    public List<UserContactEntity> findVisibleActiveByUserId(UUID userId) {
+        return userContactMapper.selectList(Wrappers.lambdaQuery(UserContactEntity.class)
+                .eq(UserContactEntity::getUserId, userId)
+                .eq(UserContactEntity::getVisibleToActiveUsers, true)
+                .isNull(UserContactEntity::getDeletedAt)
+                .orderByAsc(UserContactEntity::getContactType));
+    }
+
+    /**
+     * 批量查询一组用户对活跃成员可见且未软删除的联系方式。
+     * 空用户集合直接返回空列表，避免生成非法 {@code IN ()} SQL。
+     *
+     * @param userIds 当前目录页中的用户主键集合
+     * @return 按用户主键、联系方式类型稳定排序的可见联系方式
+     * @author LJD
+     */
+    public List<UserContactEntity> findVisibleActiveByUserIds(Collection<UUID> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return List.of();
+        }
+        return userContactMapper.selectList(Wrappers.lambdaQuery(UserContactEntity.class)
+                .in(UserContactEntity::getUserId, userIds)
+                .eq(UserContactEntity::getVisibleToActiveUsers, true)
+                .isNull(UserContactEntity::getDeletedAt)
+                .orderByAsc(UserContactEntity::getUserId)
+                .orderByAsc(UserContactEntity::getContactType));
+    }
+
+    /**
      * 按用户和类型查询活跃联系方式。
      *
      * @param userId 用户主键

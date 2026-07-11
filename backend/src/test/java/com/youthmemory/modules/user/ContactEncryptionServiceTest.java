@@ -59,7 +59,8 @@ class ContactEncryptionServiceTest {
 
         assertThatThrownBy(() -> service.decrypt("missing", new byte[32]))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Unknown contact encryption key id: missing")
+                .hasMessage("Unknown contact encryption key")
+                .hasMessageNotContaining("missing")
                 .hasMessageNotContaining(Base64.getEncoder().encodeToString(TEST_KEY));
     }
 
@@ -69,7 +70,8 @@ class ContactEncryptionServiceTest {
 
         assertThatThrownBy(() -> service.decrypt("V1", "secret".getBytes(StandardCharsets.UTF_8)))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Invalid contact ciphertext structure for key id: V1")
+                .hasMessage("Invalid contact ciphertext structure")
+                .hasMessageNotContaining("V1")
                 .hasMessageNotContaining("secret");
     }
 
@@ -82,7 +84,8 @@ class ContactEncryptionServiceTest {
 
         assertThatThrownBy(() -> service.decrypt("V1", tampered))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Contact ciphertext authentication failed for key id: V1")
+                .hasMessage("Contact ciphertext authentication failed")
+                .hasMessageNotContaining("V1")
                 .hasMessageNotContaining("wechat_lin_2026")
                 .hasMessageNotContaining(Base64.getEncoder().encodeToString(TEST_KEY));
     }
@@ -96,7 +99,8 @@ class ContactEncryptionServiceTest {
 
         assertThatThrownBy(() -> decryptingService.decrypt("V2", encrypted.ciphertext()))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Contact ciphertext authentication failed for key id: V2")
+                .hasMessage("Contact ciphertext authentication failed")
+                .hasMessageNotContaining("V2")
                 .hasMessageNotContaining("wechat_lin_2026")
                 .hasMessageNotContaining(encodedTestKey());
     }
@@ -106,14 +110,16 @@ class ContactEncryptionServiceTest {
         ContactEncryptionProperties missingCurrent = properties("V2", Map.of("V1", encodedTestKey()));
         assertThatThrownBy(() -> new ContactEncryptionService(missingCurrent))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Current contact encryption key id is not configured: V2")
+                .hasMessage("Current contact encryption key is not configured")
+                .hasMessageNotContaining("V2")
                 .hasMessageNotContaining(encodedTestKey());
 
         String invalidKey = Base64.getEncoder().encodeToString(new byte[15]);
         ContactEncryptionProperties invalidLength = properties("V1", Map.of("V1", invalidKey));
         assertThatThrownBy(() -> new ContactEncryptionService(invalidLength))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Invalid AES key length for contact encryption key id: V1")
+                .hasMessage("Invalid contact encryption key length")
+                .hasMessageNotContaining("V1")
                 .hasMessageNotContaining(invalidKey);
     }
 
@@ -123,7 +129,8 @@ class ContactEncryptionServiceTest {
 
         assertThatThrownBy(() -> new ContactEncryptionService(properties("V1", Map.of("V1", malformed))))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Invalid Base64 for contact encryption key id: V1")
+                .hasMessage("Invalid contact encryption key encoding")
+                .hasMessageNotContaining("V1")
                 .hasMessageNotContaining(malformed);
     }
 
@@ -135,7 +142,12 @@ class ContactEncryptionServiceTest {
 
         assertThatThrownBy(() -> properties("V2", Map.of("V1", encodedTestKey())).validate())
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Current contact encryption key id is not configured: V2");
+                .hasMessage("Current contact encryption key is not configured")
+                .hasMessageNotContaining("V2");
+
+        assertThat(new EncryptedContactValue("private-key-id", new byte[] {1}).toString())
+                .doesNotContain("private-key-id")
+                .contains("<redacted>");
     }
 
     private static ContactEncryptionService serviceWithKey(String keyId) {

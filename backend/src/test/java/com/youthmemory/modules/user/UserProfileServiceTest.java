@@ -117,6 +117,7 @@ class UserProfileServiceTest {
     void activeOwnerCanUpdateOnlyWhitelistedProfileAndPrivacyFields() {
         allowActive();
         UpdateMyProfileRequest request = profileRequest("WORKING");
+        when(userRepository.lockAccountStatusById(USER_ID)).thenReturn(Optional.of("ACTIVE"));
         when(userRepository.updateProfile(eq(USER_ID), any(UserProfileUpdateCommand.class),
                 eq(USER_ID), any(OffsetDateTime.class)))
                 .thenReturn(true);
@@ -130,6 +131,7 @@ class UserProfileServiceTest {
         ArgumentCaptor<UserProfileUpdateCommand> captor = ArgumentCaptor.forClass(UserProfileUpdateCommand.class);
         verify(userRepository).updateProfile(eq(USER_ID), captor.capture(), eq(USER_ID),
                 eq(OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC)));
+        verify(userRepository).lockAccountStatusById(USER_ID);
         assertThat(captor.getValue().nickname()).isEqualTo(request.nickname());
         assertThat(captor.getValue().realName()).isEqualTo(request.realName());
         assertThat(captor.getValue().currentStatus()).isEqualTo(request.currentStatus());

@@ -16,7 +16,6 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
 
 /**
  * 使用 AES-GCM 加密和解密联系方式。
@@ -75,7 +74,7 @@ public class ContactEncryptionService {
             return new EncryptedContactValue(activeKeyId, ciphertext);
         } catch (GeneralSecurityException exception) {
             throw new IllegalStateException(
-                    "Unable to encrypt contact value with key id: " + safeKeyId(activeKeyId), exception);
+                    "Unable to encrypt contact value", exception);
         }
     }
 
@@ -90,11 +89,10 @@ public class ContactEncryptionService {
     public String decrypt(String keyId, byte[] ciphertext) {
         SecretKey key = keys.get(keyId);
         if (key == null) {
-            throw new IllegalArgumentException("Unknown contact encryption key id: " + safeKeyId(keyId));
+            throw new IllegalArgumentException("Unknown contact encryption key");
         }
         if (ciphertext == null || ciphertext.length < MINIMUM_CIPHERTEXT_BYTES) {
-            throw new IllegalArgumentException(
-                    "Invalid contact ciphertext structure for key id: " + safeKeyId(keyId));
+            throw new IllegalArgumentException("Invalid contact ciphertext structure");
         }
 
         byte[] nonce = new byte[NONCE_BYTES];
@@ -106,11 +104,9 @@ public class ContactEncryptionService {
             cipher.updateAAD(keyId.getBytes(StandardCharsets.UTF_8));
             return new String(cipher.doFinal(payload), StandardCharsets.UTF_8);
         } catch (AEADBadTagException exception) {
-            throw new IllegalArgumentException(
-                    "Contact ciphertext authentication failed for key id: " + safeKeyId(keyId), exception);
+            throw new IllegalArgumentException("Contact ciphertext authentication failed", exception);
         } catch (GeneralSecurityException exception) {
-            throw new IllegalArgumentException(
-                    "Unable to decrypt contact ciphertext for key id: " + safeKeyId(keyId), exception);
+            throw new IllegalArgumentException("Unable to decrypt contact ciphertext", exception);
         }
     }
 
@@ -125,12 +121,10 @@ public class ContactEncryptionService {
         try {
             keyBytes = Base64.getDecoder().decode(encodedKey == null ? "" : encodedKey);
         } catch (IllegalArgumentException exception) {
-            throw new IllegalArgumentException(
-                    "Invalid Base64 for contact encryption key id: " + safeKeyId(keyId), exception);
+            throw new IllegalArgumentException("Invalid contact encryption key encoding", exception);
         }
         if (keyBytes.length != 16 && keyBytes.length != 24 && keyBytes.length != 32) {
-            throw new IllegalArgumentException(
-                    "Invalid AES key length for contact encryption key id: " + safeKeyId(keyId));
+            throw new IllegalArgumentException("Invalid contact encryption key length");
         }
         try {
             return new SecretKeySpec(keyBytes, "AES");
@@ -139,7 +133,4 @@ public class ContactEncryptionService {
         }
     }
 
-    private static String safeKeyId(String keyId) {
-        return StringUtils.hasText(keyId) ? keyId : "<blank>";
-    }
 }
