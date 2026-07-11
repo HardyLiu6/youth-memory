@@ -7,6 +7,10 @@ spring:
     password: ${POSTGRES_PASSWORD}
   flyway:
     enabled: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
@@ -17,6 +21,16 @@ mybatis-plus:
     banner: false
 
 app:
+  media:
+    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+    access-key: ${MINIO_ACCESS_KEY}
+    secret-key: ${MINIO_SECRET_KEY}
+    avatar-bucket: ${MEDIA_AVATAR_BUCKET:youth-memory-avatar}
+    site-image-bucket: ${MEDIA_SITE_BUCKET:youth-memory-site}
+    avatar-max-bytes: ${MEDIA_AVATAR_MAX_BYTES:2097152}
+    site-image-max-bytes: ${MEDIA_SITE_MAX_BYTES:10485760}
+    max-pixels: ${MEDIA_MAX_PIXELS:20000000}
+    access-url-ttl: ${MEDIA_ACCESS_URL_TTL:5m}
   admission:
     invite-code-pepper: ${INVITE_CODE_PEPPER:}
     email-code-ttl-seconds: ${APP_ADMISSION_EMAIL_CODE_TTL_SECONDS:300}

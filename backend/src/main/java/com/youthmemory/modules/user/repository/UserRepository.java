@@ -134,6 +134,25 @@ public class UserRepository {
     }
 
     /**
+     * 判断指定媒体是否为 ACTIVE 用户主动公开的当前头像。
+     *
+     * @param ownerId 用户主键
+     * @param assetId 媒体资源主键
+     * @return 当前头像对已验证成员可见时返回 true
+     * @author LJD
+     */
+    public boolean isVisibleAvatar(UUID ownerId, UUID assetId) {
+        Long count = userMapper.selectCount(
+                Wrappers.lambdaQuery(UserEntity.class)
+                        .eq(UserEntity::getId, ownerId)
+                        .eq(UserEntity::getAvatarAssetId, assetId)
+                        .eq(UserEntity::getAccountStatus, "ACTIVE")
+                        .eq(UserEntity::getShowAvatar, true)
+                        .isNull(UserEntity::getDeletedAt));
+        return count != null && count > 0;
+    }
+
+    /**
      * 锁定未删除用户行并仅返回账号状态，供事务内敏感写操作二次确认。
      *
      * @param userId 用户主键

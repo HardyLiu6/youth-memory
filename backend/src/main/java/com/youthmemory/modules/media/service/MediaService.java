@@ -1,0 +1,126 @@
+package com.youthmemory.modules.media.service;
+
+import com.youthmemory.common.api.ApiResultCode;
+import com.youthmemory.common.exception.BusinessException;
+import com.youthmemory.common.security.CurrentUserService;
+import com.youthmemory.modules.media.config.MediaProperties;
+import com.youthmemory.modules.media.dto.MediaAccessUrlResponse;
+import com.youthmemory.modules.media.dto.MediaUploadResponse;
+import com.youthmemory.modules.media.entity.MediaAssetEntity;
+import com.youthmemory.modules.media.repository.MediaAssetRepository;
+import com.youthmemory.modules.media.storage.MediaStorageGateway;
+import java.time.OffsetDateTime;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+
+/**
+ * 媒体上传、元数据持久化与短时访问授权应用服务。
+ *
+ * @author LJD
+ */
+@Service
+public class MediaService {
+    private final CurrentUserService currentUsers;
+    private final MediaImageProcessor processor;
+    private final MediaStorageGateway storage;
+    private final MediaAssetRepository repository;
+    private final MediaAccessPolicy accessPolicy;
+    private final MediaProperties properties;
+
+    /**
+     * 创建媒体应用服务。
+     *
+     * @param currentUsers 当前用户状态校验服务
+     * @param processor 图片安全处理器
+     * @param storage 私有对象存储网关
+     * @param repository 媒体元数据仓储
+     * @param accessPolicy 媒体访问策略
+     * @param properties 媒体配置
+     * @author LJD
+     */
+    public MediaService(CurrentUserService currentUsers, MediaImageProcessor processor, MediaStorageGateway storage,
+            MediaAssetRepository repository, MediaAccessPolicy accessPolicy, MediaProperties properties) {
+        this.currentUsers = currentUsers;
+        this.processor = processor;
+        this.storage = storage;
+        this.repository = repository;
+        this.accessPolicy = accessPolicy;
+        this.properties = properties;
+    }
+
+    /**
+     * 校验、净化并保存 ACTIVE 媒体。
+     *
+     * @param userId 上传者用户主键
+     * @param purpose 媒体用途
+     * @param bytes 原始文件内容
+     * @param originalFilename 原文件名，仅作为不可信请求元数据接收，不参与对象 Key 生成
+     * @param claimedContentType 客户端声明的 MIME 类型，不作为真实类型依据
+     * @return 安全的媒体上传响应
+     * @author LJD
+     */
+    public MediaUploadResponse upload(UUID userId, MediaPurpose purpose, byte[] bytes,
+            String originalFilename, String claimedContentType) {
+        currentUsers.requireActive(userId);
+        MediaImageProcessor.ProcessedImage image = processor.process(bytes, claimedContentType, purpose);
+        UUID id = UUID.randomUUID();
+        String bucket = purpose == MediaPurpose.AVATAR ? properties.getAvatarBucket() : properties.getSiteImageBucket();
+        String prefix = purpose == MediaPurpose.AVATAR ? "avatars/" : "site/";
+        String objectKey = prefix + UUID.randomUUID() + "." + image.extension();
+        storage.put(bucket, objectKey, image.bytes(), image.contentType());
+        try {
+            MediaAssetEntity asset = entity(id, userId, bucket, objectKey, purpose, image);
+            repository.insert(asset);
+            return new MediaUploadResponse(id, purpose, image.contentType(), image.bytes().length,
+                    image.width(), image.height());
+        } catch (RuntimeException exception) {
+            storage.delete(bucket, objectKey);
+            throw exception;
+        }
+    }
+    /**
+     * 为所有者或满足业务可见性的查看者生成短时访问链接。
+     *
+     * @param viewerId 查看者用户主键
+     * @param assetId 媒体资源主键
+     * @return 不超过五分钟的预签名链接
+     * @author LJD
+     */
+    public MediaAccessUrlResponse createAccessUrl(UUID viewerId, UUID assetId) {
+        currentUsers.requireActive(viewerId);
+        MediaAssetEntity asset = repository.findActiveById(assetId)
+                .orElseThrow(() -> new BusinessException(ApiResultCode.NOT_FOUND));
+        if (!accessPolicy.canAccess(viewerId, asset)) {
+            throw new BusinessException(ApiResultCode.NOT_FOUND);
+        }
+        var ttl = properties.getAccessUrlTtl();
+        if (ttl.isNegative() || ttl.isZero() || ttl.compareTo(java.time.Duration.ofMinutes(5)) > 0) {
+            throw new BusinessException(ApiResultCode.INTERNAL_ERROR, "媒体访问配置无效");
+        }
+        return new MediaAccessUrlResponse(
+                storage.presignGet(asset.getBucketName(), asset.getObjectKey(), ttl).toString(),
+                ttl.toSeconds());
+    }
+    private static MediaAssetEntity entity(UUID id, UUID ownerId, String bucket, String objectKey,
+            MediaPurpose purpose, MediaImageProcessor.ProcessedImage image) {
+        MediaAssetEntity asset = new MediaAssetEntity();
+        OffsetDateTime now = OffsetDateTime.now();
+        asset.setId(id);
+        asset.setOwnerId(ownerId);
+        asset.setBucketName(bucket);
+        asset.setObjectKey(objectKey);
+        asset.setContentType(image.contentType());
+        asset.setSizeBytes((long) image.bytes().length);
+        asset.setWidth(image.width());
+        asset.setHeight(image.height());
+        asset.setSha256(image.sha256());
+        asset.setPurpose(purpose.name());
+        asset.setStatus("ACTIVE");
+        asset.setCreatedAt(now);
+        asset.setUpdatedAt(now);
+        asset.setCreatedBy(ownerId);
+        asset.setUpdatedBy(ownerId);
+        asset.setVersion(0);
+        return asset;
+    }
+}

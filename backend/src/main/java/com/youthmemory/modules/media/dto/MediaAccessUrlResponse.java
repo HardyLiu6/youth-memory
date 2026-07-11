@@ -1,0 +1,11 @@
+package com.youthmemory.modules.media.dto;
+
+/**
+ * 单次授权的短时访问链接响应。
+ *
+ * @param url 授权后生成的私有对象短时链接
+ * @param expiresInSeconds 链接有效秒数
+ * @author LJD
+ */
+public record MediaAccessUrlResponse(String url, long expiresInSeconds) {
+}

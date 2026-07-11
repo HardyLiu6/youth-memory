@@ -15,6 +15,11 @@ mybatis-plus:
     banner: false
 
 app:
+  media:
+    endpoint: http://localhost:9000
+    access-key: test-access-key
+    secret-key: test-secret-key
+    access-url-ttl: 5m
   admission:
     invite-code-pepper: test-invite-code-pepper-not-secret
     email-code-ttl-seconds: 300
