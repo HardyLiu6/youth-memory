@@ -7,6 +7,7 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 用户账号查询服务，为认证模块提供账号快照，避免跨模块直接访问用户仓储。
@@ -59,6 +60,32 @@ public class UserAccountService {
      */
     public boolean emailOccupiedByUndeletedUser(String emailNormalized) {
         return userRepository.existsUndeletedByEmailNormalized(emailNormalized);
+    }
+
+    /**
+     * 在同一事务内检查并创建系统首次初始化使用的 ACTIVE 管理员账号。
+     *
+     * @param emailNormalized 规范化后的管理员登录邮箱
+     * @param passwordHash 已编码的管理员密码
+     * @return 实际创建管理员时返回 true，已有管理员或配置邮箱已被占用时返回 false
+     * @author LJD
+     */
+    @Transactional
+    public boolean bootstrapInitialAdmin(String emailNormalized, String passwordHash) {
+        UserEntity admin = new UserEntity();
+        admin.setId(UUID.randomUUID());
+        admin.setRealName("系统管理员");
+        admin.setNickname("管理员");
+        admin.setEmailNormalized(emailNormalized);
+        admin.setPasswordHash(passwordHash);
+        admin.setRole("ADMIN");
+        admin.setAccountStatus("ACTIVE");
+        admin.setApprovedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        admin.setDirectoryVisible(false);
+        admin.setShowRealName(false);
+        admin.setShowAvatar(false);
+        admin.setReapplyCount(0);
+        return userRepository.createInitialAdminIfAbsent(admin);
     }
 
     /**

@@ -24,6 +24,7 @@ CREATE TABLE users (
     approved_by UUID,
     disabled_at TIMESTAMP WITH TIME ZONE,
     disabled_by UUID,
+    disabled_previous_status VARCHAR(16),
     deletion_requested_at TIMESTAMP WITH TIME ZONE,
     reapply_count INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -92,11 +93,12 @@ INSERT INTO users (
 
 INSERT INTO users (
     id, real_name, nickname, email_normalized, password_hash, role, account_status,
-    class_name, major, graduation_year, directory_visible, show_real_name, show_avatar
+    disabled_previous_status, class_name, major, graduation_year,
+    directory_visible, show_real_name, show_avatar
 ) VALUES (
     '00000000-0000-0000-0000-000000000104', '禁用同学', '停停', 'disabled@example.com',
     '$2a$10$9y8gNrjkh25TcuWz4Erh8Onv3fASoIsBxG3SZtc8xyN0Kgl/AUrl2',
-    'USER', 'DISABLED', '计科一班', '计算机科学与技术', 2024, false, false, false
+    'USER', 'DISABLED', 'ACTIVE', '计科一班', '计算机科学与技术', 2024, false, false, false
 );
 
 INSERT INTO users (

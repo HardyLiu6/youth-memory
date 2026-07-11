@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.jdbc.DataSourceBuilder;
@@ -80,6 +81,80 @@ class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
                 Integer.class);
 
         assertThat(viewCount).isEqualTo(1);
+    }
+
+    @Test
+    void migrationAddsDisabledPreviousStatusForReviewSafeAccountReenable() {
+        List<String> columnNames = jdbcTemplate.queryForList(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = 'public'
+                  AND table_name = 'users'
+                """,
+                String.class);
+
+        assertThat(columnNames).contains("disabled_previous_status");
+    }
+
+    @Test
+    void disabledStatusMigrationBackfillsPriorStateAndRejectsInvalidValues() {
+        String schema = "backfill_" + UUID.randomUUID().toString().replace("-", "");
+        jdbcTemplate.execute("CREATE SCHEMA " + schema);
+        String separator = POSTGRES.getJdbcUrl().contains("?") ? "&" : "?";
+        DataSource dataSource = DataSourceBuilder.create()
+                .url(POSTGRES.getJdbcUrl() + separator + "currentSchema=" + schema)
+                .username(POSTGRES.getUsername())
+                .password(POSTGRES.getPassword())
+                .driverClassName(POSTGRES.getDriverClassName())
+                .build();
+        Flyway v1 = Flyway.configure()
+                .dataSource(dataSource)
+                .schemas(schema)
+                .defaultSchema(schema)
+                .locations("classpath:db/migration")
+                .target(MigrationVersion.fromVersion("1"))
+                .load();
+        v1.migrate();
+        JdbcTemplate v1Jdbc = new JdbcTemplate(dataSource);
+        insertDisabledUser(v1Jdbc, "pending-disabled@example.test", null, null);
+        insertDisabledUser(v1Jdbc, "active-disabled@example.test", "2026-01-01T00:00:00Z", null);
+        insertDisabledUser(v1Jdbc, "rejected-disabled@example.test", null, "资料不匹配");
+
+        Flyway.configure()
+                .dataSource(dataSource)
+                .schemas(schema)
+                .defaultSchema(schema)
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
+
+        assertThat(v1Jdbc.queryForMap(
+                """
+                SELECT
+                    max(disabled_previous_status) FILTER (WHERE email_normalized = 'pending-disabled@example.test')
+                        AS pending_status,
+                    max(disabled_previous_status) FILTER (WHERE email_normalized = 'active-disabled@example.test')
+                        AS active_status,
+                    max(disabled_previous_status) FILTER (WHERE email_normalized = 'rejected-disabled@example.test')
+                        AS rejected_status
+                FROM users
+                """))
+                .containsEntry("pending_status", "PENDING")
+                .containsEntry("active_status", "ACTIVE")
+                .containsEntry("rejected_status", "REJECTED");
+        assertThatThrownBy(() -> v1Jdbc.update(
+                        "UPDATE users SET disabled_previous_status = 'DELETED' "
+                                + "WHERE email_normalized = 'pending-disabled@example.test'"))
+                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> v1Jdbc.update(
+                        "UPDATE users SET disabled_previous_status = NULL "
+                                + "WHERE email_normalized = 'active-disabled@example.test'"))
+                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> v1Jdbc.update(
+                        "UPDATE users SET account_status = 'ACTIVE' "
+                                + "WHERE email_normalized = 'rejected-disabled@example.test'"))
+                .isInstanceOf(DataAccessException.class);
     }
 
     @Test
@@ -180,5 +255,21 @@ class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
                 UUID.class,
                 userId,
                 cityCode);
+    }
+
+    private static void insertDisabledUser(
+            JdbcTemplate targetJdbc,
+            String email,
+            String approvedAt,
+            String rejectionReason) {
+        targetJdbc.update(
+                """
+                INSERT INTO users (
+                    real_name, email_normalized, password_hash, account_status, approved_at, rejection_reason
+                ) VALUES ('迁移测试', ?, 'test-password-hash', 'DISABLED', ?::timestamptz, ?)
+                """,
+                email,
+                approvedAt,
+                rejectionReason);
     }
 }

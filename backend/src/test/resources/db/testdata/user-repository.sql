@@ -23,6 +23,7 @@ CREATE TABLE users (
     approved_by VARCHAR(36),
     disabled_at TIMESTAMP WITH TIME ZONE,
     disabled_by VARCHAR(36),
+    disabled_previous_status VARCHAR(16),
     deletion_requested_at TIMESTAMP WITH TIME ZONE,
     reapply_count INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -30,7 +31,12 @@ CREATE TABLE users (
     created_by VARCHAR(36),
     updated_by VARCHAR(36),
     deleted_at TIMESTAMP WITH TIME ZONE,
-    version INTEGER NOT NULL DEFAULT 0
+    version INTEGER NOT NULL DEFAULT 0,
+    CONSTRAINT ck_users_disabled_status_pair CHECK (
+        (account_status = 'DISABLED' AND disabled_previous_status IS NOT NULL
+            AND disabled_previous_status IN ('PENDING', 'ACTIVE', 'REJECTED'))
+        OR (account_status <> 'DISABLED' AND disabled_previous_status IS NULL)
+    )
 );
 
 INSERT INTO users (
@@ -68,4 +74,11 @@ INSERT INTO users (
     TIMESTAMP WITH TIME ZONE '2026-07-02 00:00:00+00',
     '00000000-0000-0000-0000-000000000001',
     1
+);
+
+INSERT INTO users (
+    id, real_name, email_normalized, password_hash, role, account_status
+) VALUES (
+    '00000000-0000-0000-0000-000000000005', '普通占用者', 'occupied-admin@example.com', 'original-hash',
+    'USER', 'ACTIVE'
 );
