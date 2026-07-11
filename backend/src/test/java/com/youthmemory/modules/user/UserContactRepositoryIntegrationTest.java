@@ -8,17 +8,25 @@ import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.modules.user.entity.ContactViewLogEntity;
 import com.youthmemory.modules.user.entity.UserContactEntity;
+import com.youthmemory.modules.user.dto.UpdateMyContactsRequest;
+import com.youthmemory.modules.user.dto.UserContactRequest;
 import com.youthmemory.modules.user.repository.ContactViewLogRepository;
 import com.youthmemory.modules.user.repository.ContactViewLogMapper;
 import com.youthmemory.modules.user.repository.UserContactRepository;
+import com.youthmemory.modules.user.repository.UserProfileUpdateCommand;
+import com.youthmemory.modules.user.repository.UserRepository;
 import com.youthmemory.modules.user.service.ContactRevealRateLimiter;
 import com.youthmemory.modules.user.service.ContactType;
+import com.youthmemory.modules.user.service.UserProfileService;
 import com.youthmemory.support.PostgresTestContainerSupport;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.sql.Timestamp;
 import java.util.Set;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -52,6 +60,12 @@ class UserContactRepositoryIntegrationTest extends PostgresTestContainerSupport 
 
     @Autowired
     private ContactViewLogRepository viewLogRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private UserProfileService userProfileService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -88,6 +102,33 @@ class UserContactRepositoryIntegrationTest extends PostgresTestContainerSupport 
                 "SELECT encode(encrypted_value, 'escape') FROM user_contacts WHERE id = ?",
                 String.class,
                 stored.getId())).isEqualTo("cipher-two");
+    }
+
+    @Test
+    void upsertAndSoftDeleteUseTheCallerProvidedTimestampWithoutOverwritingCreationMetadata() {
+        OffsetDateTime createdAt = OffsetDateTime.parse("2026-07-11T10:00:00Z");
+        OffsetDateTime updatedAt = OffsetDateTime.parse("2026-07-11T11:00:00Z");
+        UserContactEntity original = contact(TARGET_ID, ContactType.DOUYIN, new byte[] {1}, false);
+        original.setCreatedAt(createdAt);
+        original.setUpdatedAt(createdAt);
+        contactRepository.upsert(original);
+
+        UserContactEntity replacement = contact(TARGET_ID, ContactType.DOUYIN, new byte[] {2}, true);
+        replacement.setCreatedAt(updatedAt);
+        replacement.setUpdatedAt(updatedAt);
+        contactRepository.upsert(replacement);
+        contactRepository.softDeleteTypesExcept(TARGET_ID, Set.of(), ACTOR_ID, updatedAt.plusHours(1));
+
+        var stored = jdbcTemplate.queryForMap(
+                "SELECT created_at, created_by, updated_at, updated_by, deleted_at FROM user_contacts WHERE id = ?",
+                original.getId());
+        assertThat(((Timestamp) stored.get("CREATED_AT")).toInstant()).isEqualTo(createdAt.toInstant());
+        assertThat(stored.get("CREATED_BY")).isEqualTo(ACTOR_ID);
+        assertThat(((Timestamp) stored.get("UPDATED_AT")).toInstant())
+                .isEqualTo(updatedAt.plusHours(1).toInstant());
+        assertThat(stored.get("UPDATED_BY")).isEqualTo(ACTOR_ID);
+        assertThat(((Timestamp) stored.get("DELETED_AT")).toInstant())
+                .isEqualTo(updatedAt.plusHours(1).toInstant());
     }
 
     @Test
@@ -135,11 +176,66 @@ class UserContactRepositoryIntegrationTest extends PostgresTestContainerSupport 
     }
 
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void userRowLockSerializesDisableUpdate() throws Exception {
+        UUID userId = insertCommittedUser();
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> holder = executor.submit(() -> inTransaction(() -> {
+                assertThat(userRepository.lockAccountStatusById(userId)).contains("ACTIVE");
+                locked.countDown();
+                awaitOrFail(release, "等待释放用户行锁超时");
+            }));
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+            Future<Boolean> disabling = executor.submit(() -> new TransactionTemplate(transactionManager).execute(
+                    status -> userRepository.disableUsableUser(userId, ACTOR_ID, OffsetDateTime.now(ZoneOffset.UTC))));
+            assertThatThrownBy(() -> disabling.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+            release.countDown();
+            holder.get(10, TimeUnit.SECONDS);
+            assertThat(disabling.get(10, TimeUnit.SECONDS)).isTrue();
+            java.util.Optional<String> finalStatus = new TransactionTemplate(transactionManager).execute(
+                    status -> userRepository.lockAccountStatusById(userId));
+            assertThat(finalStatus).contains("DISABLED");
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentFullReplacementsFinishWithOneCompleteRequestSet() throws Exception {
+        UUID userId = insertCommittedUser();
+        UpdateMyContactsRequest first = new UpdateMyContactsRequest(List.of(
+                new UserContactRequest(ContactType.WECHAT, "wechat-one", true),
+                new UserContactRequest(ContactType.QQ, "123456", true)));
+        UpdateMyContactsRequest second = new UpdateMyContactsRequest(List.of(
+                new UserContactRequest(ContactType.EMAIL, "public@example.net", true),
+                new UserContactRequest(ContactType.PHONE, "13800138000", true)));
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> firstFuture = executor.submit(() -> userProfileService.replaceContacts(userId, first));
+            Future<?> secondFuture = executor.submit(() -> userProfileService.replaceContacts(userId, second));
+            firstFuture.get(10, TimeUnit.SECONDS);
+            secondFuture.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+        Set<ContactType> finalTypes = Set.copyOf(contactRepository.findActiveByUserId(userId).stream()
+                .map(UserContactEntity::getContactType).toList());
+        assertThat(finalTypes).isIn(Set.of(ContactType.WECHAT, ContactType.QQ),
+                Set.of(ContactType.EMAIL, ContactType.PHONE));
+    }
+
+    @Test
     void replacingTypesSoftDeletesOmittedContactsAndActiveQueriesIgnoreThem() {
         contactRepository.upsert(contact(TARGET_ID, ContactType.WECHAT, new byte[] {1}, true));
         contactRepository.upsert(contact(TARGET_ID, ContactType.QQ, new byte[] {2}, true));
 
-        int deleted = contactRepository.softDeleteTypesExcept(TARGET_ID, Set.of(ContactType.WECHAT), ACTOR_ID);
+        int deleted = contactRepository.softDeleteTypesExcept(
+                TARGET_ID, Set.of(ContactType.WECHAT), ACTOR_ID, OffsetDateTime.parse("2026-07-11T12:00:00Z"));
 
         assertThat(deleted).isEqualTo(1);
         assertThat(contactRepository.findActiveByUserId(TARGET_ID))
@@ -156,7 +252,8 @@ class UserContactRepositoryIntegrationTest extends PostgresTestContainerSupport 
     void upsertAfterSoftDeleteKeepsHistoryAndCreatesOneNewActiveRecord() {
         UserContactEntity original = contact(TARGET_ID, ContactType.EMAIL, new byte[] {51}, true);
         contactRepository.upsert(original);
-        contactRepository.softDeleteTypesExcept(TARGET_ID, Set.of(), ACTOR_ID);
+        contactRepository.softDeleteTypesExcept(
+                TARGET_ID, Set.of(), ACTOR_ID, OffsetDateTime.parse("2026-07-11T12:00:00Z"));
 
         contactRepository.upsert(contact(TARGET_ID, ContactType.EMAIL, new byte[] {52}, false));
 
@@ -244,6 +341,65 @@ class UserContactRepositoryIntegrationTest extends PostgresTestContainerSupport 
         assertThat(exception.toString()).doesNotContain("203.0.113", "short-agent");
     }
 
+    @Test
+    void profileUpdateChangesOnlyWhitelistedFieldsAndUpdateMetadata() {
+        OffsetDateTime now = OffsetDateTime.parse("2026-07-11T12:00:00Z");
+        UserProfileUpdateCommand command = new UserProfileUpdateCommand(
+                "新昵称", "新姓名", "新班级", "新专业", (short) 2026,
+                null, "POSTGRADUATE", "新简介", true, true, true);
+
+        assertThat(userRepository.updateProfile(TARGET_ID, command, TARGET_ID, now)).isTrue();
+
+        var stored = jdbcTemplate.queryForMap("""
+                SELECT nickname, real_name, class_name, major, graduation_year, current_status, bio,
+                       directory_visible, show_real_name, show_avatar, email_normalized, password_hash,
+                       role, account_status, avatar_asset_id, approved_at, approved_by, created_at,
+                       created_by, updated_at, updated_by
+                FROM users WHERE id = ?
+                """, TARGET_ID);
+        assertThat(stored)
+                .containsEntry("NICKNAME", "新昵称")
+                .containsEntry("REAL_NAME", "新姓名")
+                .containsEntry("CLASS_NAME", "新班级")
+                .containsEntry("MAJOR", "新专业")
+                .containsEntry("GRADUATION_YEAR", 2026)
+                .containsEntry("CURRENT_STATUS", "POSTGRADUATE")
+                .containsEntry("BIO", "新简介")
+                .containsEntry("DIRECTORY_VISIBLE", true)
+                .containsEntry("SHOW_REAL_NAME", true)
+                .containsEntry("SHOW_AVATAR", true)
+                .containsEntry("EMAIL_NORMALIZED", "target@example.test")
+                .containsEntry("PASSWORD_HASH", "hash")
+                .containsEntry("ROLE", "USER")
+                .containsEntry("ACCOUNT_STATUS", "ACTIVE")
+                .containsEntry("AVATAR_ASSET_ID", UUID.fromString("30000000-0000-0000-0000-000000000001"))
+                .containsEntry("APPROVED_BY", ACTOR_ID)
+                .containsEntry("CREATED_BY", ACTOR_ID)
+                .containsEntry("UPDATED_BY", TARGET_ID);
+        assertThat(((Timestamp) stored.get("APPROVED_AT")).toInstant())
+                .isEqualTo(Instant.parse("2026-07-01T00:00:00Z"));
+        assertThat(((Timestamp) stored.get("CREATED_AT")).toInstant())
+                .isEqualTo(Instant.parse("2026-07-01T00:00:00Z"));
+        assertThat(((Timestamp) stored.get("UPDATED_AT")).toInstant()).isEqualTo(now.toInstant());
+    }
+
+    @Test
+    void profileUpdateDoesNotModifyNonActiveAccount() {
+        UserProfileUpdateCommand initialCommand = new UserProfileUpdateCommand(
+                "首次更新", "首次更新", null, null, null, null, null, null, false, false, false);
+
+        assertThat(userRepository.updateProfile(
+                VIEWER_ID, initialCommand, VIEWER_ID, OffsetDateTime.parse("2026-07-11T12:00:00Z"))).isTrue();
+        jdbcTemplate.update("UPDATE users SET account_status = 'PENDING' WHERE id = ?", VIEWER_ID);
+        UserProfileUpdateCommand rejectedCommand = new UserProfileUpdateCommand(
+                "不应更新", "不应更新", null, null, null, null, null, null, true, true, true);
+
+        assertThat(userRepository.updateProfile(
+                VIEWER_ID, rejectedCommand, VIEWER_ID, OffsetDateTime.parse("2026-07-11T13:00:00Z"))).isFalse();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT nickname FROM users WHERE id = ?", String.class, VIEWER_ID)).isEqualTo("首次更新");
+    }
+
     private UserContactEntity contact(UUID userId, ContactType type, byte[] ciphertext, boolean visible) {
         UserContactEntity contact = new UserContactEntity();
         contact.setId(UUID.randomUUID());
@@ -254,6 +410,8 @@ class UserContactRepositoryIntegrationTest extends PostgresTestContainerSupport 
         contact.setVisibleToActiveUsers(visible);
         contact.setCreatedBy(ACTOR_ID);
         contact.setUpdatedBy(ACTOR_ID);
+        contact.setCreatedAt(OffsetDateTime.parse("2026-07-11T09:00:00Z"));
+        contact.setUpdatedAt(OffsetDateTime.parse("2026-07-11T09:00:00Z"));
         return contact;
     }
 

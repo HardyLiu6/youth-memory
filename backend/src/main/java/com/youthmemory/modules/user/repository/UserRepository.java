@@ -129,6 +129,58 @@ public class UserRepository {
     }
 
     /**
+     * 锁定未删除用户行并仅返回账号状态，供事务内敏感写操作二次确认。
+     *
+     * @param userId 用户主键
+     * @return 用户不存在或已删除时为空，否则返回账号状态
+     * @author LJD
+     */
+    public Optional<String> lockAccountStatusById(UUID userId) {
+        List<String> statuses = jdbcTemplate.query(
+                "SELECT account_status FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+                (resultSet, rowNum) -> resultSet.getString(1),
+                userId);
+        return statuses.stream().findFirst();
+    }
+
+    /**
+     * 更新用户本人可维护的资料与隐私白名单字段。
+     *
+     * @param userId 用户主键
+     * @param command 仅包含本人可维护字段的仓储命令
+     * @param actorId 操作用户主键
+     * @param now 更新时间
+     * @return 成功更新一行时返回 true
+     * @author LJD
+     */
+    public boolean updateProfile(
+            UUID userId,
+            UserProfileUpdateCommand command,
+            UUID actorId,
+            OffsetDateTime now) {
+        int updatedRows = userMapper.update(
+                null,
+                Wrappers.lambdaUpdate(UserEntity.class)
+                        .eq(UserEntity::getId, userId)
+                        .eq(UserEntity::getAccountStatus, "ACTIVE")
+                        .isNull(UserEntity::getDeletedAt)
+                        .set(UserEntity::getNickname, command.nickname())
+                        .set(UserEntity::getRealName, command.realName())
+                        .set(UserEntity::getClassName, command.className())
+                        .set(UserEntity::getMajor, command.major())
+                        .set(UserEntity::getGraduationYear, command.graduationYear())
+                        .set(UserEntity::getCurrentCityCode, command.currentCityCode())
+                        .set(UserEntity::getCurrentStatus, command.currentStatus())
+                        .set(UserEntity::getBio, command.bio())
+                        .set(UserEntity::getDirectoryVisible, command.directoryVisible())
+                        .set(UserEntity::getShowRealName, command.showRealName())
+                        .set(UserEntity::getShowAvatar, command.showAvatar())
+                        .set(UserEntity::getUpdatedBy, actorId)
+                        .set(UserEntity::getUpdatedAt, now));
+        return updatedRows == 1;
+    }
+
+    /**
      * 分页查询后台用户治理列表。
      *
      * @param status 账号状态筛选，为空时返回全部未删除账号

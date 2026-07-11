@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.youthmemory.modules.user.entity.UserContactEntity;
 import com.youthmemory.modules.user.service.ContactType;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -47,11 +46,15 @@ public class UserContactRepository {
      * @param userId 用户主键
      * @param retainedTypes 保留类型集合
      * @param actorId 操作用户主键
+     * @param now 统一操作时间
      * @return 软删除记录数
      * @author LJD
      */
-    public int softDeleteTypesExcept(UUID userId, Collection<ContactType> retainedTypes, UUID actorId) {
-        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+    public int softDeleteTypesExcept(
+            UUID userId,
+            Collection<ContactType> retainedTypes,
+            UUID actorId,
+            OffsetDateTime now) {
         var update = Wrappers.lambdaUpdate(UserContactEntity.class)
                 .eq(UserContactEntity::getUserId, userId)
                 .isNull(UserContactEntity::getDeletedAt)
