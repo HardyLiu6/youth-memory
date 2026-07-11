@@ -6,6 +6,8 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
+import com.youthmemory.common.api.ApiResultCode;
+import com.youthmemory.common.exception.BusinessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,6 +62,21 @@ public class UserAccountService {
      */
     public boolean emailOccupiedByUndeletedUser(String emailNormalized) {
         return userRepository.existsUndeletedByEmailNormalized(emailNormalized);
+    }
+
+    /**
+     * 对账号行加写锁并确认账号仍为 ACTIVE，供跨模块资料写入遵循统一锁顺序。
+     *
+     * @param userId 用户主键
+     * @throws BusinessException 账号不存在或不处于 ACTIVE 状态
+     * @author LJD
+     */
+    public void lockActiveAccount(UUID userId) {
+        String status = userRepository.lockAccountStatusById(userId)
+                .orElseThrow(() -> new BusinessException(ApiResultCode.NOT_FOUND, "用户不存在"));
+        if (!"ACTIVE".equals(status)) {
+            throw new BusinessException(ApiResultCode.ACCOUNT_NOT_ACTIVE, "账号当前不可执行此操作");
+        }
     }
 
     /**

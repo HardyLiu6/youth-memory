@@ -1,0 +1,238 @@
+package com.youthmemory.modules.foodmap.repository;
+
+import com.youthmemory.modules.foodmap.dto.CityAggregationResponse;
+import com.youthmemory.modules.foodmap.dto.CityCatalogResponse;
+import com.youthmemory.modules.foodmap.dto.FoodMapMemberResponse;
+import com.youthmemory.modules.foodmap.dto.MyFoodMapProfileResponse;
+import com.youthmemory.modules.foodmap.dto.UpdateFoodMapProfileRequest;
+import com.youthmemory.modules.foodmap.service.AvailabilityStatus;
+import com.youthmemory.modules.foodmap.service.FoodTag;
+import com.youthmemory.modules.foodmap.service.LocationPrecision;
+import com.youthmemory.modules.foodmap.service.ModerationStatus;
+import com.youthmemory.modules.user.dto.UserContactResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/**
+ * 蹭饭地图 JDBC 仓储，集中维护统一展示谓词。
+ *
+ * @author LJD
+ */
+@Repository
+public class FoodMapRepository {
+
+    private static final String VISIBLE = """
+            u.account_status='ACTIVE' AND u.deleted_at IS NULL
+            AND p.visible=true AND p.moderation_status='NORMAL' AND p.deleted_at IS NULL
+            AND p.privacy_policy_version=?
+            """;
+    private final JdbcTemplate jdbcTemplate;
+    private final NamedParameterJdbcTemplate namedJdbcTemplate;
+
+    /** @param jdbcTemplate JDBC 查询组件 @author LJD */
+    public FoodMapRepository(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.namedJdbcTemplate = new NamedParameterJdbcTemplate(jdbcTemplate);
+    }
+
+    /** @return 启用且未删除的受控城市 @author LJD */
+    public List<CityCatalogResponse> listEnabledCities() {
+        return jdbcTemplate.query("""
+                SELECT city_code,city_name,province_name,province_adcode,city_adcode,longitude,latitude
+                FROM city_catalog WHERE enabled=true AND deleted_at IS NULL
+                ORDER BY city_code
+                """, (rs, n) -> new CityCatalogResponse(rs.getString(1), rs.getString(2), rs.getString(3),
+                rs.getString(4), rs.getString(5), rs.getBigDecimal(6), rs.getBigDecimal(7)));
+    }
+
+    /** @param cityCode 城市编码 @return 城市是否启用 @author LJD */
+    public boolean enabledCityExists(String cityCode) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM city_catalog WHERE city_code=? AND enabled=true AND deleted_at IS NULL",
+                Integer.class, cityCode);
+        return count != null && count > 0;
+    }
+
+    /** @param version 当前隐私版本 @param status 状态筛选 @param tag 标签筛选
+     * @return 城市级聚合，不使用精确位置 @author LJD */
+    public List<CityAggregationResponse> aggregate(String version, AvailabilityStatus status, FoodTag tag) {
+        List<Object> args = new ArrayList<>();
+        args.add(version);
+        String filters = filters(status, tag, args);
+        String sql = """
+                SELECT c.city_code,c.city_name,c.province_name,c.province_adcode,c.city_adcode,
+                       c.longitude,c.latitude,count(DISTINCT p.id),
+                       count(DISTINCT p.id) FILTER (WHERE p.availability_status IN ('OPEN_TO_MEET','LIMITED_AVAILABILITY')),
+                       count(DISTINCT p.id) FILTER (WHERE EXISTS (SELECT 1 FROM food_map_profile_tags ct
+                           WHERE ct.profile_id=p.id AND ct.tag='COFFEE' AND ct.deleted_at IS NULL))
+                FROM city_catalog c JOIN food_map_profiles p ON p.city_code=c.city_code
+                JOIN users u ON u.id=p.user_id
+                WHERE c.enabled=true AND c.deleted_at IS NULL AND
+                """ + VISIBLE + filters + " GROUP BY c.id ORDER BY c.city_code";
+        return jdbcTemplate.query(sql, (rs, n) -> new CityAggregationResponse(
+                rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
+                rs.getBigDecimal(6), rs.getBigDecimal(7), rs.getLong(8), rs.getLong(9), rs.getLong(10)),
+                args.toArray());
+    }
+
+    /** @param version 当前隐私版本 @param cityCode 城市编码 @param keyword 安全展示名关键字
+     * @param status 状态筛选 @param tag 标签筛选 @param page 页码 @param pageSize 每页数
+     * @return 成员页原始结果与总数 @author LJD */
+    public MemberPage pageMembers(String version, String cityCode, String keyword,
+            AvailabilityStatus status, FoodTag tag, int page, int pageSize) {
+        List<Object> args = new ArrayList<>(List.of(version, cityCode));
+        StringBuilder extra = new StringBuilder(" AND p.city_code=?");
+        if (keyword != null && !keyword.isBlank()) {
+            extra.append(" AND (u.nickname ILIKE ? ESCAPE '\\' OR (u.show_real_name=true AND u.real_name ILIKE ? ESCAPE '\\'))");
+            String like = "%" + keyword.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            args.add(like);
+            args.add(like);
+        }
+        extra.append(filters(status, tag, args));
+        String from = " FROM food_map_profiles p JOIN users u ON u.id=p.user_id WHERE " + VISIBLE + extra;
+        Long total = jdbcTemplate.queryForObject("SELECT count(*)" + from, Long.class, args.toArray());
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(pageSize);
+        pageArgs.add(Math.multiplyExact((long) page - 1, pageSize));
+        record MemberRow(FoodMapMemberResponse response, UUID profileId) { }
+        List<MemberRow> rows = jdbcTemplate.query("""
+                SELECT u.id,u.nickname,CASE WHEN u.show_real_name THEN u.real_name END,
+                       CASE WHEN u.show_avatar THEN u.avatar_asset_id END,p.city_code,
+                       CASE WHEN p.location_precision='PRECISE' THEN p.location_lat END,
+                       CASE WHEN p.location_precision='PRECISE' THEN p.location_lng END,
+                       CASE WHEN p.location_precision IN ('DISTRICT','PRECISE') THEN p.location_text END,
+                       p.availability_status,p.message,p.updated_at,p.id
+                """ + from + " ORDER BY p.updated_at DESC,p.id DESC LIMIT ? OFFSET ?",
+                (rs, n) -> new MemberRow(new FoodMapMemberResponse(rs.getObject(1, UUID.class), rs.getString(2),
+                        rs.getString(3), rs.getObject(4, UUID.class), rs.getString(5), rs.getBigDecimal(6),
+                        rs.getBigDecimal(7), rs.getString(8), AvailabilityStatus.valueOf(rs.getString(9)),
+                        List.of(), rs.getString(10), List.<UserContactResponse>of(),
+                        rs.getObject(11, java.time.OffsetDateTime.class)), rs.getObject(12, UUID.class)), pageArgs.toArray());
+        Map<UUID, List<FoodTag>> tags = tags(rows.stream().map(MemberRow::profileId).toList());
+        List<FoodMapMemberResponse> items = rows.stream().map(row -> {
+            FoodMapMemberResponse item = row.response();
+            return new FoodMapMemberResponse(item.userId(), item.nickname(), item.realName(), item.avatarAssetId(),
+                    item.cityCode(), item.locationLat(), item.locationLng(), item.locationText(),
+                    item.availabilityStatus(), tags.getOrDefault(row.profileId(), List.of()), item.message(),
+                    item.contacts(), item.updatedAt());
+        }).toList();
+        return new MemberPage(items, total == null ? 0 : total);
+    }
+
+    /**
+     * 查询当前用户自己的资料，不应用公开展示谓词。
+     *
+     * @param userId 用户主键
+     * @return 找到的资料，否则为空
+     * @author LJD
+     */
+    public java.util.Optional<MyFoodMapProfileResponse> findMine(UUID userId) {
+        List<ProfileRow> rows = jdbcTemplate.query("""
+                SELECT id,city_code,location_lat,location_lng,location_text,location_precision,
+                       availability_status,message,visible,moderation_status,privacy_policy_version,
+                       privacy_confirmed_at,updated_at
+                FROM food_map_profiles WHERE user_id=? AND deleted_at IS NULL
+                """, (rs, n) -> new ProfileRow(rs.getObject(1, UUID.class), new MyFoodMapProfileResponse(
+                rs.getString(2), rs.getBigDecimal(3), rs.getBigDecimal(4), rs.getString(5),
+                LocationPrecision.valueOf(rs.getString(6)), AvailabilityStatus.valueOf(rs.getString(7)), List.of(),
+                rs.getString(8), rs.getBoolean(9), ModerationStatus.valueOf(rs.getString(10)), rs.getString(11),
+                rs.getObject(12, OffsetDateTime.class), rs.getObject(13, OffsetDateTime.class))), userId);
+        if (rows.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        ProfileRow row = rows.getFirst();
+        MyFoodMapProfileResponse p = row.profile();
+        return java.util.Optional.of(new MyFoodMapProfileResponse(p.cityCode(), p.locationLat(), p.locationLng(),
+                p.locationText(), p.locationPrecision(), p.availabilityStatus(),
+                tags(List.of(row.id())).getOrDefault(row.id(), List.of()), p.message(), p.visible(),
+                p.moderationStatus(), p.privacyPolicyVersion(), p.privacyConfirmedAt(), p.updatedAt()));
+    }
+
+    /**
+     * 新增或完整更新用户地图资料，同时保留后台治理字段。
+     *
+     * @param userId 用户主键
+     * @param request 已校验请求
+     * @param privacyVersion 实际保存的协议版本
+     * @param confirmedAt 实际保存的确认时间
+     * @return 资料主键
+     * @author LJD
+     */
+    public UUID upsert(UUID userId, UpdateFoodMapProfileRequest request, String privacyVersion,
+            OffsetDateTime confirmedAt) {
+        UUID id = jdbcTemplate.query("SELECT id FROM food_map_profiles WHERE user_id=? AND deleted_at IS NULL",
+                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, userId);
+        BigDecimalPair location = request.locationPrecision() == LocationPrecision.CITY
+                ? new BigDecimalPair(null, null) : new BigDecimalPair(request.locationLat(), request.locationLng());
+        String locationText = request.locationPrecision() == LocationPrecision.CITY ? null : request.locationText();
+        if (id == null) {
+            id = UUID.randomUUID();
+            jdbcTemplate.update("""
+                    INSERT INTO food_map_profiles(id,user_id,city_code,location_precision,location_lat,location_lng,
+                      location_text,availability_status,message,visible,privacy_policy_version,privacy_confirmed_at,
+                      created_by,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    """, id, userId, request.cityCode(), request.locationPrecision().name(), location.lat(),
+                    location.lng(), locationText, request.availabilityStatus().name(), request.message(),
+                    request.visible(), privacyVersion, confirmedAt, userId, userId);
+        } else {
+            jdbcTemplate.update("""
+                    UPDATE food_map_profiles SET city_code=?,location_precision=?,location_lat=?,location_lng=?,
+                      location_text=?,availability_status=?,message=?,visible=?,privacy_policy_version=?,
+                      privacy_confirmed_at=?,updated_by=? WHERE id=? AND deleted_at IS NULL
+                    """, request.cityCode(), request.locationPrecision().name(), location.lat(), location.lng(),
+                    locationText, request.availabilityStatus().name(), request.message(), request.visible(),
+                    privacyVersion, confirmedAt, userId, id);
+        }
+        replaceTags(id, request.foodTags(), userId);
+        return id;
+    }
+
+    private String filters(AvailabilityStatus status, FoodTag tag, List<Object> args) {
+        StringBuilder sql = new StringBuilder();
+        if (status != null) {
+            sql.append(" AND p.availability_status=?");
+            args.add(status.name());
+        }
+        if (tag != null) {
+            sql.append(" AND EXISTS (SELECT 1 FROM food_map_profile_tags ft WHERE ft.profile_id=p.id AND ft.tag=? AND ft.deleted_at IS NULL)");
+            args.add(tag.name());
+        }
+        return sql.toString();
+    }
+
+    private Map<UUID, List<FoodTag>> tags(List<UUID> profileIds) {
+        if (profileIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<FoodTag>> result = new LinkedHashMap<>();
+        namedJdbcTemplate.query("SELECT profile_id,tag FROM food_map_profile_tags "
+                        + "WHERE profile_id IN (:ids) AND deleted_at IS NULL ORDER BY tag",
+                Map.of("ids", profileIds), (RowCallbackHandler) rs -> result
+                        .computeIfAbsent(rs.getObject(1, UUID.class), ignored -> new ArrayList<>())
+                        .add(FoodTag.valueOf(rs.getString(2))));
+        return result;
+    }
+
+    private void replaceTags(UUID profileId, List<FoodTag> tags, UUID actorId) {
+        jdbcTemplate.update("UPDATE food_map_profile_tags SET deleted_at=current_timestamp,updated_by=? "
+                + "WHERE profile_id=? AND deleted_at IS NULL", actorId, profileId);
+        for (FoodTag tag : tags) {
+            jdbcTemplate.update("INSERT INTO food_map_profile_tags(id,profile_id,tag,created_by,updated_by) "
+                    + "VALUES (?,?,?,?,?)", UUID.randomUUID(), profileId, tag.name(), actorId, actorId);
+        }
+    }
+
+    private record ProfileRow(UUID id, MyFoodMapProfileResponse profile) { }
+    private record BigDecimalPair(java.math.BigDecimal lat, java.math.BigDecimal lng) { }
+
+    /** 成员分页仓储结果。 @author LJD */
+    public record MemberPage(List<FoodMapMemberResponse> items, long total) { }
+}

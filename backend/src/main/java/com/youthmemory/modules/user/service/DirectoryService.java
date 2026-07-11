@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Collection;
 import java.util.UUID;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -124,6 +125,30 @@ public class DirectoryService {
                 .map(user -> toResponse(user, loadVisibleContacts(List.of(user))
                         .getOrDefault(user.userId(), List.of())))
                 .orElseThrow(() -> new BusinessException(ApiResultCode.NOT_FOUND));
+    }
+
+    /**
+     * 为其他成员发现模块批量提供公开联系方式的脱敏投影。
+     * 调用者只能获得对 ACTIVE 成员公开的记录，不返回明文、密文或密钥标识。
+     *
+     * @param viewerId 当前查看者主键
+     * @param targetUserIds 当前页面中的目标用户主键集合
+     * @return 目标用户主键到脱敏联系方式列表的不可变映射
+     * @author LJD
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, List<UserContactResponse>> listMaskedVisibleContacts(
+            UUID viewerId, Collection<UUID> targetUserIds) {
+        currentUserService.requireActive(viewerId);
+        if (targetUserIds == null || targetUserIds.isEmpty()) {
+            return Map.of();
+        }
+        List<DirectoryUserProjection> targets = targetUserIds.stream()
+                .distinct()
+                .map(userId -> new DirectoryUserProjection(
+                        userId, null, null, null, null, null, null, null, null, null))
+                .toList();
+        return Map.copyOf(loadVisibleContacts(targets));
     }
 
     /**
