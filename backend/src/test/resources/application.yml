@@ -29,6 +29,11 @@ app:
   admin:
     bootstrap:
       enabled: false
+  user:
+    contact-encryption:
+      current-key-id: V1
+      keys:
+        V1: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
   security:
     jwt:
       secret: test-jwt-secret-for-youth-memory-32-bytes

@@ -22,6 +22,7 @@ grep -qx 'POSTGRES_HOST=localhost' "${target_file}"
 grep -qx 'COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml' "${target_file}"
 test "$(grep -c '^COMPOSE_FILE=' "${target_file}")" = "1"
 grep -qx 'ADMIN_BOOTSTRAP_PASSWORD=admin123456' "${target_file}"
+grep -qx 'CONTACT_ENCRYPTION_CURRENT_KEY_ID=V1' "${target_file}"
 
 for variable_name in \
   POSTGRES_PASSWORD \
@@ -29,7 +30,7 @@ for variable_name in \
   MINIO_SECRET_KEY \
   JWT_SECRET \
   INVITE_CODE_PEPPER \
-  CONTACT_ENCRYPTION_KEY \
+  CONTACT_ENCRYPTION_KEYS_V1 \
   PGADMIN_DEFAULT_PASSWORD; do
   if ! grep -Eq "^${variable_name}=" "${target_file}"; then
     printf 'The generated file is missing %s.\n' "${variable_name}" >&2
@@ -41,3 +42,15 @@ for variable_name in \
     exit 1
   fi
 done
+
+contact_encryption_key_v1="$(sed -n 's/^CONTACT_ENCRYPTION_KEYS_V1=//p' "${target_file}")"
+if [ -z "${contact_encryption_key_v1}" ]; then
+  printf '%s\n' 'The generated V1 contact encryption key is empty.' >&2
+  exit 1
+fi
+
+decoded_key_bytes="$(printf '%s' "${contact_encryption_key_v1}" | openssl base64 -d -A | wc -c | tr -d ' ')"
+if [ "${decoded_key_bytes}" != "32" ]; then
+  printf '%s\n' 'The generated V1 contact encryption key must decode to 32 bytes.' >&2
+  exit 1
+fi

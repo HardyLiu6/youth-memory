@@ -33,6 +33,11 @@ app:
       enabled: ${ADMIN_BOOTSTRAP_ENABLED:true}
       email: ${ADMIN_BOOTSTRAP_EMAIL:}
       password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+  user:
+    contact-encryption:
+      current-key-id: ${CONTACT_ENCRYPTION_CURRENT_KEY_ID:}
+      keys:
+        V1: ${CONTACT_ENCRYPTION_KEYS_V1:}
   security:
     jwt:
       secret: ${JWT_SECRET}
