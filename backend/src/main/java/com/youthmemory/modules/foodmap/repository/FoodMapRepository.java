@@ -3,6 +3,7 @@ package com.youthmemory.modules.foodmap.repository;
 import com.youthmemory.modules.foodmap.dto.CityAggregationResponse;
 import com.youthmemory.modules.foodmap.dto.CityCatalogResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapMemberResponse;
+import com.youthmemory.modules.foodmap.dto.FoodMapGovernanceProfileResponse;
 import com.youthmemory.modules.foodmap.dto.MyFoodMapProfileResponse;
 import com.youthmemory.modules.foodmap.dto.UpdateFoodMapProfileRequest;
 import com.youthmemory.modules.foodmap.service.AvailabilityStatus;
@@ -195,6 +196,75 @@ public class FoodMapRepository {
         return id;
     }
 
+    /**
+     * 查询后台治理白名单投影，按更新时间和主键倒序保证分页稳定。
+     *
+     * @param moderationStatus 治理状态筛选，为空时查询全部
+     * @param page 页码
+     * @param pageSize 每页数量
+     * @return 治理资料分页原始结果
+     * @author LJD
+     */
+    public GovernancePage pageForGovernance(ModerationStatus moderationStatus, int page, int pageSize) {
+        List<Object> args = new ArrayList<>();
+        String filter = "";
+        if (moderationStatus != null) {
+            filter = " AND p.moderation_status = ?";
+            args.add(moderationStatus.name());
+        }
+        String from = " FROM food_map_profiles p JOIN users u ON u.id = p.user_id "
+                + "JOIN city_catalog c ON c.city_code = p.city_code "
+                + "WHERE p.deleted_at IS NULL AND u.deleted_at IS NULL" + filter;
+        Long total = jdbcTemplate.queryForObject("SELECT count(*)" + from, Long.class, args.toArray());
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(pageSize);
+        pageArgs.add(Math.multiplyExact((long) page - 1, pageSize));
+        List<FoodMapGovernanceProfileResponse> items = jdbcTemplate.query("""
+                SELECT p.id,p.user_id,u.nickname,p.city_code,c.city_name,p.availability_status,
+                       p.message,p.visible,p.moderation_status,p.hidden_at,p.updated_at
+                """ + from + " ORDER BY p.updated_at DESC,p.id DESC LIMIT ? OFFSET ?",
+                (rs, rowNum) -> new FoodMapGovernanceProfileResponse(
+                        rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+                        rs.getString(4), rs.getString(5), AvailabilityStatus.valueOf(rs.getString(6)),
+                        rs.getString(7), rs.getBoolean(8), ModerationStatus.valueOf(rs.getString(9)),
+                        rs.getObject(10, OffsetDateTime.class), rs.getObject(11, OffsetDateTime.class)),
+                pageArgs.toArray());
+        return new GovernancePage(items, total == null ? 0 : total);
+    }
+
+    /**
+     * 仅将 NORMAL 资料隐藏并记录操作者。
+     *
+     * @param profileId 地图资料主键
+     * @param adminId 管理员主键
+     * @param hiddenAt 隐藏时间
+     * @return 成功更新一行时返回 true
+     * @author LJD
+     */
+    public boolean hideNormalProfile(UUID profileId, UUID adminId, OffsetDateTime hiddenAt) {
+        return jdbcTemplate.update("""
+                UPDATE food_map_profiles
+                SET moderation_status = 'HIDDEN', hidden_at = ?, hidden_by = ?, updated_by = ?
+                WHERE id = ? AND moderation_status = 'NORMAL' AND deleted_at IS NULL
+                """, hiddenAt, adminId, adminId, profileId) == 1;
+    }
+
+    /**
+     * 仅将 HIDDEN 资料恢复并清空隐藏审计字段。
+     *
+     * @param profileId 地图资料主键
+     * @param adminId 管理员主键
+     * @return 成功更新一行时返回 true
+     * @author LJD
+     */
+    public boolean restoreHiddenProfile(UUID profileId, UUID adminId) {
+        return jdbcTemplate.update("""
+                UPDATE food_map_profiles
+                SET moderation_status = 'NORMAL', hidden_at = NULL, hidden_by = NULL, updated_by = ?
+                WHERE id = ? AND moderation_status = 'HIDDEN' AND deleted_at IS NULL
+                """, adminId, profileId) == 1;
+    }
+
     private String filters(AvailabilityStatus status, FoodTag tag, List<Object> args) {
         StringBuilder sql = new StringBuilder();
         if (status != null) {
@@ -235,4 +305,7 @@ public class FoodMapRepository {
 
     /** 成员分页仓储结果。 @author LJD */
     public record MemberPage(List<FoodMapMemberResponse> items, long total) { }
+
+    /** 后台治理分页仓储结果。 @author LJD */
+    public record GovernancePage(List<FoodMapGovernanceProfileResponse> items, long total) { }
 }
