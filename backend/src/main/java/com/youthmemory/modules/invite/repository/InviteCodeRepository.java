@@ -1,6 +1,7 @@
 package com.youthmemory.modules.invite.repository;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.youthmemory.modules.invite.entity.InviteCodeEntity;
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -87,7 +88,20 @@ public class InviteCodeRepository {
      * @author LJD
      */
     public void disable(UUID id, UUID adminId, OffsetDateTime now) {
-        inviteCodeMapper.update(
+        disableIfEnabled(id, adminId, now);
+    }
+
+    /**
+     * 仅当邀请码仍启用时执行禁用，供治理层识别陈旧或重复写入。
+     *
+     * @param id 邀请码主键
+     * @param adminId 管理员主键
+     * @param now 当前时间
+     * @return 成功完成状态迁移返回 true
+     * @author LJD
+     */
+    public boolean disableIfEnabled(UUID id, UUID adminId, OffsetDateTime now) {
+        int updatedRows = inviteCodeMapper.update(
                 null,
                 Wrappers.lambdaUpdate(InviteCodeEntity.class)
                         .set(InviteCodeEntity::getDisabled, true)
@@ -96,6 +110,28 @@ public class InviteCodeRepository {
                         .set(InviteCodeEntity::getUpdatedBy, adminId)
                         .set(InviteCodeEntity::getUpdatedAt, now)
                         .eq(InviteCodeEntity::getId, id)
+                        .eq(InviteCodeEntity::getDisabled, false)
                         .isNull(InviteCodeEntity::getDeletedAt));
+        return updatedRows == 1;
+    }
+
+    /**
+     * 分页查询邀请码，按创建时间和主键倒序提供稳定排序。
+     *
+     * @param disabled 禁用状态筛选，为空时查询全部
+     * @param page 页码
+     * @param pageSize 每页数量
+     * @return 邀请码实体分页
+     * @author LJD
+     */
+    public Page<InviteCodeEntity> page(Boolean disabled, int page, int pageSize) {
+        var query = Wrappers.lambdaQuery(InviteCodeEntity.class)
+                .isNull(InviteCodeEntity::getDeletedAt)
+                .orderByDesc(InviteCodeEntity::getCreatedAt)
+                .orderByDesc(InviteCodeEntity::getId);
+        if (disabled != null) {
+            query.eq(InviteCodeEntity::getDisabled, disabled);
+        }
+        return inviteCodeMapper.selectPage(new Page<>(page, pageSize), query);
     }
 }
