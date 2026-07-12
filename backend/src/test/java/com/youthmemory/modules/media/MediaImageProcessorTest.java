@@ -19,6 +19,12 @@ import org.junit.jupiter.api.Test;
 
 class MediaImageProcessorTest {
 
+    @Test
+    void webpImageIoSpiProvidesReaderAndWriter() {
+        assertThat(ImageIO.getImageReadersByFormatName("webp")).hasNext();
+        assertThat(ImageIO.getImageWritersByFormatName("webp")).hasNext();
+    }
+
     private final MediaImageProcessor processor = new MediaImageProcessor(properties());
 
     @Test

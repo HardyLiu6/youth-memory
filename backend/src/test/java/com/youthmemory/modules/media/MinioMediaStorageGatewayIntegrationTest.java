@@ -65,11 +65,27 @@ class MinioMediaStorageGatewayIntegrationTest {
         assertThat(authorized.statusCode()).isEqualTo(200);
         assertThat(authorized.body()).isEqualTo(content);
 
-        Thread.sleep(2_000L);
-        HttpResponse<byte[]> expired = http.send(
-                HttpRequest.newBuilder(signed).GET().build(),
-                HttpResponse.BodyHandlers.ofByteArray());
+        HttpResponse<byte[]> expired = awaitExpired(http, signed, Duration.ofSeconds(5));
         assertThat(expired.statusCode()).isIn(401, 403);
+    }
+
+    @Test
+    void deleteIsIdempotentAndMakesSignedAndAnonymousReadsUnavailable() throws Exception {
+        String objectKey = "integration/" + java.util.UUID.randomUUID() + ".txt";
+        gateway.put(BUCKET, objectKey, "delete-me".getBytes(StandardCharsets.UTF_8), "text/plain");
+        URI signed = gateway.presignGet(BUCKET, objectKey, Duration.ofMinutes(1));
+
+        gateway.delete(BUCKET, objectKey);
+        gateway.delete(BUCKET, objectKey);
+
+        HttpClient http = HttpClient.newHttpClient();
+        HttpResponse<byte[]> signedRead = http.send(
+                HttpRequest.newBuilder(signed).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        HttpResponse<byte[]> anonymousRead = http.send(
+                HttpRequest.newBuilder(URI.create(endpoint() + "/" + BUCKET + "/" + objectKey)).GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(signedRead.statusCode()).isIn(403, 404);
+        assertThat(anonymousRead.statusCode()).isIn(401, 403, 404);
     }
 
     private static String endpoint() {
@@ -83,5 +99,18 @@ class MinioMediaStorageGatewayIntegrationTest {
                 .map(parts -> Long.parseLong(parts[1]))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    private static HttpResponse<byte[]> awaitExpired(HttpClient http, URI signed, Duration timeout)
+            throws Exception {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        HttpResponse<byte[]> response;
+        do {
+            response = http.send(HttpRequest.newBuilder(signed).GET().build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() == 401 || response.statusCode() == 403) return response;
+            Thread.sleep(100L);
+        } while (System.nanoTime() < deadline);
+        return response;
     }
 }

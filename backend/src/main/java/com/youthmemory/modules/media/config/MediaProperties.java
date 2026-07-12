@@ -1,7 +1,10 @@
 package com.youthmemory.modules.media.config;
 
 import java.time.Duration;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * 媒体上传限制、私有 Bucket 与短时访问配置。
@@ -9,6 +12,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @author LJD
  */
 @ConfigurationProperties("app.media")
+@Validated
 public class MediaProperties {
     private String endpoint;
     private String accessKey;
@@ -19,23 +23,94 @@ public class MediaProperties {
     private long siteImageMaxBytes = 10L * 1024 * 1024;
     private long maxPixels = 20_000_000;
     private Duration accessUrlTtl = Duration.ofMinutes(5);
+    private Duration temporaryRetention = Duration.ofHours(24);
+    @Min(1)
+    @Max(1000)
+    private int cleanupBatchSize = 100;
+    private Duration cleanupInterval = Duration.ofMinutes(15);
+    private Duration cleanupInitialDelay = Duration.ofMinutes(15);
 
+    /** @return MinIO 端点 @author LJD */
     public String getEndpoint() { return endpoint; }
+    /** @param endpoint MinIO 端点 @author LJD */
     public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
+    /** @return MinIO 访问密钥标识 @author LJD */
     public String getAccessKey() { return accessKey; }
+    /** @param accessKey MinIO 访问密钥标识 @author LJD */
     public void setAccessKey(String accessKey) { this.accessKey = accessKey; }
+    /** @return MinIO 私密密钥 @author LJD */
     public String getSecretKey() { return secretKey; }
+    /** @param secretKey MinIO 私密密钥 @author LJD */
     public void setSecretKey(String secretKey) { this.secretKey = secretKey; }
+    /** @return 头像私有 Bucket @author LJD */
     public String getAvatarBucket() { return avatarBucket; }
+    /** @param avatarBucket 头像私有 Bucket @author LJD */
     public void setAvatarBucket(String avatarBucket) { this.avatarBucket = avatarBucket; }
+    /** @return 站点图片私有 Bucket @author LJD */
     public String getSiteImageBucket() { return siteImageBucket; }
+    /** @param siteImageBucket 站点图片私有 Bucket @author LJD */
     public void setSiteImageBucket(String siteImageBucket) { this.siteImageBucket = siteImageBucket; }
+    /** @return 头像最大字节数 @author LJD */
     public long getAvatarMaxBytes() { return avatarMaxBytes; }
+    /** @param avatarMaxBytes 头像最大字节数 @author LJD */
     public void setAvatarMaxBytes(long avatarMaxBytes) { this.avatarMaxBytes = avatarMaxBytes; }
+    /** @return 站点图片最大字节数 @author LJD */
     public long getSiteImageMaxBytes() { return siteImageMaxBytes; }
+    /** @param siteImageMaxBytes 站点图片最大字节数 @author LJD */
     public void setSiteImageMaxBytes(long siteImageMaxBytes) { this.siteImageMaxBytes = siteImageMaxBytes; }
+    /** @return 图片最大像素数 @author LJD */
     public long getMaxPixels() { return maxPixels; }
+    /** @param maxPixels 图片最大像素数 @author LJD */
     public void setMaxPixels(long maxPixels) { this.maxPixels = maxPixels; }
+    /** @return 预签名访问链接有效期 @author LJD */
     public Duration getAccessUrlTtl() { return accessUrlTtl; }
+    /** @param accessUrlTtl 预签名访问链接有效期 @author LJD */
     public void setAccessUrlTtl(Duration accessUrlTtl) { this.accessUrlTtl = accessUrlTtl; }
+    /** @return 临时媒体保留时长 @author LJD */
+    public Duration getTemporaryRetention() { return temporaryRetention; }
+    /**
+     * 设置临时媒体保留时长。
+     *
+     * @param value 大于零的保留时长
+     * @author LJD
+     */
+    public void setTemporaryRetention(Duration value) {
+        temporaryRetention = requirePositive(value, "temporary-retention");
+    }
+    /** @return 单次清理批量上限 @author LJD */
+    public int getCleanupBatchSize() { return cleanupBatchSize; }
+    /** @param value 单次清理批量上限 @author LJD */
+    public void setCleanupBatchSize(int value) { cleanupBatchSize = value; }
+    /** @return 清理任务执行间隔 @author LJD */
+    public Duration getCleanupInterval() { return cleanupInterval; }
+    /**
+     * 设置清理任务执行间隔。
+     *
+     * @param value 大于零的执行间隔
+     * @author LJD
+     */
+    public void setCleanupInterval(Duration value) {
+        cleanupInterval = requirePositive(value, "cleanup-interval");
+    }
+    /** @return 清理任务首次延迟 @author LJD */
+    public Duration getCleanupInitialDelay() { return cleanupInitialDelay; }
+    /**
+     * 设置清理任务首次延迟。
+     *
+     * @param value 非负首次延迟
+     * @author LJD
+     */
+    public void setCleanupInitialDelay(Duration value) {
+        if (value == null || value.isNegative()) {
+            throw new IllegalArgumentException("cleanup-initial-delay must not be negative");
+        }
+        cleanupInitialDelay = value;
+    }
+
+    private static Duration requirePositive(Duration value, String propertyName) {
+        if (value == null || value.isZero() || value.isNegative()) {
+            throw new IllegalArgumentException(propertyName + " must be positive");
+        }
+        return value;
+    }
 }

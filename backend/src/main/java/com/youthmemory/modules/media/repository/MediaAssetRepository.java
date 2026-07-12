@@ -3,7 +3,9 @@ package com.youthmemory.modules.media.repository;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.youthmemory.modules.media.entity.MediaAssetEntity;
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
+import java.time.OffsetDateTime;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,6 +54,64 @@ public class MediaAssetRepository {
                 .set(MediaAssetEntity::getStatus, "ACTIVE")
                 .eq(MediaAssetEntity::getId, id)
                 .eq(MediaAssetEntity::getStatus, "TEMPORARY")
+                .isNull(MediaAssetEntity::getDeletedAt)) == 1;
+    }
+
+    /**
+     * 查询一批超过保留阈值的临时媒体。
+     *
+     * @param cutoff 过期时间上界
+     * @param limit 最大返回数量
+     * @return 按更新时间升序排列的临时媒体
+     * @author LJD
+     */
+    public List<MediaAssetEntity> findCleanupCandidates(OffsetDateTime cutoff, int limit) {
+        return mapper.selectList(Wrappers.lambdaQuery(MediaAssetEntity.class)
+                .isNull(MediaAssetEntity::getDeletedAt)
+                .and(status -> status
+                        .eq(MediaAssetEntity::getStatus, "PENDING_DELETE")
+                        .or(temporary -> temporary
+                                .eq(MediaAssetEntity::getStatus, "TEMPORARY")
+                                .lt(MediaAssetEntity::getUpdatedAt, cutoff)))
+                .orderByAsc(MediaAssetEntity::getUpdatedAt)
+                .last("LIMIT " + Math.max(1, limit)));
+    }
+
+    /**
+     * 原子抢占过期临时媒体，阻止其在对象删除期间被激活。
+     *
+     * @param id 媒体资源主键
+     * @param cutoff 过期时间上界
+     * @param claimedAt 抢占时间
+     * @return 仅当仍为过期 TEMPORARY 时返回 true
+     * @author LJD
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean claimTemporaryForDeletion(UUID id, OffsetDateTime cutoff, OffsetDateTime claimedAt) {
+        return mapper.update(null, Wrappers.lambdaUpdate(MediaAssetEntity.class)
+                .set(MediaAssetEntity::getStatus, "PENDING_DELETE")
+                .set(MediaAssetEntity::getUpdatedAt, claimedAt)
+                .eq(MediaAssetEntity::getId, id)
+                .eq(MediaAssetEntity::getStatus, "TEMPORARY")
+                .lt(MediaAssetEntity::getUpdatedAt, cutoff)
+                .isNull(MediaAssetEntity::getDeletedAt)) == 1;
+    }
+
+    /**
+     * 对对象已删除且处于 PENDING_DELETE 的元数据执行条件软删除。
+     *
+     * @param id 媒体资源主键
+     * @param deletedAt 删除时间
+     * @return 条件更新是否成功
+     * @author LJD
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean softDeletePending(UUID id, OffsetDateTime deletedAt) {
+        return mapper.update(null, Wrappers.lambdaUpdate(MediaAssetEntity.class)
+                .set(MediaAssetEntity::getStatus, "DELETED")
+                .set(MediaAssetEntity::getDeletedAt, deletedAt)
+                .eq(MediaAssetEntity::getId, id)
+                .eq(MediaAssetEntity::getStatus, "PENDING_DELETE")
                 .isNull(MediaAssetEntity::getDeletedAt)) == 1;
     }
 

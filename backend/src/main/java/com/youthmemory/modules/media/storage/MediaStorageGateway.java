@@ -16,6 +16,7 @@ public interface MediaStorageGateway {
      * @param objectKey 随机对象 Key
      * @param bytes 净化后的内容
      * @param contentType 服务端识别的 MIME 类型
+     * @author LJD
      */
     void put(String bucket, String objectKey, byte[] bytes, String contentType);
 
@@ -35,6 +36,7 @@ public interface MediaStorageGateway {
      * @param objectKey 随机对象 Key
      * @param ttl 链接有效期
      * @return 预签名链接
+     * @author LJD
      */
     URI presignGet(String bucket, String objectKey, Duration ttl);
 }

@@ -4,6 +4,7 @@ import java.time.Clock;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 青春档案馆后端应用启动入口。
@@ -11,6 +12,7 @@ import org.springframework.context.annotation.Bean;
  * @author LJD
  */
 @SpringBootApplication
+@EnableScheduling
 public class YouthMemoryApplication {
 
     /**

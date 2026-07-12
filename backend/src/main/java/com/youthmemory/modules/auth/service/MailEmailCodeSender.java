@@ -4,6 +4,7 @@ import com.youthmemory.modules.auth.config.AdmissionProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -34,7 +35,7 @@ public class MailEmailCodeSender implements EmailCodeSender {
     public MailEmailCodeSender(
             ObjectProvider<JavaMailSender> mailSenderProvider,
             AdmissionProperties properties,
-            TaskExecutor mailTaskExecutor) {
+            @Qualifier("applicationTaskExecutor") TaskExecutor mailTaskExecutor) {
         this.mailSenderProvider = mailSenderProvider;
         this.properties = properties;
         this.mailTaskExecutor = mailTaskExecutor;
