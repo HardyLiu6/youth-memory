@@ -7,8 +7,6 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -50,12 +48,7 @@ public class MediaImageProcessor {
             if (decoded == null) throw bad("图片内容无法解码");
             long pixels = Math.multiplyExact((long) decoded.getWidth(), decoded.getHeight());
             if (pixels > properties.getMaxPixels()) throw bad("图片像素尺寸超过限制");
-            if (format == ImageFormat.WEBP) {
-                byte[] sanitized = stripWebpMetadata(bytes);
-                if (ImageIO.read(new ByteArrayInputStream(sanitized)) == null) throw bad("图片内容无法解码");
-                return new ProcessedImage(sanitized, format.contentType, format.extension,
-                        decoded.getWidth(), decoded.getHeight(), sha256(sanitized));
-            }
+            if (format == ImageFormat.WEBP && containsWebpAnimation(bytes)) throw bad("不支持动画 WebP 图片");
             BufferedImage clean = normalized(decoded, format);
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             if (!ImageIO.write(clean, format.writer, output)) throw bad("图片格式暂不支持安全处理");
@@ -83,32 +76,20 @@ public class MediaImageProcessor {
         catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
     }
 
-    private static byte[] stripWebpMetadata(byte[] source) {
-        try {
-            ByteArrayOutputStream output = new ByteArrayOutputStream(source.length);
-            output.write(source, 0, 12);
-            int offset = 12;
-            while (offset + 8 <= source.length) {
-                String type = new String(source, offset, 4, java.nio.charset.StandardCharsets.US_ASCII);
-                int size = ByteBuffer.wrap(source, offset + 4, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
-                int paddedSize = size + (size & 1);
-                if (size < 0 || offset + 8L + paddedSize > source.length) throw bad("图片内容无法解码");
-                if (!type.equals("EXIF") && !type.equals("XMP ") && !type.equals("ICCP")) {
-                    byte[] chunk = java.util.Arrays.copyOfRange(source, offset, offset + 8 + paddedSize);
-                    if (type.equals("VP8X") && size >= 1) chunk[8] = (byte) (chunk[8] & ~0x2c);
-                    output.write(chunk);
-                }
-                offset += 8 + paddedSize;
-            }
-            if (offset != source.length) throw bad("图片内容无法解码");
-            byte[] result = output.toByteArray();
-            ByteBuffer.wrap(result, 4, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(result.length - 8);
-            return result;
-        } catch (BusinessException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw bad("图片内容无法安全处理");
+    private static boolean containsWebpAnimation(byte[] source) {
+        int offset = 12;
+        while (offset + 8 <= source.length) {
+            String type = new String(source, offset, 4, java.nio.charset.StandardCharsets.US_ASCII);
+            if (type.equals("ANIM") || type.equals("ANMF")) return true;
+            long size = Integer.toUnsignedLong((source[offset + 4] & 0xff)
+                    | ((source[offset + 5] & 0xff) << 8)
+                    | ((source[offset + 6] & 0xff) << 16)
+                    | ((source[offset + 7] & 0xff) << 24));
+            long next = offset + 8L + size + (size & 1L);
+            if (next > source.length) return false;
+            offset = (int) next;
         }
+        return false;
     }
 
     private static BusinessException bad(String message) {

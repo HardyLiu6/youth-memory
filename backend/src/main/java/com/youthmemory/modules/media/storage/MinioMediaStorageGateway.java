@@ -48,8 +48,8 @@ public class MinioMediaStorageGateway implements MediaStorageGateway {
     public void delete(String bucket, String objectKey) {
         try {
             client.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(objectKey).build());
-        } catch (Exception ignored) {
-            // 补偿删除失败由对象存储生命周期任务兜底，不泄露内部信息。
+        } catch (Exception exception) {
+            throw unavailable();
         }
     }
     /** {@inheritDoc} */

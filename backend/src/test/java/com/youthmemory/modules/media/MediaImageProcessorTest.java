@@ -10,6 +10,9 @@ import com.youthmemory.modules.media.service.MediaPurpose;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
@@ -63,6 +66,41 @@ class MediaImageProcessorTest {
         assertThat(result.contentType()).isEqualTo("image/webp");
         assertThat(result.width()).isEqualTo(1);
         assertThat(result.height()).isEqualTo(1);
+    }
+
+    @Test
+    void reencodesWebpInsteadOfCopyingUnknownRiffChunks() {
+        byte[] webp = Base64.getDecoder().decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAA==");
+        webp = java.util.Arrays.copyOf(webp, 42);
+        byte[] withPrivateChunk = appendRiffChunk(webp, "TEST", "private-metadata".getBytes(StandardCharsets.US_ASCII));
+
+        var result = processor.process(withPrivateChunk, "image/webp", MediaPurpose.SITE_IMAGE);
+
+        assertThat(new String(result.bytes(), StandardCharsets.ISO_8859_1)).doesNotContain("TEST");
+        assertThat(result.bytes()).isNotEqualTo(webp);
+        assertThat(ImageIO.getImageWritersByFormatName("webp")).hasNext();
+    }
+
+    @Test
+    void rejectsAnimatedWebpBeforeReencoding() {
+        byte[] webp = Base64.getDecoder().decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAA==");
+        webp = java.util.Arrays.copyOf(webp, 42);
+        byte[] animated = appendRiffChunk(webp, "ANIM", new byte[6]);
+
+        assertThatThrownBy(() -> processor.process(animated, "image/webp", MediaPurpose.SITE_IMAGE))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("不支持动画 WebP 图片");
+    }
+
+    private static byte[] appendRiffChunk(byte[] source, String type, byte[] payload) {
+        int paddedLength = payload.length + (payload.length & 1);
+        byte[] result = java.util.Arrays.copyOf(source, source.length + 8 + paddedLength);
+        int offset = source.length;
+        System.arraycopy(type.getBytes(StandardCharsets.US_ASCII), 0, result, offset, 4);
+        ByteBuffer.wrap(result, offset + 4, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(payload.length);
+        System.arraycopy(payload, 0, result, offset + 8, payload.length);
+        ByteBuffer.wrap(result, 4, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(result.length - 8);
+        return result;
     }
 
     private static MediaProperties properties() {

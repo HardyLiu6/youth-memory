@@ -8,4 +8,15 @@ package com.youthmemory.modules.media.dto;
  * @author LJD
  */
 public record MediaAccessUrlResponse(String url, long expiresInSeconds) {
+
+    /**
+     * 返回不包含私有对象访问链接的日志安全字符串。
+     *
+     * @return 脱敏后的响应摘要
+     * @author LJD
+     */
+    @Override
+    public String toString() {
+        return "MediaAccessUrlResponse[url=[REDACTED], expiresInSeconds=" + expiresInSeconds + "]";
+    }
 }

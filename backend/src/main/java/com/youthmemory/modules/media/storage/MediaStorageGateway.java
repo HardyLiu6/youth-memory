@@ -24,6 +24,7 @@ public interface MediaStorageGateway {
      *
      * @param bucket 私有 Bucket
      * @param objectKey 随机对象 Key
+     * @author LJD
      */
     void delete(String bucket, String objectKey);
 

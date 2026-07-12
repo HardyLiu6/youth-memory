@@ -30,8 +30,12 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import javax.imageio.ImageIO;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -130,6 +134,38 @@ class MediaControllerTest {
         verify(storage, never()).put(any(), any(), any(), any());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "payload.exe", "vector.svg", "no-extension", "../avatar.jpg", "folder\\avatar.png", "avatar.jpg.exe"
+    })
+    void rejectsUnsupportedOrMissingOriginalExtension(String filename) throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", filename, "image/png", image("png", 8, 6));
+
+        mockMvc.perform(multipart("/api/v1/media")
+                        .file(file)
+                        .param("purpose", "AVATAR")
+                        .with(jwt().jwt(token -> token.subject(OWNER_ID.toString()))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("仅支持 JPG、JPEG、PNG 或 WebP 文件扩展名"));
+
+        verify(storage, never()).put(any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"avatar.jpg", "avatar.JPEG", "avatar.png", "avatar.webp"})
+    void acceptsSafeOriginalExtensionRegardlessOfDecodedImageFormat(String filename) throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", filename, "application/octet-stream", image("png", 8, 6));
+
+        mockMvc.perform(multipart("/api/v1/media")
+                        .file(file)
+                        .param("purpose", "AVATAR")
+                        .with(jwt().jwt(token -> token.subject(OWNER_ID.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.contentType").value("image/png"));
+    }
+
     @Test
     void ownerReceivesPrivateAccessUrlWithAtMostFiveMinuteTtl() throws Exception {
         UUID assetId = UUID.randomUUID();
@@ -206,6 +242,11 @@ class MediaControllerTest {
             properties.setMaxPixels(1000);
             properties.setAccessUrlTtl(Duration.ofMinutes(5));
             return properties;
+        }
+
+        @Bean
+        MeterRegistry meterRegistry() {
+            return new SimpleMeterRegistry();
         }
     }
 }

@@ -9,8 +9,13 @@ import com.youthmemory.modules.media.dto.MediaUploadResponse;
 import com.youthmemory.modules.media.entity.MediaAssetEntity;
 import com.youthmemory.modules.media.repository.MediaAssetRepository;
 import com.youthmemory.modules.media.storage.MediaStorageGateway;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.OffsetDateTime;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
@@ -20,12 +25,16 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class MediaService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(MediaService.class);
+    private static final Set<String> SAFE_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp");
+
     private final CurrentUserService currentUsers;
     private final MediaImageProcessor processor;
     private final MediaStorageGateway storage;
     private final MediaAssetRepository repository;
     private final MediaAccessPolicy accessPolicy;
     private final MediaProperties properties;
+    private final MeterRegistry meterRegistry;
 
     /**
      * 创建媒体应用服务。
@@ -36,16 +45,19 @@ public class MediaService {
      * @param repository 媒体元数据仓储
      * @param accessPolicy 媒体访问策略
      * @param properties 媒体配置
+     * @param meterRegistry 应用指标注册器
      * @author LJD
      */
     public MediaService(CurrentUserService currentUsers, MediaImageProcessor processor, MediaStorageGateway storage,
-            MediaAssetRepository repository, MediaAccessPolicy accessPolicy, MediaProperties properties) {
+            MediaAssetRepository repository, MediaAccessPolicy accessPolicy, MediaProperties properties,
+            MeterRegistry meterRegistry) {
         this.currentUsers = currentUsers;
         this.processor = processor;
         this.storage = storage;
         this.repository = repository;
         this.accessPolicy = accessPolicy;
         this.properties = properties;
+        this.meterRegistry = meterRegistry;
     }
 
     /**
@@ -62,6 +74,7 @@ public class MediaService {
     public MediaUploadResponse upload(UUID userId, MediaPurpose purpose, byte[] bytes,
             String originalFilename, String claimedContentType) {
         currentUsers.requireActive(userId);
+        requireSafeOriginalFilename(originalFilename);
         MediaImageProcessor.ProcessedImage image = processor.process(bytes, claimedContentType, purpose);
         UUID id = UUID.randomUUID();
         String bucket = purpose == MediaPurpose.AVATAR ? properties.getAvatarBucket() : properties.getSiteImageBucket();
@@ -74,9 +87,29 @@ public class MediaService {
             return new MediaUploadResponse(id, purpose, image.contentType(), image.bytes().length,
                     image.width(), image.height());
         } catch (RuntimeException exception) {
-            storage.delete(bucket, objectKey);
+            try {
+                storage.delete(bucket, objectKey);
+            } catch (RuntimeException cleanupFailure) {
+                meterRegistry.counter("media.cleanup.failures").increment();
+                LOGGER.error("media_cleanup_failed incidentId={}", UUID.randomUUID());
+            }
             throw exception;
         }
+    }
+
+    private static void requireSafeOriginalFilename(String originalFilename) {
+        if (originalFilename == null || originalFilename.indexOf('/') >= 0 || originalFilename.indexOf('\\') >= 0
+                || originalFilename.chars().anyMatch(Character::isISOControl)) {
+            throw unsupportedExtension();
+        }
+        int dot = originalFilename.lastIndexOf('.');
+        if (dot <= 0 || dot == originalFilename.length() - 1) throw unsupportedExtension();
+        String extension = originalFilename.substring(dot + 1).toLowerCase(Locale.ROOT);
+        if (!SAFE_EXTENSIONS.contains(extension)) throw unsupportedExtension();
+    }
+
+    private static BusinessException unsupportedExtension() {
+        return new BusinessException(ApiResultCode.BAD_REQUEST, "仅支持 JPG、JPEG、PNG 或 WebP 文件扩展名");
     }
     /**
      * 为所有者或满足业务可见性的查看者生成短时访问链接。
