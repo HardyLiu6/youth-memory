@@ -9,13 +9,10 @@ import com.youthmemory.modules.media.dto.MediaUploadResponse;
 import com.youthmemory.modules.media.entity.MediaAssetEntity;
 import com.youthmemory.modules.media.repository.MediaAssetRepository;
 import com.youthmemory.modules.media.storage.MediaStorageGateway;
-import io.micrometer.core.instrument.MeterRegistry;
 import java.time.OffsetDateTime;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
@@ -25,7 +22,6 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class MediaService {
-    private static final Logger LOGGER = LoggerFactory.getLogger(MediaService.class);
     private static final Set<String> SAFE_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp");
 
     private final CurrentUserService currentUsers;
@@ -34,7 +30,6 @@ public class MediaService {
     private final MediaAssetRepository repository;
     private final MediaAccessPolicy accessPolicy;
     private final MediaProperties properties;
-    private final MeterRegistry meterRegistry;
 
     /**
      * 创建媒体应用服务。
@@ -45,19 +40,16 @@ public class MediaService {
      * @param repository 媒体元数据仓储
      * @param accessPolicy 媒体访问策略
      * @param properties 媒体配置
-     * @param meterRegistry 应用指标注册器
      * @author LJD
      */
     public MediaService(CurrentUserService currentUsers, MediaImageProcessor processor, MediaStorageGateway storage,
-            MediaAssetRepository repository, MediaAccessPolicy accessPolicy, MediaProperties properties,
-            MeterRegistry meterRegistry) {
+            MediaAssetRepository repository, MediaAccessPolicy accessPolicy, MediaProperties properties) {
         this.currentUsers = currentUsers;
         this.processor = processor;
         this.storage = storage;
         this.repository = repository;
         this.accessPolicy = accessPolicy;
         this.properties = properties;
-        this.meterRegistry = meterRegistry;
     }
 
     /**
@@ -80,21 +72,19 @@ public class MediaService {
         String bucket = purpose == MediaPurpose.AVATAR ? properties.getAvatarBucket() : properties.getSiteImageBucket();
         String prefix = purpose == MediaPurpose.AVATAR ? "avatars/" : "site/";
         String objectKey = prefix + UUID.randomUUID() + "." + image.extension();
+        MediaAssetEntity asset = entity(id, userId, bucket, objectKey, purpose, image);
+        repository.insert(asset);
         storage.put(bucket, objectKey, image.bytes(), image.contentType());
-        try {
-            MediaAssetEntity asset = entity(id, userId, bucket, objectKey, purpose, image);
-            repository.insert(asset);
-            return new MediaUploadResponse(id, purpose, image.contentType(), image.bytes().length,
-                    image.width(), image.height());
-        } catch (RuntimeException exception) {
+        if (!repository.activateTemporary(id)) {
             try {
                 storage.delete(bucket, objectKey);
-            } catch (RuntimeException cleanupFailure) {
-                meterRegistry.counter("media.cleanup.failures").increment();
-                LOGGER.error("media_cleanup_failed incidentId={}", UUID.randomUUID());
+            } catch (RuntimeException ignored) {
+                // TEMPORARY 元数据保留 bucket/object key，供后续对账与清理。
             }
-            throw exception;
+            throw new BusinessException(ApiResultCode.INTERNAL_ERROR, "媒体状态更新失败");
         }
+        return new MediaUploadResponse(id, purpose, image.contentType(), image.bytes().length,
+                image.width(), image.height());
     }
 
     private static void requireSafeOriginalFilename(String originalFilename) {
@@ -148,7 +138,7 @@ public class MediaService {
         asset.setHeight(image.height());
         asset.setSha256(image.sha256());
         asset.setPurpose(purpose.name());
-        asset.setStatus("ACTIVE");
+        asset.setStatus("TEMPORARY");
         asset.setCreatedAt(now);
         asset.setUpdatedAt(now);
         asset.setCreatedBy(ownerId);

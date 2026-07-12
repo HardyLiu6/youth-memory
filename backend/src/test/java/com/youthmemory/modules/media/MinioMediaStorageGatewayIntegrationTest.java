@@ -57,13 +57,19 @@ class MinioMediaStorageGatewayIntegrationTest {
                 HttpResponse.BodyHandlers.ofByteArray());
         assertThat(anonymous.statusCode()).isIn(401, 403);
 
-        URI signed = gateway.presignGet(BUCKET, objectKey, Duration.ofMinutes(5));
+        URI signed = gateway.presignGet(BUCKET, objectKey, Duration.ofSeconds(1));
         assertThat(queryParameter(signed, "X-Amz-Expires")).isLessThanOrEqualTo(300L);
         HttpResponse<byte[]> authorized = http.send(
                 HttpRequest.newBuilder(signed).GET().build(),
                 HttpResponse.BodyHandlers.ofByteArray());
         assertThat(authorized.statusCode()).isEqualTo(200);
         assertThat(authorized.body()).isEqualTo(content);
+
+        Thread.sleep(2_000L);
+        HttpResponse<byte[]> expired = http.send(
+                HttpRequest.newBuilder(signed).GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(expired.statusCode()).isIn(401, 403);
     }
 
     private static String endpoint() {

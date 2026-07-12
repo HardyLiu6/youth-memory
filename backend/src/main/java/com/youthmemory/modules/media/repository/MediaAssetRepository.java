@@ -5,6 +5,8 @@ import com.youthmemory.modules.media.entity.MediaAssetEntity;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 媒体元数据仓储。
@@ -31,9 +33,26 @@ public class MediaAssetRepository {
      * @return 已插入实体
      * @author LJD
      */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public MediaAssetEntity insert(MediaAssetEntity asset) {
         mapper.insert(asset);
         return asset;
+    }
+
+    /**
+     * 将指定的 TEMPORARY 媒体条件更新为 ACTIVE。
+     *
+     * @param id 媒体资源主键
+     * @return 仅当未删除的 TEMPORARY 记录成功激活时返回 true
+     * @author LJD
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean activateTemporary(UUID id) {
+        return mapper.update(null, Wrappers.lambdaUpdate(MediaAssetEntity.class)
+                .set(MediaAssetEntity::getStatus, "ACTIVE")
+                .eq(MediaAssetEntity::getId, id)
+                .eq(MediaAssetEntity::getStatus, "TEMPORARY")
+                .isNull(MediaAssetEntity::getDeletedAt)) == 1;
     }
 
     /**

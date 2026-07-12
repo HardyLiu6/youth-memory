@@ -3,11 +3,12 @@ package com.youthmemory.modules.media;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUserService;
 import com.youthmemory.modules.media.config.MediaProperties;
@@ -22,14 +23,9 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 
-@ExtendWith(OutputCaptureExtension.class)
 class MediaServiceTest {
 
     private final UUID ownerId = UUID.fromString("10000000-0000-0000-0000-000000000001");
@@ -39,7 +35,6 @@ class MediaServiceTest {
     private final MediaStorageGateway storage = mock(MediaStorageGateway.class);
     private final MediaAssetRepository repository = mock(MediaAssetRepository.class);
     private final MediaAccessPolicy accessPolicy = mock(MediaAccessPolicy.class);
-    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
     private MediaService service;
 
     @BeforeEach
@@ -48,18 +43,18 @@ class MediaServiceTest {
         properties.setAvatarBucket("avatars-private");
         properties.setSiteImageBucket("site-private");
         properties.setAccessUrlTtl(Duration.ofMinutes(5));
-        service = new MediaService(currentUsers, processor, storage, repository, accessPolicy, properties,
-                meterRegistry);
+        service = new MediaService(currentUsers, processor, storage, repository, accessPolicy, properties);
     }
 
     @Test
-    void uploadsSanitizedImageWithRandomNonSensitiveObjectKey() {
+    void insertsTemporaryThenUploadsAndActivates() {
         byte[] original = {1, 2};
         byte[] sanitized = {3, 4};
         when(processor.process(original, "image/jpeg", MediaPurpose.AVATAR))
                 .thenReturn(new MediaImageProcessor.ProcessedImage(sanitized, "image/jpeg", "jpg", 10, 20,
                         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
         when(repository.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(repository.activateTemporary(any())).thenReturn(true);
 
         var result = service.upload(ownerId, MediaPurpose.AVATAR, original, "alice@example.com.jpg", "image/jpeg");
 
@@ -67,13 +62,17 @@ class MediaServiceTest {
         assertThat(result.purpose()).isEqualTo(MediaPurpose.AVATAR);
         var asset = org.mockito.ArgumentCaptor.forClass(MediaAssetEntity.class);
         verify(repository).insert(asset.capture());
+        assertThat(asset.getValue().getStatus()).isEqualTo("TEMPORARY");
         assertThat(asset.getValue().getObjectKey()).startsWith("avatars/").endsWith(".jpg")
                 .doesNotContain("alice").doesNotContain(ownerId.toString());
-        verify(storage).put("avatars-private", asset.getValue().getObjectKey(), sanitized, "image/jpeg");
+        var order = inOrder(repository, storage);
+        order.verify(repository).insert(asset.getValue());
+        order.verify(storage).put("avatars-private", asset.getValue().getObjectKey(), sanitized, "image/jpeg");
+        order.verify(repository).activateTemporary(asset.getValue().getId());
     }
 
     @Test
-    void insertFailureDeletesUploadedObject() {
+    void insertFailureDoesNotUploadObject() {
         byte[] original = {1, 2};
         byte[] sanitized = {3, 4};
         when(processor.process(original, "image/jpeg", MediaPurpose.AVATAR))
@@ -86,34 +85,98 @@ class MediaServiceTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("database unavailable");
 
-        var objectKey = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(storage).put(org.mockito.ArgumentMatchers.eq("avatars-private"), objectKey.capture(),
-                org.mockito.ArgumentMatchers.same(sanitized), org.mockito.ArgumentMatchers.eq("image/jpeg"));
-        verify(storage).delete("avatars-private", objectKey.getValue());
+        verify(storage, never()).put(any(), any(), any(), any());
+        verify(repository, never()).activateTemporary(any());
     }
 
     @Test
-    void cleanupFailureIsObservableWithoutLeakingStorageLocation(CapturedOutput output) {
+    void putFailureLeavesPersistedTemporaryRecord() {
         byte[] original = {1, 2};
         byte[] sanitized = {3, 4};
         when(processor.process(original, "image/jpeg", MediaPurpose.AVATAR))
                 .thenReturn(new MediaImageProcessor.ProcessedImage(sanitized, "image/jpeg", "jpg", 10, 20,
                         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
-        when(repository.insert(any())).thenThrow(new IllegalStateException("database unavailable"));
-        org.mockito.Mockito.doThrow(new BusinessException(ApiResultCode.INTERNAL_ERROR, "媒体清理失败"))
+        when(repository.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        org.mockito.Mockito.doThrow(new BusinessException(
+                        com.youthmemory.common.api.ApiResultCode.INTERNAL_ERROR, "媒体服务暂不可用"))
+                .when(storage).put(any(), any(), any(), any());
+
+        assertThatThrownBy(() -> service.upload(
+                ownerId, MediaPurpose.AVATAR, original, "avatar.jpg", "image/jpeg"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("媒体服务暂不可用");
+
+        var asset = org.mockito.ArgumentCaptor.forClass(MediaAssetEntity.class);
+        verify(repository).insert(asset.capture());
+        assertThat(asset.getValue().getStatus()).isEqualTo("TEMPORARY");
+        verify(repository, never()).activateTemporary(any());
+    }
+
+    @Test
+    void activationRejectionLeavesTemporaryRecordAndCompensatesObject() {
+        byte[] original = {1, 2};
+        byte[] sanitized = {3, 4};
+        when(processor.process(original, "image/jpeg", MediaPurpose.AVATAR))
+                .thenReturn(new MediaImageProcessor.ProcessedImage(sanitized, "image/jpeg", "jpg", 10, 20,
+                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+        when(repository.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(repository.activateTemporary(any())).thenReturn(false);
+
+        assertThatThrownBy(() -> service.upload(
+                ownerId, MediaPurpose.AVATAR, original, "avatar.jpg", "image/jpeg"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("媒体状态更新失败");
+
+        var asset = org.mockito.ArgumentCaptor.forClass(MediaAssetEntity.class);
+        verify(repository).insert(asset.capture());
+        assertThat(asset.getValue().getStatus()).isEqualTo("TEMPORARY");
+        verify(storage).delete(asset.getValue().getBucketName(), asset.getValue().getObjectKey());
+    }
+
+    @Test
+    void compensationFailureStillLeavesTemporaryRecordWithoutLeakingLocation() {
+        byte[] original = {1, 2};
+        byte[] sanitized = {3, 4};
+        when(processor.process(original, "image/jpeg", MediaPurpose.AVATAR))
+                .thenReturn(new MediaImageProcessor.ProcessedImage(sanitized, "image/jpeg", "jpg", 10, 20,
+                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+        when(repository.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(repository.activateTemporary(any())).thenReturn(false);
+        org.mockito.Mockito.doThrow(new BusinessException(
+                        com.youthmemory.common.api.ApiResultCode.INTERNAL_ERROR, "媒体服务暂不可用"))
                 .when(storage).delete(any(), any());
 
         assertThatThrownBy(() -> service.upload(
                 ownerId, MediaPurpose.AVATAR, original, "avatar.jpg", "image/jpeg"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("媒体状态更新失败")
+                .hasMessageNotContaining("avatars-private")
+                .hasMessageNotContaining("avatars/");
+
+        var asset = org.mockito.ArgumentCaptor.forClass(MediaAssetEntity.class);
+        verify(repository).insert(asset.capture());
+        assertThat(asset.getValue().getStatus()).isEqualTo("TEMPORARY");
+    }
+
+    @Test
+    void activationExceptionKeepsUploadedObjectLinkedToTemporaryRecord() {
+        byte[] original = {1, 2};
+        byte[] sanitized = {3, 4};
+        when(processor.process(original, "image/jpeg", MediaPurpose.AVATAR))
+                .thenReturn(new MediaImageProcessor.ProcessedImage(sanitized, "image/jpeg", "jpg", 10, 20,
+                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+        when(repository.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(repository.activateTemporary(any())).thenThrow(new IllegalStateException("database unavailable"));
+
+        assertThatThrownBy(() -> service.upload(
+                ownerId, MediaPurpose.AVATAR, original, "avatar.jpg", "image/jpeg"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("database unavailable");
 
-        assertThat(meterRegistry.counter("media.cleanup.failures").count()).isEqualTo(1);
-        assertThat(output).contains("media_cleanup_failed incidentId=")
-                .doesNotContain("avatars-private")
-                .doesNotContain("avatars/")
-                .doesNotContain("http://")
-                .doesNotContain("https://");
+        var asset = org.mockito.ArgumentCaptor.forClass(MediaAssetEntity.class);
+        verify(repository).insert(asset.capture());
+        assertThat(asset.getValue().getStatus()).isEqualTo("TEMPORARY");
+        verify(storage, never()).delete(any(), any());
     }
 
     @Test
@@ -140,7 +203,8 @@ class MediaServiceTest {
 
         assertThatThrownBy(() -> service.createAccessUrl(viewerId, assetId))
                 .isInstanceOfSatisfying(BusinessException.class,
-                        exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.NOT_FOUND));
+                        exception -> assertThat(exception.getResultCode())
+                                .isEqualTo(com.youthmemory.common.api.ApiResultCode.NOT_FOUND));
     }
 
     private static MediaAssetEntity asset(UUID id, UUID ownerId, MediaPurpose purpose) {

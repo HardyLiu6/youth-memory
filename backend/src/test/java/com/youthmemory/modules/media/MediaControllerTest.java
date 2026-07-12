@@ -30,8 +30,6 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import javax.imageio.ImageIO;
-import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -71,6 +69,7 @@ class MediaControllerTest {
     @BeforeEach
     void persistInsertedAsset() {
         when(repository.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(repository.activateTemporary(any())).thenReturn(true);
     }
 
     @Test
@@ -95,10 +94,11 @@ class MediaControllerTest {
         verify(currentUsers).requireActive(OWNER_ID);
         ArgumentCaptor<MediaAssetEntity> asset = ArgumentCaptor.forClass(MediaAssetEntity.class);
         verify(repository).insert(asset.capture());
-        assertThat(asset.getValue().getStatus()).isEqualTo("ACTIVE");
+        assertThat(asset.getValue().getStatus()).isEqualTo("TEMPORARY");
         assertThat(asset.getValue().getObjectKey()).startsWith("avatars/").endsWith(".png")
                 .doesNotContain("private-name")
                 .doesNotContain(OWNER_ID.toString());
+        verify(repository).activateTemporary(asset.getValue().getId());
     }
 
     @Test
@@ -242,11 +242,6 @@ class MediaControllerTest {
             properties.setMaxPixels(1000);
             properties.setAccessUrlTtl(Duration.ofMinutes(5));
             return properties;
-        }
-
-        @Bean
-        MeterRegistry meterRegistry() {
-            return new SimpleMeterRegistry();
         }
     }
 }
