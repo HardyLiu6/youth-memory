@@ -6,6 +6,7 @@ import com.youthmemory.modules.media.repository.MediaAssetRepository;
 import com.youthmemory.modules.media.storage.MediaStorageGateway;
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -54,18 +55,36 @@ public class MediaTemporaryCleanupService {
         OffsetDateTime now = OffsetDateTime.now(clock);
         OffsetDateTime cutoff = now.minus(properties.getTemporaryRetention());
         int batchSize = properties.getCleanupBatchSize();
-        int temporaryQuota = batchSize == 1 ? 1 : (batchSize + 1) / 2;
-        int pendingQuota = batchSize - temporaryQuota;
-        int cleaned = cleanupExpiredTemporaryCandidates(cutoff, now, temporaryQuota);
-        if (pendingQuota > 0) {
-            cleaned += cleanupPendingDeleteCandidates(now, pendingQuota);
+        if (batchSize == 1) {
+            return cleanupOldestCandidate(cutoff, now);
         }
-        return cleaned;
+        int temporaryQuota = (batchSize + 1) / 2;
+        int pendingQuota = batchSize - temporaryQuota;
+        List<MediaAssetEntity> temporaryCandidates =
+                repository.findExpiredTemporaryCandidates(cutoff, temporaryQuota);
+        List<MediaAssetEntity> pendingCandidates = repository.findPendingDeleteCandidates(pendingQuota);
+        return cleanupExpiredTemporaryCandidates(temporaryCandidates, cutoff, now)
+                + cleanupPendingDeleteCandidates(pendingCandidates, now);
     }
 
-    private int cleanupExpiredTemporaryCandidates(OffsetDateTime cutoff, OffsetDateTime now, int limit) {
+    private int cleanupOldestCandidate(OffsetDateTime cutoff, OffsetDateTime now) {
+        List<MediaAssetEntity> temporaryCandidates = repository.findExpiredTemporaryCandidates(cutoff, 1);
+        List<MediaAssetEntity> pendingCandidates = repository.findPendingDeleteCandidates(1);
+        MediaAssetEntity temporary = firstOrNull(temporaryCandidates);
+        MediaAssetEntity pending = firstOrNull(pendingCandidates);
+        if (pending != null && (temporary == null || isOlderOrSame(pending, temporary))) {
+            return cleanupPendingDeleteCandidates(List.of(pending), now);
+        }
+        if (temporary != null) {
+            return cleanupExpiredTemporaryCandidates(List.of(temporary), cutoff, now);
+        }
+        return 0;
+    }
+
+    private int cleanupExpiredTemporaryCandidates(List<MediaAssetEntity> candidates,
+            OffsetDateTime cutoff, OffsetDateTime now) {
         int cleaned = 0;
-        for (var asset : repository.findExpiredTemporaryCandidates(cutoff, limit)) {
+        for (var asset : candidates) {
             if (!"TEMPORARY".equals(asset.getStatus())
                     || !repository.claimTemporaryForDeletion(asset.getId(), cutoff, now)) {
                 continue;
@@ -77,9 +96,9 @@ public class MediaTemporaryCleanupService {
         return cleaned;
     }
 
-    private int cleanupPendingDeleteCandidates(OffsetDateTime now, int limit) {
+    private int cleanupPendingDeleteCandidates(List<MediaAssetEntity> candidates, OffsetDateTime now) {
         int cleaned = 0;
-        for (var asset : repository.findPendingDeleteCandidates(limit)) {
+        for (var asset : candidates) {
             if (!"PENDING_DELETE".equals(asset.getStatus())) {
                 continue;
             }
@@ -99,5 +118,16 @@ public class MediaTemporaryCleanupService {
             return false;
         }
         return repository.softDeletePending(asset.getId(), now);
+    }
+
+    private static MediaAssetEntity firstOrNull(List<MediaAssetEntity> candidates) {
+        return candidates.isEmpty() ? null : candidates.getFirst();
+    }
+
+    private static boolean isOlderOrSame(MediaAssetEntity first, MediaAssetEntity second) {
+        if (first.getUpdatedAt() == null) {
+            return true;
+        }
+        return second.getUpdatedAt() != null && !first.getUpdatedAt().isAfter(second.getUpdatedAt());
     }
 }
