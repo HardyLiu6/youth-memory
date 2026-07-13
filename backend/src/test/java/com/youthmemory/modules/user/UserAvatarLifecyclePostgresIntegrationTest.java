@@ -2,10 +2,14 @@ package com.youthmemory.modules.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
 import com.youthmemory.modules.media.repository.MediaAssetRepository;
 import com.youthmemory.modules.media.storage.MediaStorageGateway;
+import com.youthmemory.modules.user.repository.UserRepository;
 import com.youthmemory.support.PostgresTestContainerSupport;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
@@ -32,6 +36,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.util.LinkedMultiValueMap;
 
 @SpringBootTest(
@@ -45,7 +50,8 @@ class UserAvatarLifecyclePostgresIntegrationTest extends PostgresTestContainerSu
 
     @Autowired private TestRestTemplate restTemplate;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private MediaAssetRepository mediaAssets;
+    @MockitoSpyBean private MediaAssetRepository mediaAssets;
+    @MockitoSpyBean private UserRepository users;
     @MockitoBean private MediaStorageGateway storage;
 
     @DynamicPropertySource
@@ -58,6 +64,7 @@ class UserAvatarLifecyclePostgresIntegrationTest extends PostgresTestContainerSu
 
     @BeforeEach
     void seedUsers() {
+        reset(mediaAssets, users, storage);
         jdbc.execute("TRUNCATE TABLE users CASCADE");
         jdbc.update("""
                 INSERT INTO users (
@@ -139,6 +146,41 @@ class UserAvatarLifecyclePostgresIntegrationTest extends PostgresTestContainerSu
                 .contains(newAssetId);
     }
 
+    @Test
+    void failedUserCasKeepsNewAssetTemporaryAndOriginalBindingUnchanged() throws Exception {
+        HttpHeaders owner = bearerHeaders("avatar-owner@example.com");
+        UUID oldAssetId = responseAssetId(upload(owner, "old.png", Color.RED).getBody());
+        doReturn(false).when(users).replaceAvatar(
+                eq(OWNER_ID), eq(oldAssetId), any(UUID.class), eq(OWNER_ID), any(OffsetDateTime.class));
+
+        ResponseEntity<String> failed = upload(owner, "new.png", Color.BLUE);
+
+        assertThat(failed.getStatusCode().isError()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT avatar_asset_id FROM users WHERE id = ?", UUID.class, OWNER_ID))
+                .isEqualTo(oldAssetId);
+        UUID newAssetId = onlyOtherAssetId(oldAssetId);
+        assertThat(mediaStatuses(oldAssetId, newAssetId))
+                .containsEntry(oldAssetId, "ACTIVE")
+                .containsEntry(newAssetId, "TEMPORARY");
+    }
+
+    @Test
+    void failedNewAssetActivationRollsBackBindingAndKeepsOldAssetActive() throws Exception {
+        HttpHeaders owner = bearerHeaders("avatar-owner@example.com");
+        UUID oldAssetId = responseAssetId(upload(owner, "old.png", Color.RED).getBody());
+        doReturn(false).when(mediaAssets).activateStagedAvatar(eq(OWNER_ID), any(UUID.class));
+
+        ResponseEntity<String> failed = upload(owner, "new.png", Color.BLUE);
+
+        assertThat(failed.getStatusCode().isError()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT avatar_asset_id FROM users WHERE id = ?", UUID.class, OWNER_ID))
+                .isEqualTo(oldAssetId);
+        UUID newAssetId = onlyOtherAssetId(oldAssetId);
+        assertThat(mediaStatuses(oldAssetId, newAssetId))
+                .containsEntry(oldAssetId, "ACTIVE")
+                .containsEntry(newAssetId, "TEMPORARY");
+    }
+
     private ResponseEntity<String> upload(HttpHeaders headers, String filename, Color color) throws Exception {
         LinkedMultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("file", new ByteArrayResource(image(color)) {
@@ -173,6 +215,16 @@ class UserAvatarLifecyclePostgresIntegrationTest extends PostgresTestContainerSu
                     }
                     return statuses;
                 }, ids[0], ids[1]);
+    }
+
+    private UUID onlyOtherAssetId(UUID assetId) {
+        return jdbc.queryForList(
+                        "SELECT id FROM media_assets WHERE owner_id = ? AND id <> ?", UUID.class, OWNER_ID, assetId)
+                .stream()
+                .reduce((first, second) -> {
+                    throw new AssertionError("expected exactly one replacement asset");
+                })
+                .orElseThrow();
     }
 
     private static UUID responseAssetId(String body) throws Exception {

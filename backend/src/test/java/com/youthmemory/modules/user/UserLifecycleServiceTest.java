@@ -128,6 +128,15 @@ class UserLifecycleServiceTest {
         verify(users).requestDeletion(USER_ID, USER_ID, NOW.atOffset(ZoneOffset.UTC));
     }
 
+    @Test
+    void deletionRequestSchedulesAllOwnedActiveMediaAfterAccountTransition() {
+        when(users.requestDeletion(USER_ID, USER_ID, NOW.atOffset(ZoneOffset.UTC))).thenReturn(true);
+
+        service.requestDeletion(USER_ID);
+
+        verify(media).scheduleOwnerMediaDeletion(USER_ID, NOW.atOffset(ZoneOffset.UTC));
+    }
+
     private static MediaUploadResponse uploadResponse() {
         return new MediaUploadResponse(NEW_ASSET_ID, MediaPurpose.AVATAR, "image/png", 3, 1, 1);
     }

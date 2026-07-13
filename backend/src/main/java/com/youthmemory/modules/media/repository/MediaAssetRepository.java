@@ -86,6 +86,24 @@ public class MediaAssetRepository {
     }
 
     /**
+     * 在调用方事务内将所有者名下全部 ACTIVE 媒体转为等待删除。
+     *
+     * @param ownerId 媒体所有者主键
+     * @param requestedAt 请求删除时间
+     * @return 完成状态转换的媒体数量
+     * @author LJD
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public int scheduleOwnerMediaDeletion(UUID ownerId, OffsetDateTime requestedAt) {
+        return mapper.update(null, Wrappers.lambdaUpdate(MediaAssetEntity.class)
+                .set(MediaAssetEntity::getStatus, "PENDING_DELETE")
+                .set(MediaAssetEntity::getUpdatedAt, requestedAt)
+                .eq(MediaAssetEntity::getOwnerId, ownerId)
+                .eq(MediaAssetEntity::getStatus, "ACTIVE")
+                .isNull(MediaAssetEntity::getDeletedAt));
+    }
+
+    /**
      * 在调用方事务内将所有者名下的 TEMPORARY 头像条件激活。
      *
      * @param ownerId 媒体所有者主键

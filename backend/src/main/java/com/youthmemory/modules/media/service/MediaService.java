@@ -156,6 +156,17 @@ public class MediaService {
         }
     }
 
+    /**
+     * 在账号删除事务内将所有者名下全部 ACTIVE 媒体转为等待删除。
+     *
+     * @param ownerId 媒体所有者主键
+     * @param requestedAt 账号删除申请时间
+     * @author LJD
+     */
+    public void scheduleOwnerMediaDeletion(UUID ownerId, OffsetDateTime requestedAt) {
+        repository.scheduleOwnerMediaDeletion(ownerId, requestedAt);
+    }
+
     private StagedMedia stage(UUID userId, MediaPurpose purpose, byte[] bytes,
             String originalFilename, String claimedContentType) {
         currentUsers.requireActive(userId);

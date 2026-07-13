@@ -73,13 +73,16 @@ public class UserLifecycleService {
 
     /**
      * 立即关闭当前账号及其全部用户可见入口；重复申请保持成功语义。
+     * 首次申请会在同一事务内将用户全部 ACTIVE 媒体转为等待删除。
      *
      * @param userId 当前用户主键
      * @author LJD
      */
+    @Transactional
     public void requestDeletion(UUID userId) {
         OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
         if (users.requestDeletion(userId, userId, now)) {
+            media.scheduleOwnerMediaDeletion(userId, now);
             return;
         }
         if (!"DELETED".equals(users.findAccountStatusById(userId).orElse(null))) {

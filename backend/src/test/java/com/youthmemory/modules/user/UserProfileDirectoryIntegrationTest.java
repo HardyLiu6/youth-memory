@@ -391,6 +391,9 @@ class UserProfileDirectoryIntegrationTest extends PostgresTestContainerSupport {
                 .containsEntry("DIRECTORY_VISIBLE", false)
                 .containsEntry("SHOW_REAL_NAME", false)
                 .containsEntry("SHOW_AVATAR", false);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT status FROM media_assets WHERE owner_id = ?", String.class, VISIBLE_TARGET_ID))
+                .isEqualTo("PENDING_DELETE");
 
         assertThat(get("/api/v1/users/me", targetHeaders, Map.class).getStatusCode())
                 .isEqualTo(HttpStatus.FORBIDDEN);
