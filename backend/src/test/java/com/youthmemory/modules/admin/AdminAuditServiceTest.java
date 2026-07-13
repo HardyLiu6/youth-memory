@@ -109,4 +109,25 @@ class AdminAuditServiceTest {
         assertThat(service.sanitizeReasonSummary("工单 ORDER-2026-GRADUATION-001 已处理"))
                 .isEqualTo("工单 ORDER-2026-GRADUATION-001 已处理");
     }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "sanitize {0}")
+    @org.junit.jupiter.params.provider.MethodSource("ipCases")
+    void sanitizesIpWithoutLeakingHostBits(String input, String expected) {
+        AdminAuditService service = new AdminAuditService(adminAuditLogRepository);
+
+        assertThat(service.sanitizeIp(input)).isEqualTo(expected);
+    }
+
+    private static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> ipCases() {
+        return java.util.stream.Stream.of(
+                org.junit.jupiter.params.provider.Arguments.of(null, null),
+                org.junit.jupiter.params.provider.Arguments.of("   ", null),
+                org.junit.jupiter.params.provider.Arguments.of("2001:db8:abcd:12::99/48", "2001:db8:abcd:12:0:0:0:0/64"),
+                org.junit.jupiter.params.provider.Arguments.of("192.168.7.42/16", "unknown"),
+                org.junit.jupiter.params.provider.Arguments.of("2001:db8:::1", "unknown"),
+                org.junit.jupiter.params.provider.Arguments.of("256.1.2.3", "unknown"),
+                org.junit.jupiter.params.provider.Arguments.of("1.two.3.4", "unknown"),
+                org.junit.jupiter.params.provider.Arguments.of("host.example", "unknown"),
+                org.junit.jupiter.params.provider.Arguments.of("10.20.30.99/24", "10.20.30.0/24"));
+    }
 }

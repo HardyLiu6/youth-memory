@@ -46,6 +46,9 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -162,6 +165,65 @@ class UserProfileServiceTest {
                     assertThat(exception.getMessage()).doesNotContain(sensitiveInvalidValue);
                 });
         verify(userRepository, never()).updateProfile(any(), any(), any(), any());
+    }
+
+    @ParameterizedTest(name = "invalid profile: {0}")
+    @MethodSource("invalidProfiles")
+    void invalidProfileShapesAreRejectedBeforeLockOrAnyWrite(
+            String description, UpdateMyProfileRequest request) {
+        allowActive();
+
+        assertThatThrownBy(() -> service.updateProfile(USER_ID, request))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST));
+
+        verify(userRepository, never()).lockAccountStatusById(any());
+        verify(userRepository, never()).updateProfile(any(), any(), any(), any());
+        verifyNoInteractions(contactRepository, encryptionService, maskingService);
+    }
+
+    @Test
+    void nullableOptionalProfileFieldsAreAccepted() {
+        allowActive();
+        UpdateMyProfileRequest request = new UpdateMyProfileRequest(
+                null, "真实姓名", null, null, null, null, null, null, true, false, true);
+        when(userRepository.lockAccountStatusById(USER_ID)).thenReturn(Optional.of("ACTIVE"));
+        when(userRepository.updateProfile(eq(USER_ID), any(), eq(USER_ID), any())).thenReturn(true);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser(true)));
+        when(contactRepository.findActiveByUserId(USER_ID)).thenReturn(List.of());
+
+        service.updateProfile(USER_ID, request);
+
+        verify(userRepository).updateProfile(eq(USER_ID), any(), eq(USER_ID), any());
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"DISABLED", "PENDING"})
+    void lockedNonActiveStatusRejectsProfileUpdate(String status) {
+        allowActive();
+        when(userRepository.lockAccountStatusById(USER_ID)).thenReturn(Optional.of(status));
+
+        assertThatThrownBy(() -> service.updateProfile(USER_ID, profileRequest("WORKING")))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.ACCOUNT_NOT_ACTIVE));
+        verify(userRepository, never()).updateProfile(any(), any(), any(), any());
+        verifyNoInteractions(contactRepository);
+    }
+
+    @Test
+    void missingLockedProfileAndLostUpdateReturnNotFoundWithoutContactAccess() {
+        allowActive();
+        when(userRepository.lockAccountStatusById(USER_ID)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.updateProfile(USER_ID, profileRequest("WORKING")))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.NOT_FOUND));
+
+        when(userRepository.lockAccountStatusById(USER_ID)).thenReturn(Optional.of("ACTIVE"));
+        when(userRepository.updateProfile(eq(USER_ID), any(), eq(USER_ID), any())).thenReturn(false);
+        assertThatThrownBy(() -> service.updateProfile(USER_ID, profileRequest("WORKING")))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.NOT_FOUND));
+        verifyNoInteractions(contactRepository);
     }
 
     @Test
@@ -354,6 +416,31 @@ class UserProfileServiceTest {
     private static UpdateMyProfileRequest profileRequest(String currentStatus) {
         return new UpdateMyProfileRequest("新昵称", "新姓名", "软件一班", "软件工程", (short) 2026,
                 "310100", currentStatus, "专注后端", true, false, true);
+    }
+
+    private static java.util.stream.Stream<Arguments> invalidProfiles() {
+        return java.util.stream.Stream.of(
+                Arguments.of("null request", null),
+                Arguments.of("null real name", profile(null, null, null, null, null, null, null, true, false, true)),
+                Arguments.of("blank real name", profile("  ", null, null, null, null, null, null, true, false, true)),
+                Arguments.of("long real name", profile("x".repeat(65), null, null, null, null, null, null, true, false, true)),
+                Arguments.of("long nickname", profile("姓名", "x".repeat(65), null, null, null, null, null, true, false, true)),
+                Arguments.of("long class", profile("姓名", null, "x".repeat(65), null, null, null, null, true, false, true)),
+                Arguments.of("long major", profile("姓名", null, null, "x".repeat(65), null, null, null, true, false, true)),
+                Arguments.of("long city", profile("姓名", null, null, null, "x".repeat(13), null, null, true, false, true)),
+                Arguments.of("long bio", profile("姓名", null, null, null, null, "x".repeat(201), null, true, false, true)),
+                Arguments.of("null directory flag", profile("姓名", null, null, null, null, null, null, null, false, true)),
+                Arguments.of("null real name flag", profile("姓名", null, null, null, null, null, null, true, null, true)),
+                Arguments.of("null avatar flag", profile("姓名", null, null, null, null, null, null, true, false, null)),
+                Arguments.of("year too low", profile("姓名", null, null, null, null, null, (short) 1989, true, false, true)),
+                Arguments.of("year too high", profile("姓名", null, null, null, null, null, (short) 2101, true, false, true)));
+    }
+
+    private static UpdateMyProfileRequest profile(
+            String realName, String nickname, String className, String major, String cityCode, String bio,
+            Short year, Boolean directoryVisible, Boolean showRealName, Boolean showAvatar) {
+        return new UpdateMyProfileRequest(nickname, realName, className, major, year,
+                cityCode, null, bio, directoryVisible, showRealName, showAvatar);
     }
 
     private static UserContactRequest contact(ContactType type, String value) {

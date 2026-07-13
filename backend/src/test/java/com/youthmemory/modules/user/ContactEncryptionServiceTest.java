@@ -30,6 +30,30 @@ class ContactEncryptionServiceTest {
                 .isEqualTo("wechat_lin_2026");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {16, 24})
+    void supportedAesKeyLengthsRoundTrip(int keyLength) {
+        byte[] key = new byte[keyLength];
+        java.util.Arrays.fill(key, (byte) 7);
+        ContactEncryptionService service = new ContactEncryptionService(properties(
+                "V1", Map.of("V1", Base64.getEncoder().encodeToString(key))));
+
+        EncryptedContactValue encrypted = service.encrypt("stable-contact");
+
+        assertThat(service.decrypt("V1", encrypted.ciphertext())).isEqualTo("stable-contact");
+    }
+
+    @Test
+    void rejectsNullInputsWithStableMessages() {
+        assertThatThrownBy(() -> new ContactEncryptionService(null))
+                .isInstanceOf(NullPointerException.class).hasMessage("properties must not be null");
+        ContactEncryptionService service = serviceWithKey("V1");
+        assertThatThrownBy(() -> service.encrypt(null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Contact plaintext must not be null");
+        assertThatThrownBy(() -> service.decrypt("V1", null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid contact ciphertext structure");
+    }
+
     @Test
     void encryptedValueDefensivelyCopiesCiphertext() {
         EncryptedContactValue encrypted = serviceWithKey("V1").encrypt("wechat_lin_2026");

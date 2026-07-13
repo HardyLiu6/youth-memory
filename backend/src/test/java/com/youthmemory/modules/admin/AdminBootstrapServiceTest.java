@@ -1,6 +1,7 @@
 package com.youthmemory.modules.admin;
 
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.youthmemory.modules.admin.config.AdminBootstrapProperties;
@@ -47,5 +48,27 @@ class AdminBootstrapServiceTest {
         new AdminBootstrapService(properties, userAccountService, passwordEncoder).bootstrapAdmin();
 
         verify(userAccountService).bootstrapInitialAdmin("admin@example.com", "bcrypt-hash");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("disabledConfigurations")
+    void incompleteOrDisabledConfigurationHasNoSideEffects(boolean enabled, String email, String password) {
+        AdminBootstrapProperties properties = new AdminBootstrapProperties();
+        properties.setEnabled(enabled);
+        properties.setEmail(email);
+        properties.setPassword(password);
+
+        new AdminBootstrapService(properties, userAccountService, passwordEncoder).bootstrapAdmin();
+
+        verifyNoInteractions(userAccountService, passwordEncoder);
+    }
+
+    private static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> disabledConfigurations() {
+        return java.util.stream.Stream.of(
+                org.junit.jupiter.params.provider.Arguments.of(false, "admin@example.com", "password"),
+                org.junit.jupiter.params.provider.Arguments.of(true, null, "password"),
+                org.junit.jupiter.params.provider.Arguments.of(true, "   ", "password"),
+                org.junit.jupiter.params.provider.Arguments.of(true, "admin@example.com", null),
+                org.junit.jupiter.params.provider.Arguments.of(true, "admin@example.com", "   "));
     }
 }

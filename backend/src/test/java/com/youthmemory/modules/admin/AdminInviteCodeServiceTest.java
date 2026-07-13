@@ -125,4 +125,44 @@ class AdminInviteCodeServiceTest {
         assertThat(response.pageSize()).isEqualTo(50);
         verify(inviteCodeGovernanceService).list(false, 1, 50);
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"0,20", "-1,20", "1,1", "51,50"})
+    void listNormalizesPageSizes(int requested, int expected) {
+        when(inviteCodeGovernanceService.list(null, 1, expected))
+                .thenReturn(PageResponse.of(List.of(), 1, expected, 0));
+
+        service.list(ADMIN_ID, null, -3, requested);
+
+        verify(inviteCodeGovernanceService).list(null, 1, expected);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullAndEmptySource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"not-a-uuid"})
+    void collectionDisableRejectsInvalidIdWithoutSideEffects(String id) {
+        assertThatThrownBy(() -> service.disable(ADMIN_ID,
+                new AdminInviteCodeDisableRequest(id, "DISABLE", null), "127.0.0.1"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST));
+        verifyNoWriteSideEffects();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullAndEmptySource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ENABLE", "DELETE"})
+    void disableRejectsUnsupportedActionWithoutGovernanceWrite(String action) {
+        assertThatThrownBy(() -> service.disable(ADMIN_ID, INVITE_ID,
+                new AdminInviteCodeDisableRequest(null, action, null), "127.0.0.1"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST));
+        verify(inviteCodeGovernanceService, never()).disable(any(), any());
+        verify(adminAuditService, never()).append(any(), any(), any(), any(), any(), any());
+    }
+
+    private void verifyNoWriteSideEffects() {
+        verify(admissionRateLimiter, never()).checkAdminWrite(any());
+        verify(inviteCodeGovernanceService, never()).disable(any(), any());
+        verify(adminAuditService, never()).append(any(), any(), any(), any(), any(), any());
+    }
 }

@@ -129,6 +129,25 @@ class AdminFoodMapGovernanceServiceTest {
     }
 
     @Test
+    void blankStatusMeansAllModerationStatuses() {
+        service.listProfiles(ACTOR_ID, "   ", 2, 10);
+        verify(foodMapGovernanceService).listProfiles(null, 2, 10);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "   ", "not-a-uuid"})
+    void collectionPatchRejectsMissingOrInvalidProfileIdWithoutWrite(String profileId) {
+        assertThatThrownBy(() -> service.patchProfile(ACTOR_ID,
+                new AdminFoodMapActionRequest(profileId, "HIDE", null), "127.0.0.1"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> org.assertj.core.api.Assertions.assertThat(exception.getResultCode())
+                                .isEqualTo(ApiResultCode.BAD_REQUEST));
+        verify(admissionRateLimiter, never()).checkAdminWrite(any());
+        verify(foodMapGovernanceService, never()).transitionProfile(any(), any(), any());
+        verify(adminAuditService, never()).append(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void rateLimitFailurePreventsTransitionAndAudit() {
         org.mockito.Mockito.doThrow(new BusinessException(ApiResultCode.TOO_MANY_REQUESTS))
                 .when(admissionRateLimiter).checkAdminWrite(ACTOR_ID);

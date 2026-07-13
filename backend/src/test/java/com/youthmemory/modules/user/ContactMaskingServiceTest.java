@@ -58,4 +58,26 @@ class ContactMaskingServiceTest {
         assertThat(masking.mask(ContactType.PHONE, "12")).isEqualTo("****");
         assertThat(masking.mask(ContactType.EMAIL, "a@b")).isEqualTo("****");
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"12345", "1234567", "12a45678", "+8613812345678"})
+    void nonStandardPhonesNeverReturnTheCompleteInput(String value) {
+        assertThat(masking.mask(ContactType.PHONE, value)).isNotEqualTo(value);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "ab@example.com", "abc@", "abc@@example.com", "abc.example.com", "@example.com"
+    })
+    void malformedOrBoundaryEmailsNeverReturnTheCompleteInput(String value) {
+        assertThat(masking.mask(ContactType.EMAIL, value)).isNotEqualTo(value);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"abcde", "abcdefg"})
+    void shortWechatIdsUseGenericMaskWithoutLeakingOriginal(String value) {
+        assertThat(masking.mask(ContactType.WECHAT, value))
+                .isNotEqualTo(value)
+                .contains("****");
+    }
 }
