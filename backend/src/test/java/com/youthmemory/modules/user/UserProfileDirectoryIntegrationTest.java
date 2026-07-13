@@ -369,6 +369,37 @@ class UserProfileDirectoryIntegrationTest extends PostgresTestContainerSupport {
         assertThat(auditCount()).isEqualTo(20);
     }
 
+    @Test
+    void deletionRequestImmediatelyRevokesOldJwtDirectoryAndAvatarVisibilityAndIsIdempotent() {
+        HttpHeaders targetHeaders = bearerHeaders("visible@private.example");
+        HttpHeaders viewerHeaders = bearerHeaders("viewer@private.example");
+
+        ResponseEntity<Map> first = restTemplate.exchange(
+                url("/api/v1/users/me/deletion-request"), HttpMethod.POST,
+                new HttpEntity<>(targetHeaders), Map.class);
+        ResponseEntity<Map> repeated = restTemplate.exchange(
+                url("/api/v1/users/me/deletion-request"), HttpMethod.POST,
+                new HttpEntity<>(targetHeaders), Map.class);
+
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(repeated.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(jdbcTemplate.queryForMap("""
+                SELECT account_status, deletion_requested_at, directory_visible, show_real_name, show_avatar
+                FROM users WHERE id = ?
+                """, VISIBLE_TARGET_ID))
+                .containsEntry("ACCOUNT_STATUS", "DELETED")
+                .containsEntry("DIRECTORY_VISIBLE", false)
+                .containsEntry("SHOW_REAL_NAME", false)
+                .containsEntry("SHOW_AVATAR", false);
+
+        assertThat(get("/api/v1/users/me", targetHeaders, Map.class).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(get("/api/v1/users/" + VISIBLE_TARGET_ID, viewerHeaders, Map.class).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(get("/api/v1/media/72000000-0000-0000-0000-000000000001/access-url",
+                viewerHeaders, Map.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
     private void assertRevealWaitsForTargetMutation(String mutationSql, UUID mutationId) throws Exception {
         CountDownLatch mutated = new CountDownLatch(1);
         CountDownLatch releaseCommit = new CountDownLatch(1);

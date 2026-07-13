@@ -33,6 +33,42 @@ class UserRepositoryIntegrationTest {
     private UserAccountService userAccountService;
 
     @Test
+    void replaceAvatarRequiresActiveUserAndExpectedPreviousAsset() {
+        UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.parse("2026-07-13T08:00:00Z");
+
+        assertThat(userRepository.replaceAvatar(userId, null, first, userId, now)).isTrue();
+        assertThat(userRepository.replaceAvatar(userId, null, second, userId, now.plusSeconds(1))).isFalse();
+        assertThat(userRepository.replaceAvatar(userId, first, second, userId, now.plusSeconds(2))).isTrue();
+        assertThat(jdbcTemplate.queryForObject("SELECT avatar_asset_id FROM users WHERE id = ?",
+                UUID.class, userId)).isEqualTo(second);
+    }
+
+    @Test
+    void requestDeletionClearsVisibilityAndDisabledStateAndIsIdempotent() {
+        UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        OffsetDateTime now = OffsetDateTime.parse("2026-07-13T08:00:00Z");
+
+        assertThat(userRepository.requestDeletion(userId, userId, now)).isTrue();
+        assertThat(userRepository.requestDeletion(userId, userId, now.plusMinutes(1))).isFalse();
+        Map<String, Object> stored = jdbcTemplate.queryForMap("""
+                SELECT account_status, deletion_requested_at, directory_visible, show_real_name,
+                       show_avatar, disabled_previous_status, disabled_at, disabled_by
+                FROM users WHERE id = ?
+                """, userId);
+        assertThat(stored).containsEntry("ACCOUNT_STATUS", "DELETED")
+                .containsEntry("DIRECTORY_VISIBLE", false)
+                .containsEntry("SHOW_REAL_NAME", false)
+                .containsEntry("SHOW_AVATAR", false);
+        assertThat(stored.get("DELETION_REQUESTED_AT")).isNotNull();
+        assertThat(stored.get("DISABLED_PREVIOUS_STATUS")).isNull();
+        assertThat(stored.get("DISABLED_AT")).isNull();
+        assertThat(stored.get("DISABLED_BY")).isNull();
+    }
+
+    @Test
     void createInitialAdminReturnsFalseWhenEmailBelongsToOrdinaryUserAndKeepsAccountUnchanged() {
         UserEntity candidate = new UserEntity();
         candidate.setId(UUID.randomUUID());

@@ -168,6 +168,84 @@ public class UserRepository {
     }
 
     /**
+     * 查询 ACTIVE 用户当前绑定的头像资源主键。
+     *
+     * @param userId 用户主键
+     * @return 用户不是 ACTIVE 或不存在时为空；未绑定头像时也为空
+     * @author LJD
+     */
+    public Optional<UUID> findActiveAvatarAssetId(UUID userId) {
+        List<UUID> assets = jdbcTemplate.query(
+                "SELECT avatar_asset_id FROM users WHERE id = ? AND account_status = 'ACTIVE' AND deleted_at IS NULL",
+                (resultSet, rowNum) -> resultSet.getObject(1, UUID.class), userId);
+        return assets.stream().findFirst().flatMap(Optional::ofNullable);
+    }
+
+    /**
+     * 以旧头像为并发条件替换 ACTIVE 用户头像，不修改头像展示开关。
+     *
+     * @param userId 用户主键
+     * @param expectedAssetId 预期旧头像，可为空
+     * @param newAssetId 新头像资源主键
+     * @param actorId 操作用户主键
+     * @param now 更新时间
+     * @return 条件绑定成功时返回 true
+     * @author LJD
+     */
+    public boolean replaceAvatar(UUID userId, UUID expectedAssetId, UUID newAssetId, UUID actorId, OffsetDateTime now) {
+        var update = Wrappers.lambdaUpdate(UserEntity.class)
+                .eq(UserEntity::getId, userId)
+                .eq(UserEntity::getAccountStatus, "ACTIVE")
+                .isNull(UserEntity::getDeletedAt)
+                .set(UserEntity::getAvatarAssetId, newAssetId)
+                .set(UserEntity::getUpdatedBy, actorId)
+                .set(UserEntity::getUpdatedAt, now);
+        if (expectedAssetId == null) {
+            update.isNull(UserEntity::getAvatarAssetId);
+        } else {
+            update.eq(UserEntity::getAvatarAssetId, expectedAssetId);
+        }
+        return userMapper.update(null, update) == 1;
+    }
+
+    /**
+     * 将未删除且尚未申请删除的账号原子切换为 DELETED 并关闭全部展示开关。
+     *
+     * @param userId 用户主键
+     * @param actorId 操作用户主键
+     * @param now 删除申请时间
+     * @return 首次完成状态转换时返回 true
+     * @author LJD
+     */
+    public boolean requestDeletion(UUID userId, UUID actorId, OffsetDateTime now) {
+        return userMapper.update(null, Wrappers.lambdaUpdate(UserEntity.class)
+                .eq(UserEntity::getId, userId)
+                .ne(UserEntity::getAccountStatus, "DELETED")
+                .isNull(UserEntity::getDeletedAt)
+                .set(UserEntity::getAccountStatus, "DELETED")
+                .set(UserEntity::getDeletionRequestedAt, now)
+                .set(UserEntity::getDirectoryVisible, false)
+                .set(UserEntity::getShowRealName, false)
+                .set(UserEntity::getShowAvatar, false)
+                .set(UserEntity::getDisabledPreviousStatus, null)
+                .set(UserEntity::getDisabledAt, null)
+                .set(UserEntity::getDisabledBy, null)
+                .set(UserEntity::getUpdatedBy, actorId)
+                .set(UserEntity::getUpdatedAt, now)) == 1;
+    }
+
+    /**
+     * 查询未软删除账号状态，用于稳定识别重复删除申请。
+     *
+     * @param userId 用户主键
+     * @return 当前账号状态
+     * @author LJD
+     */
+    public Optional<String> findAccountStatusById(UUID userId) {
+        return findById(userId).map(UserEntity::getAccountStatus);
+    }
+
+    /**
      * 按 UUID 稳定顺序锁定两个用户行，供跨用户事务避免反向获取锁造成死锁。
      * 调用返回时，事务已同时持有 viewer 与 target 的 PostgreSQL 行锁。
      *

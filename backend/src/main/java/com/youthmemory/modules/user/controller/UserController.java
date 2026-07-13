@@ -3,6 +3,7 @@ package com.youthmemory.modules.user.controller;
 import com.youthmemory.common.api.ApiResponse;
 import com.youthmemory.common.api.ApiResponseFactory;
 import com.youthmemory.common.api.PageResponse;
+import com.youthmemory.modules.media.dto.MediaUploadResponse;
 import com.youthmemory.modules.user.dto.ContactRevealRequest;
 import com.youthmemory.modules.user.dto.ContactRevealResponse;
 import com.youthmemory.modules.user.dto.DirectoryUserResponse;
@@ -11,11 +12,13 @@ import com.youthmemory.modules.user.dto.UpdateMyContactsRequest;
 import com.youthmemory.modules.user.dto.UpdateMyProfileRequest;
 import com.youthmemory.modules.user.dto.UserContactResponse;
 import com.youthmemory.modules.user.service.DirectoryService;
+import com.youthmemory.modules.user.service.UserLifecycleService;
 import com.youthmemory.modules.user.service.UserProfileService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -27,8 +30,10 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 用户资料、同学录和受控联系方式接口控制器。
@@ -42,17 +47,50 @@ public class UserController {
 
     private final UserProfileService userProfileService;
     private final DirectoryService directoryService;
+    private final UserLifecycleService lifecycleService;
 
     /**
      * 创建用户接口控制器。
      *
      * @param userProfileService 用户本人资料服务
      * @param directoryService 同学录服务
+     * @param lifecycleService 用户生命周期服务
      * @author LJD
      */
-    public UserController(UserProfileService userProfileService, DirectoryService directoryService) {
+    public UserController(UserProfileService userProfileService, DirectoryService directoryService,
+            UserLifecycleService lifecycleService) {
         this.userProfileService = userProfileService;
         this.directoryService = directoryService;
+        this.lifecycleService = lifecycleService;
+    }
+
+    /**
+     * 上传或替换当前 ACTIVE 用户头像，媒体用途固定为 AVATAR。
+     *
+     * @param jwt Spring Security 校验后的访问令牌
+     * @param file 待安全处理的头像图片
+     * @return 已绑定头像的安全媒体响应
+     * @throws IOException 无法读取上传内容时抛出
+     * @author LJD
+     */
+    @PostMapping(path = "/me/avatar", consumes = "multipart/form-data")
+    public ApiResponse<MediaUploadResponse> uploadAvatar(
+            @AuthenticationPrincipal Jwt jwt, @RequestPart("file") MultipartFile file) throws IOException {
+        return ApiResponseFactory.success(lifecycleService.uploadAvatar(
+                currentUserId(jwt), file.getBytes(), file.getOriginalFilename(), file.getContentType()));
+    }
+
+    /**
+     * 申请删除当前账号并立即关闭全部成员可见入口。
+     *
+     * @param jwt Spring Security 校验后的访问令牌
+     * @return 空成功响应
+     * @author LJD
+     */
+    @PostMapping("/me/deletion-request")
+    public ApiResponse<Void> requestDeletion(@AuthenticationPrincipal Jwt jwt) {
+        lifecycleService.requestDeletion(currentUserId(jwt));
+        return ApiResponseFactory.success(null);
     }
 
     /**

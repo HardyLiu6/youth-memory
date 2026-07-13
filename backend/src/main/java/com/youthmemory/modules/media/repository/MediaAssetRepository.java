@@ -58,6 +58,33 @@ public class MediaAssetRepository {
     }
 
     /**
+     * 将所有者名下的 ACTIVE 媒体条件更新为等待删除。
+     *
+     * @param ownerId 媒体所有者主键
+     * @param assetId 媒体资源主键
+     * @param requestedAt 请求删除时间
+     * @return 状态成功转换或资源已等待清理时返回 true
+     * @author LJD
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean scheduleDeletion(UUID ownerId, UUID assetId, OffsetDateTime requestedAt) {
+        int updated = mapper.update(null, Wrappers.lambdaUpdate(MediaAssetEntity.class)
+                .set(MediaAssetEntity::getStatus, "PENDING_DELETE")
+                .set(MediaAssetEntity::getUpdatedAt, requestedAt)
+                .eq(MediaAssetEntity::getId, assetId)
+                .eq(MediaAssetEntity::getOwnerId, ownerId)
+                .eq(MediaAssetEntity::getStatus, "ACTIVE")
+                .isNull(MediaAssetEntity::getDeletedAt));
+        if (updated == 1) {
+            return true;
+        }
+        return mapper.selectCount(Wrappers.lambdaQuery(MediaAssetEntity.class)
+                .eq(MediaAssetEntity::getId, assetId)
+                .eq(MediaAssetEntity::getOwnerId, ownerId)
+                .eq(MediaAssetEntity::getStatus, "PENDING_DELETE")) > 0;
+    }
+
+    /**
      * 查询一批超过保留阈值的临时媒体。
      *
      * @param cutoff 过期时间上界

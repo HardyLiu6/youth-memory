@@ -124,6 +124,19 @@ public class MediaService {
                 storage.presignGet(asset.getBucketName(), asset.getObjectKey(), ttl).toString(),
                 ttl.toSeconds());
     }
+
+    /**
+     * 将所有者名下媒体安全送入异步删除流程，不暴露对象存储定位信息。
+     *
+     * @param ownerId 媒体所有者主键
+     * @param assetId 媒体资源主键
+     * @author LJD
+     */
+    public void scheduleDeletion(UUID ownerId, UUID assetId) {
+        if (!repository.scheduleDeletion(ownerId, assetId, OffsetDateTime.now())) {
+            throw new BusinessException(ApiResultCode.NOT_FOUND);
+        }
+    }
     private static MediaAssetEntity entity(UUID id, UUID ownerId, String bucket, String objectKey,
             MediaPurpose purpose, MediaImageProcessor.ProcessedImage image) {
         MediaAssetEntity asset = new MediaAssetEntity();

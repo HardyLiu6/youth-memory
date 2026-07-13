@@ -1,0 +1,84 @@
+package com.youthmemory.modules.user.service;
+
+import com.youthmemory.common.api.ApiResultCode;
+import com.youthmemory.common.exception.BusinessException;
+import com.youthmemory.common.security.CurrentUserService;
+import com.youthmemory.modules.media.dto.MediaUploadResponse;
+import com.youthmemory.modules.media.service.MediaPurpose;
+import com.youthmemory.modules.media.service.MediaService;
+import com.youthmemory.modules.user.repository.UserRepository;
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+
+/**
+ * 用户头像绑定与账号删除申请应用服务。
+ *
+ * @author LJD
+ */
+@Service
+public class UserLifecycleService {
+    private final CurrentUserService currentUsers;
+    private final UserRepository users;
+    private final MediaService media;
+    private final Clock clock;
+
+    /**
+     * 创建用户生命周期服务。
+     *
+     * @param currentUsers 当前用户校验服务
+     * @param users 用户仓储
+     * @param media 媒体公开应用服务
+     * @param clock 应用时钟
+     * @author LJD
+     */
+    public UserLifecycleService(CurrentUserService currentUsers, UserRepository users, MediaService media, Clock clock) {
+        this.currentUsers = currentUsers;
+        this.users = users;
+        this.media = media;
+        this.clock = clock;
+    }
+
+    /**
+     * 上传并条件绑定当前 ACTIVE 用户的新头像，失败时补偿清理新资源。
+     *
+     * @param userId 当前用户主键
+     * @param bytes 原始图片内容
+     * @param filename 原始文件名
+     * @param contentType 客户端声明的内容类型
+     * @return 安全的头像媒体响应
+     * @author LJD
+     */
+    public MediaUploadResponse uploadAvatar(UUID userId, byte[] bytes, String filename, String contentType) {
+        currentUsers.requireActive(userId);
+        UUID oldAssetId = users.findActiveAvatarAssetId(userId).orElse(null);
+        MediaUploadResponse uploaded = media.upload(userId, MediaPurpose.AVATAR, bytes, filename, contentType);
+        OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        if (!users.replaceAvatar(userId, oldAssetId, uploaded.id(), userId, now)) {
+            media.scheduleDeletion(userId, uploaded.id());
+            throw new BusinessException(ApiResultCode.INTERNAL_ERROR, "头像绑定失败");
+        }
+        if (oldAssetId != null) {
+            media.scheduleDeletion(userId, oldAssetId);
+        }
+        return uploaded;
+    }
+
+    /**
+     * 立即关闭当前账号及其全部用户可见入口；重复申请保持成功语义。
+     *
+     * @param userId 当前用户主键
+     * @author LJD
+     */
+    public void requestDeletion(UUID userId) {
+        OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        if (users.requestDeletion(userId, userId, now)) {
+            return;
+        }
+        if (!"DELETED".equals(users.findAccountStatusById(userId).orElse(null))) {
+            throw new BusinessException(ApiResultCode.UNAUTHORIZED);
+        }
+    }
+}

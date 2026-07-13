@@ -160,6 +160,21 @@ class MediaAssetRepositoryPostgresIntegrationTest extends PostgresTestContainerS
                 .containsKey("deleted_at");
     }
 
+    @Test
+    void scheduleDeletionIsOwnerOnlyAndIdempotentlyMovesActiveAssetToPendingDelete() {
+        UUID id = UUID.randomUUID();
+        MediaAssetEntity candidate = asset(id);
+        candidate.setStatus("ACTIVE");
+        repository.insert(candidate);
+        OffsetDateTime now = OffsetDateTime.now();
+
+        assertThat(repository.scheduleDeletion(UUID.randomUUID(), id, now)).isFalse();
+        assertThat(repository.scheduleDeletion(OWNER_ID, id, now)).isTrue();
+        assertThat(repository.scheduleDeletion(OWNER_ID, id, now.plusSeconds(1))).isTrue();
+        assertThat(jdbc.queryForObject("SELECT status FROM media_assets WHERE id = ?", String.class, id))
+                .isEqualTo("PENDING_DELETE");
+    }
+
     private long count(UUID id) {
         return jdbc.queryForObject("SELECT count(*) FROM media_assets WHERE id = ?", Long.class, id);
     }
