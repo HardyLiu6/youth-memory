@@ -10,7 +10,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.NoHandlerFoundException;
@@ -56,6 +58,36 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponseFactory.error(ApiResultCode.BAD_REQUEST, message));
+    }
+
+    /**
+     * 处理路径变量和查询参数的类型转换失败。
+     *
+     * @param exception Spring MVC 参数类型转换异常
+     * @return 不包含原始参数值的统一 400 响应
+     * @author LJD
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMethodArgumentTypeMismatchException(
+            MethodArgumentTypeMismatchException exception) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponseFactory.error(ApiResultCode.BAD_REQUEST));
+    }
+
+    /**
+     * 处理必填查询参数缺失。
+     *
+     * @param exception Spring MVC 必填参数缺失异常
+     * @return 不回显原始请求内容的统一 400 响应
+     * @author LJD
+     */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMissingServletRequestParameterException(
+            MissingServletRequestParameterException exception) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponseFactory.error(ApiResultCode.BAD_REQUEST));
     }
 
     /**

@@ -75,8 +75,11 @@ postgres_password="$(random_base64 36)"
 minio_access_key="local-$(random_hex 12)"
 minio_secret_key="$(random_base64 36)"
 jwt_secret="$(random_base64 48)"
-contact_encryption_key="$(random_base64 32)"
-admin_bootstrap_password="admin123456"
+invite_code_pepper="$(random_base64 48)"
+contact_encryption_current_key_id="V1"
+contact_encryption_key_v1="$(random_base64 32)"
+admin_bootstrap_enabled="true"
+admin_bootstrap_password="$(random_base64 24)"
 pgadmin_default_password="$(random_base64 24)"
 local_postgres_host="localhost"
 local_compose_file="docker-compose.yml:docker-compose.dev.yml"
@@ -96,7 +99,10 @@ awk \
   -v minio_access_key="${minio_access_key}" \
   -v minio_secret_key="${minio_secret_key}" \
   -v jwt_secret="${jwt_secret}" \
-  -v contact_encryption_key="${contact_encryption_key}" \
+  -v invite_code_pepper="${invite_code_pepper}" \
+  -v contact_encryption_current_key_id="${contact_encryption_current_key_id}" \
+  -v contact_encryption_key_v1="${contact_encryption_key_v1}" \
+  -v admin_bootstrap_enabled="${admin_bootstrap_enabled}" \
   -v admin_bootstrap_password="${admin_bootstrap_password}" \
   -v pgadmin_default_password="${pgadmin_default_password}" '
   /^# ===== 运行 Profile =====/ { print; print "COMPOSE_FILE=" local_compose_file; next }
@@ -106,7 +112,12 @@ awk \
   /^MINIO_ACCESS_KEY=/ { print "MINIO_ACCESS_KEY=" minio_access_key; next }
   /^MINIO_SECRET_KEY=/ { print "MINIO_SECRET_KEY=" minio_secret_key; next }
   /^JWT_SECRET=/ { print "JWT_SECRET=" jwt_secret; next }
-  /^CONTACT_ENCRYPTION_KEY=/ { print "CONTACT_ENCRYPTION_KEY=" contact_encryption_key; next }
+  /^INVITE_CODE_PEPPER=/ { print "INVITE_CODE_PEPPER=" invite_code_pepper; next }
+  /^CONTACT_ENCRYPTION_CURRENT_KEY_ID=/ {
+    print "CONTACT_ENCRYPTION_CURRENT_KEY_ID=" contact_encryption_current_key_id; next
+  }
+  /^CONTACT_ENCRYPTION_KEYS_V1=/ { print "CONTACT_ENCRYPTION_KEYS_V1=" contact_encryption_key_v1; next }
+  /^ADMIN_BOOTSTRAP_ENABLED=/ { print "ADMIN_BOOTSTRAP_ENABLED=" admin_bootstrap_enabled; next }
   /^ADMIN_BOOTSTRAP_PASSWORD=/ { print "ADMIN_BOOTSTRAP_PASSWORD=" admin_bootstrap_password; next }
   /^PGADMIN_DEFAULT_PASSWORD=/ { print "PGADMIN_DEFAULT_PASSWORD=" pgadmin_default_password; next }
   { print }

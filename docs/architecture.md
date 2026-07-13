@@ -46,6 +46,7 @@ youth-memory/
 │   │   │   │   ├── config/            # Spring Security、CORS、MinIO、序列化
 │   │   │   │   └── modules/           # 业务域（按需创建子目录）
 │   │   │   │       ├── auth/
+│   │   │   │       ├── invite/
 │   │   │   │       ├── user/
 │   │   │   │       ├── foodmap/
 │   │   │   │       ├── media/
@@ -57,7 +58,7 @@ youth-memory/
 │   │       ├── java/com/youthmemory/
 │   │       └── resources/
 │   ├── pom.xml                    # Maven 构建文件
-│   └── Dockerfile                  # 后端镜像定义（待创建）
+│   └── Dockerfile                  # 后端镜像定义
 ├── deploy/                        # 仅部署运行所需的配置与脚本
 │   ├── minio/
 │   ├── nginx/
@@ -97,7 +98,7 @@ youth-memory/
 │   ├── package.json
 │   ├── vite.config.ts
 │   ├── tsconfig.json
-│   └── Dockerfile                  # H5 构建与 Nginx 镜像定义（待创建）
+│   └── Dockerfile                  # H5 构建与 Nginx 镜像定义
 ├── .cnb.yml                       # CNB CI 流水线（前端类型检查/单测/视觉回归/构建 + 后端 Maven 测试/打包）
 ├── .env.example                   # 仅变量名和安全占位符
 ├── .gitignore
@@ -128,10 +129,11 @@ youth-memory/
 | `common` | 响应模型、错误码、异常处理、基础安全工具 | 不依赖任何业务模块 |
 | `config` | Spring Security、CORS、MinIO、序列化与运行配置 | `common`；不放业务判断 |
 | `auth` | 注册、登录、JWT、邀请码校验、账号状态入口 | `user` 的受控服务接口、`common` |
+| `invite` | 邀请码校验、次数核销与注册准入协作 | `common` |
 | `user` | 个人资料、隐私开关、同学录、联系方式 | `common`、`media` 的受控接口 |
 | `foodmap` | 城市目录、地图资料、聚合、成员查询、隐私确认 | `user` 的展示策略、`common` |
 | `media` | 上传校验、EXIF 清除、MinIO 对象、短时访问授权 | `common`、配置接口 |
-| `admin` | 审核、禁用、邀请码治理、地图治理、审计日志 | 各业务模块暴露的应用服务，不直接绕过其规则 |
+| `admin` | 审核、禁用、邀请码治理、地图与媒体治理、审计日志 | 各业务模块暴露的应用服务和安全 DTO，不直接访问其他模块的 Entity / Repository |
 | `memory`（P1） | 回忆发布、查询、删除、内容治理 | `user`、`media`、`common` |
 
 依赖规则：
@@ -205,14 +207,14 @@ youth-memory/
 4. 前端测试在选定测试工具后与模块代码同置，使用 `*.spec.ts` 或 `*.spec.vue`；不单独创建一个与实现脱节的根级测试目录。
 5. 新增模块的最小提交应同时包含实现、对应测试和必要的 API/架构文档更新，不能只建立空目录后长期搁置。
 
-## 11. 初始化范围与当前状态
+## 11. 当前实现状态
 
-本节定义初始化边界并记录落地进度。原则是：按明确边界落位，不伪造“项目已经可运行”——未实现的模块保持占位并明确标注，不假装完成。
+本节记录当前实现边界。后端 P0 模块完成不代表整个 H5 MVP 已完成；前端真实 API 联调和端到端验收仍是交付前置条件。
 
 ### 11.1 目录骨架
 
 - `frontend/src` 下的 `api`、`components`、`modules/{admin,auth,classmates,food-map,profile,settings}`、`pages`、`platform/{amap-loader.ts,location,map}`、`stores`、`types`、`utils`；
-- `backend/src/main/java/com/youthmemory` 下的应用入口 `YouthMemoryApplication`，业务模块 `common`、`config`、`modules/{admin,auth,foodmap,media,user}` 随实现逐步创建；
+- `backend/src/main/java/com/youthmemory` 下的应用入口 `YouthMemoryApplication`，以及 `common`、`config`、`modules/{admin,auth,invite,foodmap,media,user}`；
 - `backend/src/main/resources/db/migration` 与 `backend/src/test/java/com/youthmemory`；
 - `deploy/{minio,nginx,postgres,scripts}`；
 - `.cnb.yml` 定义前端与后端的 CI 流水线。
@@ -225,7 +227,7 @@ Git 不记录空目录。创建目录骨架时会为无内容的叶目录放置 
 
 - `.gitignore`：忽略依赖、构建产物、真实环境变量、IDE 与操作系统文件；
 - `.env.example`：仅含变量名与安全占位符（对应需求文档 §11.2），真实 `.env` 由本地/部署创建且被忽略；
-- `docker-compose.yml`：单机运行基线，默认启动 `postgres` + `minio` 并带健康检查；`backend`/`frontend` 服务经 `--profile app` 启用，待对应 Dockerfile 就绪；
+- `docker-compose.yml`：单机运行基线，默认启动 `postgres` + `minio` 并带健康检查；`backend`/`frontend` 服务经 `--profile app` 启用；
 - `docker-compose.dev.yml`：本地开发覆盖，附加 `pgadmin` 并暴露端口，不进入生产；
 - `.cnb.yml`：CNB CI 流水线，覆盖前端类型检查、单测、视觉回归、构建与后端 Maven 测试/打包，PR 含提交信息校验与覆盖率上报；
 - `README.md`：项目入口、启动与开发说明；
@@ -233,6 +235,7 @@ Git 不记录空目录。创建目录骨架时会为无内容的叶目录放置 
 
 ### 11.3 业务实现进度
 
-- `frontend/`：已初始化基础设施（API 客户端、类型系统、Pinia 状态、`platform/map` 适配层、路由、首页与 TabBar 占位页）。业务页面待在 `modules/` 逐步实现。
-- `backend/`：已初始化（Spring Boot 3.5 骨架、Maven 构建、Actuator 健康检查集成测试、Flyway 迁移目录占位、本机环境生成脚本）。业务模块待按本文 §5 逐步实现。
-- `backend`/`frontend` 的 `Dockerfile` 待对应模块初始化后创建，在此之前 `docker compose --profile app` 不可用，但 `postgres`/`minio` 可独立启动。
+- `frontend/`：已有认证、地图、同学录、个人资料、系统设置和后台入口等可交互页面；认证仍为 mock，其他页面虽按 API 形态编排，仍需与后端完成真实联调。
+- `backend/`：P0 业务模块已实现，包括邀请码与邮箱验证码注册、登录/重审、成员审核和启停、个人资料与联系方式审计、同学录、城市目录与蹭饭地图、媒体上传与短时授权、邀请码、地图和媒体后台治理、共享审计。
+- `media` 使用 `TEMPORARY -> ACTIVE/PENDING_DELETE/DELETED` 生命周期管理临时对象，并由定时任务按保留期和批次清理；MinIO 对象保持私有。
+- `backend`/`frontend` 的 Dockerfile 与 Compose `app` profile 已存在；应用级交付仍需关闭 mock 后完成端到端验收。

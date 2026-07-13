@@ -239,6 +239,7 @@ CREATE INDEX idx_city_catalog_enabled_name
 | `approved_by` | `uuid` | NULL FK `users(id)` | 审核管理员 |
 | `disabled_at` | `timestamptz` | NULL | 禁用时间 |
 | `disabled_by` | `uuid` | NULL FK `users(id)` | 禁用操作者 |
+| `disabled_previous_status` | `varchar(16)` | NULL | 禁用前的 `PENDING` / `ACTIVE` / `REJECTED` 状态；启用时必须恢复该状态，不能借由禁用绕过审核 |
 | `deletion_requested_at` | `timestamptz` | NULL | 删除请求时间 |
 | `reapply_count` | `int` | NOT NULL DEFAULT `0` | 重新提交次数 |
 | 通用列 | - | - | 基础审计列 |
@@ -284,8 +285,11 @@ CREATE INDEX idx_users_class_name
 - `CHECK graduation_year IS NULL OR (graduation_year BETWEEN 1990 AND 2100)`
 - `CHECK account_status <> 'REJECTED' OR rejection_reason IS NOT NULL`
 - `CHECK account_status <> 'DELETED' OR deletion_requested_at IS NOT NULL`
+- `CHECK (account_status = 'DISABLED' AND disabled_previous_status IS NOT NULL AND disabled_previous_status IN ('PENDING', 'ACTIVE', 'REJECTED')) OR (account_status <> 'DISABLED' AND disabled_previous_status IS NULL)`
 
 删除请求不立即释放登录邮箱唯一占用。只有完成项目隐私流程、必要字段匿名化或物理擦除后，才能让同一邮箱重新注册。
+
+账号从 `PENDING`、`ACTIVE` 或 `REJECTED` 禁用时，应用层必须在同一条件更新中保存 `disabled_previous_status`；启用时仅恢复该值并清空禁用字段。数据库组合约束保证 `DISABLED` 必须携带合法前态，非 `DISABLED` 必须清空前态。管理员不能将待审核或已拒绝账号通过“禁用再启用”变为 `ACTIVE`。
 
 ### 5.3 `user_contacts` - 联系方式
 
@@ -763,12 +767,13 @@ P0 可以先只落 `admin_audit_logs`，底层审计触发器在安全评估后�
 
 ```text
 backend/src/main/resources/db/migration/
-├── V1__init_extensions_and_schema.sql
-├── V2__seed_city_catalog.sql
-└── V3__add_memories.sql              # P1 开始时再创建，编号以当时实际序号为准
+├── V1__init_schema.sql
+├── V2__preserve_disabled_account_status.sql
+├── V3__seed_city_catalog.sql         # 城市种子落地时创建
+└── V4__add_memories.sql              # P1 开始时再创建，编号以当时实际序号为准
 ```
 
-`V1` 包含 P0 表、约束、索引、触发器函数和必要权限；`V2` 只放城市目录种子数据。首个管理员不得通过 SQL 文件硬编码创建，必须由后端启动时读取运行环境变量，在“系统尚无管理员”时一次性初始化。
+`V1` 包含 P0 表、约束、索引、触发器函数和必要权限；`V2` 保存账号禁用前状态并回填既有禁用账号，避免启用操作绕过审核；后续城市目录种子从 `V3` 起按实际序号递增。首个管理员不得通过 SQL 文件硬编码创建，必须由后端启动时读取运行环境变量，在“系统尚无管理员”时一次性初始化。
 
 ### 11.2 迁移规则
 

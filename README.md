@@ -4,18 +4,18 @@
 
 青春档案馆（`youth-memory`）是面向大学毕业同学的小范围纪念与联系平台。它帮助经过审核的同学维护自愿公开的近况，并通过城市级“蹭饭地图”找到愿意联系的人。项目默认保护隐私：成员内容不对游客开放，登录邮箱不外泄，位置默认只做城市级展示；个人中心可由用户主动触发一次性定位来辅助填充地址。
 
-首发平台是响应式 H5。当前仓库处于 MVP 开发阶段：前端已有可交互页面和 mock/兜底演示，后端已完成基础服务、数据库迁移、健康检查和 JWT 登录骨架，业务 API 仍需继续实现。
+首发平台是响应式 H5。当前仓库处于 MVP 联调阶段：前端已有可交互页面和 mock/兜底演示，后端 P0 业务 API 已按模块落地；前端认证仍使用 mock，前后端真实联调和端到端验收尚未完成，因此不能视为整个 MVP 已上线。
 
 ## 当前状态
 
 | 模块 | 状态 |
 |---|---|
 | 前端 H5 | 已有首页、认证页、蹭饭地图、同学录、个人资料、系统设置、后台入口等页面；Vitest 单测已覆盖 API、模块、组件与样式基础规则 |
-| 认证 | 后端已支持 `/api/v1/auth/login` 与 `/api/v1/auth/me` 的 JWT 登录闭环；前端 `use-auth` 当前仍为 mock 流程，真实注册、审核接口待后端实现 |
+| 认证与准入 | 后端已支持邀请码、邮箱验证码注册、登录、审核状态查询与重审；前端 `use-auth` 当前仍为 mock 流程，尚未完成真实接口联调 |
 | 蹭饭地图 | 前端已支持地图/列表视图、区域下钻、筛选、我的蹭饭资料和一次性定位辅助填地址；API 失败或 `VITE_USE_MOCK=true` 时回退演示数据 |
-| 同学录 / 个人资料 / 系统设置 | 同学录与个人资料前端已按真实 API 形态编排；系统设置已按设计稿实现本地开关、保存和页面跳转；后端业务接口未实现时仅展示错误、空状态或本地草稿 |
-| 后端 | Spring Boot 3.5 骨架、MyBatis-Plus 基础配置与用户持久化模板、Flyway、SecurityConfig、JWT 登录、统一 API/错误响应、Actuator 健康检查和集成测试已就绪 |
-| 数据库 | `V1__init_schema.sql` 已包含用户、城市、蹭饭地图、媒体、邀请码、审计等基础表结构草案 |
+| 同学录 / 个人资料 / 系统设置 | 后端已提供个人资料、联系方式加密存储与明文查看审计、同学录接口；前端页面已按 API 形态编排，但仍需真实联调；系统设置当前保留本地草稿 |
+| 后端 P0 | 已实现 `auth`、`invite`、`user`、`foodmap`、`media`、`admin` 模块，包括成员审核与启停、城市和地图治理、邀请码治理、共享审计以及媒体上传、短时授权和临时对象清理 |
+| 数据库 | Flyway 迁移已覆盖用户、城市、蹭饭地图、媒体、邀请码、审计等 P0 数据结构 |
 | 容器化 | PostgreSQL、MinIO、backend、frontend 的 Compose 编排和 Dockerfile 已存在 |
 
 ## 仓库结构
@@ -121,11 +121,14 @@ VITE_USE_MOCK=true pnpm dev:h5
 
 ### 4. 启动后端服务
 
-后端测试不依赖 Docker，使用测试配置运行：
+后端全量测试包含 Testcontainers 集成测试，需要本机 Docker 可用：
 
 ```bash
 mvn -f backend/pom.xml test
+mvn -f backend/pom.xml test -Pcoverage-check
 ```
+
+覆盖率门禁统计核心业务包，要求 LINE 和 BRANCH 均不低于 90%；报告生成在 `backend/target/site/jacoco/`。
 
 本地连接 PostgreSQL 运行：
 
@@ -152,14 +155,17 @@ curl -fsS http://localhost:8080/actuator/health
 docker compose --profile app up -d --build
 ```
 
-注意：该命令可验证镜像构建、容器编排和静态 H5 入口；当前后端业务 API 尚未完整实现，业务闭环不能视为已完成。
+注意：该命令可验证镜像构建、容器编排和静态 H5 入口。后端 P0 已实现不等于前端 MVP 已完成；关闭 mock 后仍需完成真实 API 联调和端到端验收。
 
 ## 环境变量
 
 变量样例见 [.env.example](.env.example)。关键约束：
 
 - `.env` 必须被 Git 忽略，不得包含在提交中。
-- 本地默认引导管理员为 `admin@example.com` / `admin123456`；`ADMIN_BOOTSTRAP_PASSWORD` 仅首次初始化管理员使用，创建后应从运行环境移除或关闭 `ADMIN_BOOTSTRAP_ENABLED`。
+- `deploy/scripts/prepare-local-env.sh` 会为本地开发生成 `INVITE_CODE_PEPPER`；生产环境必须从密钥管理器或等价的安全密钥源注入，不得复用样例值或提交到仓库。
+- 邮箱验证码发送使用 Spring Boot Mail，需要在运行环境提供 `SPRING_MAIL_HOST`、`SPRING_MAIL_PORT`、`SPRING_MAIL_USERNAME`、`SPRING_MAIL_PASSWORD`、`SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH`、`SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE` 和 `APP_ADMISSION_EMAIL_FROM`；SMTP 凭据属于 runtime-only secrets，本地 `.env` 生成脚本不会生成真实 SMTP 配置。
+- 媒体 bucket、上传上限、像素上限、短时 URL 有效期和临时对象清理参数均通过 `MEDIA_*` 变量配置；生产部署应按容量和风险评估调整，MinIO bucket 保持私有。
+- 管理员引导默认关闭，`.env.example` 与 Compose 的默认空密码不会创建管理员。`deploy/scripts/prepare-local-env.sh` 会为本地开发写入随机管理员密码并显式开启引导；请仅从权限为 `600` 的本地 `.env` 获取该密码，不要写入日志或提交到仓库。首次创建管理员后，应关闭 `ADMIN_BOOTSTRAP_ENABLED`，并移除 `ADMIN_BOOTSTRAP_PASSWORD`。
 - `VITE_AMAP_WEB_KEY` 需在高德后台配置域名/Referer 限制；H5 地图渲染和用户主动定位辅助都会使用它。
 - `VITE_AMAP_SECURITY_CODE` 如用于开发环境，不得写入仓库；生产优先使用 `VITE_AMAP_SERVICE_HOST` 代理方式。
 - 令牌、密码、邀请码、联系方式、图片访问链接不得进入日志。
@@ -198,6 +204,7 @@ pnpm test:visual
 
 # 后端
 mvn -f backend/pom.xml test
+mvn -f backend/pom.xml test -Pcoverage-check
 mvn -f backend/pom.xml package
 
 # 基础设施
@@ -209,8 +216,6 @@ bash deploy/scripts/verify-local-infra.sh
 
 ## 已知后续工作
 
-- 实现后端 auth、user、foodmap、media、admin 业务模块和 `/api/v1` 接口。
-- 对齐 `docs/database-design.md` 与现有 `V1__init_schema.sql` 中的主键、枚举和 P1 预留表策略。
-- 将前端认证 mock 替换为真实 API，并补齐路由守卫。
-- 完成同学录、个人资料、蹭饭地图与后端接口联调。
-- 在后端媒体授权完成后接入头像、图片上传和短时访问链接。
+- 将前端认证 mock 替换为真实 API，并补齐路由守卫与审核状态流转。
+- 完成同学录、个人资料、联系方式、蹭饭地图、媒体和后台治理的前后端联调。
+- 在关闭 mock/fallback 的验收环境执行 P0 端到端场景、隐私安全检查和 Compose 发布验证。

@@ -1,10 +1,8 @@
 package com.youthmemory.modules.admin.service;
 
 import com.youthmemory.modules.admin.config.AdminBootstrapProperties;
-import com.youthmemory.modules.user.entity.UserEntity;
-import com.youthmemory.modules.user.repository.UserRepository;
+import com.youthmemory.modules.user.service.UserAccountService;
 import java.util.Locale;
-import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -17,24 +15,31 @@ import org.springframework.util.StringUtils;
 @Service
 public class AdminBootstrapService {
 
-    private static final String ADMIN_ROLE = "ADMIN";
-    private static final String ACTIVE_STATUS = "ACTIVE";
-
     private final AdminBootstrapProperties properties;
-    private final UserRepository userRepository;
+    private final UserAccountService userAccountService;
     private final PasswordEncoder passwordEncoder;
 
+    /**
+     * 创建管理员账号引导服务。
+     *
+     * @param properties 管理员引导配置
+     * @param userAccountService 用户账号应用服务
+     * @param passwordEncoder 密码编码器
+     * @author LJD
+     */
     public AdminBootstrapService(
             AdminBootstrapProperties properties,
-            UserRepository userRepository,
+            UserAccountService userAccountService,
             PasswordEncoder passwordEncoder) {
         this.properties = properties;
-        this.userRepository = userRepository;
+        this.userAccountService = userAccountService;
         this.passwordEncoder = passwordEncoder;
     }
 
     /**
-     * 如果配置启用且目标邮箱不存在，则创建初始管理员账号。
+     * 仅当配置启用且系统尚无管理员时创建初始管理员账号。
+     *
+     * @author LJD
      */
     public void bootstrapAdmin() {
         if (!properties.isEnabled()
@@ -44,22 +49,6 @@ public class AdminBootstrapService {
         }
 
         String emailNormalized = properties.getEmail().trim().toLowerCase(Locale.ROOT);
-        if (userRepository.findByEmailNormalized(emailNormalized).isPresent()) {
-            return;
-        }
-
-        UserEntity admin = new UserEntity();
-        admin.setId(UUID.randomUUID());
-        admin.setRealName("系统管理员");
-        admin.setNickname("管理员");
-        admin.setEmailNormalized(emailNormalized);
-        admin.setPasswordHash(passwordEncoder.encode(properties.getPassword()));
-        admin.setRole(ADMIN_ROLE);
-        admin.setAccountStatus(ACTIVE_STATUS);
-        admin.setDirectoryVisible(false);
-        admin.setShowRealName(false);
-        admin.setShowAvatar(false);
-        admin.setReapplyCount(0);
-        userRepository.insert(admin);
+        userAccountService.bootstrapInitialAdmin(emailNormalized, passwordEncoder.encode(properties.getPassword()));
     }
 }

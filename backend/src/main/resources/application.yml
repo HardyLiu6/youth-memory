@@ -7,6 +7,10 @@ spring:
     password: ${POSTGRES_PASSWORD}
   flyway:
     enabled: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
@@ -17,11 +21,41 @@ mybatis-plus:
     banner: false
 
 app:
+  media:
+    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+    access-key: ${MINIO_ACCESS_KEY}
+    secret-key: ${MINIO_SECRET_KEY}
+    avatar-bucket: ${MEDIA_AVATAR_BUCKET:youth-memory-avatar}
+    site-image-bucket: ${MEDIA_SITE_BUCKET:youth-memory-site}
+    avatar-max-bytes: ${MEDIA_AVATAR_MAX_BYTES:2097152}
+    site-image-max-bytes: ${MEDIA_SITE_MAX_BYTES:10485760}
+    max-pixels: ${MEDIA_MAX_PIXELS:20000000}
+    access-url-ttl: ${MEDIA_ACCESS_URL_TTL:5m}
+    temporary-retention: ${MEDIA_TEMPORARY_RETENTION:24h}
+    cleanup-batch-size: ${MEDIA_CLEANUP_BATCH_SIZE:100}
+    cleanup-interval: ${MEDIA_CLEANUP_INTERVAL:15m}
+    cleanup-initial-delay: ${MEDIA_CLEANUP_INITIAL_DELAY:15m}
+  admission:
+    invite-code-pepper: ${INVITE_CODE_PEPPER:}
+    email-code-ttl-seconds: ${APP_ADMISSION_EMAIL_CODE_TTL_SECONDS:300}
+    email-code-resend-seconds: ${APP_ADMISSION_EMAIL_CODE_RESEND_SECONDS:60}
+    email-code-hourly-limit: ${APP_ADMISSION_EMAIL_CODE_HOURLY_LIMIT:5}
+    email-code-max-attempts: ${APP_ADMISSION_EMAIL_CODE_MAX_ATTEMPTS:5}
+    register-minute-limit: ${APP_ADMISSION_REGISTER_MINUTE_LIMIT:5}
+    login-minute-limit: ${APP_ADMISSION_LOGIN_MINUTE_LIMIT:10}
+    reapply-minute-limit: ${APP_ADMISSION_REAPPLY_MINUTE_LIMIT:3}
+    admin-write-minute-limit: ${APP_ADMISSION_ADMIN_WRITE_MINUTE_LIMIT:60}
+    email-from: ${APP_ADMISSION_EMAIL_FROM:}
   admin:
     bootstrap:
-      enabled: ${ADMIN_BOOTSTRAP_ENABLED:true}
+      enabled: ${ADMIN_BOOTSTRAP_ENABLED:false}
       email: ${ADMIN_BOOTSTRAP_EMAIL:}
       password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+  user:
+    contact-encryption:
+      current-key-id: ${CONTACT_ENCRYPTION_CURRENT_KEY_ID:}
+      keys:
+        V1: ${CONTACT_ENCRYPTION_KEYS_V1:}
   security:
     jwt:
       secret: ${JWT_SECRET}
@@ -39,3 +73,11 @@ management:
 
 server:
   port: ${SERVER_PORT:8080}
+
+logging:
+  level:
+    org.springframework.web.HttpLogging: INFO
+    org.springframework.web.servlet.mvc.method.annotation.RequestResponseBodyMethodProcessor: INFO
+    org.springframework.web.client: INFO
+    org.springframework.http.converter: INFO
+    org.springframework.web.reactive.function.client: INFO

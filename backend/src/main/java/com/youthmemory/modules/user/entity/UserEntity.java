@@ -76,6 +76,9 @@ public class UserEntity extends BaseEntity {
     /** 禁用操作人主键。 */
     private UUID disabledBy;
 
+    /** 禁用前的账号状态，仅在账号处于禁用状态时用于恢复原状态。 */
+    private String disabledPreviousStatus;
+
     /** 用户申请删除账号的时间。 */
     private OffsetDateTime deletionRequestedAt;
 
@@ -248,6 +251,26 @@ public class UserEntity extends BaseEntity {
 
     public void setDisabledBy(UUID disabledBy) {
         this.disabledBy = disabledBy;
+    }
+
+    /**
+     * 获取禁用前的账号状态。
+     *
+     * @return 禁用前的账号状态
+     * @author LJD
+     */
+    public String getDisabledPreviousStatus() {
+        return disabledPreviousStatus;
+    }
+
+    /**
+     * 设置禁用前的账号状态。
+     *
+     * @param disabledPreviousStatus 禁用前的账号状态
+     * @author LJD
+     */
+    public void setDisabledPreviousStatus(String disabledPreviousStatus) {
+        this.disabledPreviousStatus = disabledPreviousStatus;
     }
 
     public OffsetDateTime getDeletionRequestedAt() {

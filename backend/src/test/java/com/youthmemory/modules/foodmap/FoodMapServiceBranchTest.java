@@ -1,0 +1,253 @@
+package com.youthmemory.modules.foodmap;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.youthmemory.common.api.ApiResultCode;
+import com.youthmemory.common.exception.BusinessException;
+import com.youthmemory.common.security.CurrentUserService;
+import com.youthmemory.modules.foodmap.config.FoodMapProperties;
+import com.youthmemory.modules.foodmap.dto.MyFoodMapProfileResponse;
+import com.youthmemory.modules.foodmap.dto.UpdateFoodMapProfileRequest;
+import com.youthmemory.modules.foodmap.repository.FoodMapRepository;
+import com.youthmemory.modules.foodmap.service.AvailabilityStatus;
+import com.youthmemory.modules.foodmap.service.FoodMapService;
+import com.youthmemory.modules.foodmap.service.LocationPrecision;
+import com.youthmemory.modules.foodmap.service.ModerationStatus;
+import com.youthmemory.modules.user.service.DirectoryService;
+import com.youthmemory.modules.user.service.UserAccountService;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
+
+class FoodMapServiceBranchTest {
+    private static final UUID USER_ID = UUID.randomUUID();
+    private static final String POLICY_VERSION = "2026-07-v1";
+
+    private final FoodMapRepository repository = mock(FoodMapRepository.class);
+    private final UserAccountService accountService = mock(UserAccountService.class);
+    private final FoodMapService service = new FoodMapService(repository, mock(CurrentUserService.class),
+            mock(DirectoryService.class), new FoodMapProperties(POLICY_VERSION, "policy"), accountService);
+
+    @Test
+    void nonCityPrecisionRequiresBothCoordinatesAndNonBlankDescription() {
+        when(repository.enabledCityExists("310100")).thenReturn(true);
+
+        assertInvalid(profile(LocationPrecision.DISTRICT, null, bd("121"), "Pudong", null));
+        assertInvalid(profile(LocationPrecision.DISTRICT, bd("31"), null, "Pudong", null));
+        assertInvalid(profile(LocationPrecision.DISTRICT, bd("31"), bd("121"), null, null));
+        assertInvalid(profile(LocationPrecision.DISTRICT, bd("31"), bd("121"), "  ", null));
+
+        verify(repository, never()).upsert(any(), any(), any(), any());
+    }
+
+    @Test
+    void coordinatesOutsideSupportedBoundsAreRejectedAtEachBoundary() {
+        when(repository.enabledCityExists("310100")).thenReturn(true);
+
+        assertInvalid(profile(LocationPrecision.CITY, bd("2.99"), null, null, null));
+        assertInvalid(profile(LocationPrecision.CITY, bd("54.01"), null, null, null));
+        assertInvalid(profile(LocationPrecision.CITY, null, bd("72.99"), null, null));
+        assertInvalid(profile(LocationPrecision.CITY, null, bd("136.01"), null, null));
+    }
+
+    @Test
+    void contactBearingMessagesAreRejectedWhileNullMessageIsAccepted() {
+        when(repository.enabledCityExists("310100")).thenReturn(true);
+        MyFoodMapProfileResponse stored = stored(false, POLICY_VERSION);
+        when(repository.findMine(USER_ID)).thenReturn(Optional.empty(), Optional.of(stored));
+
+        assertInvalid(profile(LocationPrecision.CITY, null, null, null, "mail me at user@example.com"));
+        assertInvalid(profile(LocationPrecision.CITY, null, null, null, "wechat: alumni2026"));
+
+        UpdateFoodMapProfileRequest request = profile(LocationPrecision.CITY, null, null, null, null);
+        assertThat(service.updateMine(USER_ID, request)).isEqualTo(stored);
+        verify(repository).upsert(USER_ID, request, null, null);
+    }
+
+    @Test
+    void visibleProfileWithCurrentConfirmationKeepsExistingConfirmation() {
+        when(repository.enabledCityExists("310100")).thenReturn(true);
+        OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
+        MyFoodMapProfileResponse existing = new MyFoodMapProfileResponse(
+                "310100", null, null, null, LocationPrecision.CITY, AvailabilityStatus.OPEN_TO_MEET,
+                List.of(), null, true, ModerationStatus.NORMAL, POLICY_VERSION, confirmedAt, confirmedAt);
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(existing), Optional.of(existing));
+        UpdateFoodMapProfileRequest request = visibleProfile("stale-client-version");
+
+        assertThat(service.updateMine(USER_ID, request)).isEqualTo(existing);
+
+        verify(repository).upsert(USER_ID, request, POLICY_VERSION, confirmedAt);
+    }
+
+    @ParameterizedTest(name = "{0} -> {1} 使用 {2} 时拒绝")
+    @MethodSource("precisionUpgradeWithoutCurrentPolicyCases")
+    void visiblePrecisionUpgradeRequiresCurrentPolicyWithoutUpsert(LocationPrecision existingPrecision,
+            LocationPrecision requestedPrecision, String suppliedPolicyVersion) {
+        when(repository.enabledCityExists("310100")).thenReturn(true);
+        OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
+        MyFoodMapProfileResponse existing = stored(existingPrecision, true, POLICY_VERSION, confirmedAt);
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> service.updateMine(USER_ID,
+                updateRequest(requestedPrecision, true, suppliedPolicyVersion)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST);
+                    assertThat(exception).hasMessageContaining("隐私协议");
+                });
+
+        verify(repository, never()).upsert(any(), any(), any(), any());
+    }
+
+    @ParameterizedTest(name = "{0} -> {1} 刷新确认时间")
+    @MethodSource("precisionUpgradeCases")
+    void visiblePrecisionUpgradeWithCurrentPolicyRefreshesConfirmation(LocationPrecision existingPrecision,
+            LocationPrecision requestedPrecision) {
+        when(repository.enabledCityExists("310100")).thenReturn(true);
+        OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
+        MyFoodMapProfileResponse existing = stored(existingPrecision, true, POLICY_VERSION, confirmedAt);
+        MyFoodMapProfileResponse saved = stored(requestedPrecision, true, POLICY_VERSION, confirmedAt.plusDays(1));
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(existing), Optional.of(saved));
+        UpdateFoodMapProfileRequest request = updateRequest(requestedPrecision, true, POLICY_VERSION);
+
+        assertThat(service.updateMine(USER_ID, request)).isEqualTo(saved);
+
+        ArgumentCaptor<OffsetDateTime> confirmedAtCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(repository).upsert(eq(USER_ID), eq(request), eq(POLICY_VERSION), confirmedAtCaptor.capture());
+        assertThat(confirmedAtCaptor.getValue()).isAfter(confirmedAt);
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}, visible={2} 不刷新确认")
+    @MethodSource("updatesWithoutNewConfirmationCases")
+    void samePrecisionDowngradeAndHiddenUpdatesKeepExistingConfirmation(LocationPrecision existingPrecision,
+            LocationPrecision requestedPrecision, boolean visible) {
+        when(repository.enabledCityExists("310100")).thenReturn(true);
+        OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
+        MyFoodMapProfileResponse existing = stored(existingPrecision, true, POLICY_VERSION, confirmedAt);
+        MyFoodMapProfileResponse saved = stored(requestedPrecision, visible, POLICY_VERSION, confirmedAt);
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(existing), Optional.of(saved));
+        UpdateFoodMapProfileRequest request = updateRequest(requestedPrecision, visible, "stale-client-version");
+
+        assertThat(service.updateMine(USER_ID, request)).isEqualTo(saved);
+
+        verify(repository).upsert(USER_ID, request, POLICY_VERSION, confirmedAt);
+    }
+
+    @Test
+    void enablingHiddenProfileRequiresCurrentPolicyAndRefreshesConfirmation() {
+        when(repository.enabledCityExists("310100")).thenReturn(true);
+        MyFoodMapProfileResponse hidden = stored(false, "old-version");
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(hidden));
+
+        assertThatThrownBy(() -> service.updateMine(USER_ID, visibleProfile("old-version")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("隐私协议");
+        verify(repository, never()).upsert(any(), any(), any(), any());
+    }
+
+    @ParameterizedTest(name = "visible={0}, policy={1} 携带当前版本后刷新确认")
+    @MethodSource("existingConfirmationTriggerCases")
+    void reenablingAndPolicyVersionChangeWithCurrentPolicyRefreshConfirmation(boolean existingVisible,
+            String existingPolicyVersion) {
+        when(repository.enabledCityExists("310100")).thenReturn(true);
+        OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
+        MyFoodMapProfileResponse existing = stored(LocationPrecision.CITY, existingVisible,
+                existingPolicyVersion, confirmedAt);
+        MyFoodMapProfileResponse saved = stored(LocationPrecision.CITY, true, POLICY_VERSION,
+                confirmedAt.plusDays(1));
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(existing), Optional.of(saved));
+        UpdateFoodMapProfileRequest request = visibleProfile(POLICY_VERSION);
+
+        assertThat(service.updateMine(USER_ID, request)).isEqualTo(saved);
+
+        ArgumentCaptor<OffsetDateTime> confirmedAtCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(repository).upsert(eq(USER_ID), eq(request), eq(POLICY_VERSION), confirmedAtCaptor.capture());
+        assertThat(confirmedAtCaptor.getValue()).isAfter(confirmedAt);
+    }
+
+    private static Stream<Arguments> precisionUpgradeCases() {
+        return Stream.of(
+                Arguments.of(LocationPrecision.CITY, LocationPrecision.DISTRICT),
+                Arguments.of(LocationPrecision.CITY, LocationPrecision.PRECISE),
+                Arguments.of(LocationPrecision.DISTRICT, LocationPrecision.PRECISE));
+    }
+
+    private static Stream<Arguments> precisionUpgradeWithoutCurrentPolicyCases() {
+        return precisionUpgradeCases().flatMap(upgrade -> Stream.of(
+                Arguments.of(upgrade.get()[0], upgrade.get()[1], null),
+                Arguments.of(upgrade.get()[0], upgrade.get()[1], "old-version")));
+    }
+
+    private static Stream<Arguments> updatesWithoutNewConfirmationCases() {
+        return Stream.of(
+                Arguments.of(LocationPrecision.CITY, LocationPrecision.CITY, true),
+                Arguments.of(LocationPrecision.DISTRICT, LocationPrecision.DISTRICT, true),
+                Arguments.of(LocationPrecision.PRECISE, LocationPrecision.PRECISE, true),
+                Arguments.of(LocationPrecision.PRECISE, LocationPrecision.DISTRICT, true),
+                Arguments.of(LocationPrecision.PRECISE, LocationPrecision.CITY, true),
+                Arguments.of(LocationPrecision.DISTRICT, LocationPrecision.CITY, true),
+                Arguments.of(LocationPrecision.CITY, LocationPrecision.PRECISE, false));
+    }
+
+    private static Stream<Arguments> existingConfirmationTriggerCases() {
+        return Stream.of(
+                Arguments.of(false, POLICY_VERSION),
+                Arguments.of(true, "old-version"));
+    }
+
+    private void assertInvalid(UpdateFoodMapProfileRequest request) {
+        assertThatThrownBy(() -> service.updateMine(USER_ID, request)).isInstanceOf(BusinessException.class);
+    }
+
+    private static UpdateFoodMapProfileRequest profile(LocationPrecision precision, BigDecimal lat,
+            BigDecimal lng, String text, String message) {
+        return new UpdateFoodMapProfileRequest("310100", lat, lng, text, precision,
+                AvailabilityStatus.OPEN_TO_MEET, List.of(), message, false, null);
+    }
+
+    private static UpdateFoodMapProfileRequest visibleProfile(String policyVersion) {
+        return new UpdateFoodMapProfileRequest("310100", null, null, null, LocationPrecision.CITY,
+                AvailabilityStatus.OPEN_TO_MEET, List.of(), null, true, policyVersion);
+    }
+
+    private static UpdateFoodMapProfileRequest updateRequest(LocationPrecision precision, boolean visible,
+            String policyVersion) {
+        BigDecimal lat = precision == LocationPrecision.CITY ? null : bd("31.2300");
+        BigDecimal lng = precision == LocationPrecision.CITY ? null : bd("121.5000");
+        String text = precision == LocationPrecision.CITY ? null : "上海 · 浦东";
+        return new UpdateFoodMapProfileRequest("310100", lat, lng, text, precision,
+                AvailabilityStatus.OPEN_TO_MEET, List.of(), null, visible, policyVersion);
+    }
+
+    private static MyFoodMapProfileResponse stored(boolean visible, String policyVersion) {
+        return stored(LocationPrecision.CITY, visible, policyVersion, null);
+    }
+
+    private static MyFoodMapProfileResponse stored(LocationPrecision precision, boolean visible,
+            String policyVersion, OffsetDateTime confirmedAt) {
+        BigDecimal lat = precision == LocationPrecision.CITY ? null : bd("31.2300");
+        BigDecimal lng = precision == LocationPrecision.CITY ? null : bd("121.5000");
+        String text = precision == LocationPrecision.CITY ? null : "上海 · 浦东";
+        return new MyFoodMapProfileResponse("310100", lat, lng, text, precision,
+                AvailabilityStatus.OPEN_TO_MEET, List.of(), null, visible, ModerationStatus.NORMAL,
+                policyVersion, confirmedAt, confirmedAt);
+    }
+
+    private static BigDecimal bd(String value) {
+        return new BigDecimal(value);
+    }
+}
