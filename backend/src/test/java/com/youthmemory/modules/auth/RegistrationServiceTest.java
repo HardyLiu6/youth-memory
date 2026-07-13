@@ -162,6 +162,47 @@ class RegistrationServiceTest {
     }
 
     @Test
+    void nullPasswordFailsBeforeVerifyingEmailCodeOrConsumingInvite() {
+        RegisterRequest request = new RegisterRequest(
+                "李四", null, "user@example.com", VERIFY_CODE, null, INVITE_PLAINTEXT, 2026, null, null);
+
+        assertThatThrownBy(() -> registrationService.register(request))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST));
+
+        verify(admissionRateLimiter).checkRegister("user@example.com", null);
+        verifyNoInteractions(emailVerificationCodeService, inviteCodeHashService, inviteCodeRepository,
+                passwordEncoder, userAccountService);
+    }
+
+    @Test
+    void nullEmailFailsBeforeRateLimitOrRegistrationSideEffects() {
+        assertInvalidEmailHasNoSideEffects(null);
+    }
+
+    @Test
+    void blankEmailFailsBeforeRateLimitOrRegistrationSideEffects() {
+        assertInvalidEmailHasNoSideEffects("  ");
+    }
+
+    @Test
+    void nullGraduationYearCreatesPendingUserWithoutInventingAYear() {
+        when(userAccountService.emailOccupiedByUndeletedUser("new.user@example.com")).thenReturn(false);
+        when(inviteCodeHashService.hash(INVITE_PLAINTEXT)).thenReturn(INVITE_HASH);
+        when(inviteCodeRepository.consumeUsableCode(eq(INVITE_HASH), any())).thenReturn(true);
+        when(passwordEncoder.encode(RAW_PASSWORD)).thenReturn(ENCODED_PASSWORD);
+        RegisterRequest request = new RegisterRequest(
+                "张三", null, "new.user@example.com", VERIFY_CODE, RAW_PASSWORD,
+                INVITE_PLAINTEXT, null, null, null);
+
+        registrationService.register(request);
+
+        ArgumentCaptor<UserEntity> userCaptor = ArgumentCaptor.forClass(UserEntity.class);
+        verify(userAccountService).createPendingUser(userCaptor.capture());
+        assertThat(userCaptor.getValue().getGraduationYear()).isNull();
+    }
+
+    @Test
     void sendVerifyCodeForExistingUndeletedEmailReturnsNeutralSuccessWithoutSendingCode() {
         when(userAccountService.emailOccupiedByUndeletedUser("taken@example.com")).thenReturn(true);
 
@@ -293,6 +334,16 @@ class RegistrationServiceTest {
                 2026,
                 " 软工二班 ",
                 " 软件工程 ");
+    }
+
+    private void assertInvalidEmailHasNoSideEffects(String email) {
+        assertThatThrownBy(() -> registrationService.register(validRequest(email)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST);
+                    assertThat(exception.getMessage()).isEqualTo("邮箱不能为空");
+                });
+        verifyNoInteractions(admissionRateLimiter, emailVerificationCodeService, inviteCodeHashService,
+                inviteCodeRepository, passwordEncoder, userAccountService);
     }
 
 }

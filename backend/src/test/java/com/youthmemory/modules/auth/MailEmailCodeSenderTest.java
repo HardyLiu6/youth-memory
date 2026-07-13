@@ -3,6 +3,9 @@ package com.youthmemory.modules.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.youthmemory.modules.auth.config.AdmissionProperties;
@@ -55,5 +58,40 @@ class MailEmailCodeSenderTest {
         assertThat(elapsedMillis).isLessThan(100);
         assertThat(sendStarted.await(1, TimeUnit.SECONDS)).isTrue();
         releaseSend.countDown();
+    }
+
+    @Test
+    void nullFromAddressSkipsProviderLookupAndDelivery() {
+        AdmissionProperties properties = new AdmissionProperties();
+        properties.setEmailFrom(null);
+        MailEmailCodeSender sender = new MailEmailCodeSender(mailSenderProvider, properties, Runnable::run);
+
+        sender.sendCode("user@example.com", "123456");
+
+        verifyNoInteractions(mailSenderProvider, javaMailSender);
+    }
+
+    @Test
+    void blankFromAddressSkipsProviderLookupAndDelivery() {
+        AdmissionProperties properties = new AdmissionProperties();
+        properties.setEmailFrom("  ");
+        MailEmailCodeSender sender = new MailEmailCodeSender(mailSenderProvider, properties, Runnable::run);
+
+        sender.sendCode("user@example.com", "123456");
+
+        verifyNoInteractions(mailSenderProvider, javaMailSender);
+    }
+
+    @Test
+    void missingMailProviderReturnsWithoutSubmittingDeliveryTask() {
+        AdmissionProperties properties = new AdmissionProperties();
+        properties.setEmailFrom("noreply@example.com");
+        when(mailSenderProvider.getIfAvailable()).thenReturn(null);
+        MailEmailCodeSender sender = new MailEmailCodeSender(mailSenderProvider, properties, Runnable::run);
+
+        sender.sendCode("user@example.com", "123456");
+
+        verify(mailSenderProvider).getIfAvailable();
+        verify(javaMailSender, never()).send(any(SimpleMailMessage.class));
     }
 }

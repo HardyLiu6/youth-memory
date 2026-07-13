@@ -26,6 +26,46 @@ import org.junit.jupiter.api.Test;
 class EmailVerificationCodeServiceTest {
 
     @Test
+    void requestCodeRejectsNullEmailWithoutSendingCode() {
+        FakeEmailCodeSender sender = new FakeEmailCodeSender();
+        EmailVerificationCodeService service = service(properties(), sender, new MutableClock());
+
+        assertBadRequestWithMessage(() -> service.requestCode(null), "邮箱不能为空");
+        assertThat(sender.sentCodes()).isEmpty();
+    }
+
+    @Test
+    void requestCodeRejectsBlankEmailWithoutSendingCode() {
+        FakeEmailCodeSender sender = new FakeEmailCodeSender();
+        EmailVerificationCodeService service = service(properties(), sender, new MutableClock());
+
+        assertBadRequestWithMessage(() -> service.requestCode("  "), "邮箱不能为空");
+        assertThat(sender.sentCodes()).isEmpty();
+    }
+
+    @Test
+    void consumeCodeRejectsNullCodeWithoutConsumingValidCode() {
+        FakeEmailCodeSender sender = new FakeEmailCodeSender();
+        EmailVerificationCodeService service = service(properties(), sender, new MutableClock());
+        service.requestCode("user@example.com");
+        String validCode = sender.lastCode();
+
+        assertBadRequestWithMessage(() -> service.consumeCode("user@example.com", null), "邮箱验证码无效或已过期");
+        assertThatCode(() -> service.consumeCode("user@example.com", validCode)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void consumeCodeRejectsBlankCodeWithoutConsumingValidCode() {
+        FakeEmailCodeSender sender = new FakeEmailCodeSender();
+        EmailVerificationCodeService service = service(properties(), sender, new MutableClock());
+        service.requestCode("user@example.com");
+        String validCode = sender.lastCode();
+
+        assertBadRequestWithMessage(() -> service.consumeCode("user@example.com", "  "), "邮箱验证码无效或已过期");
+        assertThatCode(() -> service.consumeCode("user@example.com", validCode)).doesNotThrowAnyException();
+    }
+
+    @Test
     void requestCodeGeneratesSixDigitCodeAndSendsToNormalizedEmail() {
         MutableClock clock = new MutableClock();
         FakeEmailCodeSender sender = new FakeEmailCodeSender();
@@ -206,6 +246,41 @@ class EmailVerificationCodeServiceTest {
         assertThat(sender.sentCodes()).hasSize(1);
     }
 
+    @Test
+    void sendsAgainAfterHourlyHistoryHasBeenPruned() {
+        MutableClock clock = new MutableClock();
+        FakeEmailCodeSender sender = new FakeEmailCodeSender();
+        AdmissionProperties properties = properties();
+        properties.setEmailCodeHourlyLimit(1);
+        properties.setEmailCodeResendSeconds(0);
+        EmailVerificationCodeService service = service(properties, sender, clock);
+        service.requestCode("user@example.com");
+
+        clock.advance(Duration.ofHours(1).plusSeconds(1));
+
+        assertThatCode(() -> service.requestCode("user@example.com")).doesNotThrowAnyException();
+        assertThat(sender.sentCodes()).hasSize(2);
+    }
+
+    @Test
+    void expiredVerificationLockIsClearedAndAllowsANewCode() {
+        MutableClock clock = new MutableClock();
+        FakeEmailCodeSender sender = new FakeEmailCodeSender();
+        AdmissionProperties properties = properties();
+        properties.setEmailCodeTtlSeconds(30);
+        properties.setEmailCodeResendSeconds(0);
+        properties.setEmailCodeMaxAttempts(1);
+        EmailVerificationCodeService service = service(properties, sender, clock);
+        service.requestCode("user@example.com");
+        String wrongCode = differentSixDigitCode(sender.lastCode());
+        assertTooManyRequests(() -> service.consumeCode("user@example.com", wrongCode));
+
+        clock.advance(Duration.ofSeconds(31));
+
+        assertThatCode(() -> service.requestCode("user@example.com")).doesNotThrowAnyException();
+        assertThat(sender.sentCodes()).hasSize(2);
+    }
+
     private static EmailVerificationCodeService service(
             AdmissionProperties properties,
             FakeEmailCodeSender sender,
@@ -225,6 +300,20 @@ class EmailVerificationCodeServiceTest {
 
     private static String differentSixDigitCode(String code) {
         return "000000".equals(code) ? "111111" : "000000";
+    }
+
+    private static void assertBadRequestWithMessage(Runnable action, String message) {
+        assertThatThrownBy(action::run)
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST);
+                    assertThat(exception.getMessage()).isEqualTo(message);
+                });
+    }
+
+    private static void assertTooManyRequests(Runnable action) {
+        assertThatThrownBy(action::run)
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.TOO_MANY_REQUESTS));
     }
 
     private static void awaitThreadBlocked(Thread thread) throws InterruptedException {

@@ -12,6 +12,13 @@ import org.junit.jupiter.api.Test;
 class InviteCodeHashServiceTest {
 
     @Test
+    void rejectsNullPepperAtConstructionTime() {
+        assertThatThrownBy(() -> new InviteCodeHashService(propertiesWithPepper(null)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("INVITE_CODE_PEPPER");
+    }
+
+    @Test
     void rejectsBlankPepperAtConstructionTime() {
         AdmissionProperties properties = new AdmissionProperties();
         properties.setInviteCodePepper(" ");
@@ -65,6 +72,18 @@ class InviteCodeHashServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
                     assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST);
                     assertThat(exception.getMessage()).isEqualTo("邀请码不能为空");
+                });
+    }
+
+    @Test
+    void rejectsNullPlaintextWithoutLeakingPepperOrInviteDetails() {
+        InviteCodeHashService service = new InviteCodeHashService(propertiesWithPepper("secret-pepper"));
+
+        assertThatThrownBy(() -> service.hash(null))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST);
+                    assertThat(exception.getMessage()).isEqualTo("邀请码不能为空");
+                    assertThat(exception.getMessage()).doesNotContain("secret-pepper");
                 });
     }
 

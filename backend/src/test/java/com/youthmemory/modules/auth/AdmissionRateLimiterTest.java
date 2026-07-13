@@ -93,6 +93,42 @@ class AdmissionRateLimiterTest {
                 .doesNotThrowAnyException();
     }
 
+    @Test
+    void nullEmailIsRejectedBeforeCreatingRateLimitState() {
+        AdmissionRateLimiter limiter = new AdmissionRateLimiter(properties(), new MutableClock());
+
+        assertBadRequest(() -> limiter.checkRegister(null, "203.0.113.10"), "邮箱不能为空");
+    }
+
+    @Test
+    void blankEmailIsRejectedBeforeCreatingRateLimitState() {
+        AdmissionRateLimiter limiter = new AdmissionRateLimiter(properties(), new MutableClock());
+
+        assertBadRequest(() -> limiter.checkLogin("  ", "203.0.113.10"), "邮箱不能为空");
+    }
+
+    @Test
+    void nullUserIdIsRejectedForUserAndAdminScopes() {
+        AdmissionRateLimiter limiter = new AdmissionRateLimiter(properties(), new MutableClock());
+
+        assertBadRequest(() -> limiter.checkReapply(null), "用户不能为空");
+        assertBadRequest(() -> limiter.checkAdminWrite(null), "用户不能为空");
+    }
+
+    @Test
+    void clockRollbackStartsANewWindowInsteadOfPermanentlyBlockingSubject() {
+        AdmissionProperties properties = properties();
+        properties.setLoginMinuteLimit(1);
+        MutableClock clock = new MutableClock();
+        AdmissionRateLimiter limiter = new AdmissionRateLimiter(properties, clock);
+        limiter.checkLogin("user@example.com", null);
+
+        clock.advance(Duration.ofSeconds(-1));
+
+        assertThatCode(() -> limiter.checkLogin("user@example.com", null)).doesNotThrowAnyException();
+        assertTooManyRequests(() -> limiter.checkLogin("user@example.com", null));
+    }
+
     private static AdmissionProperties properties() {
         AdmissionProperties properties = new AdmissionProperties();
         properties.setInviteCodePepper("test-pepper");
@@ -107,6 +143,14 @@ class AdmissionRateLimiterTest {
         assertThatThrownBy(action::run)
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.TOO_MANY_REQUESTS));
+    }
+
+    private static void assertBadRequest(Runnable action, String message) {
+        assertThatThrownBy(action::run)
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST);
+                    assertThat(exception.getMessage()).isEqualTo(message);
+                });
     }
 
     private static final class MutableClock extends Clock {
