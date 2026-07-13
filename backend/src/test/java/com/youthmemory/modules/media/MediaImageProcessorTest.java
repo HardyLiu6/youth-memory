@@ -160,11 +160,14 @@ class MediaImageProcessorTest {
         byte[] malformedChunk = java.util.Arrays.copyOf(webp, webp.length + 8);
         System.arraycopy("TEST".getBytes(StandardCharsets.US_ASCII), 0, malformedChunk, webp.length, 4);
         ByteBuffer.wrap(malformedChunk, webp.length + 4, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(1024);
+        ByteBuffer.wrap(malformedChunk, 4, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(malformedChunk.length - 8);
 
         var result = processor.process(malformedChunk, "image/webp", MediaPurpose.SITE_IMAGE);
 
         assertThat(result.contentType()).isEqualTo("image/webp");
         assertThat(result.bytes()).isNotEmpty();
+        assertThat(new String(result.bytes(), StandardCharsets.ISO_8859_1)).doesNotContain("TEST");
+        assertThat(result.bytes()).isNotEqualTo(malformedChunk);
     }
 
     private static Stream<Arguments> invalidImageSignatures() {
