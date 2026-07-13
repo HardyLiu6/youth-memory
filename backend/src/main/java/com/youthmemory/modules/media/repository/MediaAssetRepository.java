@@ -1,6 +1,7 @@
 package com.youthmemory.modules.media.repository;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.youthmemory.modules.media.entity.MediaAssetEntity;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -220,6 +221,44 @@ public class MediaAssetRepository {
         return Optional.ofNullable(mapper.selectOne(Wrappers.lambdaQuery(MediaAssetEntity.class)
                 .eq(MediaAssetEntity::getId, id).eq(MediaAssetEntity::getStatus, "ACTIVE")
                 .isNull(MediaAssetEntity::getDeletedAt).last("LIMIT 1")));
+    }
+
+    /**
+     * 分页查询未软删除媒体，使用更新时间和主键保证稳定排序。
+     *
+     * @param status 生命周期状态筛选
+     * @param purpose 用途筛选
+     * @param page 页码
+     * @param pageSize 每页数量
+     * @return 媒体实体分页
+     * @author LJD
+     */
+    public Page<MediaAssetEntity> pageGovernanceAssets(String status, String purpose, int page, int pageSize) {
+        var query = Wrappers.lambdaQuery(MediaAssetEntity.class)
+                .isNull(MediaAssetEntity::getDeletedAt)
+                .eq(status != null, MediaAssetEntity::getStatus, status)
+                .eq(purpose != null, MediaAssetEntity::getPurpose, purpose)
+                .orderByDesc(MediaAssetEntity::getUpdatedAt)
+                .orderByDesc(MediaAssetEntity::getId);
+        return mapper.selectPage(new Page<>(page, pageSize), query);
+    }
+
+    /**
+     * 将未删除 ACTIVE 媒体原子转换为 PENDING_DELETE。
+     *
+     * @param assetId 媒体主键
+     * @param requestedAt 转换时间
+     * @return 仅首次成功转换时返回 true
+     * @author LJD
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public boolean scheduleGovernanceDeletion(UUID assetId, OffsetDateTime requestedAt) {
+        return mapper.update(null, Wrappers.lambdaUpdate(MediaAssetEntity.class)
+                .set(MediaAssetEntity::getStatus, "PENDING_DELETE")
+                .set(MediaAssetEntity::getUpdatedAt, requestedAt)
+                .eq(MediaAssetEntity::getId, assetId)
+                .eq(MediaAssetEntity::getStatus, "ACTIVE")
+                .isNull(MediaAssetEntity::getDeletedAt)) == 1;
     }
 
     private static int clampLimit(int limit) {

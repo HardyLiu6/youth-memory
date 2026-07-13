@@ -42,6 +42,18 @@ class BackendModuleBoundaryTest {
                 .isEmpty();
     }
 
+    @Test
+    void adminMediaGovernanceCannotImportMediaPersistenceTypes() {
+        assertThat(findForbiddenImports("admin",
+                "import com.youthmemory.modules.media.entity.MediaAssetEntity;\n"
+                        + "import com.youthmemory.modules.media.repository.MediaAssetRepository;"))
+                .hasSize(2);
+        assertThat(findForbiddenImports("admin",
+                "import com.youthmemory.modules.media.dto.MediaGovernanceAssetResponse;\n"
+                        + "import com.youthmemory.modules.media.service.MediaGovernanceService;"))
+                .isEmpty();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         "// import com.youthmemory.modules.invite.repository.InviteCodeRepository;",

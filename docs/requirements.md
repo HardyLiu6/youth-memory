@@ -541,6 +541,7 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 | `GET/POST/PATCH` | `/api/v1/admin/invite-codes` | 管理员 | 查询、创建、禁用邀请码 |
 | `GET/PATCH` | `/api/v1/admin/users` | 管理员 | 查询、审核、拒绝、禁用/启用用户 |
 | `GET/PATCH` | `/api/v1/admin/food-map-profiles` | 管理员 | 查询、隐藏/恢复异常地图资料 |
+| `GET/PATCH` | `/api/v1/admin/media-assets` | 管理员 | 按状态/用途分页查询媒体，将 ACTIVE 媒体标记为待删除 |
 | `GET` | `/api/v1/admin/audit-logs` | 管理员 | 查看审计日志 |
 
 P1 新增 `/api/v1/memories` 与对应后台审核接口。图片上传不同时保留专用的 `/memories/upload` 接口，统一由媒体接口处理，减少重复权限和类型校验逻辑。
