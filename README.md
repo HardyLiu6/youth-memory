@@ -165,7 +165,7 @@ docker compose --profile app up -d --build
 - `deploy/scripts/prepare-local-env.sh` 会为本地开发生成 `INVITE_CODE_PEPPER`；生产环境必须从密钥管理器或等价的安全密钥源注入，不得复用样例值或提交到仓库。
 - 邮箱验证码发送使用 Spring Boot Mail，需要在运行环境提供 `SPRING_MAIL_HOST`、`SPRING_MAIL_PORT`、`SPRING_MAIL_USERNAME`、`SPRING_MAIL_PASSWORD`、`SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH`、`SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE` 和 `APP_ADMISSION_EMAIL_FROM`；SMTP 凭据属于 runtime-only secrets，本地 `.env` 生成脚本不会生成真实 SMTP 配置。
 - 媒体 bucket、上传上限、像素上限、短时 URL 有效期和临时对象清理参数均通过 `MEDIA_*` 变量配置；生产部署应按容量和风险评估调整，MinIO bucket 保持私有。
-- 管理员引导默认关闭。`deploy/scripts/prepare-local-env.sh` 会为本地开发显式开启引导并生成随机管理员密码；请仅从权限为 `600` 的本地 `.env` 获取该密码，不要写入日志或提交到仓库。首次创建管理员后，应关闭 `ADMIN_BOOTSTRAP_ENABLED`，并移除 `ADMIN_BOOTSTRAP_PASSWORD`。
+- 管理员引导默认关闭，`.env.example` 与 Compose 的默认空密码不会创建管理员。`deploy/scripts/prepare-local-env.sh` 会为本地开发写入随机管理员密码并显式开启引导；请仅从权限为 `600` 的本地 `.env` 获取该密码，不要写入日志或提交到仓库。首次创建管理员后，应关闭 `ADMIN_BOOTSTRAP_ENABLED`，并移除 `ADMIN_BOOTSTRAP_PASSWORD`。
 - `VITE_AMAP_WEB_KEY` 需在高德后台配置域名/Referer 限制；H5 地图渲染和用户主动定位辅助都会使用它。
 - `VITE_AMAP_SECURITY_CODE` 如用于开发环境，不得写入仓库；生产优先使用 `VITE_AMAP_SERVICE_HOST` 代理方式。
 - 令牌、密码、邀请码、联系方式、图片访问链接不得进入日志。

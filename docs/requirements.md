@@ -627,7 +627,7 @@ JWT_EXPIRE_SECONDS=7200
 INVITE_CODE_PEPPER=change_me_from_secret_manager
 CONTACT_ENCRYPTION_KEY=change_me_from_secret_manager
 ADMIN_BOOTSTRAP_EMAIL=admin@example.invalid
-ADMIN_BOOTSTRAP_PASSWORD=change_me_once
+ADMIN_BOOTSTRAP_PASSWORD=
 
 VITE_API_BASE_URL=/api/v1
 VITE_AMAP_WEB_KEY=change_me_domain_restricted

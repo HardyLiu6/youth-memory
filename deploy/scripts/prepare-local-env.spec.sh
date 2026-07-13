@@ -13,12 +13,20 @@ cleanup() {
 trap cleanup EXIT
 
 grep -Fqx 'ADMIN_BOOTSTRAP_ENABLED=false' "${project_root}/.env.example"
+grep -Fqx 'ADMIN_BOOTSTRAP_PASSWORD=' "${project_root}/.env.example"
 if grep -Fq 'admin123456' "${project_root}/.env.example"; then
   printf '%s\n' 'The environment example must not contain the legacy administrator password.' >&2
   exit 1
 fi
 grep -Fq 'enabled: ${ADMIN_BOOTSTRAP_ENABLED:false}' \
   "${project_root}/backend/src/main/resources/application.yml"
+grep -Fq 'ADMIN_BOOTSTRAP_ENABLED: ${ADMIN_BOOTSTRAP_ENABLED:-false}' \
+  "${project_root}/docker-compose.yml"
+grep -Fq 'ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}' \
+  "${project_root}/docker-compose.yml"
+grep -Fq 'ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}' \
+  "${project_root}/docker-compose.yml"
+grep -Fqx 'ADMIN_BOOTSTRAP_PASSWORD=' "${project_root}/docs/requirements.md"
 
 "${project_root}/deploy/scripts/prepare-local-env.sh" --output "${target_file}" > "${stdout_file}"
 "${project_root}/deploy/scripts/prepare-local-env.sh" --output "${second_target_file}" >> "${stdout_file}"
