@@ -168,6 +168,21 @@ public class UserRepository {
     }
 
     /**
+     * 以共享行锁读取未删除用户的账号状态，防止资料读取事务中途并发失效账号。
+     *
+     * @param userId 用户主键
+     * @return 用户不存在或已删除时为空，否则返回账号状态
+     * @author LJD
+     */
+    public Optional<String> lockAccountStatusForShare(UUID userId) {
+        List<String> statuses = jdbcTemplate.query(
+                "SELECT account_status FROM users WHERE id = ? AND deleted_at IS NULL FOR SHARE",
+                (resultSet, rowNum) -> resultSet.getString(1),
+                userId);
+        return statuses.stream().findFirst();
+    }
+
+    /**
      * 以不阻塞媒体所有者外键写入的模式锁定 ACTIVE 用户并读取当前头像。
      *
      * @param userId 用户主键

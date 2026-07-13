@@ -89,6 +89,7 @@ class UserProfileServiceTest {
     @Test
     void activeOwnerCanReadProfileWithoutAccountSecrets() {
         allowSelfProfile("ACTIVE");
+        when(userRepository.lockAccountStatusForShare(USER_ID)).thenReturn(Optional.of("ACTIVE"));
         UserEntity user = activeUser(true);
         user.setEmailNormalized("login@example.com");
         user.setPasswordHash("password-hash");
@@ -107,10 +108,39 @@ class UserProfileServiceTest {
     @org.junit.jupiter.params.provider.ValueSource(strings = {"PENDING", "REJECTED"})
     void pendingAndRejectedOwnersCanReadProfile(String status) {
         allowSelfProfile(status);
+        when(userRepository.lockAccountStatusForShare(USER_ID)).thenReturn(Optional.of(status));
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser(true)));
         when(contactRepository.findActiveByUserId(USER_ID)).thenReturn(List.of());
 
         assertThat(service.getMyProfile(USER_ID).nickname()).isEqualTo("昵称");
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"DISABLED", "DELETED"})
+    void statusRevokedBeforeSharedLockRejectsProfileReadWithoutLoadingProfile(String status) {
+        allowSelfProfile("ACTIVE");
+        when(userRepository.lockAccountStatusForShare(USER_ID)).thenReturn(Optional.of(status));
+
+        assertThatThrownBy(() -> service.getMyProfile(USER_ID))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getResultCode())
+                                .isEqualTo(ApiResultCode.ACCOUNT_NOT_ACTIVE));
+
+        verify(userRepository, never()).findById(any());
+        verifyNoInteractions(contactRepository, encryptionService, maskingService);
+    }
+
+    @Test
+    void missingAccountAtSharedLockRejectsProfileReadWithoutLoadingProfile() {
+        allowSelfProfile("ACTIVE");
+        when(userRepository.lockAccountStatusForShare(USER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getMyProfile(USER_ID))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.NOT_FOUND));
+
+        verify(userRepository, never()).findById(any());
+        verifyNoInteractions(contactRepository, encryptionService, maskingService);
     }
 
     @Test
@@ -170,6 +200,7 @@ class UserProfileServiceTest {
     @Test
     void hiddenAvatarIsOmittedFromProfileResponse() {
         allowSelfProfile("ACTIVE");
+        when(userRepository.lockAccountStatusForShare(USER_ID)).thenReturn(Optional.of("ACTIVE"));
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser(false)));
         when(contactRepository.findActiveByUserId(USER_ID)).thenReturn(List.of());
 
@@ -378,6 +409,7 @@ class UserProfileServiceTest {
     @Test
     void contactResponsesAreMaskedAndSortedByEnumOrder() {
         allowSelfProfile("ACTIVE");
+        when(userRepository.lockAccountStatusForShare(USER_ID)).thenReturn(Optional.of("ACTIVE"));
         UserContactEntity email = storedContact(ContactType.EMAIL, "email-cipher", true);
         UserContactEntity wechat = storedContact(ContactType.WECHAT, "wechat-cipher", false);
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser(true)));

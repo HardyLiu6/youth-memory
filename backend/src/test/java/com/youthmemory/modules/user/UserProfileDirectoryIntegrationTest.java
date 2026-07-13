@@ -51,6 +51,8 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import static org.mockito.Mockito.doAnswer;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -80,7 +82,7 @@ class UserProfileDirectoryIntegrationTest extends PostgresTestContainerSupport {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    @Autowired
+    @MockitoSpyBean
     private UserContactRepository contactRepository;
 
     @Autowired
@@ -435,6 +437,42 @@ class UserProfileDirectoryIntegrationTest extends PostgresTestContainerSupport {
                 DISABLED_ID);
 
         assertThat(get("/api/v1/users/me", disabledHeaders, Map.class).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void sharedProfileReadLockPreventsDisableFromCommittingMidRead() throws Exception {
+        HttpHeaders headers = bearerHeaders("pending@private.example");
+        CountDownLatch readingContacts = new CountDownLatch(1);
+        CountDownLatch releaseRead = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            readingContacts.countDown();
+            awaitOrFail(releaseRead, "等待释放本人资料读取超时");
+            return invocation.callRealMethod();
+        }).when(contactRepository).findActiveByUserId(PENDING_ID);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<ResponseEntity<Map>> reading = executor.submit(
+                    () -> get("/api/v1/users/me", headers, Map.class));
+            assertThat(readingContacts.await(10, TimeUnit.SECONDS)).isTrue();
+            Future<Integer> disabling = executor.submit(() -> jdbcTemplate.update("""
+                    UPDATE users
+                    SET account_status = 'DISABLED', disabled_previous_status = 'PENDING'
+                    WHERE id = ?
+                    """, PENDING_ID));
+
+            assertThatThrownBy(() -> disabling.get(300, TimeUnit.MILLISECONDS))
+                    .isInstanceOf(TimeoutException.class);
+            releaseRead.countDown();
+            assertThat(reading.get(10, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(disabling.get(10, TimeUnit.SECONDS)).isEqualTo(1);
+        } finally {
+            releaseRead.countDown();
+            executor.shutdownNow();
+        }
+
+        assertThat(get("/api/v1/users/me", headers, Map.class).getStatusCode())
                 .isEqualTo(HttpStatus.FORBIDDEN);
     }
 

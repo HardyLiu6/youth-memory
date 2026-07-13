@@ -80,9 +80,14 @@ public class UserProfileService {
      * @return 本人资料响应
      * @author LJD
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public MyProfileResponse getMyProfile(UUID userId) {
         currentUserService.requireSelfProfileAccess(userId);
+        String lockedStatus = userRepository.lockAccountStatusForShare(userId)
+                .orElseThrow(() -> new BusinessException(ApiResultCode.NOT_FOUND));
+        if (!SELF_PROFILE_STATUSES.contains(lockedStatus)) {
+            throw new BusinessException(ApiResultCode.ACCOUNT_NOT_ACTIVE);
+        }
         return loadProfile(userId);
     }
 
