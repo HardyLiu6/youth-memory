@@ -60,24 +60,31 @@ class ContactMaskingServiceTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"12345", "1234567", "12a45678", "+8613812345678"})
-    void nonStandardPhonesNeverReturnTheCompleteInput(String value) {
-        assertThat(masking.mask(ContactType.PHONE, value)).isNotEqualTo(value);
-    }
-
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {
-            "ab@example.com", "abc@", "abc@@example.com", "abc.example.com", "@example.com"
+    @org.junit.jupiter.params.provider.CsvSource({
+            "12345,12****45",
+            "1234567,12****67",
+            "12a45678,12****78",
+            "+8613812345678,+8****78"
     })
-    void malformedOrBoundaryEmailsNeverReturnTheCompleteInput(String value) {
-        assertThat(masking.mask(ContactType.EMAIL, value)).isNotEqualTo(value);
+    void nonStandardPhonesUseExactGenericMask(String value, String expected) {
+        assertThat(masking.mask(ContactType.PHONE, value)).isEqualTo(expected);
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"abcde", "abcdefg"})
-    void shortWechatIdsUseGenericMaskWithoutLeakingOriginal(String value) {
-        assertThat(masking.mask(ContactType.WECHAT, value))
-                .isNotEqualTo(value)
-                .contains("****");
+    @org.junit.jupiter.params.provider.CsvSource({
+            "ab@example.com,ab****om",
+            "abc@,****",
+            "abc@@example.com,ab****om",
+            "abc.example.com,ab****om",
+            "@example.com,@e****om"
+    })
+    void malformedOrBoundaryEmailsUseExactGenericMask(String value, String expected) {
+        assertThat(masking.mask(ContactType.EMAIL, value)).isEqualTo(expected);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"abcde,ab****de", "abcdefg,ab****fg"})
+    void shortWechatIdsUseExactGenericMask(String value, String expected) {
+        assertThat(masking.mask(ContactType.WECHAT, value)).isEqualTo(expected);
     }
 }
