@@ -5,8 +5,8 @@ import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.modules.auth.dto.RegisterRequest;
 import com.youthmemory.modules.auth.dto.ReapplyRequest;
 import com.youthmemory.modules.auth.dto.SendVerifyCodeRequest;
-import com.youthmemory.modules.invite.repository.InviteCodeRepository;
-import com.youthmemory.modules.user.entity.UserEntity;
+import com.youthmemory.modules.invite.service.InviteCodeAdmissionService;
+import com.youthmemory.modules.user.service.PendingUserRegistration;
 import com.youthmemory.modules.user.service.UserAccountService;
 import com.youthmemory.modules.user.service.UserReapplyProfile;
 import java.time.OffsetDateTime;
@@ -26,13 +26,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class RegistrationService {
 
     private static final int MIN_PASSWORD_LENGTH = 12;
-    private static final String USER_ROLE = "USER";
-    private static final String PENDING_STATUS = "PENDING";
-
     private final UserAccountService userAccountService;
     private final EmailVerificationCodeService emailVerificationCodeService;
     private final InviteCodeHashService inviteCodeHashService;
-    private final InviteCodeRepository inviteCodeRepository;
+    private final InviteCodeAdmissionService inviteCodeAdmissionService;
     private final AdmissionRateLimiter admissionRateLimiter;
     private final PasswordEncoder passwordEncoder;
 
@@ -42,7 +39,7 @@ public class RegistrationService {
      * @param userAccountService 用户账号服务
      * @param emailVerificationCodeService 邮箱验证码服务
      * @param inviteCodeHashService 邀请码哈希服务
-     * @param inviteCodeRepository 邀请码仓储
+     * @param inviteCodeAdmissionService 邀请码准入服务
      * @param admissionRateLimiter 准入限流服务
      * @param passwordEncoder 密码编码器
      * @author LJD
@@ -51,13 +48,13 @@ public class RegistrationService {
             UserAccountService userAccountService,
             EmailVerificationCodeService emailVerificationCodeService,
             InviteCodeHashService inviteCodeHashService,
-            InviteCodeRepository inviteCodeRepository,
+            InviteCodeAdmissionService inviteCodeAdmissionService,
             AdmissionRateLimiter admissionRateLimiter,
             PasswordEncoder passwordEncoder) {
         this.userAccountService = userAccountService;
         this.emailVerificationCodeService = emailVerificationCodeService;
         this.inviteCodeHashService = inviteCodeHashService;
-        this.inviteCodeRepository = inviteCodeRepository;
+        this.inviteCodeAdmissionService = inviteCodeAdmissionService;
         this.admissionRateLimiter = admissionRateLimiter;
         this.passwordEncoder = passwordEncoder;
     }
@@ -96,13 +93,13 @@ public class RegistrationService {
         }
 
         String inviteCodeHash = inviteCodeHashService.hash(request.inviteCode());
-        boolean inviteConsumed = inviteCodeRepository.consumeUsableCode(inviteCodeHash, OffsetDateTime.now(ZoneOffset.UTC));
+        boolean inviteConsumed = inviteCodeAdmissionService.consumeUsableCode(
+                inviteCodeHash, OffsetDateTime.now(ZoneOffset.UTC));
         if (!inviteConsumed) {
             throw genericConflict();
         }
 
-        UserEntity user = buildPendingUser(request, emailNormalized);
-        userAccountService.createPendingUser(user);
+        userAccountService.createPendingUser(toPendingUserRegistration(request, emailNormalized));
     }
 
     /**
@@ -120,23 +117,16 @@ public class RegistrationService {
         }
     }
 
-    private UserEntity buildPendingUser(RegisterRequest request, String emailNormalized) {
-        UserEntity user = new UserEntity();
-        user.setId(UUID.randomUUID());
-        user.setRealName(request.realName());
-        user.setNickname(request.nickname());
-        user.setEmailNormalized(emailNormalized);
-        user.setPasswordHash(passwordEncoder.encode(request.password()));
-        user.setRole(USER_ROLE);
-        user.setAccountStatus(PENDING_STATUS);
-        user.setGraduationYear(toGraduationYear(request.graduationYear()));
-        user.setClassName(request.className());
-        user.setMajor(request.major());
-        user.setDirectoryVisible(false);
-        user.setShowRealName(false);
-        user.setShowAvatar(false);
-        user.setReapplyCount(0);
-        return user;
+    private PendingUserRegistration toPendingUserRegistration(
+            RegisterRequest request, String emailNormalized) {
+        return new PendingUserRegistration(
+                request.realName(),
+                request.nickname(),
+                emailNormalized,
+                passwordEncoder.encode(request.password()),
+                toGraduationYear(request.graduationYear()),
+                request.className(),
+                request.major());
     }
 
     private static UserReapplyProfile toReapplyProfile(ReapplyRequest request) {

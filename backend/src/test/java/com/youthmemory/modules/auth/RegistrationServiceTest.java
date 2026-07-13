@@ -20,8 +20,8 @@ import com.youthmemory.modules.auth.service.AdmissionRateLimiter;
 import com.youthmemory.modules.auth.service.EmailVerificationCodeService;
 import com.youthmemory.modules.auth.service.InviteCodeHashService;
 import com.youthmemory.modules.auth.service.RegistrationService;
-import com.youthmemory.modules.invite.repository.InviteCodeRepository;
-import com.youthmemory.modules.user.entity.UserEntity;
+import com.youthmemory.modules.invite.service.InviteCodeAdmissionService;
+import com.youthmemory.modules.user.service.PendingUserRegistration;
 import com.youthmemory.modules.user.service.UserAccountService;
 import com.youthmemory.modules.user.service.UserReapplyProfile;
 import java.lang.reflect.Method;
@@ -58,7 +58,7 @@ class RegistrationServiceTest {
     private InviteCodeHashService inviteCodeHashService;
 
     @Mock
-    private InviteCodeRepository inviteCodeRepository;
+    private InviteCodeAdmissionService inviteCodeAdmissionService;
 
     @Mock
     private AdmissionRateLimiter admissionRateLimiter;
@@ -74,7 +74,7 @@ class RegistrationServiceTest {
                 userAccountService,
                 emailVerificationCodeService,
                 inviteCodeHashService,
-                inviteCodeRepository,
+                inviteCodeAdmissionService,
                 admissionRateLimiter,
                 passwordEncoder);
     }
@@ -97,43 +97,36 @@ class RegistrationServiceTest {
     void successfulRegistrationVerifiesEmailCodeConsumesInviteAndCreatesPendingUser() {
         when(userAccountService.emailOccupiedByUndeletedUser("new.user@example.com")).thenReturn(false);
         when(inviteCodeHashService.hash(INVITE_PLAINTEXT)).thenReturn(INVITE_HASH);
-        when(inviteCodeRepository.consumeUsableCode(eq(INVITE_HASH), any())).thenReturn(true);
+        when(inviteCodeAdmissionService.consumeUsableCode(eq(INVITE_HASH), any())).thenReturn(true);
         when(passwordEncoder.encode(RAW_PASSWORD)).thenReturn(ENCODED_PASSWORD);
 
         registrationService.register(validRequest(" New.User@Example.COM "));
 
-        ArgumentCaptor<UserEntity> userCaptor = ArgumentCaptor.forClass(UserEntity.class);
+        ArgumentCaptor<PendingUserRegistration> userCaptor = ArgumentCaptor.forClass(PendingUserRegistration.class);
         InOrder ordered = inOrder(
                 admissionRateLimiter,
                 emailVerificationCodeService,
                 userAccountService,
                 inviteCodeHashService,
-                inviteCodeRepository,
+                inviteCodeAdmissionService,
                 passwordEncoder);
         ordered.verify(admissionRateLimiter).checkRegister("new.user@example.com", null);
         ordered.verify(emailVerificationCodeService).consumeCode("new.user@example.com", VERIFY_CODE);
         ordered.verify(userAccountService).emailOccupiedByUndeletedUser("new.user@example.com");
         ordered.verify(inviteCodeHashService).hash(INVITE_PLAINTEXT);
-        ordered.verify(inviteCodeRepository).consumeUsableCode(eq(INVITE_HASH), any());
+        ordered.verify(inviteCodeAdmissionService).consumeUsableCode(eq(INVITE_HASH), any());
         ordered.verify(passwordEncoder).encode(RAW_PASSWORD);
         verify(userAccountService).createPendingUser(userCaptor.capture());
 
-        UserEntity user = userCaptor.getValue();
-        assertThat(user.getId()).isNotNull();
-        assertThat(user.getRealName()).isEqualTo("张三");
-        assertThat(user.getNickname()).isEqualTo("三三");
-        assertThat(user.getEmailNormalized()).isEqualTo("new.user@example.com");
-        assertThat(user.getPasswordHash()).isEqualTo(ENCODED_PASSWORD);
-        assertThat(user.getRole()).isEqualTo("USER");
-        assertThat(user.getAccountStatus()).isEqualTo("PENDING");
-        assertThat(user.getGraduationYear()).isEqualTo((short) 2026);
-        assertThat(user.getClassName()).isEqualTo("计科一班");
-        assertThat(user.getMajor()).isEqualTo("计算机科学与技术");
-        assertThat(user.getDirectoryVisible()).isFalse();
-        assertThat(user.getShowRealName()).isFalse();
-        assertThat(user.getShowAvatar()).isFalse();
-        assertThat(user.getReapplyCount()).isZero();
-        assertThat(user.getPasswordHash()).doesNotContain(RAW_PASSWORD);
+        PendingUserRegistration user = userCaptor.getValue();
+        assertThat(user.realName()).isEqualTo("张三");
+        assertThat(user.nickname()).isEqualTo("三三");
+        assertThat(user.emailNormalized()).isEqualTo("new.user@example.com");
+        assertThat(user.passwordHash()).isEqualTo(ENCODED_PASSWORD);
+        assertThat(user.graduationYear()).isEqualTo((short) 2026);
+        assertThat(user.className()).isEqualTo("计科一班");
+        assertThat(user.major()).isEqualTo("计算机科学与技术");
+        assertThat(user.passwordHash()).doesNotContain(RAW_PASSWORD);
     }
 
     @Test
@@ -159,7 +152,7 @@ class RegistrationServiceTest {
         verifyNoInteractions(
                 emailVerificationCodeService,
                 inviteCodeHashService,
-                inviteCodeRepository,
+                inviteCodeAdmissionService,
                 passwordEncoder,
                 userAccountService);
     }
@@ -174,7 +167,7 @@ class RegistrationServiceTest {
                         assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST));
 
         verify(admissionRateLimiter).checkRegister("user@example.com", null);
-        verifyNoInteractions(emailVerificationCodeService, inviteCodeHashService, inviteCodeRepository,
+        verifyNoInteractions(emailVerificationCodeService, inviteCodeHashService, inviteCodeAdmissionService,
                 passwordEncoder, userAccountService);
     }
 
@@ -189,7 +182,7 @@ class RegistrationServiceTest {
     void nullGraduationYearCreatesPendingUserWithoutInventingAYear() {
         when(userAccountService.emailOccupiedByUndeletedUser("new.user@example.com")).thenReturn(false);
         when(inviteCodeHashService.hash(INVITE_PLAINTEXT)).thenReturn(INVITE_HASH);
-        when(inviteCodeRepository.consumeUsableCode(eq(INVITE_HASH), any())).thenReturn(true);
+        when(inviteCodeAdmissionService.consumeUsableCode(eq(INVITE_HASH), any())).thenReturn(true);
         when(passwordEncoder.encode(RAW_PASSWORD)).thenReturn(ENCODED_PASSWORD);
         RegisterRequest request = new RegisterRequest(
                 "张三", null, "new.user@example.com", VERIFY_CODE, RAW_PASSWORD,
@@ -197,9 +190,9 @@ class RegistrationServiceTest {
 
         registrationService.register(request);
 
-        ArgumentCaptor<UserEntity> userCaptor = ArgumentCaptor.forClass(UserEntity.class);
+        ArgumentCaptor<PendingUserRegistration> userCaptor = ArgumentCaptor.forClass(PendingUserRegistration.class);
         verify(userAccountService).createPendingUser(userCaptor.capture());
-        assertThat(userCaptor.getValue().getGraduationYear()).isNull();
+        assertThat(userCaptor.getValue().graduationYear()).isNull();
     }
 
     @Test
@@ -229,7 +222,7 @@ class RegistrationServiceTest {
         InOrder ordered = inOrder(emailVerificationCodeService, userAccountService);
         ordered.verify(emailVerificationCodeService).consumeCode("taken@example.com", VERIFY_CODE);
         ordered.verify(userAccountService).emailOccupiedByUndeletedUser("taken@example.com");
-        verifyNoInteractions(inviteCodeHashService, inviteCodeRepository, passwordEncoder);
+        verifyNoInteractions(inviteCodeHashService, inviteCodeAdmissionService, passwordEncoder);
         verify(userAccountService, never()).createPendingUser(any());
     }
 
@@ -237,7 +230,7 @@ class RegistrationServiceTest {
     void invalidInviteReturnsGenericConflictWithoutRevealingReason() {
         when(userAccountService.emailOccupiedByUndeletedUser("new.user@example.com")).thenReturn(false);
         when(inviteCodeHashService.hash(INVITE_PLAINTEXT)).thenReturn(INVITE_HASH);
-        when(inviteCodeRepository.consumeUsableCode(eq(INVITE_HASH), any())).thenReturn(false);
+        when(inviteCodeAdmissionService.consumeUsableCode(eq(INVITE_HASH), any())).thenReturn(false);
 
         assertThatThrownBy(() -> registrationService.register(validRequest("new.user@example.com")))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {
@@ -246,7 +239,7 @@ class RegistrationServiceTest {
                 });
 
         verify(emailVerificationCodeService).consumeCode("new.user@example.com", VERIFY_CODE);
-        verify(inviteCodeRepository).consumeUsableCode(eq(INVITE_HASH), any());
+        verify(inviteCodeAdmissionService).consumeUsableCode(eq(INVITE_HASH), any());
         verify(userAccountService, never()).createPendingUser(any());
         verifyNoInteractions(passwordEncoder);
     }
@@ -262,7 +255,7 @@ class RegistrationServiceTest {
                         assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST));
 
         verify(emailVerificationCodeService).consumeCode("new.user@example.com", VERIFY_CODE);
-        verifyNoInteractions(userAccountService, inviteCodeHashService, inviteCodeRepository, passwordEncoder);
+        verifyNoInteractions(userAccountService, inviteCodeHashService, inviteCodeAdmissionService, passwordEncoder);
     }
 
     @Test
@@ -343,7 +336,7 @@ class RegistrationServiceTest {
                     assertThat(exception.getMessage()).isEqualTo("邮箱不能为空");
                 });
         verifyNoInteractions(admissionRateLimiter, emailVerificationCodeService, inviteCodeHashService,
-                inviteCodeRepository, passwordEncoder, userAccountService);
+                inviteCodeAdmissionService, passwordEncoder, userAccountService);
     }
 
 }

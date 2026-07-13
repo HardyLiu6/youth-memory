@@ -108,10 +108,25 @@ public class UserAccountService {
     /**
      * 创建待审核用户账号。
      *
-     * @param user 待审核用户实体
+     * @param registration 待审核用户注册资料
      * @author LJD
      */
-    public void createPendingUser(UserEntity user) {
+    public void createPendingUser(PendingUserRegistration registration) {
+        UserEntity user = new UserEntity();
+        user.setId(UUID.randomUUID());
+        user.setRealName(registration.realName());
+        user.setNickname(registration.nickname());
+        user.setEmailNormalized(registration.emailNormalized());
+        user.setPasswordHash(registration.passwordHash());
+        user.setRole("USER");
+        user.setAccountStatus("PENDING");
+        user.setGraduationYear(registration.graduationYear());
+        user.setClassName(registration.className());
+        user.setMajor(registration.major());
+        user.setDirectoryVisible(false);
+        user.setShowRealName(false);
+        user.setShowAvatar(false);
+        user.setReapplyCount(0);
         userRepository.insert(user);
     }
 

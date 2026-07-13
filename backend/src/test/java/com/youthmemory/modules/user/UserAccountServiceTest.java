@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import com.youthmemory.modules.user.entity.UserEntity;
 import com.youthmemory.modules.user.repository.UserRepository;
+import com.youthmemory.modules.user.service.PendingUserRegistration;
 import com.youthmemory.modules.user.service.UserAccountService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,6 +20,38 @@ class UserAccountServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Test
+    void createPendingUserBuildsInternalEntityFromRegistrationData() {
+        PendingUserRegistration registration = new PendingUserRegistration(
+                "张三",
+                "三三",
+                "new.user@example.com",
+                "bcrypt-hash",
+                (short) 2026,
+                "计科一班",
+                "计算机科学与技术");
+
+        new UserAccountService(userRepository).createPendingUser(registration);
+
+        ArgumentCaptor<UserEntity> captor = ArgumentCaptor.forClass(UserEntity.class);
+        verify(userRepository).insert(captor.capture());
+        UserEntity user = captor.getValue();
+        assertThat(user.getId()).isNotNull();
+        assertThat(user.getRealName()).isEqualTo("张三");
+        assertThat(user.getNickname()).isEqualTo("三三");
+        assertThat(user.getEmailNormalized()).isEqualTo("new.user@example.com");
+        assertThat(user.getPasswordHash()).isEqualTo("bcrypt-hash");
+        assertThat(user.getRole()).isEqualTo("USER");
+        assertThat(user.getAccountStatus()).isEqualTo("PENDING");
+        assertThat(user.getGraduationYear()).isEqualTo((short) 2026);
+        assertThat(user.getClassName()).isEqualTo("计科一班");
+        assertThat(user.getMajor()).isEqualTo("计算机科学与技术");
+        assertThat(user.getDirectoryVisible()).isFalse();
+        assertThat(user.getShowRealName()).isFalse();
+        assertThat(user.getShowAvatar()).isFalse();
+        assertThat(user.getReapplyCount()).isZero();
+    }
 
     @Test
     void bootstrapInitialAdminBuildsAnActiveHiddenAdminAndDelegatesAtomically() {
