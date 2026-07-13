@@ -73,6 +73,7 @@ public record RegisterRequest(
      * 返回不包含注册凭据和身份资料的安全文本表示。
      *
      * @return 已脱敏的请求类型描述
+     * @author LJD
      */
     @Override
     public String toString() {

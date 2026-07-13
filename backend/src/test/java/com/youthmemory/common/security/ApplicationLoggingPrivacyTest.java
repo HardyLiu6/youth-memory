@@ -10,15 +10,31 @@ import org.springframework.core.io.FileSystemResource;
 
 class ApplicationLoggingPrivacyTest {
 
-    @Test
-    void productionConfigurationSuppressesFrameworkResponseBodyDebugLogging() throws Exception {
-        List<PropertySource<?>> sources =
-                new YamlPropertySourceLoader()
-                        .load("application", new FileSystemResource("src/main/resources/application.yml"));
+    private static final List<String> SENSITIVE_BODY_LOGGERS = List.of(
+            "org.springframework.web.servlet.mvc.method.annotation.RequestResponseBodyMethodProcessor",
+            "org.springframework.web.client",
+            "org.springframework.http.converter",
+            "org.springframework.web.reactive.function.client");
 
-        assertThat(sources)
-                .extracting(source -> source.getProperty(
-                        "logging.level.org.springframework.web.servlet.mvc.method.annotation.RequestResponseBodyMethodProcessor"))
-                .contains("INFO");
+    @Test
+    void productionConfigurationSuppressesFrameworkRequestAndResponseBodyDebugLogging() throws Exception {
+        assertSensitiveBodyLoggersAreInfo("src/main/resources/application.yml");
+    }
+
+    @Test
+    void testConfigurationSuppressesFrameworkRequestAndResponseBodyDebugLogging() throws Exception {
+        assertSensitiveBodyLoggersAreInfo("src/test/resources/application.yml");
+    }
+
+    private void assertSensitiveBodyLoggersAreInfo(String configurationPath) throws Exception {
+        List<PropertySource<?>> sources = new YamlPropertySourceLoader()
+                .load("application", new FileSystemResource(configurationPath));
+
+        for (String logger : SENSITIVE_BODY_LOGGERS) {
+            assertThat(sources)
+                    .as("%s should explicitly set %s to INFO", configurationPath, logger)
+                    .extracting(source -> source.getProperty("logging.level." + logger))
+                    .contains("INFO");
+        }
     }
 }

@@ -54,6 +54,7 @@ public record ReapplyRequest(
      * 返回不包含审核身份资料的安全文本表示。
      *
      * @return 已脱敏的请求类型描述
+     * @author LJD
      */
     @Override
     public String toString() {

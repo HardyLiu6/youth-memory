@@ -17,6 +17,7 @@ public record LoginResponse(
      * 返回不包含访问令牌的安全文本表示。
      *
      * @return 已脱敏的响应类型描述
+     * @author LJD
      */
     @Override
     public String toString() {

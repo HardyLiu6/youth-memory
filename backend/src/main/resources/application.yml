@@ -79,3 +79,4 @@ logging:
     org.springframework.web.servlet.mvc.method.annotation.RequestResponseBodyMethodProcessor: INFO
     org.springframework.web.client: INFO
     org.springframework.http.converter: INFO
+    org.springframework.web.reactive.function.client: INFO
