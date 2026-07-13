@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUserService;
 import com.youthmemory.modules.media.config.MediaProperties;
@@ -23,8 +24,12 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class MediaServiceTest {
 
@@ -35,15 +40,58 @@ class MediaServiceTest {
     private final MediaStorageGateway storage = mock(MediaStorageGateway.class);
     private final MediaAssetRepository repository = mock(MediaAssetRepository.class);
     private final MediaAccessPolicy accessPolicy = mock(MediaAccessPolicy.class);
+    private MediaProperties properties;
     private MediaService service;
 
     @BeforeEach
     void setUp() {
-        MediaProperties properties = new MediaProperties();
+        properties = new MediaProperties();
         properties.setAvatarBucket("avatars-private");
         properties.setSiteImageBucket("site-private");
         properties.setAccessUrlTtl(Duration.ofMinutes(5));
         service = new MediaService(currentUsers, processor, storage, repository, accessPolicy, properties);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unsafeOriginalFilenames")
+    void rejectsUnsafeOriginalFilenameWithoutProcessingOrPersistence(String scenario, String originalFilename) {
+        assertThatThrownBy(() -> service.upload(
+                ownerId, MediaPurpose.AVATAR, new byte[] {1}, originalFilename, "image/jpeg"))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST));
+
+        verify(processor, never()).process(any(), any(), any());
+        verify(repository, never()).insert(any());
+        verify(storage, never()).put(any(), any(), any(), any());
+    }
+
+    @ParameterizedTest(name = "TTL {0}")
+    @MethodSource("invalidAccessUrlTtls")
+    void rejectsInvalidAccessUrlTtlWithoutCallingStorage(String scenario, Duration ttl) {
+        UUID assetId = UUID.randomUUID();
+        MediaAssetEntity asset = asset(assetId, ownerId, MediaPurpose.AVATAR);
+        properties.setAccessUrlTtl(ttl);
+        when(repository.findActiveById(assetId)).thenReturn(Optional.of(asset));
+        when(accessPolicy.canAccess(viewerId, asset)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.createAccessUrl(viewerId, assetId))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.INTERNAL_ERROR));
+
+        verify(storage, never()).presignGet(any(), any(), any());
+    }
+
+    @Test
+    void returnsNotFoundWhenActiveAssetIsMissingWithoutAuthorizingOrSigning() {
+        UUID assetId = UUID.randomUUID();
+        when(repository.findActiveById(assetId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.createAccessUrl(viewerId, assetId))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.NOT_FOUND));
+
+        verify(accessPolicy, never()).canAccess(any(), any());
+        verify(storage, never()).presignGet(any(), any(), any());
     }
 
     @Test
@@ -205,6 +253,21 @@ class MediaServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class,
                         exception -> assertThat(exception.getResultCode())
                                 .isEqualTo(com.youthmemory.common.api.ApiResultCode.NOT_FOUND));
+    }
+
+    private static Stream<Arguments> unsafeOriginalFilenames() {
+        return Stream.of(
+                Arguments.of("null filename", null),
+                Arguments.of("ISO control character", "avatar\u0000.jpg"),
+                Arguments.of("extension only", ".jpg"),
+                Arguments.of("trailing dot", "avatar."));
+    }
+
+    private static Stream<Arguments> invalidAccessUrlTtls() {
+        return Stream.of(
+                Arguments.of("negative", Duration.ofSeconds(-1)),
+                Arguments.of("zero", Duration.ZERO),
+                Arguments.of("over five minutes", Duration.ofSeconds(301)));
     }
 
     private static MediaAssetEntity asset(UUID id, UUID ownerId, MediaPurpose purpose) {
