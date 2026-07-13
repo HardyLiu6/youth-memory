@@ -23,7 +23,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 /**
- * 蹭饭地图查询应用服务，负责 ACTIVE 授权和隐私版本裁决。
+ * 蹭饭地图查询与个人资料维护应用服务，负责 ACTIVE 授权和隐私版本裁决。
  *
  * @author LJD
  */
