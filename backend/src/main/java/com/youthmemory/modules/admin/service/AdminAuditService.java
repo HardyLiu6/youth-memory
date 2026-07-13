@@ -33,7 +33,7 @@ public class AdminAuditService {
     private static final Pattern HEX_HMAC_PATTERN =
             Pattern.compile("(?i)(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])");
     private static final Pattern URL_SAFE_TOKEN_PATTERN = Pattern.compile(
-            "(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{22,}(?![A-Za-z0-9_-])");
+            "(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])");
     private static final Pattern LABELED_SENSITIVE_VALUE_PATTERN = Pattern.compile(
             "(?iu)(?:password|invite(?:\\s*code)?|token|verification\\s*code|wechat(?:\\s*id)?|qq|"
                     + "phone|email|contact|url|link|密码|邀请码|验证码|微信(?:号)?|联系方式|邮箱|手机号|电话|"

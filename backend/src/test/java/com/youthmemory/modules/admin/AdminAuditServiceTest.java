@@ -93,4 +93,20 @@ class AdminAuditServiceTest {
         assertThat(service.sanitizeReasonSummary("校友活动结束后停用"))
                 .isEqualTo("校友活动结束后停用");
     }
+
+    @Test
+    void preservesStandardUuid() {
+        AdminAuditService service = new AdminAuditService(adminAuditLogRepository);
+
+        assertThat(service.sanitizeReasonSummary("关联记录 550e8400-e29b-41d4-a716-446655440000"))
+                .isEqualTo("关联记录 550e8400-e29b-41d4-a716-446655440000");
+    }
+
+    @Test
+    void preservesLongAsciiBusinessIdentifier() {
+        AdminAuditService service = new AdminAuditService(adminAuditLogRepository);
+
+        assertThat(service.sanitizeReasonSummary("工单 ORDER-2026-GRADUATION-001 已处理"))
+                .isEqualTo("工单 ORDER-2026-GRADUATION-001 已处理");
+    }
 }
