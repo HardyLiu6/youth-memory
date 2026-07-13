@@ -76,6 +76,7 @@ server:
 
 logging:
   level:
+    org.springframework.web.HttpLogging: INFO
     org.springframework.web.servlet.mvc.method.annotation.RequestResponseBodyMethodProcessor: INFO
     org.springframework.web.client: INFO
     org.springframework.http.converter: INFO
