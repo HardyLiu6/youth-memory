@@ -26,4 +26,14 @@ public record LoginRequest(
             email = email.trim();
         }
     }
+
+    /**
+     * 返回不包含登录凭据的安全文本表示。
+     *
+     * @return 已脱敏的请求类型描述
+     */
+    @Override
+    public String toString() {
+        return "LoginRequest[redacted]";
+    }
 }

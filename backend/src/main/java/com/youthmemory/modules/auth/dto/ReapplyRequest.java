@@ -50,6 +50,16 @@ public record ReapplyRequest(
         major = trimOptional(major);
     }
 
+    /**
+     * 返回不包含审核身份资料的安全文本表示。
+     *
+     * @return 已脱敏的请求类型描述
+     */
+    @Override
+    public String toString() {
+        return "ReapplyRequest[redacted]";
+    }
+
     private static String trimRequired(String value) {
         return value == null ? null : value.trim();
     }

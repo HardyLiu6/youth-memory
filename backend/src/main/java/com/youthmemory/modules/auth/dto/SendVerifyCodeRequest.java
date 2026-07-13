@@ -30,4 +30,14 @@ public record SendVerifyCodeRequest(
             purpose = purpose.trim();
         }
     }
+
+    /**
+     * 返回不包含登录邮箱的安全文本表示。
+     *
+     * @return 已脱敏的请求类型描述
+     */
+    @Override
+    public String toString() {
+        return "SendVerifyCodeRequest[redacted]";
+    }
 }
