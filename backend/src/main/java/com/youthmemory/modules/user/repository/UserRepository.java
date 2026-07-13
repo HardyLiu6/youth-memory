@@ -411,7 +411,7 @@ public class UserRepository {
                 null,
                 Wrappers.lambdaUpdate(UserEntity.class)
                         .eq(UserEntity::getId, userId)
-                        .eq(UserEntity::getAccountStatus, "ACTIVE")
+                        .in(UserEntity::getAccountStatus, "ACTIVE", "PENDING", "REJECTED")
                         .isNull(UserEntity::getDeletedAt)
                         .set(UserEntity::getNickname, command.nickname())
                         .set(UserEntity::getRealName, command.realName())

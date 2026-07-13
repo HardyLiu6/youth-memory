@@ -397,20 +397,43 @@ class UserContactRepositoryIntegrationTest extends PostgresTestContainerSupport 
     }
 
     @Test
-    void profileUpdateDoesNotModifyNonActiveAccount() {
+    void profileUpdateAllowsSelfProfileStatusesAndRejectsRevokedStatuses() {
         UserProfileUpdateCommand initialCommand = new UserProfileUpdateCommand(
                 "首次更新", "首次更新", null, null, null, null, null, null, false, false, false);
 
         assertThat(userRepository.updateProfile(
                 VIEWER_ID, initialCommand, VIEWER_ID, OffsetDateTime.parse("2026-07-11T12:00:00Z"))).isTrue();
         jdbcTemplate.update("UPDATE users SET account_status = 'PENDING' WHERE id = ?", VIEWER_ID);
-        UserProfileUpdateCommand rejectedCommand = new UserProfileUpdateCommand(
-                "不应更新", "不应更新", null, null, null, null, null, null, true, true, true);
+        UserProfileUpdateCommand allowedCommand = new UserProfileUpdateCommand(
+                "允许更新", "允许更新", null, null, null, null, null, null, false, false, false);
 
         assertThat(userRepository.updateProfile(
-                VIEWER_ID, rejectedCommand, VIEWER_ID, OffsetDateTime.parse("2026-07-11T13:00:00Z"))).isFalse();
+                VIEWER_ID, allowedCommand, VIEWER_ID, OffsetDateTime.parse("2026-07-11T13:00:00Z"))).isTrue();
+        jdbcTemplate.update(
+                "UPDATE users SET account_status = 'REJECTED', rejection_reason = '资料需完善' WHERE id = ?",
+                VIEWER_ID);
+        assertThat(userRepository.updateProfile(
+                VIEWER_ID, allowedCommand, VIEWER_ID, OffsetDateTime.parse("2026-07-11T14:00:00Z"))).isTrue();
+
+        jdbcTemplate.update("""
+                UPDATE users
+                SET account_status = 'DISABLED', disabled_previous_status = 'REJECTED'
+                WHERE id = ?
+                """, VIEWER_ID);
+        UserProfileUpdateCommand deniedCommand = new UserProfileUpdateCommand(
+                "不应更新", "不应更新", null, null, null, null, null, null, true, true, true);
+        assertThat(userRepository.updateProfile(
+                VIEWER_ID, deniedCommand, VIEWER_ID, OffsetDateTime.parse("2026-07-11T15:00:00Z"))).isFalse();
+        jdbcTemplate.update("""
+                UPDATE users
+                SET account_status = 'DELETED', disabled_previous_status = NULL,
+                    deletion_requested_at = '2026-07-11T15:30:00Z'
+                WHERE id = ?
+                """, VIEWER_ID);
+        assertThat(userRepository.updateProfile(
+                VIEWER_ID, deniedCommand, VIEWER_ID, OffsetDateTime.parse("2026-07-11T16:00:00Z"))).isFalse();
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT nickname FROM users WHERE id = ?", String.class, VIEWER_ID)).isEqualTo("首次更新");
+                "SELECT nickname FROM users WHERE id = ?", String.class, VIEWER_ID)).isEqualTo("允许更新");
     }
 
     private UserContactEntity contact(UUID userId, ContactType type, byte[] ciphertext, boolean visible) {

@@ -88,7 +88,7 @@ class UserProfileServiceTest {
 
     @Test
     void activeOwnerCanReadProfileWithoutAccountSecrets() {
-        allowActive();
+        allowSelfProfile("ACTIVE");
         UserEntity user = activeUser(true);
         user.setEmailNormalized("login@example.com");
         user.setPasswordHash("password-hash");
@@ -100,12 +100,22 @@ class UserProfileServiceTest {
         assertThat(response.nickname()).isEqualTo("昵称");
         assertThat(response.avatarAssetId()).isEqualTo(AVATAR_ID);
         assertThat(response.toString()).doesNotContain("login@example.com", "password-hash");
-        verify(currentUserService).requireActive(USER_ID);
+        verify(currentUserService).requireSelfProfileAccess(USER_ID);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"PENDING", "REJECTED"})
+    void pendingAndRejectedOwnersCanReadProfile(String status) {
+        allowSelfProfile(status);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser(true)));
+        when(contactRepository.findActiveByUserId(USER_ID)).thenReturn(List.of());
+
+        assertThat(service.getMyProfile(USER_ID).nickname()).isEqualTo("昵称");
     }
 
     @Test
     void nonActiveOwnerIsRejectedBeforeAnyProfileAccess() {
-        when(currentUserService.requireActive(USER_ID))
+        when(currentUserService.requireSelfProfileAccess(USER_ID))
                 .thenThrow(new BusinessException(ApiResultCode.ACCOUNT_NOT_ACTIVE));
 
         assertThatThrownBy(() -> service.getMyProfile(USER_ID))
@@ -118,7 +128,7 @@ class UserProfileServiceTest {
 
     @Test
     void activeOwnerCanUpdateOnlyWhitelistedProfileAndPrivacyFields() {
-        allowActive();
+        allowSelfProfile("ACTIVE");
         UpdateMyProfileRequest request = profileRequest("WORKING");
         when(userRepository.lockAccountStatusById(USER_ID)).thenReturn(Optional.of("ACTIVE"));
         when(userRepository.updateProfile(eq(USER_ID), any(UserProfileUpdateCommand.class),
@@ -145,9 +155,21 @@ class UserProfileServiceTest {
                         "showAvatar");
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"PENDING", "REJECTED"})
+    void pendingAndRejectedOwnersCanUpdateProfileWhenLockedStatusRemainsAllowed(String status) {
+        allowSelfProfile(status);
+        when(userRepository.lockAccountStatusById(USER_ID)).thenReturn(Optional.of(status));
+        when(userRepository.updateProfile(eq(USER_ID), any(), eq(USER_ID), any())).thenReturn(true);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(updatedUser()));
+        when(contactRepository.findActiveByUserId(USER_ID)).thenReturn(List.of());
+
+        assertThat(service.updateProfile(USER_ID, profileRequest("WORKING")).nickname()).isEqualTo("新昵称");
+    }
+
     @Test
     void hiddenAvatarIsOmittedFromProfileResponse() {
-        allowActive();
+        allowSelfProfile("ACTIVE");
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser(false)));
         when(contactRepository.findActiveByUserId(USER_ID)).thenReturn(List.of());
 
@@ -156,7 +178,7 @@ class UserProfileServiceTest {
 
     @Test
     void invalidCurrentStatusIsRejectedWithoutEchoingInputOrWriting() {
-        allowActive();
+        allowSelfProfile("ACTIVE");
         String sensitiveInvalidValue = "PRIVATE_STATUS_VALUE";
 
         assertThatThrownBy(() -> service.updateProfile(USER_ID, profileRequest(sensitiveInvalidValue)))
@@ -171,7 +193,7 @@ class UserProfileServiceTest {
     @MethodSource("invalidProfiles")
     void invalidProfileShapesAreRejectedBeforeLockOrAnyWrite(
             String description, UpdateMyProfileRequest request) {
-        allowActive();
+        allowSelfProfile("ACTIVE");
 
         assertThatThrownBy(() -> service.updateProfile(USER_ID, request))
                 .isInstanceOfSatisfying(BusinessException.class,
@@ -184,7 +206,7 @@ class UserProfileServiceTest {
 
     @Test
     void nullableOptionalProfileFieldsAreAccepted() {
-        allowActive();
+        allowSelfProfile("ACTIVE");
         UpdateMyProfileRequest request = new UpdateMyProfileRequest(
                 null, "真实姓名", null, null, null, null, null, null, true, false, true);
         when(userRepository.lockAccountStatusById(USER_ID)).thenReturn(Optional.of("ACTIVE"));
@@ -198,9 +220,9 @@ class UserProfileServiceTest {
     }
 
     @ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"DISABLED", "PENDING"})
-    void lockedNonActiveStatusRejectsProfileUpdate(String status) {
-        allowActive();
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"DISABLED", "DELETED"})
+    void statusRevokedAfterAuthenticationRejectsProfileUpdateBeforeWrite(String status) {
+        allowSelfProfile("ACTIVE");
         when(userRepository.lockAccountStatusById(USER_ID)).thenReturn(Optional.of(status));
 
         assertThatThrownBy(() -> service.updateProfile(USER_ID, profileRequest("WORKING")))
@@ -212,7 +234,7 @@ class UserProfileServiceTest {
 
     @Test
     void missingLockedProfileAndLostUpdateReturnNotFoundWithoutContactAccess() {
-        allowActive();
+        allowSelfProfile("ACTIVE");
         when(userRepository.lockAccountStatusById(USER_ID)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.updateProfile(USER_ID, profileRequest("WORKING")))
                 .isInstanceOfSatisfying(BusinessException.class,
@@ -355,7 +377,7 @@ class UserProfileServiceTest {
 
     @Test
     void contactResponsesAreMaskedAndSortedByEnumOrder() {
-        allowActive();
+        allowSelfProfile("ACTIVE");
         UserContactEntity email = storedContact(ContactType.EMAIL, "email-cipher", true);
         UserContactEntity wechat = storedContact(ContactType.WECHAT, "wechat-cipher", false);
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser(true)));
@@ -411,6 +433,11 @@ class UserProfileServiceTest {
 
     private void allowActive() {
         when(currentUserService.requireActive(USER_ID)).thenReturn(new CurrentUser(USER_ID, "USER", "ACTIVE"));
+    }
+
+    private void allowSelfProfile(String status) {
+        when(currentUserService.requireSelfProfileAccess(USER_ID))
+                .thenReturn(new CurrentUser(USER_ID, "USER", status));
     }
 
     private static UpdateMyProfileRequest profileRequest(String currentStatus) {

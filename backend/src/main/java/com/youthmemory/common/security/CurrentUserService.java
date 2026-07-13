@@ -4,6 +4,7 @@ import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.modules.user.service.UserAccountService;
 import com.youthmemory.modules.user.service.UserAccountSnapshot;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Service;
 public class CurrentUserService {
 
     private static final String ACTIVE_STATUS = "ACTIVE";
+    private static final Set<String> SELF_PROFILE_STATUSES = Set.of("ACTIVE", "PENDING", "REJECTED");
 
     private final UserAccountService userAccountService;
 
@@ -40,6 +42,22 @@ public class CurrentUserService {
         UserAccountSnapshot account = userAccountService.findById(userId)
                 .orElseThrow(() -> new BusinessException(ApiResultCode.UNAUTHORIZED));
         if (!ACTIVE_STATUS.equals(account.accountStatus())) {
+            throw new BusinessException(ApiResultCode.ACCOUNT_NOT_ACTIVE);
+        }
+        return toCurrentUser(account);
+    }
+
+    /**
+     * 要求当前用户处于允许读取和修改本人资料的账号状态。
+     *
+     * @param userId 当前用户主键
+     * @return 当前用户快照
+     * @author LJD
+     */
+    public CurrentUser requireSelfProfileAccess(UUID userId) {
+        UserAccountSnapshot account = userAccountService.findById(userId)
+                .orElseThrow(() -> new BusinessException(ApiResultCode.UNAUTHORIZED));
+        if (!SELF_PROFILE_STATUSES.contains(account.accountStatus())) {
             throw new BusinessException(ApiResultCode.ACCOUNT_NOT_ACTIVE);
         }
         return toCurrentUser(account);

@@ -66,6 +66,7 @@ class UserProfileDirectoryIntegrationTest extends PostgresTestContainerSupport {
     private static final UUID PENDING_ID = UUID.fromString("70000000-0000-0000-0000-000000000005");
     private static final UUID DELETED_ID = UUID.fromString("70000000-0000-0000-0000-000000000007");
     private static final UUID SECOND_TARGET_ID = UUID.fromString("70000000-0000-0000-0000-000000000008");
+    private static final UUID DISABLED_ID = UUID.fromString("70000000-0000-0000-0000-000000000010");
     private static final String VISIBLE_WECHAT = "lin_memory_2026";
     private static final String HIDDEN_PHONE = "13800138000";
     private static final Instant FIXED_NOW = Instant.parse("2026-07-11T12:00:00Z");
@@ -401,6 +402,40 @@ class UserProfileDirectoryIntegrationTest extends PostgresTestContainerSupport {
                 .isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(get("/api/v1/media/72000000-0000-0000-0000-000000000001/access-url",
                 viewerHeaders, Map.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void pendingAndRejectedCanGetAndPutOwnProfileWhileDisabledOldJwtIsRejected() {
+        for (String email : List.of("pending@private.example", "rejected@private.example")) {
+            HttpHeaders headers = bearerHeaders(email);
+            assertThat(get("/api/v1/users/me", headers, Map.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+            Map<String, Object> request = Map.ofEntries(
+                    Map.entry("nickname", "更新昵称"),
+                    Map.entry("realName", "更新姓名"),
+                    Map.entry("className", "计科一班"),
+                    Map.entry("major", "计算机"),
+                    Map.entry("graduationYear", 2024),
+                    Map.entry("currentCityCode", "310100"),
+                    Map.entry("currentStatus", "WORKING"),
+                    Map.entry("bio", "更新后的本人资料"),
+                    Map.entry("directoryVisible", false),
+                    Map.entry("showRealName", false),
+                    Map.entry("showAvatar", false));
+            ResponseEntity<Map> updated = restTemplate.exchange(
+                    url("/api/v1/users/me"), HttpMethod.PUT, new HttpEntity<>(request, headers), Map.class);
+
+            assertThat(updated.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(data(updated.getBody())).containsEntry("nickname", "更新昵称");
+        }
+
+        HttpHeaders disabledHeaders = bearerHeaders("disabled@private.example");
+        jdbcTemplate.update(
+                "UPDATE users SET account_status = 'DISABLED', disabled_previous_status = 'ACTIVE' WHERE id = ?",
+                DISABLED_ID);
+
+        assertThat(get("/api/v1/users/me", disabledHeaders, Map.class).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
     }
 
     private void assertRevealWaitsForTargetMutation(String mutationSql, UUID mutationId) throws Exception {

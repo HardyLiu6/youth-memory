@@ -35,6 +35,7 @@ public class UserProfileService {
 
     private static final int MAX_CONTACTS = ContactType.values().length;
     private static final int MAX_CONTACT_LENGTH = 200;
+    private static final Set<String> SELF_PROFILE_STATUSES = Set.of("ACTIVE", "PENDING", "REJECTED");
     private static final Set<String> CURRENT_STATUSES = Set.of(
             "WORKING", "POSTGRADUATE", "POSTGRADUATE_PREP", "OVERSEAS",
             "FREELANCE", "JOB_SEEKING", "OTHER");
@@ -73,7 +74,7 @@ public class UserProfileService {
     }
 
     /**
-     * 读取当前活跃用户的本人资料及脱敏联系方式。
+     * 读取当前已认证且未失效用户的本人资料及脱敏联系方式。
      *
      * @param userId 当前用户主键
      * @return 本人资料响应
@@ -81,12 +82,12 @@ public class UserProfileService {
      */
     @Transactional(readOnly = true)
     public MyProfileResponse getMyProfile(UUID userId) {
-        currentUserService.requireActive(userId);
+        currentUserService.requireSelfProfileAccess(userId);
         return loadProfile(userId);
     }
 
     /**
-     * 更新当前活跃用户可自助维护的资料白名单字段。
+     * 更新当前已认证且未失效用户可自助维护的资料白名单字段。
      *
      * @param userId 当前用户主键
      * @param request 资料更新请求
@@ -95,11 +96,11 @@ public class UserProfileService {
      */
     @Transactional
     public MyProfileResponse updateProfile(UUID userId, UpdateMyProfileRequest request) {
-        currentUserService.requireActive(userId);
+        currentUserService.requireSelfProfileAccess(userId);
         validateProfile(request);
         String lockedStatus = userRepository.lockAccountStatusById(userId)
                 .orElseThrow(() -> new BusinessException(ApiResultCode.NOT_FOUND));
-        if (!"ACTIVE".equals(lockedStatus)) {
+        if (!SELF_PROFILE_STATUSES.contains(lockedStatus)) {
             throw new BusinessException(ApiResultCode.ACCOUNT_NOT_ACTIVE);
         }
         UserProfileUpdateCommand command = new UserProfileUpdateCommand(

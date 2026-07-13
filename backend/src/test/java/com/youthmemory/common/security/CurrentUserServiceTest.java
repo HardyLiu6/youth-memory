@@ -11,6 +11,8 @@ import com.youthmemory.modules.user.service.UserAccountSnapshot;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -51,6 +53,37 @@ class CurrentUserServiceTest {
         when(userAccountService.findById(USER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> new CurrentUserService(userAccountService).requireActive(USER_ID))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.UNAUTHORIZED));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ACTIVE", "PENDING", "REJECTED"})
+    void requireSelfProfileAccessAllowsAuthenticatedProfileStatuses(String status) {
+        when(userAccountService.findById(USER_ID))
+                .thenReturn(Optional.of(new UserAccountSnapshot(USER_ID, "hash", "USER", status, null)));
+
+        CurrentUser currentUser = new CurrentUserService(userAccountService).requireSelfProfileAccess(USER_ID);
+
+        assertThat(currentUser.accountStatus()).isEqualTo(status);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DISABLED", "DELETED"})
+    void requireSelfProfileAccessRejectsImmediatelyRevokedStatuses(String status) {
+        when(userAccountService.findById(USER_ID))
+                .thenReturn(Optional.of(new UserAccountSnapshot(USER_ID, "hash", "USER", status, null)));
+
+        assertThatThrownBy(() -> new CurrentUserService(userAccountService).requireSelfProfileAccess(USER_ID))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.ACCOUNT_NOT_ACTIVE));
+    }
+
+    @Test
+    void requireSelfProfileAccessRejectsMissingAccount() {
+        when(userAccountService.findById(USER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> new CurrentUserService(userAccountService).requireSelfProfileAccess(USER_ID))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.UNAUTHORIZED));
     }
