@@ -26,6 +26,9 @@ import org.springframework.test.context.jdbc.Sql;
 class AdminInviteCodeIntegrationTest {
 
     private static final UUID ACTIVE_INVITE_ID = UUID.fromString("00000000-0000-0000-0000-000000000511");
+    private static final String RAW_INVITE_CODE = "AbCdEfGhIjKlMnOpQrSt-_";
+    private static final String INVITE_CODE_HMAC =
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     @LocalServerPort
     private int port;
@@ -81,7 +84,7 @@ class AdminInviteCodeIntegrationTest {
         ResponseEntity<Map> response = exchange(
                 "/api/v1/admin/invite-codes",
                 HttpMethod.POST,
-                Map.of("maxUses", 4, "note", "毕业季批次"),
+                Map.of("maxUses", 4, "note", "毕业季 " + RAW_INVITE_CODE + " " + INVITE_CODE_HMAC),
                 "invite-admin@example.com",
                 Map.class);
 
@@ -96,6 +99,12 @@ class AdminInviteCodeIntegrationTest {
                 .filteredOn(value -> value != null)
                 .noneSatisfy(value -> assertThat(String.valueOf(value)).contains(plaintext));
         assertThat(auditCount(UUID.fromString(created.get("id").toString()), "INVITE_CREATE")).isEqualTo(1);
+        String auditReason = jdbcTemplate.queryForObject(
+                "SELECT reason_summary FROM admin_audit_logs WHERE target_id = ? AND action = ?",
+                String.class,
+                UUID.fromString(created.get("id").toString()),
+                "INVITE_CREATE");
+        assertThat(auditReason).doesNotContain(RAW_INVITE_CODE, INVITE_CODE_HMAC).contains("毕业季");
 
         ResponseEntity<String> list = exchange(
                 "/api/v1/admin/invite-codes", HttpMethod.GET, null, "invite-admin@example.com", String.class);

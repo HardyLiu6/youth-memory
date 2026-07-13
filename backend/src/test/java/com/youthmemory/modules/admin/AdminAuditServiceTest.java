@@ -16,6 +16,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class AdminAuditServiceTest {
 
+    private static final String RAW_INVITE_CODE = "AbCdEfGhIjKlMnOpQrSt-_";
+    private static final String INVITE_CODE_HMAC =
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
     @Mock
     private AdminAuditLogRepository adminAuditLogRepository;
 
@@ -58,5 +62,35 @@ class AdminAuditServiceTest {
         verify(adminAuditLogRepository).insert(captor.capture());
         assertThat(captor.getValue().getActorIp()).isEqualTo("192.168.7.0/24");
         assertThat(captor.getValue().getReasonSummary()).isNull();
+    }
+
+    @Test
+    void redactsUnlabeledUrlSafeInviteCodeFromFreeText() {
+        AdminAuditService service = new AdminAuditService(adminAuditLogRepository);
+
+        String sanitized = service.sanitizeReasonSummary("活动批次 " + RAW_INVITE_CODE + " 请勿外传");
+
+        assertThat(sanitized)
+                .doesNotContain(RAW_INVITE_CODE)
+                .contains("活动批次", "[token]", "请勿外传");
+    }
+
+    @Test
+    void redactsUnlabeledHexHmacFromFreeText() {
+        AdminAuditService service = new AdminAuditService(adminAuditLogRepository);
+
+        String sanitized = service.sanitizeReasonSummary("签名 " + INVITE_CODE_HMAC + " 已停用");
+
+        assertThat(sanitized)
+                .doesNotContain(INVITE_CODE_HMAC)
+                .contains("签名", "[hmac]", "已停用");
+    }
+
+    @Test
+    void preservesOrdinaryChineseAuditReason() {
+        AdminAuditService service = new AdminAuditService(adminAuditLogRepository);
+
+        assertThat(service.sanitizeReasonSummary("校友活动结束后停用"))
+                .isEqualTo("校友活动结束后停用");
     }
 }

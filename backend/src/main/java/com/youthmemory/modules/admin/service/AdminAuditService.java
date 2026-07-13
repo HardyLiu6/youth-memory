@@ -30,6 +30,10 @@ public class AdminAuditService {
             "(?i)(?:\\{(?:bcrypt|argon2)})?(?:"
                     + "\\$2[aby]\\$\\d{2}\\$[./A-Za-z0-9]{53}"
                     + "|\\$argon2(?:id|i|d)\\$[^\\s，,;；。]+)");
+    private static final Pattern HEX_HMAC_PATTERN =
+            Pattern.compile("(?i)(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])");
+    private static final Pattern URL_SAFE_TOKEN_PATTERN = Pattern.compile(
+            "(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{22,}(?![A-Za-z0-9_-])");
     private static final Pattern LABELED_SENSITIVE_VALUE_PATTERN = Pattern.compile(
             "(?iu)(?:password|invite(?:\\s*code)?|token|verification\\s*code|wechat(?:\\s*id)?|qq|"
                     + "phone|email|contact|url|link|密码|邀请码|验证码|微信(?:号)?|联系方式|邮箱|手机号|电话|"
@@ -96,6 +100,8 @@ public class AdminAuditService {
         sanitized = PHONE_PATTERN.matcher(sanitized).replaceAll("[contact]");
         sanitized = PASSWORD_HASH_PATTERN.matcher(sanitized).replaceAll("[password-hash]");
         sanitized = LABELED_SENSITIVE_VALUE_PATTERN.matcher(sanitized).replaceAll("[redacted]");
+        sanitized = HEX_HMAC_PATTERN.matcher(sanitized).replaceAll("[hmac]");
+        sanitized = URL_SAFE_TOKEN_PATTERN.matcher(sanitized).replaceAll("[token]");
         if (sanitized.length() <= REASON_SUMMARY_MAX_LENGTH) {
             return sanitized;
         }
