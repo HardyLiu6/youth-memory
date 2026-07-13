@@ -65,26 +65,44 @@ public class MediaService {
      */
     public MediaUploadResponse upload(UUID userId, MediaPurpose purpose, byte[] bytes,
             String originalFilename, String claimedContentType) {
-        currentUsers.requireActive(userId);
-        requireSafeOriginalFilename(originalFilename);
-        MediaImageProcessor.ProcessedImage image = processor.process(bytes, claimedContentType, purpose);
-        UUID id = UUID.randomUUID();
-        String bucket = purpose == MediaPurpose.AVATAR ? properties.getAvatarBucket() : properties.getSiteImageBucket();
-        String prefix = purpose == MediaPurpose.AVATAR ? "avatars/" : "site/";
-        String objectKey = prefix + UUID.randomUUID() + "." + image.extension();
-        MediaAssetEntity asset = entity(id, userId, bucket, objectKey, purpose, image);
-        repository.insert(asset);
-        storage.put(bucket, objectKey, image.bytes(), image.contentType());
-        if (!repository.activateTemporary(id)) {
+        StagedMedia staged = stage(userId, purpose, bytes, originalFilename, claimedContentType);
+        if (!repository.activateTemporary(staged.response().id())) {
             try {
-                storage.delete(bucket, objectKey);
+                storage.delete(staged.bucket(), staged.objectKey());
             } catch (RuntimeException ignored) {
                 // TEMPORARY 元数据保留 bucket/object key，供后续对账与清理。
             }
             throw new BusinessException(ApiResultCode.INTERNAL_ERROR, "媒体状态更新失败");
         }
-        return new MediaUploadResponse(id, purpose, image.contentType(), image.bytes().length,
-                image.width(), image.height());
+        return staged.response();
+    }
+
+    /**
+     * 安全处理并暂存当前 ACTIVE 用户头像，不提前激活媒体。
+     *
+     * @param ownerId 媒体所有者主键
+     * @param bytes 原始图片内容
+     * @param originalFilename 原始文件名
+     * @param claimedContentType 客户端声明的 MIME 类型
+     * @return 不含对象定位信息的 TEMPORARY 媒体响应
+     * @author LJD
+     */
+    public MediaUploadResponse stageTemporaryAvatar(UUID ownerId, byte[] bytes,
+            String originalFilename, String claimedContentType) {
+        return stage(ownerId, MediaPurpose.AVATAR, bytes, originalFilename, claimedContentType).response();
+    }
+
+    /**
+     * 在调用方事务内条件激活所有者名下已暂存头像。
+     *
+     * @param ownerId 媒体所有者主键
+     * @param assetId 暂存头像资源主键
+     * @author LJD
+     */
+    public void activateStagedAvatar(UUID ownerId, UUID assetId) {
+        if (!repository.activateStagedAvatar(ownerId, assetId)) {
+            throw new BusinessException(ApiResultCode.INTERNAL_ERROR, "头像媒体激活失败");
+        }
     }
 
     private static void requireSafeOriginalFilename(String originalFilename) {
@@ -137,6 +155,28 @@ public class MediaService {
             throw new BusinessException(ApiResultCode.NOT_FOUND);
         }
     }
+
+    private StagedMedia stage(UUID userId, MediaPurpose purpose, byte[] bytes,
+            String originalFilename, String claimedContentType) {
+        currentUsers.requireActive(userId);
+        requireSafeOriginalFilename(originalFilename);
+        MediaImageProcessor.ProcessedImage image = processor.process(bytes, claimedContentType, purpose);
+        UUID id = UUID.randomUUID();
+        String bucket = purpose == MediaPurpose.AVATAR ? properties.getAvatarBucket() : properties.getSiteImageBucket();
+        String prefix = purpose == MediaPurpose.AVATAR ? "avatars/" : "site/";
+        String objectKey = prefix + UUID.randomUUID() + "." + image.extension();
+        repository.insert(entity(id, userId, bucket, objectKey, purpose, image));
+        storage.put(bucket, objectKey, image.bytes(), image.contentType());
+        return new StagedMedia(
+                new MediaUploadResponse(id, purpose, image.contentType(), image.bytes().length,
+                        image.width(), image.height()),
+                bucket,
+                objectKey);
+    }
+
+    private record StagedMedia(MediaUploadResponse response, String bucket, String objectKey) {
+    }
+
     private static MediaAssetEntity entity(UUID id, UUID ownerId, String bucket, String objectKey,
             MediaPurpose purpose, MediaImageProcessor.ProcessedImage image) {
         MediaAssetEntity asset = new MediaAssetEntity();

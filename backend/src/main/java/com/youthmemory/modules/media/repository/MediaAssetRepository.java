@@ -29,7 +29,8 @@ public class MediaAssetRepository {
     }
 
     /**
-     * 插入已校验的媒体元数据。
+     * 在独立事务中插入已校验的 TEMPORARY 媒体元数据。
+     * 外层头像绑定事务回滚时保留该记录，供临时媒体清理任务回收已写入的私有对象。
      *
      * @param asset 媒体实体
      * @return 已插入实体
@@ -66,7 +67,7 @@ public class MediaAssetRepository {
      * @return 状态成功转换或资源已等待清理时返回 true
      * @author LJD
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.REQUIRED)
     public boolean scheduleDeletion(UUID ownerId, UUID assetId, OffsetDateTime requestedAt) {
         int updated = mapper.update(null, Wrappers.lambdaUpdate(MediaAssetEntity.class)
                 .set(MediaAssetEntity::getStatus, "PENDING_DELETE")
@@ -82,6 +83,25 @@ public class MediaAssetRepository {
                 .eq(MediaAssetEntity::getId, assetId)
                 .eq(MediaAssetEntity::getOwnerId, ownerId)
                 .eq(MediaAssetEntity::getStatus, "PENDING_DELETE")) > 0;
+    }
+
+    /**
+     * 在调用方事务内将所有者名下的 TEMPORARY 头像条件激活。
+     *
+     * @param ownerId 媒体所有者主键
+     * @param assetId 媒体资源主键
+     * @return 仅当资源属于所有者、用途为 AVATAR 且仍为 TEMPORARY 时返回 true
+     * @author LJD
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public boolean activateStagedAvatar(UUID ownerId, UUID assetId) {
+        return mapper.update(null, Wrappers.lambdaUpdate(MediaAssetEntity.class)
+                .set(MediaAssetEntity::getStatus, "ACTIVE")
+                .eq(MediaAssetEntity::getId, assetId)
+                .eq(MediaAssetEntity::getOwnerId, ownerId)
+                .eq(MediaAssetEntity::getPurpose, "AVATAR")
+                .eq(MediaAssetEntity::getStatus, "TEMPORARY")
+                .isNull(MediaAssetEntity::getDeletedAt)) == 1;
     }
 
     /**

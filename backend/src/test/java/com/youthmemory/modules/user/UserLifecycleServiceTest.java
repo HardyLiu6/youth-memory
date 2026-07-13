@@ -13,6 +13,7 @@ import com.youthmemory.modules.media.dto.MediaUploadResponse;
 import com.youthmemory.modules.media.service.MediaPurpose;
 import com.youthmemory.modules.media.service.MediaService;
 import com.youthmemory.modules.user.repository.UserRepository;
+import com.youthmemory.modules.user.repository.UserAvatarBinding;
 import com.youthmemory.modules.user.service.UserLifecycleService;
 import java.time.Clock;
 import java.time.Instant;
@@ -45,8 +46,8 @@ class UserLifecycleServiceTest {
     @Test
     void uploadAvatarBindsNewAssetAndSchedulesOldAssetDeletion() {
         byte[] bytes = {1, 2, 3};
-        when(users.findActiveAvatarAssetId(USER_ID)).thenReturn(Optional.of(OLD_ASSET_ID));
-        when(media.upload(USER_ID, MediaPurpose.AVATAR, bytes, "avatar.png", "image/png"))
+        when(users.lockActiveAvatarBinding(USER_ID)).thenReturn(Optional.of(new UserAvatarBinding(OLD_ASSET_ID)));
+        when(media.stageTemporaryAvatar(USER_ID, bytes, "avatar.png", "image/png"))
                 .thenReturn(uploadResponse());
         when(users.replaceAvatar(USER_ID, OLD_ASSET_ID, NEW_ASSET_ID, USER_ID,
                 NOW.atOffset(ZoneOffset.UTC))).thenReturn(true);
@@ -54,13 +55,14 @@ class UserLifecycleServiceTest {
         MediaUploadResponse response = service.uploadAvatar(USER_ID, bytes, "avatar.png", "image/png");
 
         assertThat(response.id()).isEqualTo(NEW_ASSET_ID);
+        verify(media).activateStagedAvatar(USER_ID, NEW_ASSET_ID);
         verify(media).scheduleDeletion(USER_ID, OLD_ASSET_ID);
     }
 
     @Test
-    void failedBindingCompensatesNewAssetAndDoesNotDeleteOldAsset() {
-        when(users.findActiveAvatarAssetId(USER_ID)).thenReturn(Optional.of(OLD_ASSET_ID));
-        when(media.upload(USER_ID, MediaPurpose.AVATAR, new byte[] {1}, "avatar.png", "image/png"))
+    void failedBindingLeavesStagedAssetForTransactionalRollbackAndCleanup() {
+        when(users.lockActiveAvatarBinding(USER_ID)).thenReturn(Optional.of(new UserAvatarBinding(OLD_ASSET_ID)));
+        when(media.stageTemporaryAvatar(USER_ID, new byte[] {1}, "avatar.png", "image/png"))
                 .thenReturn(uploadResponse());
         when(users.replaceAvatar(USER_ID, OLD_ASSET_ID, NEW_ASSET_ID, USER_ID,
                 NOW.atOffset(ZoneOffset.UTC))).thenReturn(false);
@@ -69,14 +71,14 @@ class UserLifecycleServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(error -> ((BusinessException) error).getResultCode())
                 .isEqualTo(ApiResultCode.INTERNAL_ERROR);
-        verify(media).scheduleDeletion(USER_ID, NEW_ASSET_ID);
+        verify(media, never()).activateStagedAvatar(USER_ID, NEW_ASSET_ID);
         verify(media, never()).scheduleDeletion(USER_ID, OLD_ASSET_ID);
     }
 
     @Test
     void mediaUploadFailureNeverAttemptsBinding() {
-        when(users.findActiveAvatarAssetId(USER_ID)).thenReturn(Optional.empty());
-        when(media.upload(USER_ID, MediaPurpose.AVATAR, new byte[] {1}, "bad.exe", "image/png"))
+        when(users.lockActiveAvatarBinding(USER_ID)).thenReturn(Optional.of(new UserAvatarBinding(null)));
+        when(media.stageTemporaryAvatar(USER_ID, new byte[] {1}, "bad.exe", "image/png"))
                 .thenThrow(new BusinessException(ApiResultCode.BAD_REQUEST));
 
         assertThatThrownBy(() -> service.uploadAvatar(USER_ID, new byte[] {1}, "bad.exe", "image/png"))
@@ -84,6 +86,36 @@ class UserLifecycleServiceTest {
         verify(users, never()).replaceAvatar(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void activationFailurePropagatesWithoutSchedulingOldAsset() {
+        when(users.lockActiveAvatarBinding(USER_ID)).thenReturn(Optional.of(new UserAvatarBinding(OLD_ASSET_ID)));
+        when(media.stageTemporaryAvatar(USER_ID, new byte[] {1}, "avatar.png", "image/png"))
+                .thenReturn(uploadResponse());
+        when(users.replaceAvatar(USER_ID, OLD_ASSET_ID, NEW_ASSET_ID, USER_ID,
+                NOW.atOffset(ZoneOffset.UTC))).thenReturn(true);
+        org.mockito.Mockito.doThrow(new BusinessException(ApiResultCode.INTERNAL_ERROR))
+                .when(media).activateStagedAvatar(USER_ID, NEW_ASSET_ID);
+
+        assertThatThrownBy(() -> service.uploadAvatar(USER_ID, new byte[] {1}, "avatar.png", "image/png"))
+                .isInstanceOf(BusinessException.class);
+        verify(media, never()).scheduleDeletion(USER_ID, OLD_ASSET_ID);
+    }
+
+    @Test
+    void oldAssetDeletionFailurePropagatesAfterStagedActivation() {
+        when(users.lockActiveAvatarBinding(USER_ID)).thenReturn(Optional.of(new UserAvatarBinding(OLD_ASSET_ID)));
+        when(media.stageTemporaryAvatar(USER_ID, new byte[] {1}, "avatar.png", "image/png"))
+                .thenReturn(uploadResponse());
+        when(users.replaceAvatar(USER_ID, OLD_ASSET_ID, NEW_ASSET_ID, USER_ID,
+                NOW.atOffset(ZoneOffset.UTC))).thenReturn(true);
+        org.mockito.Mockito.doThrow(new BusinessException(ApiResultCode.INTERNAL_ERROR))
+                .when(media).scheduleDeletion(USER_ID, OLD_ASSET_ID);
+
+        assertThatThrownBy(() -> service.uploadAvatar(USER_ID, new byte[] {1}, "avatar.png", "image/png"))
+                .isInstanceOf(BusinessException.class);
+        verify(media).activateStagedAvatar(USER_ID, NEW_ASSET_ID);
     }
 
     @Test

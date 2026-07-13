@@ -168,17 +168,21 @@ public class UserRepository {
     }
 
     /**
-     * 查询 ACTIVE 用户当前绑定的头像资源主键。
+     * 以不阻塞媒体所有者外键写入的模式锁定 ACTIVE 用户并读取当前头像。
      *
      * @param userId 用户主键
-     * @return 用户不是 ACTIVE 或不存在时为空；未绑定头像时也为空
+     * @return 用户不是 ACTIVE 或不存在时为空，否则返回可含空头像的绑定快照
      * @author LJD
      */
-    public Optional<UUID> findActiveAvatarAssetId(UUID userId) {
-        List<UUID> assets = jdbcTemplate.query(
-                "SELECT avatar_asset_id FROM users WHERE id = ? AND account_status = 'ACTIVE' AND deleted_at IS NULL",
-                (resultSet, rowNum) -> resultSet.getObject(1, UUID.class), userId);
-        return assets.stream().findFirst().flatMap(Optional::ofNullable);
+    public Optional<UserAvatarBinding> lockActiveAvatarBinding(UUID userId) {
+        List<UserAvatarBinding> bindings = jdbcTemplate.query(
+                """
+                SELECT avatar_asset_id FROM users
+                WHERE id = ? AND account_status = 'ACTIVE' AND deleted_at IS NULL
+                FOR NO KEY UPDATE
+                """,
+                (resultSet, rowNum) -> new UserAvatarBinding(resultSet.getObject(1, UUID.class)), userId);
+        return bindings.stream().findFirst();
     }
 
     /**

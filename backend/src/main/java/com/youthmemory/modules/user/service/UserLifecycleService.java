@@ -4,14 +4,15 @@ import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUserService;
 import com.youthmemory.modules.media.dto.MediaUploadResponse;
-import com.youthmemory.modules.media.service.MediaPurpose;
 import com.youthmemory.modules.media.service.MediaService;
+import com.youthmemory.modules.user.repository.UserAvatarBinding;
 import com.youthmemory.modules.user.repository.UserRepository;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 用户头像绑定与账号删除申请应用服务。
@@ -42,7 +43,8 @@ public class UserLifecycleService {
     }
 
     /**
-     * 上传并条件绑定当前 ACTIVE 用户的新头像，失败时补偿清理新资源。
+     * 上传并条件绑定当前 ACTIVE 用户的新头像。
+     * 用户绑定、新头像激活与旧头像待删除转换在同一事务内完成；失败时仅保留 TEMPORARY 暂存媒体。
      *
      * @param userId 当前用户主键
      * @param bytes 原始图片内容
@@ -51,15 +53,18 @@ public class UserLifecycleService {
      * @return 安全的头像媒体响应
      * @author LJD
      */
+    @Transactional
     public MediaUploadResponse uploadAvatar(UUID userId, byte[] bytes, String filename, String contentType) {
         currentUsers.requireActive(userId);
-        UUID oldAssetId = users.findActiveAvatarAssetId(userId).orElse(null);
-        MediaUploadResponse uploaded = media.upload(userId, MediaPurpose.AVATAR, bytes, filename, contentType);
+        UserAvatarBinding binding = users.lockActiveAvatarBinding(userId)
+                .orElseThrow(() -> new BusinessException(ApiResultCode.ACCOUNT_NOT_ACTIVE));
+        UUID oldAssetId = binding.avatarAssetId();
+        MediaUploadResponse uploaded = media.stageTemporaryAvatar(userId, bytes, filename, contentType);
         OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
         if (!users.replaceAvatar(userId, oldAssetId, uploaded.id(), userId, now)) {
-            media.scheduleDeletion(userId, uploaded.id());
             throw new BusinessException(ApiResultCode.INTERNAL_ERROR, "头像绑定失败");
         }
+        media.activateStagedAvatar(userId, uploaded.id());
         if (oldAssetId != null) {
             media.scheduleDeletion(userId, oldAssetId);
         }
