@@ -22,46 +22,34 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class EmailVerificationCodeServiceTest {
 
-    @Test
-    void requestCodeRejectsNullEmailWithoutSendingCode() {
+    @ParameterizedTest(name = "invalid email [{index}] is rejected without sending")
+    @NullAndEmptySource
+    @ValueSource(strings = "  ")
+    void requestCodeRejectsNullOrBlankEmailWithoutSendingCode(String invalidEmail) {
         FakeEmailCodeSender sender = new FakeEmailCodeSender();
         EmailVerificationCodeService service = service(properties(), sender, new MutableClock());
 
-        assertBadRequestWithMessage(() -> service.requestCode(null), "邮箱不能为空");
+        assertBadRequestWithMessage(() -> service.requestCode(invalidEmail), "邮箱不能为空");
         assertThat(sender.sentCodes()).isEmpty();
     }
 
-    @Test
-    void requestCodeRejectsBlankEmailWithoutSendingCode() {
-        FakeEmailCodeSender sender = new FakeEmailCodeSender();
-        EmailVerificationCodeService service = service(properties(), sender, new MutableClock());
-
-        assertBadRequestWithMessage(() -> service.requestCode("  "), "邮箱不能为空");
-        assertThat(sender.sentCodes()).isEmpty();
-    }
-
-    @Test
-    void consumeCodeRejectsNullCodeWithoutConsumingValidCode() {
+    @ParameterizedTest(name = "invalid code [{index}] does not consume the valid code")
+    @NullAndEmptySource
+    @ValueSource(strings = "  ")
+    void consumeCodeRejectsNullOrBlankCodeWithoutConsumingValidCode(String invalidCode) {
         FakeEmailCodeSender sender = new FakeEmailCodeSender();
         EmailVerificationCodeService service = service(properties(), sender, new MutableClock());
         service.requestCode("user@example.com");
         String validCode = sender.lastCode();
 
-        assertBadRequestWithMessage(() -> service.consumeCode("user@example.com", null), "邮箱验证码无效或已过期");
-        assertThatCode(() -> service.consumeCode("user@example.com", validCode)).doesNotThrowAnyException();
-    }
-
-    @Test
-    void consumeCodeRejectsBlankCodeWithoutConsumingValidCode() {
-        FakeEmailCodeSender sender = new FakeEmailCodeSender();
-        EmailVerificationCodeService service = service(properties(), sender, new MutableClock());
-        service.requestCode("user@example.com");
-        String validCode = sender.lastCode();
-
-        assertBadRequestWithMessage(() -> service.consumeCode("user@example.com", "  "), "邮箱验证码无效或已过期");
+        assertBadRequestWithMessage(
+                () -> service.consumeCode("user@example.com", invalidCode), "邮箱验证码无效或已过期");
         assertThatCode(() -> service.consumeCode("user@example.com", validCode)).doesNotThrowAnyException();
     }
 

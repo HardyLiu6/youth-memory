@@ -3,6 +3,8 @@ package com.youthmemory.modules.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.youthmemory.modules.auth.dto.CurrentAccountResponse;
 import com.youthmemory.modules.auth.service.AdmissionRateLimiter;
 import com.youthmemory.modules.auth.service.AuthService;
@@ -22,6 +24,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
 
+    private static final String SENSITIVE_PASSWORD_HASH = "sensitive-password-hash";
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
     @Mock
     private UserAccountService userAccountService;
 
@@ -38,26 +43,37 @@ class AuthServiceTest {
     private AuthService authService;
 
     @Test
-    void activeAdminReceivesMemberAndAdministrationCapabilitiesWithoutCredentials() {
+    void activeAdminReceivesMemberAndAdministrationCapabilitiesWithoutCredentials() throws JsonProcessingException {
         UUID adminId = UUID.fromString("00000000-0000-0000-0000-000000000301");
         when(userAccountService.findById(adminId)).thenReturn(Optional.of(new UserAccountSnapshot(
-                adminId, "sensitive-password-hash", "ADMIN", "ACTIVE", null)));
+                adminId, SENSITIVE_PASSWORD_HASH, "ADMIN", "ACTIVE", null)));
 
         CurrentAccountResponse response = authService.currentAccount(adminId);
 
         assertThat(response.capabilities()).containsExactly("food-map", "classmates", "profile", "admin");
-        assertThat(response.toString()).doesNotContain("sensitive-password-hash");
+        assertSerializedResponseDoesNotExposeCredentials(response);
     }
 
     @Test
-    void activeUserReceivesOnlyMemberCapabilities() {
+    void activeUserReceivesOnlyMemberCapabilities() throws JsonProcessingException {
         UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000101");
         when(userAccountService.findById(userId)).thenReturn(Optional.of(new UserAccountSnapshot(
-                userId, "sensitive-password-hash", "USER", "ACTIVE", null)));
+                userId, SENSITIVE_PASSWORD_HASH, "USER", "ACTIVE", null)));
 
         CurrentAccountResponse response = authService.currentAccount(userId);
 
         assertThat(response.capabilities()).isEqualTo(List.of("food-map", "classmates", "profile"));
-        assertThat(response.toString()).doesNotContain("sensitive-password-hash");
+        assertSerializedResponseDoesNotExposeCredentials(response);
+    }
+
+    private static void assertSerializedResponseDoesNotExposeCredentials(CurrentAccountResponse response)
+            throws JsonProcessingException {
+        String json = OBJECT_MAPPER.writeValueAsString(response);
+
+        assertThat(json)
+                .doesNotContain("\"passwordHash\"")
+                .doesNotContain("\"password\"")
+                .doesNotContain("\"email\"")
+                .doesNotContain(SENSITIVE_PASSWORD_HASH);
     }
 }

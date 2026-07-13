@@ -29,6 +29,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -175,14 +178,11 @@ class RegistrationServiceTest {
                 passwordEncoder, userAccountService);
     }
 
-    @Test
-    void nullEmailFailsBeforeRateLimitOrRegistrationSideEffects() {
-        assertInvalidEmailHasNoSideEffects(null);
-    }
-
-    @Test
-    void blankEmailFailsBeforeRateLimitOrRegistrationSideEffects() {
-        assertInvalidEmailHasNoSideEffects("  ");
+    @ParameterizedTest(name = "invalid email [{index}] fails before registration side effects")
+    @NullAndEmptySource
+    @ValueSource(strings = "  ")
+    void nullOrBlankEmailFailsBeforeRateLimitOrRegistrationSideEffects(String invalidEmail) {
+        assertInvalidEmailHasNoSideEffects(invalidEmail);
     }
 
     @Test

@@ -15,6 +15,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
@@ -60,21 +63,12 @@ class MailEmailCodeSenderTest {
         releaseSend.countDown();
     }
 
-    @Test
-    void nullFromAddressSkipsProviderLookupAndDelivery() {
+    @ParameterizedTest(name = "invalid from address [{index}] skips provider lookup")
+    @NullAndEmptySource
+    @ValueSource(strings = "  ")
+    void nullOrBlankFromAddressSkipsProviderLookupAndDelivery(String invalidFromAddress) {
         AdmissionProperties properties = new AdmissionProperties();
-        properties.setEmailFrom(null);
-        MailEmailCodeSender sender = new MailEmailCodeSender(mailSenderProvider, properties, Runnable::run);
-
-        sender.sendCode("user@example.com", "123456");
-
-        verifyNoInteractions(mailSenderProvider, javaMailSender);
-    }
-
-    @Test
-    void blankFromAddressSkipsProviderLookupAndDelivery() {
-        AdmissionProperties properties = new AdmissionProperties();
-        properties.setEmailFrom("  ");
+        properties.setEmailFrom(invalidFromAddress);
         MailEmailCodeSender sender = new MailEmailCodeSender(mailSenderProvider, properties, Runnable::run);
 
         sender.sendCode("user@example.com", "123456");
