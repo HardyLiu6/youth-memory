@@ -20,4 +20,15 @@ public record PendingUserRegistration(
         Short graduationYear,
         String className,
         String major) {
+
+    /**
+     * 返回不包含身份资料和凭据的安全描述。
+     *
+     * @return 脱敏后的固定描述
+     * @author LJD
+     */
+    @Override
+    public String toString() {
+        return "PendingUserRegistration[redacted]";
+    }
 }

@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 用户账号查询服务，为认证模块提供账号快照，避免跨模块直接访问用户仓储。
+ * 用户账号应用服务，提供账号查询、初始化、注册和审核生命周期写操作。
  *
  * @author LJD
  */

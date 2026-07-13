@@ -7,8 +7,11 @@ import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.modules.auth.config.AdmissionProperties;
 import com.youthmemory.modules.auth.dto.LoginRequest;
 import com.youthmemory.modules.auth.dto.LoginResponse;
+import com.youthmemory.modules.auth.dto.RegisterRequest;
+import com.youthmemory.modules.auth.dto.SendVerifyCodeRequest;
 import com.youthmemory.modules.auth.service.AuthService;
 import com.youthmemory.modules.auth.service.EmailCodeSender;
+import com.youthmemory.modules.auth.service.RegistrationService;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -42,6 +45,9 @@ class AuthIntegrationTest {
 
     @Autowired
     private AuthService authService;
+
+    @Autowired
+    private RegistrationService registrationService;
 
     @Autowired
     private AdmissionProperties admissionProperties;
@@ -165,6 +171,42 @@ class AuthIntegrationTest {
         assertThat(meData).containsEntry("accountStatus", "PENDING");
         assertThat(meData.get("capabilities")).isEqualTo(List.of());
         assertThat(meData).doesNotContainKeys("email", "emailNormalized", "passwordHash");
+    }
+
+    @Test
+    void userInsertFailureRollsBackInviteConsumptionInRegistrationTransaction() {
+        String email = "rollback.registration@example.com";
+        String inviteCode = "YM-2026-REGISTER";
+        jdbcTemplate.execute("""
+                ALTER TABLE users ADD CONSTRAINT ck_reject_transaction_test_registration
+                CHECK (email_normalized <> 'rollback.registration@example.com')
+                """);
+        registrationService.sendVerifyCode(
+                new SendVerifyCodeRequest(email, "REGISTER"), "198.51.100.27");
+        String verificationCode = emailCodeSender.lastCodeFor(email);
+
+        assertThatThrownBy(() -> registrationService.register(new RegisterRequest(
+                        "事务回滚同学",
+                        "回滚",
+                        email,
+                        verificationCode,
+                        "RegistrationPwd123",
+                        inviteCode,
+                        2026,
+                        "计科一班",
+                        "计算机科学与技术")))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT used_count FROM invite_codes WHERE id = ?",
+                        Integer.class,
+                        java.util.UUID.fromString("00000000-0000-0000-0000-000000000501")))
+                .isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM users WHERE email_normalized = ?",
+                        Integer.class,
+                        email))
+                .isZero();
     }
 
     @Test
