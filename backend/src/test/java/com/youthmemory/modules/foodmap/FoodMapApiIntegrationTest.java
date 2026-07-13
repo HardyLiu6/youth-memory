@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.youthmemory.support.PostgresTestContainerSupport;
 import com.youthmemory.modules.user.service.ContactEncryptionService;
 import com.youthmemory.modules.user.service.EncryptedContactValue;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -186,6 +187,40 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
         assertThat(put("/api/v1/food-map/me", headers, base).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
+    @Test
+    void visibleCityProfileRequiresFreshConfirmationBeforeUpgradingPrecision() {
+        HttpHeaders headers = bearerHeaders("map-owner@example.com");
+        OffsetDateTime originalConfirmedAt = OffsetDateTime.parse("2026-06-01T08:00:00Z");
+        jdbcTemplate.update("""
+                UPDATE food_map_profiles
+                SET privacy_confirmed_at = ?
+                WHERE user_id = (SELECT id FROM users WHERE email_normalized = ?)
+                """, originalConfirmedAt, "map-owner@example.com");
+        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("cityCode", "310100");
+        payload.put("locationPrecision", "DISTRICT");
+        payload.put("locationLat", 31.2304);
+        payload.put("locationLng", 121.4737);
+        payload.put("locationText", "上海 · 浦东");
+        payload.put("availabilityStatus", "OPEN_TO_MEET");
+        payload.put("foodTags", List.of("COFFEE"));
+        payload.put("message", "一起喝咖啡");
+        payload.put("visible", true);
+
+        assertThat(put("/api/v1/food-map/me", headers, payload).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(storedPrecision("map-owner@example.com")).isEqualTo("CITY");
+        assertThat(storedConfirmationTime("map-owner@example.com")).isEqualTo(originalConfirmedAt);
+
+        payload.put("privacyPolicyVersion", "2026-07-v1");
+        ResponseEntity<Map> upgraded = put("/api/v1/food-map/me", headers, payload);
+
+        assertThat(upgraded.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(data(upgraded)).containsEntry("locationPrecision", "DISTRICT")
+                .containsEntry("privacyPolicyVersion", "2026-07-v1");
+        assertThat(storedPrecision("map-owner@example.com")).isEqualTo("DISTRICT");
+        assertThat(storedConfirmationTime("map-owner@example.com")).isAfter(originalConfirmedAt);
+    }
+
     private ResponseEntity<Map> get(String path, HttpHeaders headers) {
         return restTemplate.exchange(url(path), HttpMethod.GET, new HttpEntity<>(headers), Map.class);
     }
@@ -201,6 +236,22 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth((String) data(login).get("accessToken"));
         return headers;
+    }
+
+    private String storedPrecision(String email) {
+        return jdbcTemplate.queryForObject("""
+                SELECT location_precision
+                FROM food_map_profiles
+                WHERE user_id = (SELECT id FROM users WHERE email_normalized = ?)
+                """, String.class, email);
+    }
+
+    private OffsetDateTime storedConfirmationTime(String email) {
+        return jdbcTemplate.queryForObject("""
+                SELECT privacy_confirmed_at
+                FROM food_map_profiles
+                WHERE user_id = (SELECT id FROM users WHERE email_normalized = ?)
+                """, OffsetDateTime.class, email);
     }
 
     private String url(String path) {

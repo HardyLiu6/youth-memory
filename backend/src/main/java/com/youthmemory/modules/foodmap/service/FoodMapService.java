@@ -179,8 +179,10 @@ public class FoodMapService {
             throw badRequest("公开留言不得包含联系方式");
         }
         MyFoodMapProfileResponse existing = repository.findMine(userId).orElse(null);
+        boolean precisionUpgrade = existing != null
+                && isPrecisionUpgrade(existing.locationPrecision(), request.locationPrecision());
         boolean confirmationRequired = request.visible() && (existing == null || !existing.visible()
-                || !properties.privacyPolicyVersion().equals(existing.privacyPolicyVersion()));
+                || !properties.privacyPolicyVersion().equals(existing.privacyPolicyVersion()) || precisionUpgrade);
         if (confirmationRequired && !properties.privacyPolicyVersion().equals(request.privacyPolicyVersion())) {
             throw badRequest("开启展示前必须确认当前隐私协议");
         }
@@ -192,6 +194,24 @@ public class FoodMapService {
         }
         repository.upsert(userId, request, version, confirmedAt);
         return repository.findMine(userId).orElseThrow();
+    }
+
+    /**
+     * 判断本次位置精度是否比已保存精度更高。
+     *
+     * @param existingPrecision 已保存的位置精度
+     * @param requestedPrecision 请求保存的位置精度
+     * @return 从城市级升级到区级或精确级，或从区级升级到精确级时返回 {@code true}
+     * @author LJD
+     */
+    private static boolean isPrecisionUpgrade(LocationPrecision existingPrecision,
+            LocationPrecision requestedPrecision) {
+        return switch (existingPrecision) {
+            case CITY -> requestedPrecision == LocationPrecision.DISTRICT
+                    || requestedPrecision == LocationPrecision.PRECISE;
+            case DISTRICT -> requestedPrecision == LocationPrecision.PRECISE;
+            case PRECISE -> false;
+        };
     }
 
     /**
