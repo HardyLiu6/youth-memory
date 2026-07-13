@@ -2,10 +2,10 @@ package com.youthmemory.modules.media.repository;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.youthmemory.modules.media.entity.MediaAssetEntity;
-import java.util.Optional;
-import java.util.List;
-import java.util.UUID;
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,16 +65,28 @@ public class MediaAssetRepository {
      * @return 按更新时间升序排列的临时媒体
      * @author LJD
      */
-    public List<MediaAssetEntity> findCleanupCandidates(OffsetDateTime cutoff, int limit) {
+    public List<MediaAssetEntity> findExpiredTemporaryCandidates(OffsetDateTime cutoff, int limit) {
         return mapper.selectList(Wrappers.lambdaQuery(MediaAssetEntity.class)
                 .isNull(MediaAssetEntity::getDeletedAt)
-                .and(status -> status
-                        .eq(MediaAssetEntity::getStatus, "PENDING_DELETE")
-                        .or(temporary -> temporary
-                                .eq(MediaAssetEntity::getStatus, "TEMPORARY")
-                                .lt(MediaAssetEntity::getUpdatedAt, cutoff)))
+                .eq(MediaAssetEntity::getStatus, "TEMPORARY")
+                .lt(MediaAssetEntity::getUpdatedAt, cutoff)
                 .orderByAsc(MediaAssetEntity::getUpdatedAt)
-                .last("LIMIT " + Math.max(1, limit)));
+                .last("LIMIT " + clampLimit(limit)));
+    }
+
+    /**
+     * 查询一批等待重试删除的媒体。
+     *
+     * @param limit 最大返回数量
+     * @return 按上次删除尝试时间升序排列的媒体
+     * @author LJD
+     */
+    public List<MediaAssetEntity> findPendingDeleteCandidates(int limit) {
+        return mapper.selectList(Wrappers.lambdaQuery(MediaAssetEntity.class)
+                .isNull(MediaAssetEntity::getDeletedAt)
+                .eq(MediaAssetEntity::getStatus, "PENDING_DELETE")
+                .orderByAsc(MediaAssetEntity::getUpdatedAt)
+                .last("LIMIT " + clampLimit(limit)));
     }
 
     /**
@@ -116,6 +128,23 @@ public class MediaAssetRepository {
     }
 
     /**
+     * 刷新删除失败媒体的上次尝试时间，使重试候选可以轮转。
+     *
+     * @param id 媒体资源主键
+     * @param attemptedAt 本次尝试时间
+     * @return 仅当资源仍等待删除时返回 true
+     * @author LJD
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean refreshPendingDeleteAttempt(UUID id, OffsetDateTime attemptedAt) {
+        return mapper.update(null, Wrappers.lambdaUpdate(MediaAssetEntity.class)
+                .set(MediaAssetEntity::getUpdatedAt, attemptedAt)
+                .eq(MediaAssetEntity::getId, id)
+                .eq(MediaAssetEntity::getStatus, "PENDING_DELETE")
+                .isNull(MediaAssetEntity::getDeletedAt)) == 1;
+    }
+
+    /**
      * 按主键查询未删除且 ACTIVE 的媒体。
      *
      * @param id 媒体资源主键
@@ -126,5 +155,9 @@ public class MediaAssetRepository {
         return Optional.ofNullable(mapper.selectOne(Wrappers.lambdaQuery(MediaAssetEntity.class)
                 .eq(MediaAssetEntity::getId, id).eq(MediaAssetEntity::getStatus, "ACTIVE")
                 .isNull(MediaAssetEntity::getDeletedAt).last("LIMIT 1")));
+    }
+
+    private static int clampLimit(int limit) {
+        return Math.max(1, Math.min(1000, limit));
     }
 }

@@ -33,7 +33,8 @@ class MediaTemporaryCleanupServiceTest {
     @Test
     void claimsTemporaryBeforeDeletingObjectAndThenSoftDeletesMetadata() {
         MediaAssetEntity asset = temporary();
-        when(repository.findCleanupCandidates(OffsetDateTime.ofInstant(NOW.minusSeconds(3600), ZoneOffset.UTC), 25))
+        when(repository.findExpiredTemporaryCandidates(
+                OffsetDateTime.ofInstant(NOW.minusSeconds(3600), ZoneOffset.UTC), 13))
                 .thenReturn(List.of(asset));
         when(repository.claimTemporaryForDeletion(
                 asset.getId(), OffsetDateTime.ofInstant(NOW.minusSeconds(3600), ZoneOffset.UTC),
@@ -56,7 +57,7 @@ class MediaTemporaryCleanupServiceTest {
     @Test
     void keepsMetadataWhenObjectDeletionFailsSoNextRunCanRetry() {
         MediaAssetEntity asset = temporary();
-        when(repository.findCleanupCandidates(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyInt()))
+        when(repository.findExpiredTemporaryCandidates(any(), any(Integer.class)))
                 .thenReturn(List.of(asset));
         when(repository.claimTemporaryForDeletion(any(), any(), any())).thenReturn(true);
         doThrow(new IllegalStateException("storage unavailable"))
@@ -66,13 +67,15 @@ class MediaTemporaryCleanupServiceTest {
 
         verify(repository, never()).softDeletePending(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any());
+        verify(repository).refreshPendingDeleteAttempt(asset.getId(), OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC));
     }
 
     @Test
     void deletionWithoutMetadataTransitionIsRetriedAfterProcessInterruption() {
         MediaAssetEntity asset = temporary();
-        when(repository.findCleanupCandidates(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyInt()))
-                .thenReturn(List.of(asset));
+        when(repository.findExpiredTemporaryCandidates(any(), any(Integer.class)))
+                .thenReturn(List.of(asset), List.of());
+        when(repository.findPendingDeleteCandidates(any(Integer.class))).thenReturn(List.of(asset));
         when(repository.claimTemporaryForDeletion(any(), any(), any())).thenReturn(true);
         when(repository.softDeletePending(asset.getId(), OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC)))
                 .thenThrow(new IllegalStateException("process interrupted"))
@@ -91,12 +94,50 @@ class MediaTemporaryCleanupServiceTest {
     @Test
     void skipsObjectDeletionWhenConcurrentActivationWinsClaimRace() {
         MediaAssetEntity asset = temporary();
-        when(repository.findCleanupCandidates(any(), any(Integer.class))).thenReturn(List.of(asset));
+        when(repository.findExpiredTemporaryCandidates(any(), any(Integer.class))).thenReturn(List.of(asset));
         when(repository.claimTemporaryForDeletion(any(), any(), any())).thenReturn(false);
 
         assertThat(service.cleanupExpiredTemporary()).isZero();
 
         verify(storage, never()).delete(any(), any());
+    }
+
+    @Test
+    void failedPendingDeleteDoesNotPreventExpiredTemporaryFromBeingCleanedInSameRun() {
+        MediaAssetEntity pending = temporary();
+        pending.setStatus("PENDING_DELETE");
+        MediaAssetEntity expired = temporary();
+        when(repository.findPendingDeleteCandidates(12)).thenReturn(List.of(pending));
+        when(repository.findExpiredTemporaryCandidates(any(), org.mockito.ArgumentMatchers.eq(13)))
+                .thenReturn(List.of(expired));
+        when(repository.claimTemporaryForDeletion(expired.getId(),
+                OffsetDateTime.ofInstant(NOW.minusSeconds(3600), ZoneOffset.UTC),
+                OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC))).thenReturn(true);
+        doThrow(new IllegalStateException("storage unavailable"))
+                .when(storage).delete(pending.getBucketName(), pending.getObjectKey());
+        when(repository.softDeletePending(expired.getId(), OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC)))
+                .thenReturn(true);
+
+        assertThat(service.cleanupExpiredTemporary()).isOne();
+
+        verify(repository).refreshPendingDeleteAttempt(pending.getId(), OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC));
+        verify(storage).delete(expired.getBucketName(), expired.getObjectKey());
+    }
+
+    @Test
+    void batchSizeOnePrioritizesExpiredTemporaryWithoutQueryingPendingDelete() {
+        properties.setCleanupBatchSize(1);
+        MediaAssetEntity expired = temporary();
+        when(repository.findExpiredTemporaryCandidates(any(), org.mockito.ArgumentMatchers.eq(1)))
+                .thenReturn(List.of(expired));
+        when(repository.claimTemporaryForDeletion(any(), any(), any())).thenReturn(true);
+        when(repository.softDeletePending(any(), any())).thenReturn(true);
+
+        assertThat(service.cleanupExpiredTemporary()).isOne();
+
+        verify(repository, never()).findPendingDeleteCandidates(any(Integer.class));
+        verify(repository).findExpiredTemporaryCandidates(
+                OffsetDateTime.ofInstant(NOW.minusSeconds(3600), ZoneOffset.UTC), 1);
     }
 
     private static MediaProperties properties() {
@@ -110,7 +151,7 @@ class MediaTemporaryCleanupServiceTest {
         MediaAssetEntity asset = new MediaAssetEntity();
         asset.setId(UUID.randomUUID());
         asset.setBucketName("private-media");
-        asset.setObjectKey("temporary/random.webp");
+        asset.setObjectKey("temporary/" + asset.getId() + ".webp");
         asset.setStatus("TEMPORARY");
         return asset;
     }

@@ -1,6 +1,7 @@
 package com.youthmemory.modules.media.service;
 
 import com.youthmemory.modules.media.config.MediaProperties;
+import com.youthmemory.modules.media.entity.MediaAssetEntity;
 import com.youthmemory.modules.media.repository.MediaAssetRepository;
 import com.youthmemory.modules.media.storage.MediaStorageGateway;
 import java.time.Clock;
@@ -52,25 +53,51 @@ public class MediaTemporaryCleanupService {
     public int cleanupExpiredTemporary() {
         OffsetDateTime now = OffsetDateTime.now(clock);
         OffsetDateTime cutoff = now.minus(properties.getTemporaryRetention());
+        int batchSize = properties.getCleanupBatchSize();
+        int temporaryQuota = batchSize == 1 ? 1 : (batchSize + 1) / 2;
+        int pendingQuota = batchSize - temporaryQuota;
+        int cleaned = cleanupExpiredTemporaryCandidates(cutoff, now, temporaryQuota);
+        if (pendingQuota > 0) {
+            cleaned += cleanupPendingDeleteCandidates(now, pendingQuota);
+        }
+        return cleaned;
+    }
+
+    private int cleanupExpiredTemporaryCandidates(OffsetDateTime cutoff, OffsetDateTime now, int limit) {
         int cleaned = 0;
-        for (var asset : repository.findCleanupCandidates(cutoff, properties.getCleanupBatchSize())) {
-            if ("TEMPORARY".equals(asset.getStatus())
-                    && !repository.claimTemporaryForDeletion(asset.getId(), cutoff, now)) {
+        for (var asset : repository.findExpiredTemporaryCandidates(cutoff, limit)) {
+            if (!"TEMPORARY".equals(asset.getStatus())
+                    || !repository.claimTemporaryForDeletion(asset.getId(), cutoff, now)) {
                 continue;
             }
-            if (!"TEMPORARY".equals(asset.getStatus()) && !"PENDING_DELETE".equals(asset.getStatus())) {
-                continue;
-            }
-            try {
-                storage.delete(asset.getBucketName(), asset.getObjectKey());
-            } catch (RuntimeException exception) {
-                LOGGER.warn("Temporary media object deletion failed; assetId={}", asset.getId());
-                continue;
-            }
-            if (repository.softDeletePending(asset.getId(), now)) {
+            if (deletePendingAsset(asset, now)) {
                 cleaned++;
             }
         }
         return cleaned;
+    }
+
+    private int cleanupPendingDeleteCandidates(OffsetDateTime now, int limit) {
+        int cleaned = 0;
+        for (var asset : repository.findPendingDeleteCandidates(limit)) {
+            if (!"PENDING_DELETE".equals(asset.getStatus())) {
+                continue;
+            }
+            if (deletePendingAsset(asset, now)) {
+                cleaned++;
+            }
+        }
+        return cleaned;
+    }
+
+    private boolean deletePendingAsset(MediaAssetEntity asset, OffsetDateTime now) {
+        try {
+            storage.delete(asset.getBucketName(), asset.getObjectKey());
+        } catch (RuntimeException exception) {
+            repository.refreshPendingDeleteAttempt(asset.getId(), now);
+            LOGGER.warn("Temporary media object deletion failed; assetId={}", asset.getId());
+            return false;
+        }
+        return repository.softDeletePending(asset.getId(), now);
     }
 }

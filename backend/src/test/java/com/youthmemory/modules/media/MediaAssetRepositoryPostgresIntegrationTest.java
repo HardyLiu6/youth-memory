@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -87,6 +88,40 @@ class MediaAssetRepositoryPostgresIntegrationTest extends PostgresTestContainerS
             start.countDown();
             assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(true, false);
         }
+    }
+
+    @Test
+    void concurrentActivationAndCleanupClaimHaveExactlyOneWinner() throws Exception {
+        UUID id = UUID.randomUUID();
+        MediaAssetEntity candidate = asset(id);
+        candidate.setUpdatedAt(OffsetDateTime.now().minusDays(2));
+        repository.insert(candidate);
+        OffsetDateTime cutoff = OffsetDateTime.now().minusDays(1);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var activation = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return repository.activateTemporary(id);
+            });
+            var cleanupClaim = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return repository.claimTemporaryForDeletion(id, cutoff, OffsetDateTime.now());
+            });
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            assertThat(List.of(
+                    activation.get(5, TimeUnit.SECONDS),
+                    cleanupClaim.get(5, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(true, false);
+        }
+
+        assertThat(jdbc.queryForObject("SELECT status FROM media_assets WHERE id = ?", String.class, id))
+                .isIn("ACTIVE", "PENDING_DELETE");
     }
 
     @Test

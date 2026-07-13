@@ -26,6 +26,10 @@ class MediaPropertiesValidationTest {
                 .run(context -> assertThat(context).hasFailed());
         runner.withPropertyValues("app.media.cleanup-interval=0s")
                 .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues("app.media.cleanup-batch-size=1001")
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues("app.media.cleanup-initial-delay=-1s")
+                .run(context -> assertThat(context).hasFailed());
     }
 
     @Configuration(proxyBeanMethods = false)
