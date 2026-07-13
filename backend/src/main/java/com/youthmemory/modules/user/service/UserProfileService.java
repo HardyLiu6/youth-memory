@@ -83,7 +83,7 @@ public class UserProfileService {
     @Transactional
     public MyProfileResponse getMyProfile(UUID userId) {
         currentUserService.requireSelfProfileAccess(userId);
-        String lockedStatus = userRepository.lockAccountStatusForShare(userId)
+        String lockedStatus = userRepository.lockAccountStatusForProfileRead(userId)
                 .orElseThrow(() -> new BusinessException(ApiResultCode.NOT_FOUND));
         if (!SELF_PROFILE_STATUSES.contains(lockedStatus)) {
             throw new BusinessException(ApiResultCode.ACCOUNT_NOT_ACTIVE);

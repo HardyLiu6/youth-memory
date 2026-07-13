@@ -41,6 +41,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.jdbc.Sql;
@@ -441,10 +442,11 @@ class UserProfileDirectoryIntegrationTest extends PostgresTestContainerSupport {
     }
 
     @Test
-    void sharedProfileReadLockPreventsDisableFromCommittingMidRead() throws Exception {
+    void exclusiveProfileReadLockPreventsDisableFromCommittingMidRead() throws Exception {
         HttpHeaders headers = bearerHeaders("pending@private.example");
         CountDownLatch readingContacts = new CountDownLatch(1);
         CountDownLatch releaseRead = new CountDownLatch(1);
+        CountDownLatch disableStarted = new CountDownLatch(1);
         doAnswer(invocation -> {
             readingContacts.countDown();
             awaitOrFail(releaseRead, "等待释放本人资料读取超时");
@@ -456,12 +458,19 @@ class UserProfileDirectoryIntegrationTest extends PostgresTestContainerSupport {
             Future<ResponseEntity<Map>> reading = executor.submit(
                     () -> get("/api/v1/users/me", headers, Map.class));
             assertThat(readingContacts.await(10, TimeUnit.SECONDS)).isTrue();
-            Future<Integer> disabling = executor.submit(() -> jdbcTemplate.update("""
-                    UPDATE users
-                    SET account_status = 'DISABLED', disabled_previous_status = 'PENDING'
-                    WHERE id = ?
-                    """, PENDING_ID));
+            Future<Integer> disabling = executor.submit(() -> jdbcTemplate.execute((ConnectionCallback<Integer>) connection -> {
+                disableStarted.countDown();
+                try (var statement = connection.prepareStatement("""
+                        UPDATE users
+                        SET account_status = 'DISABLED', disabled_previous_status = 'PENDING'
+                        WHERE id = ?
+                        """)) {
+                    statement.setObject(1, PENDING_ID);
+                    return statement.executeUpdate();
+                }
+            }));
 
+            assertThat(disableStarted.await(10, TimeUnit.SECONDS)).isTrue();
             assertThatThrownBy(() -> disabling.get(300, TimeUnit.MILLISECONDS))
                     .isInstanceOf(TimeoutException.class);
             releaseRead.countDown();

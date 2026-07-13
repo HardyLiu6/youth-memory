@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.jdbc.Sql;
+import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @Sql(scripts = "/db/testdata/user-repository.sql")
@@ -31,6 +32,15 @@ class UserRepositoryIntegrationTest {
 
     @Autowired
     private UserAccountService userAccountService;
+
+    @Test
+    @Transactional
+    void profileReadAccountLockExecutesAgainstH2AndReturnsCurrentStatus() {
+        UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+
+        assertThat(userRepository.lockAccountStatusForProfileRead(userId)).contains("ACTIVE");
+        assertThat(userRepository.lockAccountStatusForProfileRead(UUID.randomUUID())).isEmpty();
+    }
 
     @Test
     void replaceAvatarRequiresActiveUserAndExpectedPreviousAsset() {
