@@ -3,16 +3,18 @@ package com.youthmemory.modules.foodmap.controller;
 import com.youthmemory.common.api.ApiResponse;
 import com.youthmemory.common.api.ApiResponseFactory;
 import com.youthmemory.common.api.PageResponse;
+import com.youthmemory.common.exception.BusinessException;
+import com.youthmemory.modules.foodmap.config.FoodMapProperties;
 import com.youthmemory.modules.foodmap.dto.CityAggregationResponse;
 import com.youthmemory.modules.foodmap.dto.CityCatalogResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapMemberResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapOptionsResponse;
 import com.youthmemory.modules.foodmap.dto.MyFoodMapProfileResponse;
 import com.youthmemory.modules.foodmap.dto.UpdateFoodMapProfileRequest;
-import jakarta.validation.Valid;
 import com.youthmemory.modules.foodmap.service.AvailabilityStatus;
 import com.youthmemory.modules.foodmap.service.FoodMapService;
 import com.youthmemory.modules.foodmap.service.FoodTag;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -23,12 +25,11 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import com.youthmemory.modules.foodmap.config.FoodMapProperties;
 
 /**
  * 蹭饭地图只读 HTTP 接口。
@@ -42,17 +43,39 @@ import com.youthmemory.modules.foodmap.config.FoodMapProperties;
 public class FoodMapController {
     private final FoodMapService service;
 
-    /** @param service 地图应用服务 @author LJD */
-    public FoodMapController(FoodMapService service) { this.service = service; }
+    /**
+     * 创建蹭饭地图 HTTP 控制器。
+     *
+     * @param service 蹭饭地图应用服务
+     * @author LJD
+     */
+    public FoodMapController(FoodMapService service) {
+        this.service = service;
+    }
 
-    /** @param jwt 已认证令牌 @return 启用城市目录 */
+    /**
+     * 获取当前启用的受控城市目录。
+     *
+     * @param jwt 已认证用户的 JWT
+     * @return 启用城市目录
+     * @throws BusinessException 当前用户不具备访问权限时抛出
+     * @author LJD
+     */
     @GetMapping("/cities")
     public ApiResponse<List<CityCatalogResponse>> cities(@AuthenticationPrincipal Jwt jwt) {
         return ApiResponseFactory.success(service.listCities(userId(jwt)));
     }
 
-    /** @param jwt 已认证令牌 @param status 状态筛选 @param tag 标签筛选
-     * @return 仅城市级统计 */
+    /**
+     * 按可约状态和标签聚合城市级地图数据。
+     *
+     * @param jwt 已认证用户的 JWT
+     * @param status 可选的可约状态筛选
+     * @param tag 可选的饭局标签筛选
+     * @return 城市级地图聚合结果
+     * @throws BusinessException 当前用户不具备访问权限时抛出
+     * @author LJD
+     */
     @GetMapping("/food-map/cities")
     public ApiResponse<List<CityAggregationResponse>> aggregations(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) AvailabilityStatus status,
@@ -60,9 +83,20 @@ public class FoodMapController {
         return ApiResponseFactory.success(service.aggregate(userId(jwt), status, tag));
     }
 
-    /** @param jwt 已认证令牌 @param cityCode 必填受控城市 @param keyword 安全展示名关键字
-     * @param status 状态筛选 @param tag 标签筛选 @param page 页码 @param pageSize 每页数
-     * @return 经字段和位置精度过滤的成员页 */
+    /**
+     * 分页查询指定城市中允许展示的地图成员。
+     *
+     * @param jwt 已认证用户的 JWT
+     * @param cityCode 受控城市编码
+     * @param keyword 可选的安全展示名关键字
+     * @param status 可选的可约状态筛选
+     * @param tag 可选的饭局标签筛选
+     * @param page 页码，从 1 开始
+     * @param pageSize 每页记录数
+     * @return 经隐私字段和位置精度过滤的成员分页结果
+     * @throws BusinessException 当前用户不具备访问权限或城市无效时抛出
+     * @author LJD
+     */
     @GetMapping("/food-map/members")
     public ApiResponse<PageResponse<FoodMapMemberResponse>> members(@AuthenticationPrincipal Jwt jwt,
             @RequestParam @NotBlank String cityCode, @RequestParam(required = false) String keyword,
@@ -73,7 +107,14 @@ public class FoodMapController {
         return ApiResponseFactory.success(service.members(userId(jwt), cityCode, keyword, status, tag, page, pageSize));
     }
 
-    /** @param jwt 已认证令牌 @return 状态、标签和当前隐私协议 */
+    /**
+     * 获取地图资料可选项和当前隐私协议。
+     *
+     * @param jwt 已认证用户的 JWT
+     * @return 可约状态、饭局标签和当前隐私协议
+     * @throws BusinessException 当前用户不具备访问权限时抛出
+     * @author LJD
+     */
     @GetMapping("/food-map/options")
     public ApiResponse<FoodMapOptionsResponse> options(@AuthenticationPrincipal Jwt jwt) {
         return ApiResponseFactory.success(service.options(userId(jwt)));
@@ -84,6 +125,7 @@ public class FoodMapController {
      *
      * @param jwt 已认证令牌
      * @return 当前用户地图资料
+     * @throws BusinessException 当前用户不具备访问权限时抛出
      * @author LJD
      */
     @GetMapping("/food-map/me")
@@ -97,6 +139,7 @@ public class FoodMapController {
      * @param jwt 已认证令牌
      * @param request 经 Bean Validation 校验的完整资料
      * @return 保存后的地图资料
+     * @throws BusinessException 当前用户不具备访问权限或资料违反业务规则时抛出
      * @author LJD
      */
     @PutMapping("/food-map/me")
@@ -105,5 +148,15 @@ public class FoodMapController {
         return ApiResponseFactory.success(service.updateMine(userId(jwt), request));
     }
 
-    private static UUID userId(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }
+    /**
+     * 从已认证令牌中解析当前用户主键。
+     *
+     * @param jwt 已认证用户的 JWT
+     * @return 当前用户主键
+     * @throws IllegalArgumentException JWT subject 不是合法 UUID 时抛出
+     * @author LJD
+     */
+    private static UUID userId(Jwt jwt) {
+        return UUID.fromString(jwt.getSubject());
+    }
 }

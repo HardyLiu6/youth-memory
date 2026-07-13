@@ -17,8 +17,8 @@ import com.youthmemory.modules.user.service.UserAccountService;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -42,6 +42,7 @@ public class FoodMapService {
      * @param currentUserService 当前用户权限裁决服务
      * @param directoryService 用户模块公开的脱敏联系方式服务
      * @param properties 隐私协议配置
+     * @param userAccountService 用户账号服务
      * @author LJD
      */
     public FoodMapService(
@@ -57,29 +58,62 @@ public class FoodMapService {
         this.userAccountService = userAccountService;
     }
 
-    /** @param viewerId 当前用户 @return 启用城市目录 @throws BusinessException 非 ACTIVE 用户 */
+    /**
+     * 获取当前启用的受控城市目录。
+     *
+     * @param viewerId 当前查看用户主键
+     * @return 启用城市目录
+     * @throws BusinessException 当前用户不是 ACTIVE 状态时抛出
+     * @author LJD
+     */
     public List<CityCatalogResponse> listCities(UUID viewerId) {
         requireActive(viewerId);
         return repository.listEnabledCities();
     }
 
-    /** @param viewerId 当前用户 @return 受控选项 @throws BusinessException 非 ACTIVE 用户 */
+    /**
+     * 获取地图资料可用选项和当前隐私协议。
+     *
+     * @param viewerId 当前查看用户主键
+     * @return 受控的可约状态、饭局标签和隐私协议
+     * @throws BusinessException 当前用户不是 ACTIVE 状态时抛出
+     * @author LJD
+     */
     public FoodMapOptionsResponse options(UUID viewerId) {
         requireActive(viewerId);
         return new FoodMapOptionsResponse(List.of(AvailabilityStatus.values()), List.of(FoodTag.values()),
                 properties.privacyPolicyVersion(), properties.privacyPolicyText());
     }
 
-    /** @param viewerId 当前用户 @param status 状态 @param tag 标签
-     * @return 城市级聚合 @throws BusinessException 非 ACTIVE 用户 */
+    /**
+     * 按可约状态和饭局标签聚合城市级地图数据。
+     *
+     * @param viewerId 当前查看用户主键
+     * @param status 可选的可约状态筛选
+     * @param tag 可选的饭局标签筛选
+     * @return 城市级地图聚合结果
+     * @throws BusinessException 当前用户不是 ACTIVE 状态时抛出
+     * @author LJD
+     */
     public List<CityAggregationResponse> aggregate(UUID viewerId, AvailabilityStatus status, FoodTag tag) {
         requireActive(viewerId);
         return repository.aggregate(properties.privacyPolicyVersion(), status, tag);
     }
 
-    /** @param viewerId 当前用户 @param cityCode 城市编码 @param keyword 关键字
-     * @param status 状态 @param tag 标签 @param page 页码 @param pageSize 每页数
-     * @return 隐私过滤后的成员页 @throws BusinessException 非 ACTIVE 用户或城市无效 */
+    /**
+     * 分页查询指定城市中允许展示的地图成员，并补充脱敏联系方式。
+     *
+     * @param viewerId 当前查看用户主键
+     * @param cityCode 受控城市编码
+     * @param keyword 可选的安全展示名关键字
+     * @param status 可选的可约状态筛选
+     * @param tag 可选的饭局标签筛选
+     * @param page 页码，从 1 开始
+     * @param pageSize 每页记录数
+     * @return 经隐私规则过滤并补充脱敏联系方式的成员分页结果
+     * @throws BusinessException 当前用户不是 ACTIVE 状态或城市无效时抛出
+     * @author LJD
+     */
     public PageResponse<FoodMapMemberResponse> members(UUID viewerId, String cityCode, String keyword,
             AvailabilityStatus status, FoodTag tag, int page, int pageSize) {
         requireActive(viewerId);
@@ -160,15 +194,36 @@ public class FoodMapService {
         return repository.findMine(userId).orElseThrow();
     }
 
+    /**
+     * 检测公开留言中是否包含手机号、邮箱或常见即时通讯账号。
+     *
+     * @param message 待检查的公开留言
+     * @return 包含联系方式时返回 {@code true}，否则返回 {@code false}
+     * @author LJD
+     */
     private static boolean containsContact(String message) {
         return message != null && (message.matches(".*(?:1[3-9]\\d{9}|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}).*")
                 || message.toLowerCase(java.util.Locale.ROOT).matches(".*(?:微信|wechat|vx|qq)[：: ]*[A-Za-z0-9_-]{4,}.*"));
     }
 
+    /**
+     * 创建参数错误业务异常。
+     *
+     * @param message 安全的错误提示
+     * @return 参数错误业务异常
+     * @author LJD
+     */
     private static BusinessException badRequest(String message) {
         return new BusinessException(ApiResultCode.BAD_REQUEST, message);
     }
 
+    /**
+     * 校验当前用户具备 ACTIVE 账号状态。
+     *
+     * @param userId 当前用户主键
+     * @throws BusinessException 当前用户不是 ACTIVE 状态时抛出
+     * @author LJD
+     */
     private void requireActive(UUID userId) {
         currentUserService.requireActive(userId);
     }
