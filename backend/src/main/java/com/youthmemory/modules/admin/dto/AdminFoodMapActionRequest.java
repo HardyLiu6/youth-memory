@@ -1,6 +1,7 @@
 package com.youthmemory.modules.admin.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /**
  * 后台蹭饭地图治理动作请求。
@@ -11,9 +12,10 @@ import jakarta.validation.constraints.NotBlank;
  * @author LJD
  */
 public record AdminFoodMapActionRequest(
-        String profileId,
-        @NotBlank(message = "操作类型不能为空") String action,
-        String reason) {
+        @Size(max = 36, message = "地图资料 ID 长度不能超过 36 个字符") String profileId,
+        @NotBlank(message = "操作类型不能为空")
+        @Size(max = 16, message = "操作类型长度不能超过 16 个字符") String action,
+        @Size(max = 200, message = "操作原因长度不能超过 200 个字符") String reason) {
 
     /**
      * 规范化文本入参。

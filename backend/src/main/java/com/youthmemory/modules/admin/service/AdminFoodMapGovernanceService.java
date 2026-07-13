@@ -74,7 +74,8 @@ public class AdminFoodMapGovernanceService {
      */
     @Transactional
     public void patchProfile(UUID actorId, UUID profileId, AdminFoodMapActionRequest request, String actorIp) {
-        transition(actorId, profileId, request, actorIp);
+        currentUserService.requireAdmin(actorId);
+        transitionAuthorized(actorId, profileId, request, actorIp);
     }
 
     /**
@@ -87,11 +88,12 @@ public class AdminFoodMapGovernanceService {
      */
     @Transactional
     public void patchProfile(UUID actorId, AdminFoodMapActionRequest request, String actorIp) {
-        transition(actorId, parseProfileId(request.profileId()), request, actorIp);
+        currentUserService.requireAdmin(actorId);
+        transitionAuthorized(actorId, parseProfileId(request.profileId()), request, actorIp);
     }
 
-    private void transition(UUID actorId, UUID profileId, AdminFoodMapActionRequest request, String actorIp) {
-        currentUserService.requireAdmin(actorId);
+    private void transitionAuthorized(
+            UUID actorId, UUID profileId, AdminFoodMapActionRequest request, String actorIp) {
         admissionRateLimiter.checkAdminWrite(actorId);
         FoodMapGovernanceAction action = parseAction(request.action());
         String reason = adminAuditService.sanitizeReasonSummary(request.reason());

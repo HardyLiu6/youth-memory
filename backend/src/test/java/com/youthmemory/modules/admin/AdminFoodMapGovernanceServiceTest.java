@@ -2,6 +2,7 @@ package com.youthmemory.modules.admin;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -73,6 +74,20 @@ class AdminFoodMapGovernanceServiceTest {
 
         verify(foodMapGovernanceService)
                 .transitionProfile(PROFILE_ID, ACTOR_ID, FoodMapGovernanceAction.RESTORE);
+    }
+
+    @Test
+    void collectionPatchAuthorizesBeforeParsingProfileId() {
+        BusinessException authorizationFailure = new BusinessException(ApiResultCode.FORBIDDEN);
+        doThrow(authorizationFailure).when(currentUserService).requireAdmin(ACTOR_ID);
+
+        assertThatThrownBy(() -> service.patchProfile(ACTOR_ID,
+                new AdminFoodMapActionRequest("not-a-uuid", "HIDE", null), "127.0.0.1"))
+                .isSameAs(authorizationFailure);
+
+        verify(admissionRateLimiter, never()).checkAdminWrite(any());
+        verify(foodMapGovernanceService, never()).transitionProfile(any(), any(), any());
+        verify(adminAuditService, never()).append(any(), any(), any(), any(), any(), any());
     }
 
     @Test

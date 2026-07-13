@@ -49,10 +49,8 @@ class AdminFoodMapGovernanceIntegrationTest extends PostgresTestContainerSupport
         assertThat(page).containsEntry("page", 1).containsEntry("pageSize", 2).containsEntry("total", 3);
         List<Map<String, Object>> items = (List<Map<String, Object>>) page.get("items");
         assertThat(items).hasSize(2).allSatisfy(item -> {
-            assertThat(item).containsKeys("profileId", "userId", "nickname", "cityCode", "cityName",
-                    "availabilityStatus", "visible", "moderationStatus", "updatedAt");
-            assertThat(item).doesNotContainKeys("email", "contacts", "locationLat", "locationLng",
-                    "locationText", "locationPrecision", "privacyPolicyVersion");
+            assertThat(item).containsOnlyKeys("profileId", "userId", "nickname", "cityCode", "cityName",
+                    "availabilityStatus", "message", "visible", "moderationStatus", "hiddenAt", "updatedAt");
         });
     }
 
@@ -110,6 +108,17 @@ class AdminFoodMapGovernanceIntegrationTest extends PostgresTestContainerSupport
         assertThat(missingId.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(badAction.getBody().toString()).doesNotContain("secret@example.com");
         assertThat(missingId.getBody().toString()).doesNotContain("secret@example.com");
+        assertThat(status()).isEqualTo("NORMAL");
+        assertThat(auditCount()).isZero();
+    }
+
+    @Test
+    void overlongReasonIsRejectedWithoutChangingProfileOrWritingAudit() {
+        ResponseEntity<Map> response = exchange("/api/v1/admin/food-map-profiles/" + PROFILE_ID,
+                HttpMethod.PATCH, Map.of("action", "HIDE", "reason", "a".repeat(201)),
+                "map-admin@example.com");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(status()).isEqualTo("NORMAL");
         assertThat(auditCount()).isZero();
     }
