@@ -48,7 +48,7 @@ app:
     email-from: ${APP_ADMISSION_EMAIL_FROM:}
   admin:
     bootstrap:
-      enabled: ${ADMIN_BOOTSTRAP_ENABLED:true}
+      enabled: ${ADMIN_BOOTSTRAP_ENABLED:false}
       email: ${ADMIN_BOOTSTRAP_EMAIL:}
       password: ${ADMIN_BOOTSTRAP_PASSWORD:}
   user:

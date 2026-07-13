@@ -4,13 +4,24 @@ set -euo pipefail
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 temporary_directory="$(mktemp -d)"
 target_file="${temporary_directory}/local.env"
+second_target_file="${temporary_directory}/second-local.env"
+stdout_file="${temporary_directory}/stdout.log"
 
 cleanup() {
   rm -rf "${temporary_directory}"
 }
 trap cleanup EXIT
 
-"${project_root}/deploy/scripts/prepare-local-env.sh" --output "${target_file}"
+grep -Fqx 'ADMIN_BOOTSTRAP_ENABLED=false' "${project_root}/.env.example"
+if grep -Fq 'admin123456' "${project_root}/.env.example"; then
+  printf '%s\n' 'The environment example must not contain the legacy administrator password.' >&2
+  exit 1
+fi
+grep -Fq 'enabled: ${ADMIN_BOOTSTRAP_ENABLED:false}' \
+  "${project_root}/backend/src/main/resources/application.yml"
+
+"${project_root}/deploy/scripts/prepare-local-env.sh" --output "${target_file}" > "${stdout_file}"
+"${project_root}/deploy/scripts/prepare-local-env.sh" --output "${second_target_file}" >> "${stdout_file}"
 
 test -f "${target_file}"
 if [ "$(uname)" = "Darwin" ]; then
@@ -21,8 +32,24 @@ fi
 grep -qx 'POSTGRES_HOST=localhost' "${target_file}"
 grep -qx 'COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml' "${target_file}"
 test "$(grep -c '^COMPOSE_FILE=' "${target_file}")" = "1"
-grep -qx 'ADMIN_BOOTSTRAP_PASSWORD=admin123456' "${target_file}"
+grep -qx 'ADMIN_BOOTSTRAP_ENABLED=true' "${target_file}"
 grep -qx 'CONTACT_ENCRYPTION_CURRENT_KEY_ID=V1' "${target_file}"
+
+admin_bootstrap_password="$(sed -n 's/^ADMIN_BOOTSTRAP_PASSWORD=//p' "${target_file}")"
+second_admin_bootstrap_password="$(sed -n 's/^ADMIN_BOOTSTRAP_PASSWORD=//p' "${second_target_file}")"
+
+test -n "${admin_bootstrap_password}"
+test "${admin_bootstrap_password}" != 'admin123456'
+test "${admin_bootstrap_password}" != 'change_me'
+test "${#admin_bootstrap_password}" -ge 20
+test "$(printf '%s' "${admin_bootstrap_password}" | openssl base64 -d -A | wc -c | tr -d ' ')" -ge 24
+test "${admin_bootstrap_password}" != "${second_admin_bootstrap_password}"
+
+if grep -Fq -- "${admin_bootstrap_password}" "${stdout_file}" || \
+  grep -Fq -- "${second_admin_bootstrap_password}" "${stdout_file}"; then
+  printf '%s\n' 'The script output must not reveal the generated administrator password.' >&2
+  exit 1
+fi
 
 for variable_name in \
   POSTGRES_PASSWORD \

@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "app.admin.bootstrap")
 public class AdminBootstrapProperties {
 
-    private boolean enabled = true;
+    private boolean enabled = false;
 
     private String email;
 
@@ -22,6 +22,7 @@ public class AdminBootstrapProperties {
      * 判断是否启用管理员账号引导。
      *
      * @return 是否启用
+     * @author LJD
      */
     public boolean isEnabled() {
         return enabled;
@@ -31,6 +32,7 @@ public class AdminBootstrapProperties {
      * 设置是否启用管理员账号引导。
      *
      * @param enabled 是否启用
+     * @author LJD
      */
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
@@ -40,6 +42,7 @@ public class AdminBootstrapProperties {
      * 获取管理员登录邮箱。
      *
      * @return 管理员登录邮箱
+     * @author LJD
      */
     public String getEmail() {
         return email;
@@ -49,6 +52,7 @@ public class AdminBootstrapProperties {
      * 设置管理员登录邮箱。
      *
      * @param email 管理员登录邮箱
+     * @author LJD
      */
     public void setEmail(String email) {
         this.email = email;
@@ -58,6 +62,7 @@ public class AdminBootstrapProperties {
      * 获取管理员初始密码。
      *
      * @return 管理员初始密码
+     * @author LJD
      */
     public String getPassword() {
         return password;
@@ -67,6 +72,7 @@ public class AdminBootstrapProperties {
      * 设置管理员初始密码。
      *
      * @param password 管理员初始密码
+     * @author LJD
      */
     public void setPassword(String password) {
         this.password = password;

@@ -27,8 +27,8 @@ class AdminBootstrapServiceTest {
         AdminBootstrapProperties properties = new AdminBootstrapProperties();
         properties.setEnabled(true);
         properties.setEmail(" Admin@Example.COM ");
-        properties.setPassword("admin123456");
-        when(passwordEncoder.encode("admin123456")).thenReturn("bcrypt-hash");
+        properties.setPassword("local-test-password");
+        when(passwordEncoder.encode("local-test-password")).thenReturn("bcrypt-hash");
         when(userAccountService.bootstrapInitialAdmin("admin@example.com", "bcrypt-hash")).thenReturn(true);
 
         new AdminBootstrapService(properties, userAccountService, passwordEncoder).bootstrapAdmin();
@@ -41,8 +41,8 @@ class AdminBootstrapServiceTest {
         AdminBootstrapProperties properties = new AdminBootstrapProperties();
         properties.setEnabled(true);
         properties.setEmail("admin@example.com");
-        properties.setPassword("admin123456");
-        when(passwordEncoder.encode("admin123456")).thenReturn("bcrypt-hash");
+        properties.setPassword("local-test-password");
+        when(passwordEncoder.encode("local-test-password")).thenReturn("bcrypt-hash");
         when(userAccountService.bootstrapInitialAdmin("admin@example.com", "bcrypt-hash")).thenReturn(false);
 
         new AdminBootstrapService(properties, userAccountService, passwordEncoder).bootstrapAdmin();
