@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref } from 'vue';
 import type { CurrentAccount, LoginPayload, RegisterPayload } from '@/types';
 import { ApiError, authApi } from '@/api';
+import { subscribeSessionInvalidation } from '@/modules/auth/session-events';
 import {
   clearToken,
   getToken,
@@ -22,21 +23,55 @@ export const useAuthStore = defineStore('auth', () => {
 
   const token = ref<string | null>(expired ? null : storedToken);
   const account = ref<CurrentAccount | null>(null);
+  let sessionGeneration = 0;
 
   const isLoggedIn = computed(() => Boolean(token.value) && !isTokenExpired());
   const isActive = computed(() => account.value?.accountStatus === 'ACTIVE');
   const isAdmin = computed(() => account.value?.role === 'ADMIN');
 
+  class SessionSupersededError extends Error {
+    constructor() {
+      super('认证请求已被新的会话替代');
+      this.name = 'SessionSupersededError';
+    }
+  }
+
+  function invalidateSession(): void {
+    sessionGeneration++;
+    token.value = null;
+    account.value = null;
+    clearToken();
+  }
+
+  const unsubscribeSessionInvalidation = subscribeSessionInvalidation(() => {
+    invalidateSession();
+  });
+  if (getCurrentScope()) {
+    onScopeDispose(unsubscribeSessionInvalidation);
+  }
+
   async function login(payload: LoginPayload): Promise<void> {
-    logout();
+    invalidateSession();
+    const attemptGeneration = sessionGeneration;
     try {
       const response = await authApi.login(payload);
+      if (attemptGeneration !== sessionGeneration) {
+        throw new SessionSupersededError();
+      }
       setToken(response.accessToken, response.expiresAt);
       const nextAccount = await authApi.me();
+      if (attemptGeneration !== sessionGeneration) {
+        throw new SessionSupersededError();
+      }
       token.value = response.accessToken;
       account.value = nextAccount;
     } catch (error) {
-      logout();
+      if (attemptGeneration !== sessionGeneration) {
+        throw error instanceof SessionSupersededError
+          ? error
+          : new SessionSupersededError();
+      }
+      invalidateSession();
       throw error;
     }
   }
@@ -47,21 +82,35 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function fetchAccount(): Promise<void> {
     if (!token.value) return;
+    const requestGeneration = sessionGeneration;
+    const requestToken = token.value;
     try {
-      account.value = await authApi.me();
+      const nextAccount = await authApi.me();
+      if (requestGeneration !== sessionGeneration || requestToken !== token.value) return;
+      account.value = nextAccount;
     } catch (error) {
-      if (error instanceof ApiError && (error.code === 40100 || error.code === 40301)) {
-        logout();
+      const invalidSessionError = error instanceof ApiError
+        && (error.code === 40100 || error.code === 40301);
+      if (requestGeneration !== sessionGeneration || requestToken !== token.value) {
+        if (invalidSessionError) throw error;
+        return;
+      }
+      if (invalidSessionError) {
+        if (token.value || account.value) invalidateSession();
       }
       throw error;
     }
   }
 
+  /** 清除可能过期的账号快照，但保留当前登录令牌。 */
+  function clearAccountSnapshot(): void {
+    sessionGeneration++;
+    account.value = null;
+  }
+
   /** 退出登录：仅清除客户端令牌（P0 不提供服务端登出） */
   function logout(): void {
-    token.value = null;
-    account.value = null;
-    clearToken();
+    invalidateSession();
   }
 
   return {
@@ -73,6 +122,7 @@ export const useAuthStore = defineStore('auth', () => {
     login,
     register,
     fetchAccount,
+    clearAccountSnapshot,
     logout,
   };
 });

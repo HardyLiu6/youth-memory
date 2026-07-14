@@ -1,10 +1,19 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { http, ApiError } from './request'
+import { userApi } from './user'
+import { useAuthStore } from '@/stores/auth'
+import { guardActivePageAccess } from '@/modules/auth/page-access'
+import {
+  publishSessionInvalidation,
+  subscribeSessionInvalidation,
+} from '@/modules/auth/session-events'
 import { getToken, clearToken } from '@/utils'
 import type { ApiResponse, ResponseCode } from '@/types'
 
 const SAFE_RESPONSE_ERROR_MESSAGE = '响应异常，请稍后重试'
 const PRIVATE_RESPONSE_FRAGMENT = 'https://internal.example/path?token=secret-token'
+const storageState = vi.hoisted(() => ({ token: 'test-token' as string | null }))
 
 const voidResponseFixture = {
   code: 0,
@@ -27,9 +36,9 @@ const mockUploadFile = vi.fn()
 
 // Mock storage utils
 vi.mock('@/utils', () => ({
-  getToken: vi.fn(() => 'test-token'),
-  clearToken: vi.fn(),
-  setToken: vi.fn(),
+  getToken: vi.fn(() => storageState.token),
+  clearToken: vi.fn(() => { storageState.token = null }),
+  setToken: vi.fn((token: string) => { storageState.token = token }),
   isTokenExpired: vi.fn(() => false),
   getStatusBarHeight: vi.fn(() => 0),
   getNavBarHeight: vi.fn(() => 44),
@@ -76,6 +85,25 @@ describe('ApiError', () => {
 describe('http.get', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    storageState.token = 'test-token'
+    vi.mocked(getToken).mockImplementation(() => storageState.token)
+  })
+
+  afterEach(() => {
+    const pinia = getActivePinia()
+    if (pinia) useAuthStore(pinia).$dispose()
+  })
+
+  it('delivers invalidation events to the current listener only', () => {
+    const listener = vi.fn()
+    const unsubscribe = subscribeSessionInvalidation(listener)
+
+    publishSessionInvalidation(40100)
+    unsubscribe()
+    publishSessionInvalidation(40301)
+
+    expect(listener).toHaveBeenCalledOnce()
+    expect(listener).toHaveBeenCalledWith({ code: 40100 })
   })
 
   it('should resolve with data on success', async () => {
@@ -157,6 +185,149 @@ describe('http.get', () => {
     })
     await expect(http.get('/users')).rejects.toThrow('未登录')
     expect(clearToken).toHaveBeenCalled()
+  })
+
+  it.each([
+    [401, 40100],
+    [200, 40100],
+    [403, 40301],
+  ] as const)('publishes session invalidation for protected response status %s code %s', async (status, code) => {
+    const events: Array<number | string> = []
+    const unsubscribe = subscribeSessionInvalidation((event) => events.push(event.code))
+    mockRequest.mockImplementation((opts: any) => {
+      expect(opts.header.Authorization).toBe('Bearer test-token')
+      opts.success(mockError(status, code, '会话失效'))
+    })
+
+    await expect(http.get('/users/me')).rejects.toThrow()
+
+    expect(events).toEqual([code])
+    expect(getToken()).toBeNull()
+    unsubscribe()
+  })
+
+  it('does not publish or clear the session for protected 40300', async () => {
+    const listener = vi.fn()
+    const unsubscribe = subscribeSessionInvalidation(listener)
+    mockRequest.mockImplementation((opts: any) => {
+      opts.success(mockError(403, 40300, '无权限'))
+    })
+
+    await expect(http.get('/users/me')).rejects.toThrow('无权限')
+
+    expect(listener).not.toHaveBeenCalled()
+    expect(getToken()).toBe('test-token')
+    expect(clearToken).not.toHaveBeenCalled()
+    unsubscribe()
+  })
+
+  it('does not publish or clear the session for auth=false HTTP 401', async () => {
+    const listener = vi.fn()
+    const unsubscribe = subscribeSessionInvalidation(listener)
+    mockRequest.mockImplementation((opts: any) => {
+      expect(opts.header.Authorization).toBeUndefined()
+      opts.success(mockError(401, 40100, '未登录'))
+    })
+
+    await expect(http.get('/public', undefined, false)).rejects.toThrow('未登录')
+
+    expect(listener).not.toHaveBeenCalled()
+    expect(getToken()).toBe('test-token')
+    unsubscribe()
+  })
+
+  it.each([
+    [401, 40100],
+    [403, 40301],
+  ] as const)('atomically invalidates the Pinia session after protected user API %s/%s', async (status, code) => {
+    setActivePinia(createPinia())
+    const store = useAuthStore()
+    store.token = 'test-token'
+    store.account = {
+      userId: 'u1',
+      role: 'USER',
+      accountStatus: 'ACTIVE',
+      rejectionReason: null,
+      capabilities: ['profile'],
+    }
+    mockRequest.mockImplementation((opts: any) => {
+      opts.success(mockError(status, code, '会话失效'))
+    })
+
+    await expect(userApi.getMyProfile()).rejects.toThrow()
+
+    expect(store.isLoggedIn).toBe(false)
+    expect(store.token).toBeNull()
+    expect(store.account).toBeNull()
+    expect(getToken()).toBeNull()
+    store.$dispose()
+  })
+
+  it('keeps the Pinia session after a protected user API 40300', async () => {
+    setActivePinia(createPinia())
+    const store = useAuthStore()
+    store.token = 'test-token'
+    store.account = {
+      userId: 'u1',
+      role: 'USER',
+      accountStatus: 'ACTIVE',
+      rejectionReason: null,
+      capabilities: ['profile'],
+    }
+    mockRequest.mockImplementation((opts: any) => {
+      opts.success(mockError(403, 40300, '无权限'))
+    })
+
+    await expect(userApi.getMyProfile()).rejects.toThrow('无权限')
+
+    expect(store.isLoggedIn).toBe(true)
+    expect(store.account?.userId).toBe('u1')
+    expect(getToken()).toBe('test-token')
+    store.$dispose()
+  })
+
+  it('keeps the Pinia session after an auth=false HTTP 401', async () => {
+    setActivePinia(createPinia())
+    const store = useAuthStore()
+    store.token = 'test-token'
+    store.account = {
+      userId: 'u1',
+      role: 'USER',
+      accountStatus: 'ACTIVE',
+      rejectionReason: null,
+      capabilities: [],
+    }
+    mockRequest.mockImplementation((opts: any) => {
+      opts.success(mockError(401, 40100, '未登录'))
+    })
+
+    await expect(http.get('/public', undefined, false)).rejects.toThrow('未登录')
+
+    expect(store.isLoggedIn).toBe(true)
+    expect(store.account?.userId).toBe('u1')
+    expect(getToken()).toBe('test-token')
+    store.$dispose()
+  })
+
+  it('routes a real store refresh 40301 through the ACTIVE guard to disabled', async () => {
+    setActivePinia(createPinia())
+    const store = useAuthStore()
+    store.token = 'test-token'
+    const reLaunch = vi.fn()
+    mockRequest.mockImplementation((opts: any) => {
+      opts.success(mockError(403, 40301, '账号不可用'))
+    })
+
+    const allowed = await guardActivePageAccess(store, {
+      reLaunch,
+      showToast: vi.fn(),
+    })
+
+    expect(allowed).toBe(false)
+    expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/auth/index?view=disabled' })
+    expect(store.token).toBeNull()
+    expect(store.account).toBeNull()
+    store.$dispose()
   })
 
   it('keeps the existing token when a public request receives 401 without sending Authorization', async () => {

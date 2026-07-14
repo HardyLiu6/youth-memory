@@ -204,8 +204,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { userApi } from '@/api'
+import {
+  guardActivePageAccess,
+  runActivePageInitialization,
+} from '@/modules/auth/page-access'
 import { getStatusLabel } from '@/modules/classmates/config'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
+import { useAuthStore } from '@/stores/auth'
 import { navigateBackOrFallback } from '@/utils/navigation'
 import type { ContactType, DirectoryUser } from '@/types'
 
@@ -222,6 +227,7 @@ interface FoodMapView {
 type PublicProfile = DirectoryUser
 
 const activeTab = ref<TabKey>('info')
+const authStore = useAuthStore()
 const theme = ref<'light' | 'dark'>('light')
 const tweaksHidden = ref(false)
 const profile = reactive<PublicProfile>({
@@ -348,16 +354,24 @@ function mergeProfile(next: DirectoryUser) {
 }
 
 onMounted(async () => {
-  const pages = getCurrentPages()
-  const cur = pages[pages.length - 1] as { options?: { userId?: string; preview?: string } } | undefined
-  const userId = cur?.options?.userId
-  if (!userId || cur?.options?.preview === '1') return
+  await runActivePageInitialization(
+    () => guardActivePageAccess(authStore, {
+      reLaunch: uni.reLaunch,
+      showToast: uni.showToast,
+    }),
+    async () => {
+      const pages = getCurrentPages()
+      const cur = pages[pages.length - 1] as { options?: { userId?: string; preview?: string } } | undefined
+      const userId = cur?.options?.userId
+      if (!userId || cur?.options?.preview === '1') return
 
-  try {
-    mergeProfile(await userApi.getDetail(decodeURIComponent(userId)))
-  } catch {
-    profile.userId = userId
-  }
+      try {
+        mergeProfile(await userApi.getDetail(decodeURIComponent(userId)))
+      } catch {
+        profile.userId = userId
+      }
+    },
+  )
 })
 
 onBeforeUnmount(() => {

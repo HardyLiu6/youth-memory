@@ -114,21 +114,27 @@ class AuthIntegrationTest {
 
     @Test
     void sendVerifyCodeRejectsMissingPurpose() {
-        assertInvalidVerifyCodePurpose(Map.of("email", "missing-purpose@example.com"));
+        assertInvalidVerifyCodePurpose(
+                Map.of("email", "missing-purpose@example.com"),
+                "验证码用途不能为空");
     }
 
     @Test
     void sendVerifyCodeRejectsBlankPurpose() {
-        assertInvalidVerifyCodePurpose(Map.of(
-                "email", "blank-purpose@example.com",
-                "purpose", "   "));
+        assertInvalidVerifyCodePurpose(
+                Map.of(
+                        "email", "blank-purpose@example.com",
+                        "purpose", "   "),
+                "验证码用途不能为空");
     }
 
     @Test
     void sendVerifyCodeRejectsUnsupportedPurpose() {
-        assertInvalidVerifyCodePurpose(Map.of(
-                "email", "unsupported-purpose@example.com",
-                "purpose", "LOGIN"));
+        assertInvalidVerifyCodePurpose(
+                Map.of(
+                        "email", "unsupported-purpose@example.com",
+                        "purpose", "LOGIN"),
+                "验证码用途不支持");
     }
 
     @Test
@@ -414,7 +420,7 @@ class AuthIntegrationTest {
         return "http://localhost:" + port + path;
     }
 
-    private void assertInvalidVerifyCodePurpose(Map<String, String> request) {
+    private void assertInvalidVerifyCodePurpose(Map<String, String> request, String expectedMessage) {
         ResponseEntity<Map> response = restTemplate.postForEntity(
                 url("/api/v1/auth/send-verify-code"),
                 request,
@@ -424,8 +430,14 @@ class AuthIntegrationTest {
         assertApiResponse(
                 response.getBody(),
                 ApiResultCode.BAD_REQUEST.getCode(),
-                response.getBody().get("message").toString());
+                expectedMessage);
         assertThat(response.getBody().get("data")).isNull();
+        String responseText = response.getBody().toString();
+        assertThat(responseText).doesNotContain(request.get("email"));
+        String purpose = request.get("purpose");
+        if (purpose != null && !purpose.isBlank()) {
+            assertThat(responseText).doesNotContain(purpose);
+        }
     }
 
     private static Map data(Map body) {

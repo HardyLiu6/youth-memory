@@ -1,4 +1,5 @@
 import type { ApiErrorCode, ApiResponseData, ResponseCode } from '@/types';
+import { publishSessionInvalidation } from '@/modules/auth/session-events';
 import { clearToken, getToken } from '@/utils';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
@@ -121,11 +122,17 @@ function handleResponse<Data>(
   resolve: (data: Data) => void,
   reject: (reason: ApiError) => void,
 ): void {
-  if (statusCode === 401 && hasAuthorization) {
+  const response = validateResponse(body);
+  const invalidationCode = statusCode === 401
+    ? 40100
+    : response?.code === 40100 || response?.code === 40301
+      ? response.code
+      : null;
+  if (hasAuthorization && invalidationCode) {
     clearToken();
+    publishSessionInvalidation(invalidationCode);
   }
 
-  const response = validateResponse(body);
   if (!response) {
     reject(new ApiError(
       mapStatusToCode(statusCode),

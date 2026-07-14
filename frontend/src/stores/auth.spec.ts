@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
 vi.mock('@/api', () => ({
@@ -48,7 +48,28 @@ vi.mock('@/utils', () => ({
 
 import { useAuthStore } from '@/stores/auth'
 import { authApi, ApiError } from '@/api'
+import { publishSessionInvalidation } from '@/modules/auth/session-events'
 import { getToken, setToken, clearToken, isTokenExpired } from '@/utils'
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}
+
+function activeAccount(userId: string) {
+  return {
+    userId,
+    role: 'USER' as const,
+    accountStatus: 'ACTIVE' as const,
+    rejectionReason: null,
+    capabilities: ['profile'],
+  }
+}
 
 describe('useAuthStore', () => {
   beforeEach(() => {
@@ -56,6 +77,10 @@ describe('useAuthStore', () => {
     vi.clearAllMocks()
     vi.mocked(getToken).mockReturnValue(null)
     vi.mocked(isTokenExpired).mockReturnValue(false)
+  })
+
+  afterEach(() => {
+    useAuthStore().$dispose()
   })
 
   describe('initial state', () => {
@@ -184,6 +209,49 @@ describe('useAuthStore', () => {
       expect(store.account).toBeNull()
       expect(clearToken).toHaveBeenCalled()
     })
+
+    it('does not let an older login response overwrite a newer completed session', async () => {
+      const firstLogin = deferred<{ accessToken: string; expiresAt: string }>()
+      const secondLogin = deferred<{ accessToken: string; expiresAt: string }>()
+      vi.mocked(authApi.login)
+        .mockReturnValueOnce(firstLogin.promise)
+        .mockReturnValueOnce(secondLogin.promise)
+      vi.mocked(authApi.me).mockResolvedValue(activeAccount('new-user'))
+      const store = useAuthStore()
+
+      const oldAttempt = store.login({ email: 'old@test.com', password: 'password123456' })
+      const newAttempt = store.login({ email: 'new@test.com', password: 'password123456' })
+      secondLogin.resolve({ accessToken: 'new-token', expiresAt: '2026-12-31T00:00:00Z' })
+      await newAttempt
+      firstLogin.resolve({ accessToken: 'old-token', expiresAt: '2026-12-31T00:00:00Z' })
+
+      await expect(oldAttempt).rejects.toThrow('认证请求已被新的会话替代')
+      expect(store.token).toBe('new-token')
+      expect(store.account?.userId).toBe('new-user')
+      expect(setToken).not.toHaveBeenCalledWith('old-token', expect.any(String))
+    })
+
+    it('does not clear a newer session when an older login account request fails', async () => {
+      const firstMe = deferred<ReturnType<typeof activeAccount>>()
+      vi.mocked(authApi.login)
+        .mockResolvedValueOnce({ accessToken: 'old-token', expiresAt: '2026-12-31T00:00:00Z' })
+        .mockResolvedValueOnce({ accessToken: 'new-token', expiresAt: '2026-12-31T00:00:00Z' })
+      vi.mocked(authApi.me)
+        .mockReturnValueOnce(firstMe.promise)
+        .mockResolvedValueOnce(activeAccount('new-user'))
+      const store = useAuthStore()
+
+      const oldAttempt = store.login({ email: 'old@test.com', password: 'password123456' })
+      await vi.waitFor(() => expect(authApi.me).toHaveBeenCalledTimes(1))
+      const newAttempt = store.login({ email: 'new@test.com', password: 'password123456' })
+      await newAttempt
+      firstMe.reject(new ApiError(50000, '旧请求失败', 500))
+
+      await expect(oldAttempt).rejects.toThrow('认证请求已被新的会话替代')
+      expect(store.token).toBe('new-token')
+      expect(store.account?.userId).toBe('new-user')
+      expect(store.isLoggedIn).toBe(true)
+    })
   })
 
   describe('register', () => {
@@ -270,6 +338,35 @@ describe('useAuthStore', () => {
       expect(store.account).toEqual(existingAccount)
       expect(clearToken).not.toHaveBeenCalled()
     })
+
+    it('does not restore account from a response that completes after logout', async () => {
+      const pendingAccount = deferred<ReturnType<typeof activeAccount>>()
+      vi.mocked(authApi.me).mockReturnValue(pendingAccount.promise)
+      const store = useAuthStore()
+      store.token = 'stored-token'
+
+      const request = store.fetchAccount()
+      store.logout()
+      pendingAccount.resolve(activeAccount('stale-user'))
+      await request
+
+      expect(store.token).toBeNull()
+      expect(store.account).toBeNull()
+    })
+
+    it('clears only the account snapshot while retaining the current token', () => {
+      const store = useAuthStore()
+      store.token = 'stored-token'
+      store.account = activeAccount('rejected-user')
+      vi.clearAllMocks()
+
+      store.clearAccountSnapshot()
+
+      expect(store.token).toBe('stored-token')
+      expect(store.account).toBeNull()
+      expect(store.isLoggedIn).toBe(true)
+      expect(clearToken).not.toHaveBeenCalled()
+    })
   })
 
   describe('logout', () => {
@@ -294,6 +391,46 @@ describe('useAuthStore', () => {
       expect(store.account).toBeNull()
       expect(store.isLoggedIn).toBe(false)
       expect(clearToken).toHaveBeenCalled()
+    })
+  })
+
+  describe('transport session invalidation', () => {
+    it.each([40100, 40301] as const)('atomically clears token and account on event %s', (code) => {
+      const store = useAuthStore()
+      store.token = 'stored-token'
+      store.account = {
+        userId: 'u1',
+        role: 'USER',
+        accountStatus: 'ACTIVE',
+        rejectionReason: null,
+        capabilities: ['profile'],
+      }
+
+      publishSessionInvalidation(code)
+
+      expect(store.token).toBeNull()
+      expect(store.account).toBeNull()
+      expect(store.isLoggedIn).toBe(false)
+      expect(clearToken).toHaveBeenCalled()
+    })
+
+    it('removes the invalidation listener when the store scope is disposed', () => {
+      const store = useAuthStore()
+      store.token = 'stored-token'
+      store.account = {
+        userId: 'u1',
+        role: 'USER',
+        accountStatus: 'ACTIVE',
+        rejectionReason: null,
+        capabilities: [],
+      }
+      store.$dispose()
+
+      publishSessionInvalidation(40100)
+
+      expect(store.token).toBe('stored-token')
+      expect(store.account?.userId).toBe('u1')
+      expect(clearToken).not.toHaveBeenCalled()
     })
   })
 })

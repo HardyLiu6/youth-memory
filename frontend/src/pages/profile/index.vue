@@ -514,8 +514,13 @@ import {
   type DirtySnapshot,
 } from '@/modules/profile/dirty-state'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
+import {
+  guardActivePageAccess,
+  runActivePageInitialization,
+} from '@/modules/auth/page-access'
 import { useProfile } from '@/modules/profile/use-profile'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
+import { useAuthStore } from '@/stores/auth'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import { getStatusLabel } from '@/modules/classmates/config'
 import { formatLocationError, locateCurrentAddress } from '@/platform/location'
@@ -570,6 +575,7 @@ interface PlaceOption {
 
 const profileMod = useProfile()
 const foodMapMod = useFoodMap()
+const authStore = useAuthStore()
 
 const activePane = ref<PaneKey>('card')
 const theme = ref<'light' | 'dark'>('light')
@@ -1278,7 +1284,7 @@ async function saveAll() {
   uni.showToast({ title: '保存成功', icon: 'success' })
 }
 
-onMounted(async () => {
+async function loadProfilePage() {
   const pages = getCurrentPages()
   const cur = pages[pages.length - 1] as any
   const tab = cur?.options?.tab || consumeProfileEntryTab()
@@ -1328,6 +1334,16 @@ onMounted(async () => {
   }
 
   resetDirtyBaseline()
+}
+
+onMounted(async () => {
+  await runActivePageInitialization(
+    () => guardActivePageAccess(authStore, {
+      reLaunch: uni.reLaunch,
+      showToast: uni.showToast,
+    }),
+    loadProfilePage,
+  )
 })
 </script>
 

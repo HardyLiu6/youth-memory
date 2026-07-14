@@ -261,6 +261,59 @@ describe('useAuth composable', () => {
         url: '/pages/auth/index?view=pending',
       })
     })
+
+    it.each([
+      ['NETWORK_ERROR', 0],
+      [50000, 500],
+    ] as const)('keeps submission successful when account refresh fails with %s', async (code, statusCode) => {
+      const payload = {
+        realName: '林夏',
+        nickname: null,
+        graduationYear: 2026,
+        className: null,
+        major: '软件工程',
+      }
+      const store = useAuthStore()
+      store.token = 'rejected-token'
+      store.account = account('REJECTED', '旧的审核原因')
+      vi.mocked(authApi.me).mockRejectedValue(
+        new ApiError(code, 'https://internal.example/auth/me', statusCode),
+      )
+
+      const { reapply, errorMsg } = useAuth()
+      const result = await reapply(payload)
+
+      expect(result).toBe(true)
+      expect(authApi.reapply).toHaveBeenCalledOnce()
+      expect(store.token).toBe('rejected-token')
+      expect(store.account).toBeNull()
+      expect(errorMsg.value).toBe('申请已提交，状态暂未刷新，请稍后刷新')
+      expect(mockRedirectTo).toHaveBeenCalledWith({
+        url: '/pages/auth/index?view=pending',
+      })
+    })
+
+    it('returns false and does not navigate when the reapply request itself fails', async () => {
+      const store = useAuthStore()
+      store.token = 'rejected-token'
+      store.account = account('REJECTED', '请补充资料')
+      vi.mocked(authApi.reapply).mockRejectedValue(new ApiError(50000, '内部错误', 500))
+      const { reapply } = useAuth()
+
+      const result = await reapply({
+        realName: '林夏',
+        nickname: null,
+        graduationYear: null,
+        className: null,
+        major: null,
+      })
+
+      expect(result).toBe(false)
+      expect(authApi.me).not.toHaveBeenCalled()
+      expect(store.account?.accountStatus).toBe('REJECTED')
+      expect(mockRedirectTo).not.toHaveBeenCalled()
+      expect(mockReLaunch).not.toHaveBeenCalled()
+    })
   })
 
   describe('refreshAccount', () => {

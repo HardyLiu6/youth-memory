@@ -2,6 +2,10 @@ import { getCurrentScope, onScopeDispose, ref } from 'vue'
 import { authApi } from '@/api'
 import { getAuthErrorMessage } from '@/modules/auth/error-message'
 import {
+  getAccountDestinationUrl,
+  resolveAccountDestination,
+} from '@/modules/auth/page-access'
+import {
   getInvalidSessionUrl,
   getInvalidSessionView,
 } from '@/modules/auth/session-failure'
@@ -121,15 +125,30 @@ export function useAuth() {
     loading.value = true
     errorMsg.value = ''
     try {
-      await authApi.reapply(payload)
-      await authStore.fetchAccount()
-      if (authStore.account) {
-        redirectByStatus(authStore.account)
+      try {
+        await authApi.reapply(payload)
+      } catch (error) {
+        handleError(error)
+        return false
+      }
+
+      try {
+        await authStore.fetchAccount()
+        if (authStore.account) {
+          redirectByStatus(authStore.account)
+        }
+      } catch (error) {
+        const invalidView = getInvalidSessionView(error)
+        if (invalidView) {
+          handleError(error)
+          uni.reLaunch({ url: getInvalidSessionUrl(invalidView) })
+          return true
+        }
+        authStore.clearAccountSnapshot()
+        errorMsg.value = '申请已提交，状态暂未刷新，请稍后刷新'
+        uni.redirectTo({ url: '/pages/auth/index?view=pending' })
       }
       return true
-    } catch (error) {
-      handleError(error)
-      return false
     } finally {
       loading.value = false
     }
@@ -159,23 +178,19 @@ export function useAuth() {
   }
 
   function redirectByStatus(account: CurrentAccount) {
-    switch (account.accountStatus) {
-      case 'ACTIVE':
-        uni.reLaunch({ url: '/pages/dashboard/index' })
-        break
-      case 'PENDING':
-        uni.redirectTo({ url: '/pages/auth/index?view=pending' })
-        break
-      case 'REJECTED':
-        uni.redirectTo({ url: '/pages/auth/index?view=rejected' })
-        break
-      case 'DISABLED':
-      case 'DELETED':
-        authStore.logout()
-        errorMsg.value = '账号当前不可用，请联系管理员'
-        uni.reLaunch({ url: '/pages/auth/index?view=disabled' })
-        break
+    const destination = resolveAccountDestination(account.accountStatus)
+    if (!destination) return
+    if (destination === 'dashboard') {
+      uni.reLaunch({ url: getAccountDestinationUrl(destination) })
+      return
     }
+    if (destination === 'disabled') {
+      authStore.logout()
+      errorMsg.value = '账号当前不可用，请联系管理员'
+      uni.reLaunch({ url: getAccountDestinationUrl(destination) })
+      return
+    }
+    uni.redirectTo({ url: getAccountDestinationUrl(destination) })
   }
 
   function logout() {

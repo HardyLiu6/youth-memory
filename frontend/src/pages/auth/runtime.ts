@@ -1,4 +1,8 @@
 import { getInvalidSessionView } from '@/modules/auth/session-failure'
+import {
+  getAccountDestinationUrl,
+  resolveAccountDestination,
+} from '@/modules/auth/page-access'
 import type { CurrentAccount } from '@/types'
 
 export type AuthView = 'login' | 'register' | 'pending' | 'rejected' | 'disabled'
@@ -43,19 +47,15 @@ export async function restoreAuthPageSession(
     throw error
   }
 
-  switch (session.account?.accountStatus) {
-    case 'ACTIVE':
-      navigation.reLaunch({ url: '/pages/dashboard/index' })
-      return requestedView
-    case 'PENDING':
-      return 'pending'
-    case 'REJECTED':
-      return 'rejected'
-    case 'DISABLED':
-    case 'DELETED':
-      session.logout()
-      return 'disabled'
-    default:
-      return requestedView
+  const destination = resolveAccountDestination(session.account?.accountStatus)
+  if (destination === 'dashboard') {
+    navigation.reLaunch({ url: getAccountDestinationUrl(destination) })
+    return requestedView
   }
+  if (destination === 'pending' || destination === 'rejected') return destination
+  if (destination === 'disabled') {
+    session.logout()
+    return 'disabled'
+  }
+  return requestedView
 }

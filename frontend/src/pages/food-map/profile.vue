@@ -162,6 +162,11 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
+import {
+  guardActivePageAccess,
+  runActivePageInitialization,
+} from '@/modules/auth/page-access'
+import { useAuthStore } from '@/stores/auth'
 import { foodMapApi } from '@/api'
 import {
   AVAILABILITY_STATUS_CONFIG,
@@ -178,6 +183,7 @@ const {
   options,
   loadOptions,
 } = useFoodMap()
+const authStore = useAuthStore()
 
 const saving = ref(false)
 const consentChecked = ref(false)
@@ -218,16 +224,24 @@ const selectedCityName = computed(() => {
 })
 
 onMounted(async () => {
-  await Promise.all([loadMyProfile(), loadOptions(), loadCities()])
-  if (myProfile.value) {
-    form.cityCode = myProfile.value.cityCode || ''
-    form.availabilityStatus = myProfile.value.availabilityStatus || 'OPEN_TO_MEET'
-    form.foodTags = [...(myProfile.value.foodTags || [])]
-    form.message = myProfile.value.message || ''
-    form.visible = myProfile.value.visible
-    form.locationPrecision = myProfile.value.locationPrecision || 'CITY'
-    consentChecked.value = !!myProfile.value.privacyConfirmedAt
-  }
+  await runActivePageInitialization(
+    () => guardActivePageAccess(authStore, {
+      reLaunch: uni.reLaunch,
+      showToast: uni.showToast,
+    }),
+    async () => {
+      await Promise.all([loadMyProfile(), loadOptions(), loadCities()])
+      if (myProfile.value) {
+        form.cityCode = myProfile.value.cityCode || ''
+        form.availabilityStatus = myProfile.value.availabilityStatus || 'OPEN_TO_MEET'
+        form.foodTags = [...(myProfile.value.foodTags || [])]
+        form.message = myProfile.value.message || ''
+        form.visible = myProfile.value.visible
+        form.locationPrecision = myProfile.value.locationPrecision || 'CITY'
+        consentChecked.value = !!myProfile.value.privacyConfirmedAt
+      }
+    },
+  )
 })
 
 async function loadCities() {

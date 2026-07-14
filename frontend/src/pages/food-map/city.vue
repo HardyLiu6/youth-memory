@@ -96,6 +96,11 @@
 import { ref, computed, onMounted } from 'vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
+import {
+  guardActivePageAccess,
+  runActivePageInitialization,
+} from '@/modules/auth/page-access'
+import { useAuthStore } from '@/stores/auth'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
 import { userApi } from '@/api'
@@ -103,6 +108,7 @@ import { isStale } from '@/utils'
 import type { FoodMapMember, AvailabilityStatus, FoodTag, UserContact } from '@/types'
 
 const fm = useFoodMap()
+const authStore = useAuthStore()
 
 const cityCode = ref('')
 const cityName = ref('城市')
@@ -238,11 +244,19 @@ async function loadCityMembers() {
 }
 
 onMounted(() => {
-  const pages = getCurrentPages()
-  const cur = pages[pages.length - 1] as any
-  cityCode.value = cur?.options?.cityCode || 'shanghai'
-  cityName.value = cur?.options?.cityName ? decodeURIComponent(cur.options.cityName) : '上海'
-  loadCityMembers()
+  return runActivePageInitialization(
+    () => guardActivePageAccess(authStore, {
+      reLaunch: uni.reLaunch,
+      showToast: uni.showToast,
+    }),
+    async () => {
+      const pages = getCurrentPages()
+      const cur = pages[pages.length - 1] as any
+      cityCode.value = cur?.options?.cityCode || 'shanghai'
+      cityName.value = cur?.options?.cityName ? decodeURIComponent(cur.options.cityName) : '上海'
+      await loadCityMembers()
+    },
+  )
 })
 </script>
 

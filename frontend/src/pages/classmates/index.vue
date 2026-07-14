@@ -150,6 +150,11 @@ import { computed, onMounted } from 'vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useClassmates } from '@/modules/classmates/use-classmates'
 import {
+  guardActivePageAccess,
+  runActivePageInitialization,
+} from '@/modules/auth/page-access'
+import { useAuthStore } from '@/stores/auth'
+import {
   CURRENT_STATUS_CONFIG,
   getStatusColor,
   getStatusLabel,
@@ -162,6 +167,7 @@ type FilterOption<T extends string | ''> = {
 }
 
 const cls = useClassmates()
+const authStore = useAuthStore()
 const {
   users,
   loading,
@@ -385,13 +391,21 @@ function onUserTap(u: DirectoryUser) {
 }
 
 onMounted(() => {
-  const pages = getCurrentPages()
-  const cur = pages[pages.length - 1] as { options?: { keyword?: string } } | undefined
-  const kw = cur?.options?.keyword
-  if (kw) {
-    cls.setKeyword(decodeURIComponent(kw))
-  }
-  cls.search(true)
+  return runActivePageInitialization(
+    () => guardActivePageAccess(authStore, {
+      reLaunch: uni.reLaunch,
+      showToast: uni.showToast,
+    }),
+    () => {
+      const pages = getCurrentPages()
+      const cur = pages[pages.length - 1] as { options?: { keyword?: string } } | undefined
+      const kw = cur?.options?.keyword
+      if (kw) {
+        cls.setKeyword(decodeURIComponent(kw))
+      }
+      cls.search(true)
+    },
+  )
 })
 </script>
 
