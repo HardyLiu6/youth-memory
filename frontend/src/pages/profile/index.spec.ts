@@ -129,26 +129,8 @@ describe('profile center design implementation', () => {
     expect(pageSource).not.toContain('viewCount')
   })
 
-  it('only announces full success and resets the baseline when every attempted save succeeds', () => {
-    const saveSource = pageSource.match(/async function saveAll\(\) \{([\s\S]*?)\n\}\n\nasync function loadProfilePage/)?.[1]
-
-    expect(saveSource).toContain('const profileSaved = await profileMod.saveProfileAndContacts')
-    expect(saveSource).toContain('const foodMapSaved = await foodMapMod.saveMyProfile')
-    expect(saveSource).toContain('if (profileSaved && foodMapSaved)')
-    expect(saveSource).toContain('resetDirtyBaseline()')
-    expect(saveSource).toContain("title: '保存成功'")
-    expect(saveSource).toContain("icon: 'none'")
-    expect(saveSource).toContain('return')
-    expect(saveSource?.indexOf('if (profileSaved && foodMapSaved)')).toBeLessThan(
-      saveSource?.indexOf('resetDirtyBaseline()') ?? -1,
-    )
-  })
-
-  it('only clears plaintext contact drafts after profile and contact saving succeeds', () => {
-    const saveSource = pageSource.match(/async function saveAll\(\) \{([\s\S]*?)\n\}\n\nasync function loadProfilePage/)?.[1]
-
-    expect(saveSource).toContain('if (profileSaved)')
-    expect(saveSource).toContain('replaceContactsWithSavedMasks(profileMod.profile.value?.contacts ?? [])')
-    expect(saveSource).not.toContain('contacts.splice(0)')
+  it('wires the real save action through the tested profile-page coordinator', () => {
+    expect(pageSource).toContain("import { executeProfilePageSave } from '@/modules/profile/profile-page-save'")
+    expect(pageSource).toContain('return executeProfilePageSave({')
   })
 })

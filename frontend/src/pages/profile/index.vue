@@ -522,6 +522,7 @@ import {
   type ContactDraftInput,
   type ContactKind,
 } from '@/modules/profile/profile-contract'
+import { executeProfilePageSave } from '@/modules/profile/profile-page-save'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useProfile } from '@/modules/profile/use-profile'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
@@ -541,7 +542,6 @@ import type {
   FoodTag,
   LocationPrecision,
   MyProfile,
-  UpdateMyProfilePayload,
   UserContact,
 } from '@/types'
 
@@ -1292,53 +1292,35 @@ async function saveAll() {
     return
   }
 
-  const profilePayload: UpdateMyProfilePayload = {
-    nickname: form.nickname,
-    realName: form.realName,
-    className: form.className,
-    major: form.major,
-    graduationYear: form.graduationYear,
-    currentCityCode: form.currentCityCode,
-    currentStatus: form.currentStatus,
-    bio: form.bio,
-    directoryVisible: form.directoryVisible,
-    showRealName: form.showRealName,
-    showAvatar: form.showAvatar,
-  }
-  const contactDrafts = contactsChanged.value
-    ? contacts.map(toContactSnapshotItem)
-    : undefined
-  const profileSaved = await profileMod.saveProfileAndContacts(profilePayload, contactDrafts)
-  if (profileSaved) {
-    replaceContactsWithSavedMasks(profileMod.profile.value?.contacts ?? [])
-  }
-
-  const foodMapSaved = await foodMapMod.saveMyProfile({
-    cityCode: foodForm.cityCode,
-    locationPrecision: foodForm.locationPrecision,
-    locationLng: foodForm.lng ? Number(foodForm.lng) : undefined,
-    locationLat: foodForm.lat ? Number(foodForm.lat) : undefined,
-    locationText: foodForm.locationPrecision === 'CITY'
-      ? undefined
-      : foodForm.locationPrecision === 'DISTRICT'
-        ? (foodForm.locationText || foodForm.district)
-        : (foodForm.locationText || undefined),
-    availabilityStatus: foodForm.status,
-    foodTags: foodForm.tags,
-    message: foodForm.message,
-    visible: foodForm.visible,
-    privacyPolicyVersion: 'v2',
-  })
-
-  if (profileSaved && foodMapSaved) {
-    resetDirtyBaseline()
-    uni.showToast({ title: '保存成功', icon: 'success' })
-    return
-  }
-
-  uni.showToast({
-    title: profileMod.error.value || foodMapMod.myProfileError.value || '部分内容保存失败，请检查后重试',
-    icon: 'none',
+  return executeProfilePageSave({
+    profileForm: form,
+    contactDrafts: contacts.map(toContactSnapshotItem),
+    contactsChanged: contactsChanged.value,
+    saveProfileAndContacts: profileMod.saveProfileAndContacts,
+    saveFoodMapProfile: () => foodMapMod.saveMyProfile({
+      cityCode: foodForm.cityCode,
+      locationPrecision: foodForm.locationPrecision,
+      locationLng: foodForm.lng ? Number(foodForm.lng) : undefined,
+      locationLat: foodForm.lat ? Number(foodForm.lat) : undefined,
+      locationText: foodForm.locationPrecision === 'CITY'
+        ? undefined
+        : foodForm.locationPrecision === 'DISTRICT'
+          ? (foodForm.locationText || foodForm.district)
+          : (foodForm.locationText || undefined),
+      availabilityStatus: foodForm.status,
+      foodTags: foodForm.tags,
+      message: foodForm.message,
+      visible: foodForm.visible,
+      privacyPolicyVersion: 'v2',
+    }),
+    readSavedContacts: () => profileMod.profile.value?.contacts ?? [],
+    replaceContactsWithSavedMasks,
+    resetBaseline: resetDirtyBaseline,
+    showSuccess: () => uni.showToast({ title: '保存成功', icon: 'success' }),
+    showFailure: () => uni.showToast({
+      title: profileMod.error.value || foodMapMod.myProfileError.value || '部分内容保存失败，请检查后重试',
+      icon: 'none',
+    }),
   })
 }
 
