@@ -93,19 +93,62 @@ describe('profile center design implementation', () => {
   })
 
   it('loads every backend contact type into the matching profile editor kind', () => {
-    const mappingSource = pageSource.match(
-      /const CONTACT_TYPE_KINDS: Record<ContactType, ContactKind> = \{([\s\S]*?)\n\}/,
-    )?.[1]
+    expect(pageSource).toContain("from '@/modules/profile/profile-contract'")
+    expect(pageSource).toContain('createSavedContactDraft(contact)')
+    expect(pageSource).toContain('getContactTypeLabel(contact.type)')
+  })
 
-    expect(mappingSource).toContain("WECHAT: 'wechat'")
-    expect(mappingSource).toContain("QQ: 'qq'")
-    expect(mappingSource).toContain("PHONE: 'phone'")
-    expect(mappingSource).toContain("EMAIL: 'email'")
-    expect(mappingSource).toContain("WEIBO: 'weibo'")
-    expect(mappingSource).toContain("XIAOHONGSHU: 'redbook'")
-    expect(mappingSource).toContain("DOUYIN: 'douyin'")
-    expect(mappingSource).toContain("OTHER: 'other'")
-    expect(pageSource).toContain('const type = CONTACT_TYPE_KINDS[contact.type]')
-    expect(pageSource).toContain('draft.label = getContactTypeLabel(contact.type)')
+  it('starts with neutral profile and contact values and preserves server nulls as empty fields', () => {
+    expect(pageSource).toContain("nickname: ''")
+    expect(pageSource).toContain("realName: ''")
+    expect(pageSource).toContain('graduationYear: null')
+    expect(pageSource).toContain('currentCityCode: null')
+    expect(pageSource).toContain('currentStatus: null')
+    expect(pageSource).toContain('const contacts = reactive<ContactDraft[]>([])')
+    expect(pageSource).toContain("form.nickname = profile.nickname ?? ''")
+    expect(pageSource).toContain('form.graduationYear = profile.graduationYear')
+    expect(pageSource).toContain("const graduationYearInput = computed(() => form.graduationYear?.toString() ?? '')")
+    expect(pageSource).toContain(':value="graduationYearInput"')
+    expect(pageSource).not.toContain('String(form.graduationYear)')
+    expect(pageSource).not.toContain('林同学')
+    expect(pageSource).not.toContain('lin_real_2026')
+    expect(pageSource).not.toContain('lin@example.com')
+  })
+
+  it('never treats server contact masks as editable plaintext', () => {
+    expect(pageSource).toContain('{{ contact.maskedValue }}')
+    expect(pageSource).toContain("contact.value ? '已重新填写' : '已保存'")
+    expect(pageSource).toContain('修改或调整公开状态时，请重新填写所有要保留的联系方式')
+    expect(pageSource).not.toContain("createContact(type, contact.maskedValue || ''")
+  })
+
+  it('removes unverifiable archive numbers and view counts', () => {
+    expect(pageSource).not.toContain('档案编号')
+    expect(pageSource).not.toContain('已被查看')
+    expect(pageSource).not.toContain('archiveNo')
+    expect(pageSource).not.toContain('viewCount')
+  })
+
+  it('only announces full success and resets the baseline when every attempted save succeeds', () => {
+    const saveSource = pageSource.match(/async function saveAll\(\) \{([\s\S]*?)\n\}\n\nasync function loadProfilePage/)?.[1]
+
+    expect(saveSource).toContain('const profileSaved = await profileMod.saveProfileAndContacts')
+    expect(saveSource).toContain('const foodMapSaved = await foodMapMod.saveMyProfile')
+    expect(saveSource).toContain('if (profileSaved && foodMapSaved)')
+    expect(saveSource).toContain('resetDirtyBaseline()')
+    expect(saveSource).toContain("title: '保存成功'")
+    expect(saveSource).toContain("icon: 'none'")
+    expect(saveSource).toContain('return')
+    expect(saveSource?.indexOf('if (profileSaved && foodMapSaved)')).toBeLessThan(
+      saveSource?.indexOf('resetDirtyBaseline()') ?? -1,
+    )
+  })
+
+  it('only clears plaintext contact drafts after profile and contact saving succeeds', () => {
+    const saveSource = pageSource.match(/async function saveAll\(\) \{([\s\S]*?)\n\}\n\nasync function loadProfilePage/)?.[1]
+
+    expect(saveSource).toContain('if (profileSaved)')
+    expect(saveSource).toContain('replaceContactsWithSavedMasks(profileMod.profile.value?.contacts ?? [])')
+    expect(saveSource).not.toContain('contacts.splice(0)')
   })
 })

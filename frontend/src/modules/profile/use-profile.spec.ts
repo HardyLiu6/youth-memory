@@ -15,6 +15,7 @@ vi.mock('@/api', () => ({
   userApi: {
     getMyProfile: vi.fn(),
     updateMyProfile: vi.fn(),
+    updateContacts: vi.fn(),
     listDirectory: vi.fn(),
     getDetail: vi.fn(),
     revealContact: vi.fn(),
@@ -47,6 +48,40 @@ const mockReLaunch = vi.fn()
 
 import { useProfile } from '@/modules/profile/use-profile'
 import { userApi, ApiError } from '@/api'
+import type { MyProfile, UpdateMyProfilePayload } from '@/types'
+
+const updatePayload = {
+  nickname: '小林',
+  realName: '林小满',
+  className: '计科 2 班',
+  major: '计算机科学与技术',
+  graduationYear: 2026,
+  currentCityCode: 'shanghai',
+  currentStatus: 'WORKING',
+  bio: '新到上海',
+  directoryVisible: true,
+  showRealName: false,
+  showAvatar: true,
+} satisfies UpdateMyProfilePayload
+
+function profileFixture(overrides: Partial<MyProfile> = {}): MyProfile {
+  return {
+    nickname: '小林',
+    realName: '林小满',
+    className: '计科 2 班',
+    major: '计算机科学与技术',
+    graduationYear: 2026,
+    currentCityCode: 'shanghai',
+    currentStatus: 'WORKING',
+    bio: '新到上海',
+    avatarAssetId: null,
+    directoryVisible: true,
+    showRealName: false,
+    showAvatar: true,
+    contacts: [],
+    ...overrides,
+  }
+}
 
 describe('useProfile composable', () => {
   beforeEach(() => {
@@ -101,14 +136,15 @@ describe('useProfile composable', () => {
   })
 
   describe('updateProfile', () => {
-    it('should update profile successfully and return true', async () => {
-      const mockProfile = { userId: 'u1', realName: '李四' } as never
+    it('sends the complete profile payload exactly and refreshes server truth', async () => {
+      const mockProfile = profileFixture({ realName: '李四' })
       vi.mocked(userApi.updateMyProfile).mockResolvedValue(mockProfile)
 
       const { updateProfile, profile, saving, error } = useProfile()
-      const result = await updateProfile({ realName: '李四' } as never)
+      const result = await updateProfile(updatePayload)
 
       expect(result).toBe(true)
+      expect(userApi.updateMyProfile).toHaveBeenCalledWith(updatePayload)
       expect(profile.value).toEqual(mockProfile)
       expect(saving.value).toBe(false)
       expect(error.value).toBe('')
@@ -120,7 +156,7 @@ describe('useProfile composable', () => {
       )
 
       const { updateProfile, error, saving } = useProfile()
-      const result = await updateProfile({ realName: '李四' } as never)
+      const result = await updateProfile(updatePayload)
 
       expect(result).toBe(false)
       expect(error.value).toBe('参数错误')
@@ -131,10 +167,132 @@ describe('useProfile composable', () => {
       vi.mocked(userApi.updateMyProfile).mockRejectedValue(new Error('network'))
 
       const { updateProfile, error } = useProfile()
-      const result = await updateProfile({ realName: '李四' } as never)
+      const result = await updateProfile(updatePayload)
 
       expect(result).toBe(false)
       expect(error.value).toBe('保存失败')
+    })
+  })
+
+  describe('saveProfileAndContacts', () => {
+    it('does not call the full-replacement endpoint when contacts are unchanged', async () => {
+      const updated = profileFixture()
+      vi.mocked(userApi.updateMyProfile).mockResolvedValue(updated)
+
+      const { saveProfileAndContacts } = useProfile()
+      const result = await saveProfileAndContacts(updatePayload)
+
+      expect(result).toBe(true)
+      expect(userApi.updateMyProfile).toHaveBeenCalledWith(updatePayload)
+      expect(userApi.updateContacts).not.toHaveBeenCalled()
+    })
+
+    it('maps all eight edited kinds into the exact contacts request body', async () => {
+      vi.mocked(userApi.updateMyProfile).mockResolvedValue(profileFixture())
+      vi.mocked(userApi.updateContacts).mockResolvedValue([
+        { type: 'WECHAT', maskedValue: 'va****-1', visibleToActiveUsers: true },
+      ])
+      const contacts = [
+        ['wechat', ' value-1 ', true],
+        ['qq', 'value-2', false],
+        ['phone', 'value-3', true],
+        ['email', 'value-4', false],
+        ['weibo', 'value-5', true],
+        ['redbook', 'value-6', false],
+        ['douyin', 'value-7', true],
+        ['other', 'value-8', false],
+      ].map(([type, value, visible]) => ({
+        type,
+        value,
+        visible,
+        maskedValue: 'must-not-be-submitted',
+        saved: true,
+      })) as never
+
+      const { saveProfileAndContacts } = useProfile()
+      await saveProfileAndContacts(updatePayload, contacts)
+
+      expect(userApi.updateContacts).toHaveBeenCalledWith([
+        { type: 'WECHAT', value: 'value-1', visibleToActiveUsers: true },
+        { type: 'QQ', value: 'value-2', visibleToActiveUsers: false },
+        { type: 'PHONE', value: 'value-3', visibleToActiveUsers: true },
+        { type: 'EMAIL', value: 'value-4', visibleToActiveUsers: false },
+        { type: 'WEIBO', value: 'value-5', visibleToActiveUsers: true },
+        { type: 'XIAOHONGSHU', value: 'value-6', visibleToActiveUsers: false },
+        { type: 'DOUYIN', value: 'value-7', visibleToActiveUsers: true },
+        { type: 'OTHER', value: 'value-8', visibleToActiveUsers: false },
+      ])
+      expect(JSON.stringify(vi.mocked(userApi.updateContacts).mock.calls)).not.toContain('must-not-be-submitted')
+    })
+
+    it.each([
+      {
+        contacts: [{ type: 'wechat', value: '   ', maskedValue: 'wx****', visible: true, saved: true }],
+        message: '请重新填写所有要保留的联系方式',
+      },
+      {
+        contacts: [{ type: 'qq', value: 'x'.repeat(201), maskedValue: '', visible: true, saved: false }],
+        message: '每条联系方式不能超过 200 个字符',
+      },
+      {
+        contacts: [
+          { type: 'phone', value: '138', maskedValue: '', visible: true, saved: false },
+          { type: 'phone', value: '139', maskedValue: '', visible: true, saved: false },
+        ],
+        message: '同一种联系方式只能添加一条',
+      },
+      {
+        contacts: Array.from({ length: 9 }, (_, index) => ({
+          type: 'other', value: `value-${index}`, maskedValue: '', visible: true, saved: false,
+        })),
+        message: '联系方式最多添加 8 条',
+      },
+    ])('rejects invalid contacts before making either API request', async ({ contacts, message }) => {
+      const { saveProfileAndContacts, error } = useProfile()
+
+      const result = await saveProfileAndContacts(updatePayload, contacts as never)
+
+      expect(result).toBe(false)
+      expect(error.value).toBe(message)
+      expect(userApi.updateMyProfile).not.toHaveBeenCalled()
+      expect(userApi.updateContacts).not.toHaveBeenCalled()
+    })
+
+    it('reloads server profile truth and returns false when contacts fail after profile succeeds', async () => {
+      const profileAfterPut = profileFixture({ nickname: '已规范化昵称' })
+      const reloaded = profileFixture({ nickname: '服务端最终昵称' })
+      vi.mocked(userApi.updateMyProfile).mockResolvedValue(profileAfterPut)
+      vi.mocked(userApi.updateContacts).mockRejectedValue(new ApiError(40000, '联系方式保存失败', 400))
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(reloaded)
+
+      const { saveProfileAndContacts, profile, error } = useProfile()
+      const result = await saveProfileAndContacts(updatePayload, [
+        { type: 'wechat', value: 'new-wechat', maskedValue: 'old****', visible: true, saved: true },
+      ])
+
+      expect(result).toBe(false)
+      expect(userApi.getMyProfile).toHaveBeenCalledOnce()
+      expect(profile.value).toEqual(reloaded)
+      expect(error.value).toBe('联系方式保存失败')
+    })
+
+    it('stores returned masked contacts after both writes succeed', async () => {
+      const updated = profileFixture({
+        contacts: [{ type: 'WECHAT', maskedValue: 'old****', visibleToActiveUsers: false }],
+      })
+      const maskedContacts = [
+        { type: 'WECHAT', maskedValue: 'new****', visibleToActiveUsers: true },
+      ] as const
+      vi.mocked(userApi.updateMyProfile).mockResolvedValue(updated)
+      vi.mocked(userApi.updateContacts).mockResolvedValue([...maskedContacts])
+
+      const { saveProfileAndContacts, profile } = useProfile()
+      const result = await saveProfileAndContacts(updatePayload, [
+        { type: 'wechat', value: 'new-wechat', maskedValue: 'old****', visible: true, saved: true },
+      ])
+
+      expect(result).toBe(true)
+      expect(profile.value).toEqual({ ...updated, contacts: maskedContacts })
     })
   })
 

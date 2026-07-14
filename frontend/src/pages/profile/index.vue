@@ -129,7 +129,7 @@
                         <view v-if="showCard.bio" class="bc-bio-row"><text class="bc-bio">{{ form.bio }}</text></view>
                         <view class="bc-chips">
                           <text v-if="showCard.city" class="bc-chip city">{{ currentCityName }}</text>
-                          <text v-if="showCard.year" class="bc-chip year">{{ form.graduationYear }} 届</text>
+                          <text v-if="showCard.year && form.graduationYear" class="bc-chip year">{{ form.graduationYear }} 届</text>
                           <text v-if="showCard.className" class="bc-chip cls">{{ form.className }}</text>
                           <text v-if="showCard.status" class="bc-chip status">{{ currentStatusLabel }}</text>
                         </view>
@@ -147,16 +147,6 @@
                           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
                           <text class="tooltip">预览公开主页</text>
                         </view>
-                      </view>
-                    </view>
-                    <view class="bc-foot-bar">
-                      <view class="hf-capsule">
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></svg>
-                        <text>档案编号</text><text class="hf-val">{{ archiveNo }}</text>
-                      </view>
-                      <view class="hf-capsule">
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
-                        <text>已被查看</text><text class="hf-val">{{ viewCount }} 次</text>
                       </view>
                     </view>
                   </view>
@@ -232,7 +222,7 @@
                 </view>
                 <view class="fg-item">
                   <view class="fg-label">毕业年份 <text class="vis-hint on">对外可见</text></view>
-                  <input class="fg-input mono" :value="String(form.graduationYear)" type="number" @input="onYearInput" />
+                  <input class="fg-input mono" :value="graduationYearInput" type="number" @input="onYearInput" />
                 </view>
                 <view class="fg-item">
                   <view class="fg-label">班级 <text class="vis-hint on">对外可见</text></view>
@@ -321,6 +311,7 @@
           <section v-show="activePane === 'contact'" class="pane active" data-pane="contact">
             <YmScrollPanel class="pane-scroll">
               <view class="ce-glabel">联系方式列表 <text class="ce-hint">可添加多种联系方式，逐条控制是否公开</text></view>
+              <text class="contact-replace-note">修改或调整公开状态时，请重新填写所有要保留的联系方式；未保留的项目可以直接删除。</text>
               <view class="contact-list">
                 <view v-for="contact in contacts" :key="contact.id" class="contact-item" :class="{ on: contact.visible }" :data-type="contact.label">
                   <view class="ci-head">
@@ -330,13 +321,23 @@
                     </view>
                     <view class="ci-actions">
                       <text class="ci-vis" :class="{ on: contact.visible }">{{ contact.visible ? '已公开' : '未公开' }}</text>
-                      <view class="switch" :class="{ on: contact.visible }" @tap="contact.visible = !contact.visible; markDirty()" />
+                      <view class="switch" :class="{ on: contact.visible }" @tap="toggleContactVisibility(contact.id)" />
                       <view class="ci-del" @tap="removeContact(contact.id)">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" /></svg>
                       </view>
                     </view>
                   </view>
-                  <input class="fg-input mono" :value="contact.value" @input="onContactInput($event, contact.id)" />
+                  <view v-if="contact.saved && contact.maskedValue" class="contact-saved-value">
+                    <text>已保存：{{ contact.maskedValue }}</text>
+                    <text :class="{ ready: Boolean(contact.value) }">{{ contact.value ? '已重新填写' : '已保存' }}</text>
+                  </view>
+                  <input
+                    class="fg-input mono"
+                    :value="contact.value"
+                    :placeholder="contact.saved ? '需要修改时重新填写明文' : '请输入联系方式'"
+                    maxlength="200"
+                    @input="onContactInput($event, contact.id)"
+                  />
                 </view>
               </view>
               <view class="contact-add-wrap">
@@ -401,16 +402,12 @@
                   </view>
                   <view class="bio-row"><text class="bio">"{{ form.bio }}"</text></view>
                   <view class="chips-row">
-                    <text class="chip city">{{ currentCityName }}</text>
-                    <text class="chip year">{{ form.graduationYear }} 届</text>
-                    <text class="chip cls">{{ form.className }}</text>
-                    <text class="chip status">{{ currentStatusLabel }}</text>
+                    <text v-if="currentCityName" class="chip city">{{ currentCityName }}</text>
+                    <text v-if="form.graduationYear" class="chip year">{{ form.graduationYear }} 届</text>
+                    <text v-if="form.className" class="chip cls">{{ form.className }}</text>
+                    <text v-if="form.currentStatus" class="chip status">{{ currentStatusLabel }}</text>
                   </view>
                 </view>
-              </view>
-              <view class="hero-foot-bar">
-                <view class="hf-capsule">档案编号 <text class="hf-val">{{ archiveNo }}</text></view>
-                <view class="hf-capsule">已被查看 <text class="hf-val">{{ viewCount }} 次</text></view>
               </view>
             </section>
             <view class="public-tabs">
@@ -520,6 +517,11 @@ import {
   type DirtySnapshot,
 } from '@/modules/profile/dirty-state'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
+import {
+  createSavedContactDraft,
+  type ContactDraftInput,
+  type ContactKind,
+} from '@/modules/profile/profile-contract'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useProfile } from '@/modules/profile/use-profile'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
@@ -538,35 +540,22 @@ import type {
   CurrentStatus,
   FoodTag,
   LocationPrecision,
-  ContactType,
+  MyProfile,
+  UpdateMyProfilePayload,
+  UserContact,
 } from '@/types'
 
 type PaneKey = 'card' | 'info' | 'foodmap' | 'contact'
 type CardAccent = 'default' | 'film' | 'blue' | 'green'
 type CardBackground = 'grain' | 'filmstrip' | 'contour' | 'blueprint' | 'campus' | 'warm' | 'custom'
 type AvatarShape = 'circle' | 'squircle'
-type ContactKind = 'wechat' | 'qq' | 'phone' | 'email' | 'weibo' | 'redbook' | 'douyin' | 'other'
 type CardSwitchKey = 'avatar' | 'badge' | 'bio' | 'city' | 'year' | 'className' | 'status'
 
-interface ContactDraft {
+interface ContactDraft extends ContactDraftInput {
   id: string
-  type: ContactKind
   label: string
-  value: string
-  visible: boolean
   color: string
   icon: string
-}
-
-const CONTACT_TYPE_KINDS: Record<ContactType, ContactKind> = {
-  WECHAT: 'wechat',
-  QQ: 'qq',
-  PHONE: 'phone',
-  EMAIL: 'email',
-  WEIBO: 'weibo',
-  XIAOHONGSHU: 'redbook',
-  DOUYIN: 'douyin',
-  OTHER: 'other',
 }
 
 interface PlaceOption {
@@ -594,6 +583,7 @@ const cardBackground = ref<CardBackground>('grain')
 const cardAccent = ref<CardAccent>('default')
 const avatarShape = ref<AvatarShape>('circle')
 const dirtyBaseline = ref<DirtySnapshot | null>(null)
+const contactBaseline = ref<DirtySnapshot | null>(null)
 const previewOpen = ref(false)
 const mapPickerOpen = ref(false)
 const tweaksHidden = ref(false)
@@ -604,18 +594,17 @@ const locationAssistMessage = ref('')
 const locationAssistTone = ref<'idle' | 'success' | 'error'>('idle')
 
 const form = reactive({
-  userId: 'me',
-  nickname: '林同学',
-  realName: '林小满',
-  className: '计科 2 班',
-  major: '计算机科学与技术',
-  graduationYear: 2026,
-  currentCityCode: 'shanghai',
-  currentStatus: 'WORKING' as CurrentStatus,
-  bio: '新到上海，想多认识老同学',
-  showRealName: true,
-  showAvatar: true,
-  directoryVisible: true,
+  nickname: '',
+  realName: '',
+  className: '',
+  major: '',
+  graduationYear: null as number | null,
+  currentCityCode: null as string | null,
+  currentStatus: null as CurrentStatus | null,
+  bio: '',
+  showRealName: false,
+  showAvatar: false,
+  directoryVisible: false,
   avatarUrl: '',
 })
 
@@ -701,7 +690,7 @@ const contactIconSvgs: Record<ContactKind, string> = {
   `,
 }
 
-const contactTypes: Array<Omit<ContactDraft, 'id' | 'value' | 'visible'>> = [
+const contactTypes: Array<Pick<ContactDraft, 'type' | 'label' | 'color' | 'icon'>> = [
   { type: 'wechat', label: '微信', color: 'var(--ym-campus-green)', icon: contactIconSvgs.wechat },
   { type: 'qq', label: 'QQ', color: '#12b7f5', icon: contactIconSvgs.qq },
   { type: 'phone', label: '电话', color: 'var(--ym-film)', icon: contactIconSvgs.phone },
@@ -712,12 +701,7 @@ const contactTypes: Array<Omit<ContactDraft, 'id' | 'value' | 'visible'>> = [
   { type: 'other', label: '其他', color: 'var(--ym-text-light)', icon: contactIconSvgs.other },
 ]
 
-const contacts = reactive<ContactDraft[]>([
-  createContact('wechat', 'lin_real_2026', true),
-  createContact('qq', '123456789', false),
-  createContact('phone', '138 0000 2026', true),
-  createContact('email', 'lin@example.com', false),
-])
+const contacts = reactive<ContactDraft[]>([])
 
 const cityNameMap: Record<string, string> = {
   shanghai: '上海',
@@ -875,13 +859,18 @@ const allTags = (Object.keys(FOOD_TAG_CONFIG) as FoodTag[]).map((value) => ({
 }))
 
 const statusPickerLabels = computed(() => statusValues.map((status) => getStatusLabel(status)))
-const statusPickerIndex = computed(() => Math.max(0, statusValues.indexOf(form.currentStatus)))
+const statusPickerIndex = computed(() => form.currentStatus ? Math.max(0, statusValues.indexOf(form.currentStatus)) : 0)
+const graduationYearInput = computed(() => form.graduationYear?.toString() ?? '')
 const activeModule = computed(() => navItems.find((item) => item.key === activePane.value) || navItems[0])
 const displayName = computed(() => form.nickname || '同学')
 const avatarText = computed(() => displayName.value.charAt(0) || '同')
 const maskedRealName = computed(() => maskName(form.realName))
-const currentCityName = computed(() => cityNameMap[form.currentCityCode] || foodForm.city || '上海')
-const currentStatusLabel = computed(() => getStatusLabel(form.currentStatus) || '工作中')
+const currentCityName = computed(() => (
+  form.currentCityCode
+    ? cityNameMap[form.currentCityCode] || form.currentCityCode
+    : ''
+))
+const currentStatusLabel = computed(() => getStatusLabel(form.currentStatus ?? undefined) || '请选择')
 const availabilityLabel = computed(() => AVAILABILITY_STATUS_CONFIG[foodForm.status]?.label || '欢迎约饭')
 const addressValue = computed<AddressCascadeValue>(() => ({
   province: foodForm.province,
@@ -896,8 +885,6 @@ const completion = computed(() => {
   const fields = [form.nickname, form.realName, form.className, form.major, form.bio, form.currentCityCode, foodForm.cityCode, contacts.some((item) => item.visible)]
   return Math.round((fields.filter(Boolean).length / fields.length) * 100)
 })
-const archiveNo = computed(() => `${form.graduationYear}-${String((hashText(form.userId) % 9000) + 1000).padStart(4, '0')}`)
-const viewCount = computed(() => 128 + (hashText(form.nickname) % 37))
 const visibleContacts = computed(() => contacts.filter((item) => item.visible))
 const foodTagLabels = computed(() => foodForm.tags.map((tag) => FOOD_TAG_CONFIG[tag]?.label || tag))
 const precisionLabel = computed(() => precisionOptions.find((item) => item.value === foodForm.locationPrecision)?.label || '城市级')
@@ -915,7 +902,7 @@ const filteredPlaces = computed(() => {
 const previewInfoRows = computed(() => [
   { key: '昵称', value: displayName.value },
   { key: '真实姓名', value: form.showRealName ? maskedRealName.value : '未公开' },
-  { key: '毕业年份', value: String(form.graduationYear) },
+  { key: '毕业年份', value: graduationYearInput.value },
   { key: '班级', value: form.className },
   { key: '专业', value: form.major },
   { key: '当前城市', value: currentCityName.value },
@@ -923,21 +910,56 @@ const previewInfoRows = computed(() => [
   { key: '一句话介绍', value: form.bio },
 ])
 const currentDirtySnapshot = computed(() => toDirtySnapshot(buildDirtySource()))
+const currentContactSnapshot = computed(() => toDirtySnapshot({
+  contacts: contacts.map(toContactSnapshotItem),
+}))
+const contactsChanged = computed(() => (
+  contactBaseline.value
+    ? countDirtyFields(currentContactSnapshot.value, contactBaseline.value) > 0
+    : false
+))
 const dirtyCount = computed(() => (
   dirtyBaseline.value ? countDirtyFields(currentDirtySnapshot.value, dirtyBaseline.value) : 0
 ))
 
-function createContact(type: ContactKind, value = '', visible = false): ContactDraft {
+function createContact(type: ContactKind): ContactDraft {
   const meta = contactTypes.find((item) => item.type === type) || contactTypes[contactTypes.length - 1]
   return {
     id: `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     type,
     label: meta.label,
-    value,
-    visible,
+    value: '',
+    maskedValue: '',
+    visible: false,
+    saved: false,
     color: meta.color,
     icon: meta.icon,
   }
+}
+
+function createContactFromSaved(contact: UserContact): ContactDraft {
+  const saved = createSavedContactDraft(contact)
+  const draft = createContact(saved.type)
+  return {
+    ...draft,
+    ...saved,
+    label: getContactTypeLabel(contact.type),
+  }
+}
+
+function toContactSnapshotItem(contact: ContactDraft) {
+  return {
+    type: contact.type,
+    value: contact.value,
+    maskedValue: contact.maskedValue,
+    visible: contact.visible,
+    saved: contact.saved,
+  }
+}
+
+function replaceContactsWithSavedMasks(savedContacts: UserContact[]) {
+  contacts.splice(0, contacts.length, ...savedContacts.map(createContactFromSaved))
+  contactBaseline.value = currentContactSnapshot.value
 }
 
 function markDirty() {
@@ -984,8 +1006,9 @@ function onTextInput(event: any, key: 'nickname' | 'realName' | 'className' | 'm
 }
 
 function onYearInput(event: any) {
-  const value = Number(event?.detail?.value)
-  form.graduationYear = Number.isFinite(value) ? value : form.graduationYear
+  const rawValue = String(event?.detail?.value ?? '').trim()
+  const value = Number(rawValue)
+  form.graduationYear = rawValue && Number.isFinite(value) ? value : null
   markDirty()
 }
 
@@ -1000,7 +1023,7 @@ function onAddressChange(value: AddressCascadeValue) {
   markDirty()
 }
 
-function applyAddress(value: AddressCascadeValue) {
+function applyAddress(value: AddressCascadeValue, syncProfileCity = true) {
   foodForm.province = value.province
   foodForm.provinceCode = value.provinceCode
   foodForm.city = value.city
@@ -1008,7 +1031,7 @@ function applyAddress(value: AddressCascadeValue) {
   foodForm.cityAdcode = value.cityAdcode
   foodForm.district = value.district
   foodForm.districtCode = value.districtCode
-  form.currentCityCode = value.cityCode
+  if (syncProfileCity) form.currentCityCode = value.cityCode
   if (foodForm.locationPrecision === 'DISTRICT') {
     foodForm.locationText = value.district
   }
@@ -1112,7 +1135,19 @@ function onContactInput(event: any, id: string) {
   markDirty()
 }
 
+function toggleContactVisibility(id: string) {
+  const contact = contacts.find((item) => item.id === id)
+  if (!contact) return
+  contact.visible = !contact.visible
+  markDirty()
+}
+
 function addContact(type: ContactKind) {
+  if (contacts.length >= 8) {
+    uni.showToast({ title: '联系方式最多添加 8 条', icon: 'none' })
+    contactTypeMenuOpen.value = false
+    return
+  }
   contacts.push(createContact(type))
   contactTypeMenuOpen.value = false
   markDirty()
@@ -1197,6 +1232,7 @@ function maskName(name: string) {
 }
 
 function maskContact(contact: ContactDraft) {
+  if (contact.saved && !contact.value) return contact.maskedValue || '已保存'
   const clean = contact.value.replace(/\s/g, '')
   if (!clean) return '未填写'
   if (contact.type === 'phone') return `${clean.slice(0, 3)}****${clean.slice(-4)}`
@@ -1206,10 +1242,6 @@ function maskContact(contact: ContactDraft) {
   }
   if (clean.length <= 6) return `${clean.slice(0, 1)}****`
   return `${clean.slice(0, 4)}****${clean.slice(-4)}`
-}
-
-function hashText(text: string) {
-  return text.split('').reduce((sum, char) => sum + char.charCodeAt(0), 0)
 }
 
 function buildDirtySource(): Record<string, unknown> {
@@ -1230,7 +1262,7 @@ function buildDirtySource(): Record<string, unknown> {
     'card.avatarShape': avatarShape.value,
     'card.background': cardBackground.value,
     'card.show': { ...showCard },
-    contacts: contacts.map(({ type, value, visible }) => ({ type, value, visible })),
+    contacts: contacts.map(toContactSnapshotItem),
     'food.city': foodForm.city,
     'food.cityAdcode': foodForm.cityAdcode,
     'food.cityCode': foodForm.cityCode,
@@ -1260,7 +1292,7 @@ async function saveAll() {
     return
   }
 
-  await profileMod.updateProfile({
+  const profilePayload: UpdateMyProfilePayload = {
     nickname: form.nickname,
     realName: form.realName,
     className: form.className,
@@ -1272,9 +1304,16 @@ async function saveAll() {
     directoryVisible: form.directoryVisible,
     showRealName: form.showRealName,
     showAvatar: form.showAvatar,
-  })
+  }
+  const contactDrafts = contactsChanged.value
+    ? contacts.map(toContactSnapshotItem)
+    : undefined
+  const profileSaved = await profileMod.saveProfileAndContacts(profilePayload, contactDrafts)
+  if (profileSaved) {
+    replaceContactsWithSavedMasks(profileMod.profile.value?.contacts ?? [])
+  }
 
-  await foodMapMod.saveMyProfile({
+  const foodMapSaved = await foodMapMod.saveMyProfile({
     cityCode: foodForm.cityCode,
     locationPrecision: foodForm.locationPrecision,
     locationLng: foodForm.lng ? Number(foodForm.lng) : undefined,
@@ -1291,8 +1330,30 @@ async function saveAll() {
     privacyPolicyVersion: 'v2',
   })
 
-  resetDirtyBaseline()
-  uni.showToast({ title: '保存成功', icon: 'success' })
+  if (profileSaved && foodMapSaved) {
+    resetDirtyBaseline()
+    uni.showToast({ title: '保存成功', icon: 'success' })
+    return
+  }
+
+  uni.showToast({
+    title: profileMod.error.value || foodMapMod.myProfileError.value || '部分内容保存失败，请检查后重试',
+    icon: 'none',
+  })
+}
+
+function applyProfileFields(profile: MyProfile) {
+  form.nickname = profile.nickname ?? ''
+  form.realName = profile.realName ?? ''
+  form.className = profile.className ?? ''
+  form.major = profile.major ?? ''
+  form.graduationYear = profile.graduationYear
+  form.currentCityCode = profile.currentCityCode
+  form.currentStatus = profile.currentStatus
+  form.bio = profile.bio ?? ''
+  form.showRealName = profile.showRealName
+  form.showAvatar = profile.showAvatar
+  form.directoryVisible = profile.directoryVisible
 }
 
 async function loadProfilePage() {
@@ -1306,25 +1367,9 @@ async function loadProfilePage() {
   await profileMod.loadProfile()
   const profile = profileMod.profile.value
   if (profile) {
-    form.nickname = profile.nickname || form.nickname
-    form.realName = profile.realName || form.realName
-    form.className = profile.className || form.className
-    form.major = profile.major || form.major
-    form.graduationYear = profile.graduationYear || form.graduationYear
-    form.currentCityCode = profile.currentCityCode || form.currentCityCode
-    form.currentStatus = profile.currentStatus || form.currentStatus
-    form.bio = profile.bio || form.bio
-    form.showRealName = profile.showRealName
-    form.showAvatar = profile.showAvatar
-    form.directoryVisible = profile.directoryVisible
-    const profileContacts = profile.contacts || []
-    for (const contact of profileContacts) {
-      const type = CONTACT_TYPE_KINDS[contact.type]
-      const draft = createContact(type, contact.maskedValue || '', contact.visibleToActiveUsers)
-      draft.label = getContactTypeLabel(contact.type)
-      contacts.push(draft)
-    }
+    applyProfileFields(profile)
   }
+  replaceContactsWithSavedMasks(profile?.contacts ?? [])
 
   await foodMapMod.loadMyProfile()
   const foodProfile = foodMapMod.myProfile.value
@@ -1332,7 +1377,7 @@ async function loadProfilePage() {
     applyAddress(findAddressByCityCode(
       foodProfile.cityCode || foodForm.cityCode,
       foodProfile.locationText ?? undefined,
-    ))
+    ), false)
     foodForm.locationPrecision = foodProfile.locationPrecision || foodForm.locationPrecision
     foodForm.locationText = foodProfile.locationText || foodForm.locationText
     if (foodForm.locationPrecision === 'DISTRICT' && !foodForm.locationText) {
@@ -1647,6 +1692,7 @@ onMounted(async () => {
 .vd { font-size: 10px; color: var(--ym-text-light); display: block; margin-top: 2px; }
 
 .contact-list { display: flex; flex-direction: column; gap: 10px; }
+.contact-replace-note { display: block; margin: -2px 0 12px; padding: 9px 11px; border-radius: 9px; background: rgba(79, 111, 143, 0.08); color: var(--ym-campus-blue); font-size: 10.5px; line-height: 1.6; }
 .contact-item { border: 1px solid var(--ym-border-faint); border-radius: 12px; background: var(--ym-bg-soft); padding: 11px 13px; transition: 0.2s; }
 .contact-item.on { border-color: rgba(139, 94, 60, 0.25); background: var(--ym-paper); }
 .ci-head { justify-content: space-between; gap: 10px; margin-bottom: 8px; }
@@ -1658,6 +1704,9 @@ onMounted(async () => {
 .ci-vis.on { color: var(--ym-campus-green); }
 .ci-del { width: 24px; height: 24px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: var(--ym-text-light); cursor: pointer; transition: 0.15s; flex-shrink: 0; }
 .ci-del svg { width: 13px; height: 13px; }
+.contact-saved-value { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; color: var(--ym-text-sub); font-family: var(--mono); font-size: 10px; }
+.contact-saved-value text:last-child { color: var(--ym-campus-green); font-family: var(--sans); font-weight: 600; }
+.contact-saved-value text:last-child.ready { color: var(--ym-campus-blue); }
 .contact-add-wrap { margin-top: 4px; }
 .add-contact { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 11px; border: 1.5px dashed var(--ym-border-light); border-radius: 12px; background: transparent; color: var(--ym-text-sub); font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.18s; box-sizing: border-box; }
 .add-contact svg { width: 14px; height: 14px; }
