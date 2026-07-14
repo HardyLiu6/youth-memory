@@ -2,6 +2,7 @@ package com.youthmemory.modules.auth.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 
 /**
  * 发送注册邮箱验证码请求。
@@ -15,6 +16,8 @@ public record SendVerifyCodeRequest(
         @Email(message = "邮箱格式不正确")
         String email,
 
+        @NotBlank(message = "验证码用途不能为空")
+        @Pattern(regexp = "REGISTER", message = "验证码用途不支持")
         String purpose) {
 
     /**

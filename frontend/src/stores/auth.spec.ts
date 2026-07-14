@@ -76,12 +76,16 @@ describe('useAuthStore', () => {
       expect(store.isLoggedIn).toBe(true)
     })
 
-    it('should not be logged in when token is expired', () => {
+    it('should clear an expired stored token immediately', () => {
       vi.mocked(getToken).mockReturnValue('expired-token')
       vi.mocked(isTokenExpired).mockReturnValue(true)
       const store = useAuthStore()
+
+      expect(store.token).toBeNull()
       expect(store.isLoggedIn).toBe(false)
+      expect(clearToken).toHaveBeenCalledOnce()
     })
+
   })
 
   describe('login', () => {
@@ -161,6 +165,25 @@ describe('useAuthStore', () => {
       expect(store.token).toBeNull()
       expect(store.account).toBeNull()
     })
+
+    it('should clear in-memory and persisted session when me fails after login', async () => {
+      vi.mocked(authApi.login).mockResolvedValue({
+        accessToken: 'half-session-token',
+        expiresAt: '2026-12-31T00:00:00Z',
+      })
+      vi.mocked(authApi.me).mockRejectedValue(
+        new ApiError(50000, 'internal https://service/auth/me', 500),
+      )
+
+      const store = useAuthStore()
+
+      await expect(
+        store.login({ email: 'test@test.com', password: 'password123456' }),
+      ).rejects.toThrow()
+      expect(store.token).toBeNull()
+      expect(store.account).toBeNull()
+      expect(clearToken).toHaveBeenCalled()
+    })
   })
 
   describe('register', () => {
@@ -201,6 +224,51 @@ describe('useAuthStore', () => {
       await store.fetchAccount()
       expect(authApi.me).toHaveBeenCalled()
       expect(store.account?.userId).toBe('u1')
+    })
+
+    it.each([40100, 40301] as const)('should clear session when me returns %s', async (code) => {
+      vi.mocked(getToken).mockReturnValue('stored-token')
+      vi.mocked(authApi.me).mockRejectedValue(
+        new ApiError(code, 'sensitive backend detail', code === 40100 ? 401 : 403),
+      )
+      const store = useAuthStore()
+      store.token = 'stored-token'
+      store.account = {
+        userId: 'u1',
+        role: 'USER',
+        accountStatus: 'ACTIVE',
+        rejectionReason: null,
+        capabilities: [],
+      }
+
+      await expect(store.fetchAccount()).rejects.toThrow()
+
+      expect(store.token).toBeNull()
+      expect(store.account).toBeNull()
+      expect(clearToken).toHaveBeenCalled()
+    })
+
+    it('should preserve the existing session on network failure', async () => {
+      vi.mocked(getToken).mockReturnValue('stored-token')
+      vi.mocked(authApi.me).mockRejectedValue(
+        new ApiError('NETWORK_ERROR', 'https://internal.example/auth/me', 0),
+      )
+      const store = useAuthStore()
+      const existingAccount = {
+        userId: 'u1',
+        role: 'USER' as const,
+        accountStatus: 'ACTIVE' as const,
+        rejectionReason: null,
+        capabilities: ['profile'],
+      }
+      store.token = 'stored-token'
+      store.account = existingAccount
+
+      await expect(store.fetchAccount()).rejects.toThrow()
+
+      expect(store.token).toBe('stored-token')
+      expect(store.account).toEqual(existingAccount)
+      expect(clearToken).not.toHaveBeenCalled()
     })
   })
 

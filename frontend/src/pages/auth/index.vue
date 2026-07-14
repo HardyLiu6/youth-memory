@@ -244,15 +244,15 @@
               </view>
             </view>
 
-            <view class="pending-card">
-              <view class="card-h4">已提交信息</view>
+            <view v-if="hasSession" class="pending-card">
+              <view class="card-h4">当前状态</view>
               <view class="pending-info">
-                <view class="row"><text class="k">真实姓名</text><text class="v">林 *</text></view>
-                <view class="row"><text class="k">毕业年份</text><text class="v">2026</text></view>
-                <view class="row"><text class="k">班级</text><text class="v">计算机2班</text></view>
-                <view class="row"><text class="k">提交时间</text><text class="v">2026-07-01 18:42</text></view>
-                <view class="row"><text class="k">当前状态</text><text class="v" style="color:#c46f3f">等待审核</text></view>
+                <view class="row"><text class="k">审核进度</text><text class="v" style="color:#c46f3f">等待审核</text></view>
               </view>
+            </view>
+            <view v-else class="pending-card">
+              <view class="card-h4">查看审核进度</view>
+              <view class="card-sub">登录后可刷新账号状态并查看审核结果。</view>
             </view>
 
             <view class="pending-card">
@@ -273,7 +273,12 @@
               </view>
             </view>
 
-            <button class="ym-btn ghost" @tap.stop="onRefresh">刷新状态</button>
+            <view v-if="errorMsg" class="auth-error">
+              <view class="ym-svg sm" v-html="iconWarning" />
+              <text>{{ errorMsg }}</text>
+            </view>
+            <button v-if="hasSession" class="ym-btn ghost" :disabled="loading" @tap.stop="onRefresh">刷新状态</button>
+            <button v-else class="ym-btn primary" @tap.stop="switchView('login')">登录查看审核状态</button>
             <view class="switch-link" style="margin-top:36rpx"><text class="link" @tap.stop="switchView('login')">返回登录</text></view>
           </view>
 
@@ -283,11 +288,20 @@
             <view class="card-title">审核未通过</view>
             <view class="card-sub">别担心，修改资料后可以重新提交审核。</view>
 
+            <template v-if="hasSession">
             <view class="reject-banner">
               <view class="ym-svg sm" v-html="iconWarning" />
               <view>
                 <view class="rt">管理员备注</view>
                 <view class="rd">{{ rejectionReason }}</view>
+              </view>
+            </view>
+
+            <view class="field">
+              <view class="field-label">昵称<text class="opt">选填</text></view>
+              <view class="field-control">
+                <view class="field-icon"><view class="ym-svg" v-html="iconUser" /></view>
+                <input class="field-input" type="text" v-model="reapplyForm.nickname" placeholder="未填时展示脱敏姓名或同学" />
               </view>
             </view>
 
@@ -301,14 +315,15 @@
 
             <view class="field-row">
               <view class="field">
-                <view class="field-label">毕业年份<text class="req">*</text></view>
-                <view class="field-control">
+                <view class="field-label">毕业年份<text class="opt">选填</text></view>
+                <view class="field-control" :class="{ error: !!errors.graduationYear }">
                   <view class="field-icon"><view class="ym-svg" v-html="iconCap" /></view>
-                  <input class="field-input" type="text" v-model="reapplyForm.graduationYear" placeholder="如 2026" />
+                  <input class="field-input" type="text" v-model="reapplyForm.graduationYear" placeholder="如 2026" @input="errors.graduationYear = ''" />
                 </view>
+                <view v-if="errors.graduationYear" class="field-hint danger">{{ errors.graduationYear }}</view>
               </view>
               <view class="field">
-                <view class="field-label">班级<text class="req">*</text></view>
+                <view class="field-label">班级<text class="opt">选填</text></view>
                 <view class="field-control">
                   <view class="field-icon"><view class="ym-svg" v-html="iconClass" /></view>
                   <input class="field-input" type="text" v-model="reapplyForm.className" placeholder="如 计算机2班" />
@@ -338,6 +353,15 @@
               <view class="ym-svg sm" v-html="iconShield" />
               <view class="trust-text">登录邮箱不可更改；如需更换账号请联系管理员。</view>
             </view>
+            </template>
+
+            <template v-else>
+              <view class="pending-card">
+                <view class="card-h4">登录后重新提交</view>
+                <view class="card-sub">请先登录，以读取最新审核结果并修改资料。</view>
+              </view>
+              <button class="ym-btn primary" @tap.stop="switchView('login')">登录查看审核状态</button>
+            </template>
 
             <view class="switch-link"><text class="link" @tap.stop="switchView('login')">返回登录</text></view>
           </view>
@@ -351,6 +375,7 @@
 import { ref, reactive, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { useAuth } from '@/modules/auth/use-auth'
+import { useAuthStore } from '@/stores/auth'
 import {
   iconMail, iconLock, iconEye, iconEyeClose, iconShield, iconWarning,
   iconInvite, iconCode, iconUser, iconCap, iconClass, iconMajor, iconClock,
@@ -360,8 +385,9 @@ type AuthView = 'login' | 'register' | 'pending' | 'rejected'
 
 const {
   loading, errorMsg, codeSending, codeCountdown,
-  sendVerifyCode, login, register, reapply,
+  sendVerifyCode, login, register, reapply, refreshAccount,
 } = useAuth()
+const authStore = useAuthStore()
 
 const view = ref<AuthView>('login')
 const regStep = ref(1)
@@ -375,13 +401,16 @@ const regForm = reactive({
   inviteCode: '', email: '', emailVerifyCode: '', password: '',
   realName: '', nickname: '', graduationYear: '', className: '', major: '',
 })
-const reapplyForm = reactive({ realName: '林夏', graduationYear: '', className: '', major: '' })
-const rejectionReason = ref('毕业年份与班级信息不完整，且邀请码来源待核实。请补充真实信息后重新提交。')
+const reapplyForm = reactive({ realName: '', nickname: '', graduationYear: '', className: '', major: '' })
 const errors = reactive<Record<string, string>>({})
 
 const emailOk = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regForm.email.trim()))
 const codeOk = computed(() => /^\d{6}$/.test(regForm.emailVerifyCode))
 const confirmOk = computed(() => !!confirmPassword.value && regForm.password === confirmPassword.value)
+const hasSession = computed(() => Boolean(authStore.token))
+const rejectionReason = computed(
+  () => authStore.account?.rejectionReason || '暂未提供具体原因，请核对资料后重新提交。',
+)
 
 const regStepTitle = computed(() => regStep.value === 1 ? '创建账号' : '完善资料')
 const regStepSub = computed(() => regStep.value === 1 ? '凭邀请码加入档案馆，开始建立同学身份。' : '这些信息用于管理员审核同学身份。')
@@ -512,16 +541,35 @@ async function onRegister() {
 
 async function onReapply() {
   errors.realName = ''
+  errors.graduationYear = ''
   if (!reapplyForm.realName.trim()) { errors.realName = '请输入真实姓名'; return }
+  const graduationYear = parseReapplyGraduationYear(reapplyForm.graduationYear)
+  if (reapplyForm.graduationYear.trim() && graduationYear === null) {
+    errors.graduationYear = '毕业年份需为 1990-2100 之间的年份'
+    return
+  }
   await reapply({
     realName: reapplyForm.realName.trim(),
-    className: reapplyForm.className.trim() || undefined,
-    major: reapplyForm.major.trim() || undefined,
+    nickname: reapplyForm.nickname.trim() || null,
+    graduationYear: parseReapplyGraduationYear(reapplyForm.graduationYear),
+    className: reapplyForm.className.trim() || null,
+    major: reapplyForm.major.trim() || null,
   })
 }
 
-function onRefresh() {
-  uni.showToast({ title: '审核期间可暂不操作', icon: 'none' })
+function parseReapplyGraduationYear(value: string): number | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const year = Number(trimmed)
+  return Number.isInteger(year) && year >= 1990 && year <= 2100 ? year : null
+}
+
+async function onRefresh() {
+  if (!hasSession.value) {
+    switchView('login')
+    return
+  }
+  await refreshAccount()
 }
 
 onLoad((options?: Record<string, string | undefined>) => {
@@ -529,6 +577,9 @@ onLoad((options?: Record<string, string | undefined>) => {
   if (initial && ['login', 'register', 'pending', 'rejected'].includes(initial)) {
     view.value = initial
     if (initial === 'register') regStep.value = 1
+  }
+  if (options?.notice === 'application-submitted') {
+    errorMsg.value = '申请已提交，请登录查看审核状态'
   }
 })
 </script>

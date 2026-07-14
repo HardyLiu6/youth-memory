@@ -113,6 +113,25 @@ class AuthIntegrationTest {
     }
 
     @Test
+    void sendVerifyCodeRejectsMissingPurpose() {
+        assertInvalidVerifyCodePurpose(Map.of("email", "missing-purpose@example.com"));
+    }
+
+    @Test
+    void sendVerifyCodeRejectsBlankPurpose() {
+        assertInvalidVerifyCodePurpose(Map.of(
+                "email", "blank-purpose@example.com",
+                "purpose", "   "));
+    }
+
+    @Test
+    void sendVerifyCodeRejectsUnsupportedPurpose() {
+        assertInvalidVerifyCodePurpose(Map.of(
+                "email", "unsupported-purpose@example.com",
+                "purpose", "LOGIN"));
+    }
+
+    @Test
     void registerEndpointIsPublicAndNewPendingUserCanLoginWithNoCapabilities() {
         String email = "fresh.registration@example.com";
         String password = "RegistrationPwd123";
@@ -393,6 +412,20 @@ class AuthIntegrationTest {
 
     private String url(String path) {
         return "http://localhost:" + port + path;
+    }
+
+    private void assertInvalidVerifyCodePurpose(Map<String, String> request) {
+        ResponseEntity<Map> response = restTemplate.postForEntity(
+                url("/api/v1/auth/send-verify-code"),
+                request,
+                Map.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertApiResponse(
+                response.getBody(),
+                ApiResultCode.BAD_REQUEST.getCode(),
+                response.getBody().get("message").toString());
+        assertThat(response.getBody().get("data")).isNull();
     }
 
     private static Map data(Map body) {

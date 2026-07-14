@@ -1,8 +1,23 @@
 <template>
   <view class="page">
-    <YmTopnav active="dashboard" />
+    <YmTopnav v-if="accessState === 'active'" active="dashboard" />
 
-    <view class="screen">
+    <view v-if="accessState === 'checking'" class="access-state">
+      <text class="access-title">正在确认账号状态</text>
+    </view>
+    <view v-else-if="accessState === 'unavailable'" class="access-state">
+      <text class="access-title">账号当前不可用，请联系管理员</text>
+      <view class="btn-q" @tap="go('/pages/auth/index?view=login')">返回登录</view>
+    </view>
+    <view v-else-if="accessState === 'error'" class="access-state">
+      <text class="access-title">暂时无法加载账号状态，请稍后重试</text>
+      <view class="btn-q primary" @tap="initializeDashboard">重新加载</view>
+    </view>
+    <view v-else-if="accessState === 'unauthenticated'" class="access-state">
+      <text class="access-title">请登录后进入档案馆</text>
+    </view>
+
+    <view v-else-if="accessState === 'active'" class="screen">
       <!-- 欢迎区 -->
       <view class="dash-welcome">
         <view>
@@ -133,12 +148,15 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
+import { ApiError } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { navigateToProfile, navigateToSettings } from '@/utils/navigation'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import type { AvailabilityStatus } from '@/types'
 
 const authStore = useAuthStore()
+type DashboardAccessState = 'checking' | 'active' | 'unavailable' | 'error' | 'unauthenticated'
+const accessState = ref<DashboardAccessState>('checking')
 
 // 示意数据（待接入后端）
 const myStatus = ref({
@@ -218,11 +236,60 @@ function goCityMembers() {
   uni.reLaunch({ url: '/pages/food-map/city?cityCode=shanghai&cityName=上海' })
 }
 
-onMounted(() => {
-  if (!authStore.isLoggedIn) {
-    uni.reLaunch({ url: '/pages/auth/index' })
+function routeByAccountStatus() {
+  switch (authStore.account?.accountStatus) {
+    case 'ACTIVE':
+      accessState.value = 'active'
+      break
+    case 'PENDING':
+      uni.reLaunch({ url: '/pages/auth/index?view=pending' })
+      break
+    case 'REJECTED':
+      uni.reLaunch({ url: '/pages/auth/index?view=rejected' })
+      break
+    case 'DISABLED':
+    case 'DELETED':
+      authStore.logout()
+      accessState.value = 'unavailable'
+      break
+    default:
+      accessState.value = 'error'
   }
-})
+}
+
+async function initializeDashboard() {
+  accessState.value = 'checking'
+  if (!authStore.isLoggedIn) {
+    authStore.logout()
+    accessState.value = 'unauthenticated'
+    uni.reLaunch({ url: '/pages/auth/index?view=login' })
+    return
+  }
+
+  try {
+    if (!authStore.account) {
+      await authStore.fetchAccount()
+    }
+    if (authStore.account?.accountStatus === 'ACTIVE') {
+      accessState.value = 'active'
+      return
+    }
+    routeByAccountStatus()
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 40301) {
+      accessState.value = 'unavailable'
+      return
+    }
+    if (!authStore.token) {
+      accessState.value = 'unauthenticated'
+      uni.reLaunch({ url: '/pages/auth/index?view=login' })
+      return
+    }
+    accessState.value = 'error'
+  }
+}
+
+onMounted(initializeDashboard)
 </script>
 
 <style lang="scss" scoped>
@@ -231,6 +298,25 @@ onMounted(() => {
   background: radial-gradient(50% 40% at 8% 0%, #efe6d6 0%, transparent 55%),
     radial-gradient(45% 50% at 100% 100%, #e7dcc9 0%, transparent 50%),
     linear-gradient(165deg, #ece3d3, #ddd0bb);
+}
+
+.access-state {
+  min-height: calc(100vh - 64px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 32px;
+  color: var(--ym-text-sub);
+  text-align: center;
+}
+
+.access-title {
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ym-text-main);
 }
 
 .screen {

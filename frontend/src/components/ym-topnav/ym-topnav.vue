@@ -331,7 +331,7 @@ function onLogout() {
 }
 
 async function loadProfileOnce() {
-  if (sharedLoaded.value || !authStore.isLoggedIn) return
+  if (sharedLoaded.value || !authStore.isLoggedIn || !authStore.isActive) return
   sharedLoaded.value = true
   try {
     sharedProfile.value = await userApi.getMyProfile()

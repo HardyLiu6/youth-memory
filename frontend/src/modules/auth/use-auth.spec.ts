@@ -1,14 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { setActivePinia, createPinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import type { AccountStatus, CurrentAccount } from '@/types'
 
-// Mock uni APIs
 const mockRedirectTo = vi.fn()
-const mockSwitchTab = vi.fn()
 const mockReLaunch = vi.fn()
 const mockShowToast = vi.fn()
 ;(globalThis as Record<string, unknown>).uni = {
   redirectTo: mockRedirectTo,
-  switchTab: mockSwitchTab,
   reLaunch: mockReLaunch,
   showToast: mockShowToast,
   getSystemInfoSync: () => ({ statusBarHeight: 0 }),
@@ -17,7 +15,6 @@ const mockShowToast = vi.fn()
   removeStorageSync: () => {},
 }
 
-// Mock storage utils
 vi.mock('@/utils', () => ({
   getToken: vi.fn(() => null),
   setToken: vi.fn(),
@@ -29,9 +26,9 @@ vi.mock('@/utils', () => ({
 
 vi.mock('@/api', () => ({
   ApiError: class ApiError extends Error {
-    code: string
+    code: number | string
     statusCode: number
-    constructor(code: string, message: string, statusCode: number) {
+    constructor(code: number | string, message: string, statusCode: number) {
       super(message)
       this.name = 'ApiError'
       this.code = code
@@ -47,9 +44,19 @@ vi.mock('@/api', () => ({
   },
 }))
 
+import { ApiError, authApi } from '@/api'
 import { useAuth } from '@/modules/auth/use-auth'
 import { useAuthStore } from '@/stores/auth'
-import { authApi } from '@/api'
+
+function account(accountStatus: AccountStatus, rejectionReason: string | null = null): CurrentAccount {
+  return {
+    userId: 'u1',
+    role: 'USER',
+    accountStatus,
+    rejectionReason,
+    capabilities: accountStatus === 'ACTIVE' ? ['profile'] : [],
+  }
+}
 
 describe('useAuth composable', () => {
   beforeEach(() => {
@@ -60,161 +67,274 @@ describe('useAuth composable', () => {
     vi.mocked(authApi.reapply).mockResolvedValue(null)
   })
 
-  describe('login', () => {
-    it('should login through auth API, store token, fetch account, and redirect ACTIVE user', async () => {
-      vi.mocked(authApi.login).mockResolvedValue({
-        accessToken: 'jwt-token',
-        expiresAt: '2026-12-31T00:00:00Z',
-      })
-      vi.mocked(authApi.me).mockResolvedValue({
-        userId: 'admin-user-id',
-        role: 'ADMIN',
-        accountStatus: 'ACTIVE',
-        rejectionReason: null,
-        capabilities: ['food-map', 'classmates', 'profile', 'admin'],
-      })
+  describe('sendVerifyCode', () => {
+    it('normalizes the email, calls the real API, then starts countdown without echoing email', async () => {
+      const { sendVerifyCode, codeCountdown } = useAuth()
 
-      const { login, loading, errorMsg } = useAuth()
-      const store = useAuthStore()
-      const result = await login('admin@example.com', 'admin123456')
+      const result = await sendVerifyCode({
+        email: ' Student@Example.COM ',
+        purpose: 'REGISTER',
+      })
 
       expect(result).toBe(true)
-      expect(loading.value).toBe(false)
-      expect(errorMsg.value).toBe('')
-      expect(authApi.login).toHaveBeenCalledWith({
-        email: 'admin@example.com',
-        password: 'admin123456',
+      expect(authApi.sendVerifyCode).toHaveBeenCalledWith({
+        email: 'student@example.com',
+        purpose: 'REGISTER',
       })
-      expect(authApi.me).toHaveBeenCalled()
-      expect(store.token).toBe('jwt-token')
-      expect(store.account?.role).toBe('ADMIN')
-      expect(mockReLaunch).toHaveBeenCalledWith({ url: '/pages/dashboard/index' })
+      expect(codeCountdown.value).toBe(60)
+      expect(mockShowToast).toHaveBeenCalledWith({ title: '验证码已发送', icon: 'none' })
+      expect(JSON.stringify(mockShowToast.mock.calls)).not.toContain('student@example.com')
     })
 
-    it('should show backend login error message', async () => {
-      vi.mocked(authApi.login).mockRejectedValue(new Error('邮箱或密码错误'))
-      const { login, errorMsg } = useAuth()
-      const result = await login('admin@example.com', 'wrong-password')
+    it('does not start countdown when the API fails', async () => {
+      vi.mocked(authApi.sendVerifyCode).mockRejectedValue(
+        new ApiError('NETWORK_ERROR', 'student@example.com https://internal.example', 0),
+      )
+      const { sendVerifyCode, codeCountdown, errorMsg } = useAuth()
+
+      const result = await sendVerifyCode({ email: 'student@example.com', purpose: 'REGISTER' })
 
       expect(result).toBe(false)
-      expect(errorMsg.value).toBe('邮箱或密码错误')
-    })
-
-    it('should set loading during login', async () => {
-      vi.mocked(authApi.login).mockResolvedValue({
-        accessToken: 'jwt-token',
-        expiresAt: '2026-12-31T00:00:00Z',
-      })
-      vi.mocked(authApi.me).mockResolvedValue({
-        userId: 'u1',
-        role: 'USER',
-        accountStatus: 'ACTIVE',
-        rejectionReason: null,
-        capabilities: ['food-map'],
-      })
-      const { login, loading } = useAuth()
-      const promise = login('test@test.com', 'password123456')
-      expect(loading.value).toBe(true)
-      await promise
-      expect(loading.value).toBe(false)
+      expect(codeCountdown.value).toBe(0)
+      expect(errorMsg.value).toBe('服务暂时不可用，请稍后重试')
+      expect(mockShowToast).not.toHaveBeenCalled()
     })
   })
 
-  describe('sendVerifyCode', () => {
-    it('should start countdown and show toast', async () => {
-      const { sendVerifyCode, codeCountdown } = useAuth()
-      const result = await sendVerifyCode({ email: 'test@test.com', purpose: 'REGISTER' })
+  describe('login', () => {
+    it('normalizes credentials and redirects an ACTIVE account to dashboard', async () => {
+      vi.mocked(authApi.login).mockResolvedValue({
+        accessToken: 'jwt-token',
+        expiresAt: '2026-12-31T00:00:00Z',
+      })
+      vi.mocked(authApi.me).mockResolvedValue(account('ACTIVE'))
+
+      const { login } = useAuth()
+      const result = await login(' Student@Example.COM ', 'password123456')
 
       expect(result).toBe(true)
-      expect(codeCountdown.value).toBeLessThanOrEqual(60)
-      expect(codeCountdown.value).toBeGreaterThan(0)
-      expect(mockShowToast).toHaveBeenCalled()
+      expect(authApi.login).toHaveBeenCalledWith({
+        email: 'student@example.com',
+        password: 'password123456',
+      })
+      expect(mockReLaunch).toHaveBeenCalledWith({ url: '/pages/dashboard/index' })
+    })
+
+    it('uses stable copy instead of exposing the backend login message', async () => {
+      vi.mocked(authApi.login).mockRejectedValue(
+        new ApiError(40101, 'student@example.com token=secret', 401),
+      )
+      const { login, errorMsg } = useAuth()
+
+      const result = await login('student@example.com', 'wrong-password')
+
+      expect(result).toBe(false)
+      expect(errorMsg.value).toBe('邮箱或密码错误')
+      expect(errorMsg.value).not.toContain('student@example.com')
     })
   })
 
   describe('register', () => {
-    it('should succeed with mock verify code 123456 and redirect to pending', async () => {
-      const { register, loading, errorMsg } = useAuth()
-      const result = await register({
-        realName: '张三',
-        email: 'test@test.com',
-        emailVerifyCode: '123456',
-        password: 'password123456',
-        inviteCode: 'ABC123',
+    const payload = {
+      realName: '张三',
+      nickname: '小张',
+      email: ' New.Student@Example.COM ',
+      emailVerifyCode: '654321',
+      password: 'password123456',
+      inviteCode: 'YM-INVITE',
+      graduationYear: 2026,
+      className: '计算机2班',
+      major: '计算机科学',
+    }
+
+    it('registers through the store, logs in with method-local credentials, and keeps the PENDING session', async () => {
+      vi.mocked(authApi.login).mockResolvedValue({
+        accessToken: 'pending-token',
+        expiresAt: '2026-12-31T00:00:00Z',
       })
+      vi.mocked(authApi.me).mockResolvedValue(account('PENDING'))
+
+      const { register, errorMsg } = useAuth()
+      const store = useAuthStore()
+      const result = await register(payload)
 
       expect(result).toBe(true)
-      expect(loading.value).toBe(false)
       expect(errorMsg.value).toBe('')
-      expect(mockRedirectTo).toHaveBeenCalledWith({ url: '/pages/auth/pending' })
+      expect(authApi.register).toHaveBeenCalledWith({
+        ...payload,
+        email: 'new.student@example.com',
+      })
+      expect(authApi.login).toHaveBeenCalledWith({
+        email: 'new.student@example.com',
+        password: 'password123456',
+      })
+      expect(store.token).toBe('pending-token')
+      expect(store.account?.accountStatus).toBe('PENDING')
+      expect(mockRedirectTo).toHaveBeenCalledWith({
+        url: '/pages/auth/index?view=pending',
+      })
+      expect(JSON.stringify([...mockRedirectTo.mock.calls, ...mockShowToast.mock.calls]))
+        .not.toContain('password123456')
     })
 
-    it('should fail with wrong verify code', async () => {
+    it('treats registration as successful when automatic login fails and sends the user to login once', async () => {
+      vi.mocked(authApi.login).mockRejectedValue(
+        new ApiError('NETWORK_ERROR', 'https://internal.example token=secret', 0),
+      )
+
       const { register, errorMsg } = useAuth()
-      const result = await register({
-        realName: '张三',
-        email: 'test@test.com',
-        emailVerifyCode: '000000',
-        password: 'password123456',
-        inviteCode: 'ABC123',
+      const store = useAuthStore()
+      const result = await register(payload)
+
+      expect(result).toBe(true)
+      expect(authApi.register).toHaveBeenCalledOnce()
+      expect(authApi.login).toHaveBeenCalledOnce()
+      expect(store.token).toBeNull()
+      expect(store.account).toBeNull()
+      expect(errorMsg.value).toBe('申请已提交，请登录查看审核状态')
+      expect(mockRedirectTo).toHaveBeenCalledWith({
+        url: '/pages/auth/index?view=login&notice=application-submitted',
       })
+    })
+
+    it('does not attempt login when registration itself fails', async () => {
+      vi.mocked(authApi.register).mockRejectedValue(
+        new ApiError(40900, 'invite=YM-INVITE student@example.com', 409),
+      )
+      const { register, errorMsg } = useAuth()
+
+      const result = await register(payload)
 
       expect(result).toBe(false)
-      expect(errorMsg.value).toBe('邮箱验证码不正确')
+      expect(authApi.login).not.toHaveBeenCalled()
+      expect(errorMsg.value).toBe('注册信息无法使用，请检查后重试')
     })
   })
 
   describe('reapply', () => {
-    it('should succeed and redirect to pending', async () => {
-      const { reapply, errorMsg } = useAuth()
-      const result = await reapply({ realName: '林夏' })
+    it('submits the exact review payload, refreshes the account, and enters pending', async () => {
+      const payload = {
+        realName: '林夏',
+        nickname: null,
+        graduationYear: 2026,
+        className: null,
+        major: '软件工程',
+      }
+      const store = useAuthStore()
+      store.token = 'rejected-token'
+      store.account = account('REJECTED', '请补充资料')
+      vi.mocked(authApi.me).mockResolvedValue(account('PENDING'))
+
+      const { reapply } = useAuth()
+      const result = await reapply(payload)
 
       expect(result).toBe(true)
-      expect(errorMsg.value).toBe('')
-      expect(mockRedirectTo).toHaveBeenCalledWith({ url: '/pages/auth/pending' })
+      expect(authApi.reapply).toHaveBeenCalledWith(payload)
+      expect(authApi.me).toHaveBeenCalledOnce()
+      expect(store.account?.accountStatus).toBe('PENDING')
+      expect(mockRedirectTo).toHaveBeenCalledWith({
+        url: '/pages/auth/index?view=pending',
+      })
     })
   })
 
-  describe('logout', () => {
-    it('should call authStore.logout and reLaunch', () => {
-      const { logout } = useAuth()
+  describe('refreshAccount', () => {
+    it('enters dashboard when a pending account becomes ACTIVE', async () => {
       const store = useAuthStore()
-      const spy = vi.spyOn(store, 'logout')
+      store.token = 'pending-token'
+      store.account = account('PENDING')
+      vi.mocked(authApi.me).mockResolvedValue(account('ACTIVE'))
+      const { refreshAccount } = useAuth()
 
-      logout()
+      const result = await refreshAccount()
 
-      expect(spy).toHaveBeenCalled()
-      expect(mockReLaunch).toHaveBeenCalledWith({ url: '/pages/index/index' })
-    })
-  })
-
-  describe('redirectByStatus', () => {
-    it('should redirect ACTIVE to food-map', () => {
-      const { redirectByStatus } = useAuth()
-      mockReLaunch.mockClear()
-      redirectByStatus({ accountStatus: 'ACTIVE' } as never)
+      expect(result).toBe(true)
       expect(mockReLaunch).toHaveBeenCalledWith({ url: '/pages/dashboard/index' })
     })
 
-    it('should redirect PENDING to pending page', () => {
-      const { redirectByStatus } = useAuth()
-      mockRedirectTo.mockClear()
-      redirectByStatus({ accountStatus: 'PENDING' } as never)
-      expect(mockRedirectTo).toHaveBeenCalledWith({ url: '/pages/auth/pending' })
+    it('stays on the current pending view when the status is still PENDING', async () => {
+      const store = useAuthStore()
+      store.token = 'pending-token'
+      store.account = account('PENDING')
+      vi.mocked(authApi.me).mockResolvedValue(account('PENDING'))
+      const { refreshAccount } = useAuth()
+
+      const result = await refreshAccount()
+
+      expect(result).toBe(true)
+      expect(store.account?.accountStatus).toBe('PENDING')
+      expect(mockRedirectTo).not.toHaveBeenCalled()
+      expect(mockReLaunch).not.toHaveBeenCalled()
     })
 
-    it('should redirect REJECTED to pending page', () => {
-      const { redirectByStatus } = useAuth()
-      mockRedirectTo.mockClear()
-      redirectByStatus({ accountStatus: 'REJECTED' } as never)
-      expect(mockRedirectTo).toHaveBeenCalledWith({ url: '/pages/auth/pending' })
+    it('enters the rejected view when the refreshed account is REJECTED', async () => {
+      const store = useAuthStore()
+      store.token = 'pending-token'
+      store.account = account('PENDING')
+      vi.mocked(authApi.me).mockResolvedValue(account('REJECTED', '请补充班级'))
+      const { refreshAccount } = useAuth()
+
+      const result = await refreshAccount()
+
+      expect(result).toBe(true)
+      expect(mockRedirectTo).toHaveBeenCalledWith({
+        url: '/pages/auth/index?view=rejected',
+      })
     })
 
-    it('should logout and redirect DISABLED to login', () => {
-      const { redirectByStatus } = useAuth()
-      mockRedirectTo.mockClear()
-      redirectByStatus({ accountStatus: 'DISABLED' } as never)
-      expect(mockRedirectTo).toHaveBeenCalledWith({ url: '/pages/auth/login' })
+    it('does not fabricate account status when no token exists', async () => {
+      const { refreshAccount } = useAuth()
+
+      const result = await refreshAccount()
+
+      expect(result).toBe(false)
+      expect(authApi.me).not.toHaveBeenCalled()
+      expect(mockRedirectTo).not.toHaveBeenCalled()
+      expect(mockReLaunch).not.toHaveBeenCalled()
     })
+  })
+
+  describe('account status routing', () => {
+    it('routes ACTIVE to dashboard', () => {
+      const { redirectByStatus } = useAuth()
+      redirectByStatus(account('ACTIVE'))
+      expect(mockReLaunch).toHaveBeenCalledWith({ url: '/pages/dashboard/index' })
+    })
+
+    it.each([
+      ['PENDING', '/pages/auth/index?view=pending'],
+      ['REJECTED', '/pages/auth/index?view=rejected'],
+    ] as const)('routes %s to its auth state view', (status, url) => {
+      const { redirectByStatus } = useAuth()
+      redirectByStatus(account(status))
+      expect(mockRedirectTo).toHaveBeenCalledWith({ url })
+    })
+
+    it.each(['DISABLED', 'DELETED'] as const)('clears %s sessions and returns to login', (status) => {
+      const store = useAuthStore()
+      store.token = 'invalid-token'
+      store.account = account(status)
+      const { redirectByStatus, errorMsg } = useAuth()
+
+      redirectByStatus(store.account)
+
+      expect(store.token).toBeNull()
+      expect(store.account).toBeNull()
+      expect(errorMsg.value).toBe('账号当前不可用，请联系管理员')
+      expect(mockRedirectTo).toHaveBeenCalledWith({
+        url: '/pages/auth/index?view=login',
+      })
+    })
+  })
+
+  it('logs out to the public home page', () => {
+    const store = useAuthStore()
+    const spy = vi.spyOn(store, 'logout')
+    const { logout } = useAuth()
+
+    logout()
+
+    expect(spy).toHaveBeenCalled()
+    expect(mockReLaunch).toHaveBeenCalledWith({ url: '/pages/index/index' })
   })
 })
