@@ -146,7 +146,9 @@ export function useAuth() {
         }
         authStore.clearAccountSnapshot()
         errorMsg.value = '申请已提交，状态暂未刷新，请稍后刷新'
-        uni.redirectTo({ url: '/pages/auth/index?view=pending' })
+        uni.redirectTo({
+          url: '/pages/auth/index?view=pending&notice=reapply-refresh-pending',
+        })
       }
       return true
     } finally {

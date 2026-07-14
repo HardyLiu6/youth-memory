@@ -7,6 +7,17 @@ import type { CurrentAccount } from '@/types'
 
 export type AuthView = 'login' | 'register' | 'pending' | 'rejected' | 'disabled'
 
+/** 将非敏感 URL notice code 映射为稳定页面文案。 */
+export function getAuthNoticeMessage(notice?: string): string {
+  if (notice === 'application-submitted') {
+    return '申请已提交，请登录查看审核状态'
+  }
+  if (notice === 'reapply-refresh-pending') {
+    return '申请已提交，状态暂未刷新，请稍后刷新'
+  }
+  return ''
+}
+
 interface AuthSession {
   token: string | null
   account: CurrentAccount | null

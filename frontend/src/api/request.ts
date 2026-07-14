@@ -1,6 +1,6 @@
 import type { ApiErrorCode, ApiResponseData, ResponseCode } from '@/types';
 import { publishSessionInvalidation } from '@/modules/auth/session-events';
-import { clearToken, getToken } from '@/utils';
+import { getToken } from '@/utils';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
@@ -118,7 +118,7 @@ function validateResponse(body: unknown): ValidatedApiResponse | null {
 function handleResponse<Data>(
   statusCode: number,
   body: unknown,
-  hasAuthorization: boolean,
+  authorizationToken: string | null,
   resolve: (data: Data) => void,
   reject: (reason: ApiError) => void,
 ): void {
@@ -128,9 +128,11 @@ function handleResponse<Data>(
     : response?.code === 40100 || response?.code === 40301
       ? response.code
       : null;
-  if (hasAuthorization && invalidationCode) {
-    clearToken();
-    publishSessionInvalidation(invalidationCode);
+  if (authorizationToken && invalidationCode) {
+    publishSessionInvalidation({
+      code: invalidationCode,
+      token: authorizationToken,
+    });
   }
 
   if (!response) {
@@ -155,13 +157,13 @@ function request<T>(options: RequestOptions): Promise<ApiResponseData<T>> {
   const header: Record<string, string> = {
     'Content-Type': 'application/json',
   };
+  let authorizationToken: string | null = null;
   if (auth) {
-    const token = getToken();
-    if (token) {
-      header['Authorization'] = `Bearer ${token}`;
+    authorizationToken = getToken();
+    if (authorizationToken) {
+      header['Authorization'] = `Bearer ${authorizationToken}`;
     }
   }
-  const hasAuthorization = Boolean(header.Authorization);
 
   return new Promise<ApiResponseData<T>>((resolve, reject) => {
     uni.request({
@@ -175,7 +177,7 @@ function request<T>(options: RequestOptions): Promise<ApiResponseData<T>> {
         handleResponse<ApiResponseData<T>>(
           res.statusCode,
           res.data,
-          hasAuthorization,
+          authorizationToken,
           resolve,
           reject,
         );
@@ -199,7 +201,6 @@ function upload<T>(
   if (token) {
     header.Authorization = `Bearer ${token}`;
   }
-  const hasAuthorization = Boolean(header.Authorization);
 
   return new Promise<ApiResponseData<T>>((resolve, reject) => {
     uni.uploadFile({
@@ -219,7 +220,7 @@ function upload<T>(
         handleResponse<ApiResponseData<T>>(
           res.statusCode,
           body,
-          hasAuthorization,
+          token,
           resolve,
           reject,
         );

@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view v-if="accessState === 'active'" class="page">
     <YmTopnav active="foodmap" />
     <YmNotice
       :visible="notice.visible"
@@ -252,17 +252,20 @@
       </view>
     </view>
   </view>
+  <YmPageAccessState
+    v-else
+    :state="accessState"
+    @retry="retryPageAccess"
+  />
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import YmNotice from '@/components/ym-notice/ym-notice.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
-import {
-  guardActivePageAccess,
-  runActivePageInitialization,
-} from '@/modules/auth/page-access'
+import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
 import {
   AVAILABILITY_STATUS_CONFIG,
@@ -288,6 +291,14 @@ import type { FoodMapSearchTarget } from '@/modules/food-map/region-drill'
 
 const fm = useFoodMap()
 const authStore = useAuthStore()
+const {
+  accessState,
+  initialize: initializePageAccess,
+  retry: retryPageAccess,
+} = useActivePageAccess(authStore, {
+  reLaunch: uni.reLaunch,
+  showToast: uni.showToast,
+})
 const TAG_PAGE_SIZE = 8
 const TAG_PAGE_STEP = 7
 
@@ -942,19 +953,13 @@ watch(() => fm.tagFilter.value, (tagValue) => {
 })
 
 onMounted(async () => {
-  await runActivePageInitialization(
-    () => guardActivePageAccess(authStore, {
-      reLaunch: uni.reLaunch,
-      showToast: uni.showToast,
-    }),
-    async () => {
-      await fm.loadCities()
-      await selectCountryMembers()
-      await fm.loadOptions()
-      await nextTick()
-      initMapWhenVisible()
-    },
-  )
+  await initializePageAccess(async () => {
+    await fm.loadCities()
+    await selectCountryMembers()
+    await fm.loadOptions()
+    await nextTick()
+    initMapWhenVisible()
+  })
 })
 
 onUnmounted(() => {

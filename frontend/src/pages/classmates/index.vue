@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view v-if="accessState === 'active'" class="page">
     <YmTopnav active="classmates" />
 
     <view class="screen">
@@ -143,16 +143,19 @@
       </view>
     </view>
   </view>
+  <YmPageAccessState
+    v-else
+    :state="accessState"
+    @retry="retryPageAccess"
+  />
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useClassmates } from '@/modules/classmates/use-classmates'
-import {
-  guardActivePageAccess,
-  runActivePageInitialization,
-} from '@/modules/auth/page-access'
+import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
 import {
   CURRENT_STATUS_CONFIG,
@@ -168,6 +171,14 @@ type FilterOption<T extends string | ''> = {
 
 const cls = useClassmates()
 const authStore = useAuthStore()
+const {
+  accessState,
+  initialize: initializePageAccess,
+  retry: retryPageAccess,
+} = useActivePageAccess(authStore, {
+  reLaunch: uni.reLaunch,
+  showToast: uni.showToast,
+})
 const {
   users,
   loading,
@@ -391,21 +402,15 @@ function onUserTap(u: DirectoryUser) {
 }
 
 onMounted(() => {
-  return runActivePageInitialization(
-    () => guardActivePageAccess(authStore, {
-      reLaunch: uni.reLaunch,
-      showToast: uni.showToast,
-    }),
-    () => {
-      const pages = getCurrentPages()
-      const cur = pages[pages.length - 1] as { options?: { keyword?: string } } | undefined
-      const kw = cur?.options?.keyword
-      if (kw) {
-        cls.setKeyword(decodeURIComponent(kw))
-      }
-      cls.search(true)
-    },
-  )
+  return initializePageAccess(() => {
+    const pages = getCurrentPages()
+    const cur = pages[pages.length - 1] as { options?: { keyword?: string } } | undefined
+    const kw = cur?.options?.keyword
+    if (kw) {
+      cls.setKeyword(decodeURIComponent(kw))
+    }
+    cls.search(true)
+  })
 })
 </script>
 

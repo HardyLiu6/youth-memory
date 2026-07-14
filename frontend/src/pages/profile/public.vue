@@ -1,5 +1,5 @@
 <template>
-  <view class="page" :class="{ 'theme-dark': theme === 'dark' }">
+  <view v-if="accessState === 'active'" class="page" :class="{ 'theme-dark': theme === 'dark' }">
     <nav class="topbar">
       <view class="tb-left">
         <view class="brand"><text class="mark">档</text><text>青春档案馆</text></view>
@@ -199,15 +199,18 @@
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" /></svg>
     </view>
   </view>
+  <YmPageAccessState
+    v-else
+    :state="accessState"
+    @retry="retryPageAccess"
+  />
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { userApi } from '@/api'
-import {
-  guardActivePageAccess,
-  runActivePageInitialization,
-} from '@/modules/auth/page-access'
+import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
+import { useActivePageAccess } from '@/modules/auth/page-access'
 import { getStatusLabel } from '@/modules/classmates/config'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
 import { useAuthStore } from '@/stores/auth'
@@ -228,6 +231,14 @@ type PublicProfile = DirectoryUser
 
 const activeTab = ref<TabKey>('info')
 const authStore = useAuthStore()
+const {
+  accessState,
+  initialize: initializePageAccess,
+  retry: retryPageAccess,
+} = useActivePageAccess(authStore, {
+  reLaunch: uni.reLaunch,
+  showToast: uni.showToast,
+})
 const theme = ref<'light' | 'dark'>('light')
 const tweaksHidden = ref(false)
 const profile = reactive<PublicProfile>({
@@ -354,24 +365,18 @@ function mergeProfile(next: DirectoryUser) {
 }
 
 onMounted(async () => {
-  await runActivePageInitialization(
-    () => guardActivePageAccess(authStore, {
-      reLaunch: uni.reLaunch,
-      showToast: uni.showToast,
-    }),
-    async () => {
-      const pages = getCurrentPages()
-      const cur = pages[pages.length - 1] as { options?: { userId?: string; preview?: string } } | undefined
-      const userId = cur?.options?.userId
-      if (!userId || cur?.options?.preview === '1') return
+  await initializePageAccess(async () => {
+    const pages = getCurrentPages()
+    const cur = pages[pages.length - 1] as { options?: { userId?: string; preview?: string } } | undefined
+    const userId = cur?.options?.userId
+    if (!userId || cur?.options?.preview === '1') return
 
-      try {
-        mergeProfile(await userApi.getDetail(decodeURIComponent(userId)))
-      } catch {
-        profile.userId = userId
-      }
-    },
-  )
+    try {
+      mergeProfile(await userApi.getDetail(decodeURIComponent(userId)))
+    } catch {
+      profile.userId = userId
+    }
+  })
 })
 
 onBeforeUnmount(() => {

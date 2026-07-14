@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { ApiError } from '@/api'
 import type { AccountStatus, MyProfile } from '@/types'
 import { getTopnavStatusLabel, loadTopnavProfile } from './runtime'
+
+const componentSource = readFileSync(resolve(__dirname, 'ym-topnav.vue'), 'utf8')
 
 function createOptions(error: unknown) {
   return {
@@ -64,5 +68,12 @@ describe('getTopnavStatusLabel', () => {
 
   it('does not render a status when the account is unavailable', () => {
     expect(getTopnavStatusLabel(undefined)).toBe('')
+  })
+})
+
+describe('profile request scope', () => {
+  it('documents that profile reuse is limited to the current component instance', () => {
+    expect(componentSource).toContain('// 当前组件实例内避免重复请求')
+    expect(componentSource).not.toContain('页面切换期间复用')
   })
 })

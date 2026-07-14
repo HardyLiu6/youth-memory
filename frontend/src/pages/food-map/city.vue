@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view v-if="accessState === 'active'" class="page">
     <YmTopnav active="foodmap" />
 
     <view class="screen">
@@ -90,16 +90,19 @@
       </view>
     </view>
   </view>
+  <YmPageAccessState
+    v-else
+    :state="accessState"
+    @retry="retryPageAccess"
+  />
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
-import {
-  guardActivePageAccess,
-  runActivePageInitialization,
-} from '@/modules/auth/page-access'
+import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
@@ -109,6 +112,14 @@ import type { FoodMapMember, AvailabilityStatus, FoodTag, UserContact } from '@/
 
 const fm = useFoodMap()
 const authStore = useAuthStore()
+const {
+  accessState,
+  initialize: initializePageAccess,
+  retry: retryPageAccess,
+} = useActivePageAccess(authStore, {
+  reLaunch: uni.reLaunch,
+  showToast: uni.showToast,
+})
 
 const cityCode = ref('')
 const cityName = ref('城市')
@@ -244,19 +255,13 @@ async function loadCityMembers() {
 }
 
 onMounted(() => {
-  return runActivePageInitialization(
-    () => guardActivePageAccess(authStore, {
-      reLaunch: uni.reLaunch,
-      showToast: uni.showToast,
-    }),
-    async () => {
-      const pages = getCurrentPages()
-      const cur = pages[pages.length - 1] as any
-      cityCode.value = cur?.options?.cityCode || 'shanghai'
-      cityName.value = cur?.options?.cityName ? decodeURIComponent(cur.options.cityName) : '上海'
-      await loadCityMembers()
-    },
-  )
+  return initializePageAccess(async () => {
+    const pages = getCurrentPages()
+    const cur = pages[pages.length - 1] as any
+    cityCode.value = cur?.options?.cityCode || 'shanghai'
+    cityName.value = cur?.options?.cityName ? decodeURIComponent(cur.options.cityName) : '上海'
+    await loadCityMembers()
+  })
 })
 </script>
 

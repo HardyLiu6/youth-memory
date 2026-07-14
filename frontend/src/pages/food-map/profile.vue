@@ -1,5 +1,5 @@
 <template>
-  <view class="fmp-page">
+  <view v-if="accessState === 'active'" class="fmp-page">
     <YmNavbar title="我的蹭饭资料" show-back />
 
     <template v-if="myProfileLoading && !myProfile">
@@ -156,16 +156,19 @@
       </scroll-view>
     </wd-popup>
   </view>
+  <YmPageAccessState
+    v-else
+    :state="accessState"
+    @retry="retryPageAccess"
+  />
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
+import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
-import {
-  guardActivePageAccess,
-  runActivePageInitialization,
-} from '@/modules/auth/page-access'
+import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
 import { foodMapApi } from '@/api'
 import {
@@ -184,6 +187,14 @@ const {
   loadOptions,
 } = useFoodMap()
 const authStore = useAuthStore()
+const {
+  accessState,
+  initialize: initializePageAccess,
+  retry: retryPageAccess,
+} = useActivePageAccess(authStore, {
+  reLaunch: uni.reLaunch,
+  showToast: uni.showToast,
+})
 
 const saving = ref(false)
 const consentChecked = ref(false)
@@ -224,24 +235,18 @@ const selectedCityName = computed(() => {
 })
 
 onMounted(async () => {
-  await runActivePageInitialization(
-    () => guardActivePageAccess(authStore, {
-      reLaunch: uni.reLaunch,
-      showToast: uni.showToast,
-    }),
-    async () => {
-      await Promise.all([loadMyProfile(), loadOptions(), loadCities()])
-      if (myProfile.value) {
-        form.cityCode = myProfile.value.cityCode || ''
-        form.availabilityStatus = myProfile.value.availabilityStatus || 'OPEN_TO_MEET'
-        form.foodTags = [...(myProfile.value.foodTags || [])]
-        form.message = myProfile.value.message || ''
-        form.visible = myProfile.value.visible
-        form.locationPrecision = myProfile.value.locationPrecision || 'CITY'
-        consentChecked.value = !!myProfile.value.privacyConfirmedAt
-      }
-    },
-  )
+  await initializePageAccess(async () => {
+    await Promise.all([loadMyProfile(), loadOptions(), loadCities()])
+    if (myProfile.value) {
+      form.cityCode = myProfile.value.cityCode || ''
+      form.availabilityStatus = myProfile.value.availabilityStatus || 'OPEN_TO_MEET'
+      form.foodTags = [...(myProfile.value.foodTags || [])]
+      form.message = myProfile.value.message || ''
+      form.visible = myProfile.value.visible
+      form.locationPrecision = myProfile.value.locationPrecision || 'CITY'
+      consentChecked.value = !!myProfile.value.privacyConfirmedAt
+    }
+  })
 })
 
 async function loadCities() {

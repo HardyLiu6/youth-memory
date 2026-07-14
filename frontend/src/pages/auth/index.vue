@@ -387,6 +387,7 @@ import { getAuthErrorMessage } from '@/modules/auth/error-message'
 import { useAuthStore } from '@/stores/auth'
 import { buildReapplyPayload } from './form'
 import {
+  getAuthNoticeMessage,
   getRejectionReason,
   restoreAuthPageSession,
   type AuthView,
@@ -571,21 +572,20 @@ async function onRefresh() {
 }
 
 onLoad(async (options?: Record<string, string | undefined>) => {
+  const noticeMessage = getAuthNoticeMessage(options?.notice)
   const initial = options?.view as AuthView | undefined
   if (initial && ['login', 'register', 'pending', 'rejected', 'disabled'].includes(initial)) {
     view.value = initial
     if (initial === 'register') regStep.value = 1
-  }
-  if (options?.notice === 'application-submitted') {
-    errorMsg.value = '申请已提交，请登录查看审核状态'
   }
   try {
     view.value = await restoreAuthPageSession(authStore, view.value, {
       reLaunch: uni.reLaunch,
     })
   } catch (error) {
-    errorMsg.value = getAuthErrorMessage(error)
+    if (!noticeMessage) errorMsg.value = getAuthErrorMessage(error)
   }
+  if (noticeMessage) errorMsg.value = noticeMessage
 })
 </script>
 

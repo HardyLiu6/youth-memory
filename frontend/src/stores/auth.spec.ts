@@ -252,6 +252,26 @@ describe('useAuthStore', () => {
       expect(store.account?.userId).toBe('new-user')
       expect(store.isLoggedIn).toBe(true)
     })
+
+    it('accepts invalidation for the persisted login candidate before account hydration completes', async () => {
+      const pendingAccount = deferred<ReturnType<typeof activeAccount>>()
+      vi.mocked(authApi.login).mockResolvedValue({
+        accessToken: 'candidate-token',
+        expiresAt: '2026-12-31T00:00:00Z',
+      })
+      vi.mocked(authApi.me).mockReturnValue(pendingAccount.promise)
+      const store = useAuthStore()
+
+      const loginAttempt = store.login({ email: 'test@test.com', password: 'password123456' })
+      await vi.waitFor(() => expect(authApi.me).toHaveBeenCalledOnce())
+      publishSessionInvalidation({ code: 40100, token: 'candidate-token' })
+      pendingAccount.resolve(activeAccount('stale-user'))
+
+      await expect(loginAttempt).rejects.toThrow('认证请求已被新的会话替代')
+      expect(store.token).toBeNull()
+      expect(store.account).toBeNull()
+      expect(clearToken).toHaveBeenCalled()
+    })
   })
 
   describe('register', () => {
@@ -390,12 +410,28 @@ describe('useAuthStore', () => {
       expect(store.token).toBeNull()
       expect(store.account).toBeNull()
       expect(store.isLoggedIn).toBe(false)
+      expect(store.sessionFailureCode).toBeNull()
       expect(clearToken).toHaveBeenCalled()
+    })
+
+    it('ignores an old-token event without changing session failure state', () => {
+      vi.mocked(getToken).mockReturnValue('token-b')
+      const store = useAuthStore()
+      store.token = 'token-b'
+      store.account = activeAccount('user-b')
+
+      publishSessionInvalidation({ code: 40301, token: 'token-a' })
+
+      expect(store.token === 'token-b').toBe(true)
+      expect(store.account?.userId).toBe('user-b')
+      expect(store.sessionFailureCode).toBeNull()
+      expect(clearToken).not.toHaveBeenCalled()
     })
   })
 
   describe('transport session invalidation', () => {
     it.each([40100, 40301] as const)('atomically clears token and account on event %s', (code) => {
+      vi.mocked(getToken).mockReturnValue('stored-token')
       const store = useAuthStore()
       store.token = 'stored-token'
       store.account = {
@@ -406,11 +442,12 @@ describe('useAuthStore', () => {
         capabilities: ['profile'],
       }
 
-      publishSessionInvalidation(code)
+      publishSessionInvalidation({ code, token: 'stored-token' })
 
       expect(store.token).toBeNull()
       expect(store.account).toBeNull()
       expect(store.isLoggedIn).toBe(false)
+      expect(store.sessionFailureCode).toBe(code)
       expect(clearToken).toHaveBeenCalled()
     })
 
@@ -426,7 +463,7 @@ describe('useAuthStore', () => {
       }
       store.$dispose()
 
-      publishSessionInvalidation(40100)
+      publishSessionInvalidation({ code: 40100, token: 'stored-token' })
 
       expect(store.token).toBe('stored-token')
       expect(store.account?.userId).toBe('u1')

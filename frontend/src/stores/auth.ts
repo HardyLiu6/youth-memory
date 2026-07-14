@@ -2,7 +2,10 @@ import { defineStore } from 'pinia';
 import { computed, getCurrentScope, onScopeDispose, ref } from 'vue';
 import type { CurrentAccount, LoginPayload, RegisterPayload } from '@/types';
 import { ApiError, authApi } from '@/api';
-import { subscribeSessionInvalidation } from '@/modules/auth/session-events';
+import {
+  subscribeSessionInvalidation,
+  type SessionInvalidationCode,
+} from '@/modules/auth/session-events';
 import {
   clearToken,
   getToken,
@@ -23,7 +26,9 @@ export const useAuthStore = defineStore('auth', () => {
 
   const token = ref<string | null>(expired ? null : storedToken);
   const account = ref<CurrentAccount | null>(null);
+  const sessionFailureCode = ref<SessionInvalidationCode | null>(null);
   let sessionGeneration = 0;
+  let candidateToken: string | null = null;
 
   const isLoggedIn = computed(() => Boolean(token.value) && !isTokenExpired());
   const isActive = computed(() => account.value?.accountStatus === 'ACTIVE');
@@ -36,15 +41,19 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  function invalidateSession(): void {
+  function invalidateSession(failureCode: SessionInvalidationCode | null = null): void {
     sessionGeneration++;
+    candidateToken = null;
+    sessionFailureCode.value = failureCode;
     token.value = null;
     account.value = null;
     clearToken();
   }
 
-  const unsubscribeSessionInvalidation = subscribeSessionInvalidation(() => {
-    invalidateSession();
+  const unsubscribeSessionInvalidation = subscribeSessionInvalidation((event) => {
+    const persistedToken = getToken();
+    if (event.token !== persistedToken && event.token !== candidateToken) return;
+    invalidateSession(event.code);
   });
   if (getCurrentScope()) {
     onScopeDispose(unsubscribeSessionInvalidation);
@@ -58,6 +67,7 @@ export const useAuthStore = defineStore('auth', () => {
       if (attemptGeneration !== sessionGeneration) {
         throw new SessionSupersededError();
       }
+      candidateToken = response.accessToken;
       setToken(response.accessToken, response.expiresAt);
       const nextAccount = await authApi.me();
       if (attemptGeneration !== sessionGeneration) {
@@ -65,6 +75,7 @@ export const useAuthStore = defineStore('auth', () => {
       }
       token.value = response.accessToken;
       account.value = nextAccount;
+      candidateToken = null;
     } catch (error) {
       if (attemptGeneration !== sessionGeneration) {
         throw error instanceof SessionSupersededError
@@ -116,6 +127,7 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     token,
     account,
+    sessionFailureCode,
     isLoggedIn,
     isActive,
     isAdmin,

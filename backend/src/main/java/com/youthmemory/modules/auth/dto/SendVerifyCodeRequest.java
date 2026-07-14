@@ -17,7 +17,7 @@ public record SendVerifyCodeRequest(
         String email,
 
         @NotBlank(message = "验证码用途不能为空")
-        @Pattern(regexp = "REGISTER", message = "验证码用途不支持")
+        @Pattern(regexp = "^$|REGISTER", message = "验证码用途不支持")
         String purpose) {
 
     /**

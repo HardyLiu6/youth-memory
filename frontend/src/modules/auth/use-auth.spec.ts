@@ -289,8 +289,30 @@ describe('useAuth composable', () => {
       expect(store.account).toBeNull()
       expect(errorMsg.value).toBe('申请已提交，状态暂未刷新，请稍后刷新')
       expect(mockRedirectTo).toHaveBeenCalledWith({
-        url: '/pages/auth/index?view=pending',
+        url: '/pages/auth/index?view=pending&notice=reapply-refresh-pending',
       })
+    })
+
+    it('clears the refresh-pending notice after a later account refresh succeeds', async () => {
+      const store = useAuthStore()
+      store.token = 'rejected-token'
+      store.account = account('REJECTED', '旧的审核原因')
+      vi.mocked(authApi.me)
+        .mockRejectedValueOnce(new ApiError('NETWORK_ERROR', 'private', 0))
+        .mockResolvedValueOnce(account('PENDING'))
+      const { reapply, refreshAccount, errorMsg } = useAuth()
+
+      await reapply({
+        realName: '林夏',
+        nickname: null,
+        graduationYear: 2026,
+        className: null,
+        major: null,
+      })
+      expect(errorMsg.value).toBe('申请已提交，状态暂未刷新，请稍后刷新')
+
+      expect(await refreshAccount()).toBe(true)
+      expect(errorMsg.value).toBe('')
     })
 
     it('returns false and does not navigate when the reapply request itself fails', async () => {

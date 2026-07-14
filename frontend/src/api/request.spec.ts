@@ -1,9 +1,13 @@
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { createPinia, getActivePinia, setActivePinia } from 'pinia'
+import { effectScope } from 'vue'
 import { http, ApiError } from './request'
 import { userApi } from './user'
 import { useAuthStore } from '@/stores/auth'
-import { guardActivePageAccess } from '@/modules/auth/page-access'
+import {
+  guardActivePageAccess,
+  useActivePageAccess,
+} from '@/modules/auth/page-access'
 import {
   publishSessionInvalidation,
   subscribeSessionInvalidation,
@@ -98,12 +102,14 @@ describe('http.get', () => {
     const listener = vi.fn()
     const unsubscribe = subscribeSessionInvalidation(listener)
 
-    publishSessionInvalidation(40100)
+    publishSessionInvalidation({ code: 40100, token: 'test-token' })
     unsubscribe()
-    publishSessionInvalidation(40301)
+    publishSessionInvalidation({ code: 40301, token: 'test-token' })
 
     expect(listener).toHaveBeenCalledOnce()
-    expect(listener).toHaveBeenCalledWith({ code: 40100 })
+    const [event] = listener.mock.calls[0]
+    expect(event.code).toBe(40100)
+    expect(event.token === 'test-token').toBe(true)
   })
 
   it('should resolve with data on success', async () => {
@@ -163,6 +169,24 @@ describe('http.get', () => {
     expect(header['Authorization']).toBe('Bearer my-token')
   })
 
+  it('publishes the exact token captured while constructing Authorization', async () => {
+    const listener = vi.fn()
+    const unsubscribe = subscribeSessionInvalidation(listener)
+    vi.mocked(getToken)
+      .mockReturnValueOnce('request-token')
+      .mockReturnValueOnce('replacement-token')
+    mockRequest.mockImplementation((opts: any) => {
+      expect(opts.header.Authorization).toBe('Bearer request-token')
+      opts.success(mockError(401, 40100, '未登录'))
+    })
+
+    await expect(http.get('/users/me')).rejects.toThrow('未登录')
+
+    const [event] = listener.mock.calls[0]
+    expect(event.token === 'request-token').toBe(true)
+    unsubscribe()
+  })
+
   it('should not include Authorization header when auth is false', async () => {
     mockRequest.mockImplementation((opts: any) => {
       opts.success(mockSuccess({}))
@@ -179,12 +203,12 @@ describe('http.get', () => {
     await expect(http.get('/users')).rejects.toThrow('参数错误')
   })
 
-  it('should clear token and reject on 401', async () => {
+  it('should reject on 401 without mutating storage outside the auth store', async () => {
     mockRequest.mockImplementation((opts: any) => {
       opts.success(mockError(401, 40100, '未登录'))
     })
     await expect(http.get('/users')).rejects.toThrow('未登录')
-    expect(clearToken).toHaveBeenCalled()
+    expect(clearToken).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -202,7 +226,7 @@ describe('http.get', () => {
     await expect(http.get('/users/me')).rejects.toThrow()
 
     expect(events).toEqual([code])
-    expect(getToken()).toBeNull()
+    expect(getToken()).toBe('test-token')
     unsubscribe()
   })
 
@@ -260,6 +284,111 @@ describe('http.get', () => {
     expect(store.token).toBeNull()
     expect(store.account).toBeNull()
     expect(getToken()).toBeNull()
+    store.$dispose()
+  })
+
+  it.each([
+    [401, 40100],
+    [403, 40301],
+  ] as const)('keeps a completed token B session when an older token A request returns %s/%s', async (status, code) => {
+    setActivePinia(createPinia())
+    storageState.token = 'token-a'
+    const store = useAuthStore()
+    let completeOldRequest!: () => void
+    let requestCount = 0
+    mockRequest.mockImplementation((opts: any) => {
+      requestCount++
+      if (requestCount === 1) {
+        expect(opts.header.Authorization).toBe('Bearer token-a')
+        completeOldRequest = () => opts.success(mockError(status, code, '会话失效'))
+        return
+      }
+      expect(opts.header.Authorization).toBe('Bearer token-b')
+      opts.success(mockSuccess({
+        userId: 'user-b',
+        role: 'USER',
+        accountStatus: 'ACTIVE',
+        rejectionReason: null,
+        capabilities: ['profile'],
+      }))
+    })
+
+    const oldRequest = userApi.getMyProfile()
+    storageState.token = 'token-b'
+    store.token = 'token-b'
+    store.account = {
+      userId: 'user-b',
+      role: 'USER',
+      accountStatus: 'ACTIVE',
+      rejectionReason: null,
+      capabilities: ['profile'],
+    }
+    const navigation = { reLaunch: vi.fn(), showToast: vi.fn() }
+    const scope = effectScope()
+    const access = scope.run(() => useActivePageAccess(store, navigation))!
+    await access.initialize(vi.fn())
+    expect(access.accessState.value).toBe('active')
+    completeOldRequest()
+
+    await expect(oldRequest).rejects.toThrow('会话失效')
+    expect(store.token === 'token-b').toBe(true)
+    expect(store.account?.userId).toBe('user-b')
+    expect(storageState.token === 'token-b').toBe(true)
+    expect(store.sessionFailureCode).toBeNull()
+    expect(access.accessState.value).toBe('active')
+    expect(navigation.reLaunch).not.toHaveBeenCalled()
+    scope.stop()
+    store.$dispose()
+  })
+
+  it('synchronously denies an active page and clears token B when its request returns 40301', async () => {
+    setActivePinia(createPinia())
+    storageState.token = 'token-b'
+    const store = useAuthStore()
+    store.token = 'token-b'
+    store.account = {
+      userId: 'user-b',
+      role: 'USER',
+      accountStatus: 'ACTIVE',
+      rejectionReason: null,
+      capabilities: ['profile'],
+    }
+    let completeCurrentRequest!: () => void
+    let requestCount = 0
+    mockRequest.mockImplementation((opts: any) => {
+      expect(opts.header.Authorization).toBe('Bearer token-b')
+      requestCount++
+      if (requestCount === 1) {
+        opts.success(mockSuccess({
+          userId: 'user-b',
+          role: 'USER',
+          accountStatus: 'ACTIVE',
+          rejectionReason: null,
+          capabilities: ['profile'],
+        }))
+        return
+      }
+      completeCurrentRequest = () => opts.success(mockError(403, 40301, '账号不可用'))
+    })
+
+    const navigation = { reLaunch: vi.fn(), showToast: vi.fn() }
+    const scope = effectScope()
+    const access = scope.run(() => useActivePageAccess(store, navigation))!
+    await access.initialize(vi.fn())
+    const currentRequest = userApi.getMyProfile()
+    completeCurrentRequest()
+
+    expect(access.accessState.value).toBe('denied')
+    expect(navigation.reLaunch).toHaveBeenCalledWith({
+      url: '/pages/auth/index?view=disabled',
+    })
+    await expect(currentRequest).rejects.toThrow('账号不可用')
+
+    expect(store.token).toBeNull()
+    expect(store.account).toBeNull()
+    expect(storageState.token).toBeNull()
+    expect(store.sessionFailureCode).toBe(40301)
+    scope.stop()
     store.$dispose()
   })
 
@@ -515,6 +644,8 @@ describe('http.upload', () => {
   })
 
   it('clears the token when an upload receives 401', async () => {
+    const listener = vi.fn()
+    const unsubscribe = subscribeSessionInvalidation(listener)
     mockUploadFile.mockImplementation((opts: any) => {
       opts.success({
         statusCode: 401,
@@ -523,7 +654,11 @@ describe('http.upload', () => {
     })
 
     await expect(http.upload('/users/me/avatar', '/tmp/avatar.jpg')).rejects.toThrow('登录状态已失效')
-    expect(clearToken).toHaveBeenCalledTimes(1)
+    expect(listener).toHaveBeenCalledOnce()
+    const [event] = listener.mock.calls[0]
+    expect(event.code).toBe(40100)
+    expect(event.token === 'jwt-token').toBe(true)
+    unsubscribe()
   })
 
   it('does not clear token state when an upload sent no Authorization header', async () => {

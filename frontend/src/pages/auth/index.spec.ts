@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { ApiError } from '@/api'
 import type { AccountStatus, CurrentAccount } from '@/types'
 import {
+  getAuthNoticeMessage,
   getRejectionReason,
   restoreAuthPageSession,
 } from './runtime'
@@ -101,6 +102,13 @@ describe('auth page runtime', () => {
     expect(getRejectionReason(account('REJECTED'))).toBe('')
   })
 
+  it('maps only the reapply refresh notice code to stable pending copy', () => {
+    expect(getAuthNoticeMessage('reapply-refresh-pending'))
+      .toBe('申请已提交，状态暂未刷新，请稍后刷新')
+    expect(getAuthNoticeMessage('unknown')).toBe('')
+    expect(pageSource).toContain('getAuthNoticeMessage(options?.notice)')
+  })
+
   it('builds the exact five-field review payload and normalizes optional values', () => {
     expect(buildReapplyPayload({
       realName: ' 林夏 ',
@@ -165,8 +173,9 @@ describe('auth register page', () => {
   })
 
   it('maps the registration-submitted notice code to stable login copy', () => {
-    expect(pageSource).toContain("options?.notice === 'application-submitted'")
-    expect(pageSource).toContain("errorMsg.value = '申请已提交，请登录查看审核状态'")
+    expect(getAuthNoticeMessage('application-submitted'))
+      .toBe('申请已提交，请登录查看审核状态')
+    expect(pageSource).toContain('getAuthNoticeMessage(options?.notice)')
     expect(pageSource).not.toContain('options?.password')
     expect(pageSource).not.toContain('options?.rejectionReason')
   })

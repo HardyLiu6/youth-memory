@@ -116,7 +116,7 @@ const links = computed(() => [
   { key: 'classmates', text: '同学录', path: '/pages/classmates/index', badge: '' },
 ])
 
-// 页面切换期间复用已加载资料，避免顶部导航重复请求
+// 当前组件实例内避免重复请求
 const sharedProfile = ref<MyProfile | null>(null)
 const sharedLoaded = ref(false)
 
