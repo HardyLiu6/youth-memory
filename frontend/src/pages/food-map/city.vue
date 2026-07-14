@@ -128,13 +128,17 @@ const tagOptions: { value: FoodTag | ''; label: string }[] = [
 const mockMembers: FoodMapMember[] = [
   {
     userId: 'm1', nickname: '林同学', cityCode: 'shanghai',
+    realName: null, avatarAssetId: null,
+    locationLat: null, locationLng: null, locationText: null,
     availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE', 'HOT_POT'],
     message: '新到上海，周末常在浦东。咖啡和火锅都欢迎，提前一天说一声就好。',
-    contacts: [{ id: 'c1', contactType: 'WECHAT', maskedValue: 'lin_****_2026', visibleToActiveUsers: true }],
+    contacts: [{ type: 'WECHAT', maskedValue: 'lin_****_2026', visibleToActiveUsers: true }],
     updatedAt: new Date(Date.now() - 3 * 86400000).toISOString(),
   },
   {
     userId: 'm2', nickname: '陈同学', cityCode: 'shanghai',
+    realName: null, avatarAssetId: null,
+    locationLat: null, locationLng: null, locationText: null,
     availabilityStatus: 'LIMITED_AVAILABILITY', foodTags: ['WEEKEND_MEAL'],
     message: '工作日较忙，周末可约，麻烦提前一周协调时间。',
     contacts: [],
@@ -142,6 +146,8 @@ const mockMembers: FoodMapMember[] = [
   },
   {
     userId: 'm3', nickname: '周同学', cityCode: 'shanghai',
+    realName: null, avatarAssetId: null,
+    locationLat: null, locationLng: null, locationText: null,
     availabilityStatus: 'PASSING_BY', foodTags: ['MILK_TEA'],
     message: '经常出差，不一定在沪，路过可以问一声。',
     contacts: [],
@@ -149,9 +155,11 @@ const mockMembers: FoodMapMember[] = [
   },
   {
     userId: 'm4', nickname: '吴同学', cityCode: 'shanghai',
+    realName: null, avatarAssetId: null,
+    locationLat: null, locationLng: null, locationText: null,
     availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE'],
     message: '长宁常驻，工作日午休也能约杯咖啡。',
-    contacts: [{ id: 'c2', contactType: 'WECHAT', maskedValue: 'wu_****_2026', visibleToActiveUsers: true }],
+    contacts: [{ type: 'WECHAT', maskedValue: 'wu_****_2026', visibleToActiveUsers: true }],
     updatedAt: new Date().toISOString(),
   },
 ]
@@ -185,7 +193,7 @@ function memberTags(m: FoodMapMember) {
   return (m.foodTags || []).map((t) => FOOD_TAG_CONFIG[t]?.label || t)
 }
 function contactLabel(c: any) {
-  return c.contactType === 'WECHAT' ? '微信（已公开）' : '联系邮箱'
+  return c.type === 'WECHAT' ? '微信（已公开）' : '联系邮箱'
 }
 function hasVisibleContact(m: FoodMapMember) {
   return (m.contacts || []).some((c) => c.visibleToActiveUsers)
@@ -200,7 +208,7 @@ async function revealContact(m: FoodMapMember) {
   const c = (m.contacts || [])[0]
   if (!c) return
   try {
-    await userApi.revealContact(m.userId, c.contactType)
+    await userApi.revealContact(m.userId, c.type)
   } catch {
     // mock 模式忽略
   }

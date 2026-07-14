@@ -1276,7 +1276,6 @@ onMounted(async () => {
   await profileMod.loadProfile()
   const profile = profileMod.profile.value
   if (profile) {
-    form.userId = profile.userId
     form.nickname = profile.nickname || form.nickname
     form.realName = profile.realName || form.realName
     form.className = profile.className || form.className
@@ -1290,7 +1289,7 @@ onMounted(async () => {
     form.directoryVisible = profile.directoryVisible
     const profileContacts = profile.contacts || []
     for (const contact of profileContacts) {
-      const type = contact.contactType === 'EMAIL' ? 'email' : 'wechat'
+      const type = contact.type === 'EMAIL' ? 'email' : 'wechat'
       contacts.push(createContact(type, contact.maskedValue || '', contact.visibleToActiveUsers))
     }
   }
@@ -1298,7 +1297,10 @@ onMounted(async () => {
   await foodMapMod.loadMyProfile()
   const foodProfile = foodMapMod.myProfile.value
   if (foodProfile) {
-    applyAddress(findAddressByCityCode(foodProfile.cityCode || foodForm.cityCode, foodProfile.locationText))
+    applyAddress(findAddressByCityCode(
+      foodProfile.cityCode || foodForm.cityCode,
+      foodProfile.locationText ?? undefined,
+    ))
     foodForm.locationPrecision = foodProfile.locationPrecision || foodForm.locationPrecision
     foodForm.locationText = foodProfile.locationText || foodForm.locationText
     if (foodForm.locationPrecision === 'DISTRICT' && !foodForm.locationText) {

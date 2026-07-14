@@ -106,7 +106,7 @@ describe('useFoodMap composable', () => {
 
     it('should handle ApiError and fallback to mock data', async () => {
       vi.mocked(foodMapApi.listCityAggregations).mockRejectedValue(
-        new ApiError('VALIDATION_ERROR', '参数错误', 400),
+        new ApiError(40000, '参数错误', 400),
       )
 
       const { loadCities, citiesError, citiesLoading, cities } = useFoodMap()
@@ -194,7 +194,7 @@ describe('useFoodMap composable', () => {
 
     it('should handle ApiError and fallback to mock data', async () => {
       vi.mocked(foodMapApi.listMembers).mockRejectedValue(
-        new ApiError('FORBIDDEN', '无权访问', 403),
+        new ApiError(40300, '无权访问', 403),
       )
 
       const { loadMembers, membersError, membersLoading, members } = useFoodMap()
@@ -444,7 +444,7 @@ describe('useFoodMap composable', () => {
 
     it('should handle ApiError and fallback to mock profile', async () => {
       vi.mocked(foodMapApi.getMyProfile).mockRejectedValue(
-        new ApiError('UNAUTHENTICATED', '未登录', 401),
+        new ApiError(40100, '未登录', 401),
       )
 
       const { loadMyProfile, myProfileError, myProfileLoading, myProfile } = useFoodMap()
@@ -509,7 +509,7 @@ describe('useFoodMap composable', () => {
 
     it('should handle ApiError and return false', async () => {
       vi.mocked(foodMapApi.updateMyProfile).mockRejectedValue(
-        new ApiError('VALIDATION_ERROR', '参数错误', 400),
+        new ApiError(40000, '参数错误', 400),
       )
 
       const { saveMyProfile, myProfileError } = useFoodMap()

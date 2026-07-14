@@ -125,9 +125,10 @@ const form = reactive<UpdateMyProfilePayload>({
   realName: '',
   className: '',
   major: '',
-  graduationYear: undefined,
+  graduationYear: null,
+  currentCityCode: null,
   bio: '',
-  currentStatus: undefined,
+  currentStatus: null,
   showRealName: false,
   showAvatar: false,
   directoryVisible: false,
@@ -147,6 +148,7 @@ onMounted(async () => {
     form.className = profile.value.className || ''
     form.major = profile.value.major || ''
     form.graduationYear = profile.value.graduationYear
+    form.currentCityCode = profile.value.currentCityCode
     graduationYearStr.value = profile.value.graduationYear?.toString() || ''
     form.bio = profile.value.bio || ''
     form.currentStatus = profile.value.currentStatus
@@ -158,7 +160,7 @@ onMounted(async () => {
 
 watch(graduationYearStr, (val) => {
   const year = parseInt(val, 10)
-  form.graduationYear = isNaN(year) ? undefined : year
+  form.graduationYear = isNaN(year) ? null : year
 })
 
 async function onSave() {

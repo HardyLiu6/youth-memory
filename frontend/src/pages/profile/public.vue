@@ -19,8 +19,7 @@
         <view class="hero-inner">
           <view class="avatar-zone">
             <view class="avatar-ring">
-              <image v-if="profile.avatarUrl" class="avatar avatar-img" :src="profile.avatarUrl" mode="aspectFill" />
-              <view v-else class="avatar">{{ avatarText }}</view>
+              <view class="avatar">{{ avatarText }}</view>
             </view>
             <view class="avatar-status" />
           </view>
@@ -158,13 +157,13 @@
           </view>
 
           <view class="contact-list">
-            <view v-for="contact in visibleContacts" :key="contact.id" class="contact-row">
+            <view v-for="contact in visibleContacts" :key="profile.userId + '-' + contact.type" class="contact-row">
               <view class="cl-l">
                 <view class="cl-ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8.5 11.5a12 12 0 005 5l2-2a2 2 0 012 0l3 1a2 2 0 011 2v3a2 2 0 01-2 2A16 16 0 015 5a2 2 0 012-2h3a2 2 0 012 1l1 3a2 2 0 010 2l-2 2z" /></svg></view>
-                <view class="cl-info"><text class="cl-type">{{ contactLabel(contact.contactType) }}</text><text class="cl-val">{{ revealed[contact.contactType] || contact.maskedValue || '已公开' }}</text></view>
+                <view class="cl-info"><text class="cl-type">{{ contactLabel(contact.type) }}</text><text class="cl-val">{{ revealed[contact.type] || contact.maskedValue || '已公开' }}</text></view>
               </view>
-              <view class="reveal-btn" :class="{ counting: revealCountdown[contact.contactType] > 0 }" @tap="revealContact(contact.contactType)">
-                {{ revealCountdown[contact.contactType] > 0 ? `${revealCountdown[contact.contactType]}s` : '查看明文' }}
+              <view class="reveal-btn" :class="{ counting: revealCountdown[contact.type] > 0 }" @tap="revealContact(contact.type)">
+                {{ revealCountdown[contact.type] > 0 ? `${revealCountdown[contact.type]}s` : '查看明文' }}
               </view>
             </view>
 
@@ -207,7 +206,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { userApi } from '@/api'
 import { getStatusLabel } from '@/modules/classmates/config'
 import { navigateBackOrFallback } from '@/utils/navigation'
-import type { ContactType, DirectoryUser, UserContact } from '@/types'
+import type { ContactType, DirectoryUser } from '@/types'
 
 type TabKey = 'info' | 'foodmap' | 'contact'
 
@@ -219,9 +218,7 @@ interface FoodMapView {
   message: string
 }
 
-interface PublicProfile extends DirectoryUser {
-  major?: string
-}
+type PublicProfile = DirectoryUser
 
 const activeTab = ref<TabKey>('info')
 const theme = ref<'light' | 'dark'>('light')
@@ -236,10 +233,11 @@ const profile = reactive<PublicProfile>({
   currentCityCode: 'shanghai',
   currentStatus: 'WORKING',
   bio: '新到上海，想多认识老同学',
+  avatarAssetId: null,
   contacts: [
-    { id: 'wechat', contactType: 'WECHAT', maskedValue: 'lin_****_2026', visibleToActiveUsers: true },
+    { type: 'WECHAT', maskedValue: 'lin_****_2026', visibleToActiveUsers: true },
   ],
-} as DirectoryUser)
+})
 
 const foodMap = reactive<FoodMapView>({
   cityCode: 'shanghai',
@@ -252,7 +250,13 @@ const foodMap = reactive<FoodMapView>({
 const revealed = reactive<Partial<Record<ContactType, string>>>({})
 const revealCountdown = reactive<Record<ContactType, number>>({
   WECHAT: 0,
+  QQ: 0,
+  PHONE: 0,
   EMAIL: 0,
+  WEIBO: 0,
+  XIAOHONGSHU: 0,
+  DOUYIN: 0,
+  OTHER: 0,
 })
 const revealTimers: number[] = []
 
@@ -269,7 +273,7 @@ const displayName = computed(() => profile.nickname || profile.realName || '同�
 const avatarText = computed(() => displayName.value.charAt(0) || '同')
 const maskedRealName = computed(() => maskName(profile.realName || ''))
 const cityName = computed(() => cityNameMap[profile.currentCityCode || foodMap.cityCode] || profile.currentCityCode || '上海')
-const statusLabel = computed(() => getStatusLabel(profile.currentStatus))
+const statusLabel = computed(() => getStatusLabel(profile.currentStatus ?? undefined))
 const archiveNo = computed(() => `${profile.graduationYear || 2026}-${String((hashText(profile.userId) % 9000) + 1000).padStart(4, '0')}`)
 const viewCount = computed(() => 128 + (hashText(displayName.value) % 37))
 const updatedAtLabel = computed(() => '2026-07-01')
@@ -308,7 +312,7 @@ async function revealContact(contactType: ContactType) {
     const result = await userApi.revealContact(profile.userId, contactType)
     revealed[contactType] = result.value
   } catch {
-    const contact = visibleContacts.value.find((item) => item.contactType === contactType)
+    const contact = visibleContacts.value.find((item) => item.type === contactType)
     revealed[contactType] = contact?.maskedValue?.replace('****', 'real') || '已授权联系方式'
   }
 
@@ -337,8 +341,8 @@ function mergeProfile(next: DirectoryUser) {
   Object.assign(profile, next)
   if (!profile.contacts?.length) {
     profile.contacts = [
-      { id: 'wechat', contactType: 'WECHAT', maskedValue: 'lin_****_2026', visibleToActiveUsers: true },
-    ] as UserContact[]
+      { type: 'WECHAT', maskedValue: 'lin_****_2026', visibleToActiveUsers: true },
+    ]
   }
 }
 

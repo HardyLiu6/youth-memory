@@ -26,7 +26,7 @@ export interface CurrentAccount {
   role: Role;
   accountStatus: AccountStatus;
   /** REJECTED 时的原因摘要 */
-  rejectionReason?: string;
+  rejectionReason: string | null;
   /** 当前账号可用能力清单，供前端控制入口展示 */
   capabilities: string[];
 }
@@ -53,6 +53,15 @@ export interface LoginPayload {
 /** 发送邮箱验证码请求 */
 export interface SendVerifyCodePayload {
   email: string;
-  /** 区分场景：注册 / 重新提交审核 */
-  purpose?: 'REGISTER' | 'REAPPLY';
+  /** 当前后端仅支持注册验证码 */
+  purpose: 'REGISTER';
+}
+
+/** 被拒账号重新提交审核请求，仅包含审核资料字段 */
+export interface ReapplyPayload {
+  realName: string;
+  nickname: string | null;
+  graduationYear: number | null;
+  className: string | null;
+  major: string | null;
 }

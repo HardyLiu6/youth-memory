@@ -57,37 +57,37 @@ export interface CityAggregation {
 
 /** 我的地图资料（GET /food-map/me） */
 export interface MyFoodMapProfile {
-  cityCode?: string;
-  locationLat?: number;
-  locationLng?: number;
-  locationText?: string;
+  cityCode: string | null;
+  locationLat: number | null;
+  locationLng: number | null;
+  locationText: string | null;
   locationPrecision: LocationPrecision;
-  availabilityStatus?: AvailabilityStatus;
+  availabilityStatus: AvailabilityStatus | null;
   foodTags: FoodTag[];
-  message?: string;
+  message: string | null;
   visible: boolean;
   moderationStatus: ModerationStatus;
-  privacyPolicyVersion?: string;
-  privacyConfirmedAt?: string;
-  updatedAt?: string;
+  privacyPolicyVersion: string | null;
+  privacyConfirmedAt: string | null;
+  updatedAt: string | null;
 }
 
 /** 地图成员卡片（经隐私过滤） */
 export interface FoodMapMember {
   userId: string;
-  nickname?: string;
-  realName?: string;
-  avatarUrl?: string;
+  nickname: string | null;
+  realName: string | null;
+  avatarAssetId: string | null;
   cityCode: string;
   /** 根据 owner 的 location_precision 返回：CITY 只返回 cityCode，DISTRICT 返回 locationText 到区级，PRECISE 返回经纬度 */
-  locationLat?: number;
-  locationLng?: number;
-  locationText?: string;
+  locationLat: number | null;
+  locationLng: number | null;
+  locationText: string | null;
   availabilityStatus: AvailabilityStatus;
   foodTags: FoodTag[];
-  message?: string;
+  message: string | null;
   /** 联系方式返回脱敏值，查看明文需单独请求 */
-  contacts?: UserContact[];
+  contacts: UserContact[];
   updatedAt: string;
 }
 

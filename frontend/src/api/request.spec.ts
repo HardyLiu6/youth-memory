@@ -3,10 +3,12 @@ import { http, ApiError } from './request'
 import { getToken, clearToken } from '@/utils'
 import type { ResponseCode } from '@/types'
 
-// Mock uni.request
+// Mock uni transport APIs
 const mockRequest = vi.fn()
+const mockUploadFile = vi.fn()
 ;(globalThis as any).uni = {
   request: mockRequest,
+  uploadFile: mockUploadFile,
   getStorageSync: vi.fn(() => ''),
   setStorageSync: vi.fn(),
   removeStorageSync: vi.fn(),
@@ -26,26 +28,26 @@ vi.mock('@/utils', () => ({
 // Stub import.meta.env
 vi.stubEnv('VITE_API_BASE_URL', '/api/v1')
 
-function mockSuccess(data: unknown, code: ResponseCode = 'OK') {
+function mockSuccess(data: unknown, code: ResponseCode = 0) {
   return {
     statusCode: 200,
-    data: { code, message: 'ok', data },
+    data: { code, message: 'ok', data, timestamp: '2026-07-14T12:00:00' },
   }
 }
 
-function mockError(statusCode: number, code: string, message: string) {
+function mockError(statusCode: number, code: ResponseCode, message: string) {
   return {
     statusCode,
-    data: { code, message, data: null },
+    data: { code, message, data: null, timestamp: '2026-07-14T12:00:00' },
   }
 }
 
 describe('ApiError', () => {
   it('should create an ApiError with code and statusCode', () => {
-    const err = new ApiError('VALIDATION_ERROR', '参数错误', 400)
+    const err = new ApiError(40000, '参数错误', 400)
     expect(err).toBeInstanceOf(Error)
     expect(err.name).toBe('ApiError')
-    expect(err.code).toBe('VALIDATION_ERROR')
+    expect(err.code).toBe(40000)
     expect(err.statusCode).toBe(400)
     expect(err.message).toBe('参数错误')
   })
@@ -122,52 +124,52 @@ describe('http.get', () => {
     expect(header['Authorization']).toBeUndefined()
   })
 
-  it('should reject with ApiError when body code is not OK', async () => {
+  it('should reject with ApiError when the backend code is nonzero', async () => {
     mockRequest.mockImplementation((opts: any) => {
-      opts.success(mockError(200, 'VALIDATION_ERROR', '参数错误'))
+      opts.success(mockError(200, 40000, '参数错误'))
     })
     await expect(http.get('/users')).rejects.toThrow('参数错误')
   })
 
   it('should clear token and reject on 401', async () => {
     mockRequest.mockImplementation((opts: any) => {
-      opts.success(mockError(401, 'UNAUTHENTICATED', '未登录'))
+      opts.success(mockError(401, 40100, '未登录'))
     })
     await expect(http.get('/users')).rejects.toThrow('未登录')
     expect(clearToken).toHaveBeenCalled()
   })
 
-  it('should reject on 403 with FORBIDDEN code', async () => {
+  it('should reject on 403 with the backend response code', async () => {
     mockRequest.mockImplementation((opts: any) => {
-      opts.success(mockError(403, 'FORBIDDEN', '无权限'))
+      opts.success(mockError(403, 40300, '无权限'))
     })
     await expect(http.get('/users')).rejects.toThrow('无权限')
   })
 
-  it('should reject on 404 with RESOURCE_NOT_FOUND code', async () => {
+  it('should reject on 404 with the backend response code', async () => {
     mockRequest.mockImplementation((opts: any) => {
-      opts.success(mockError(404, 'RESOURCE_NOT_FOUND', '不存在'))
+      opts.success(mockError(404, 40400, '不存在'))
     })
     await expect(http.get('/users/123')).rejects.toThrow('不存在')
   })
 
-  it('should reject on 409 with CONFLICT code', async () => {
+  it('should reject on 409 with the backend response code', async () => {
     mockRequest.mockImplementation((opts: any) => {
-      opts.success(mockError(409, 'CONFLICT', '冲突'))
+      opts.success(mockError(409, 40900, '冲突'))
     })
     await expect(http.post('/users', {})).rejects.toThrow('冲突')
   })
 
-  it('should reject on 429 with RATE_LIMITED code', async () => {
+  it('should reject on 429 with the backend response code', async () => {
     mockRequest.mockImplementation((opts: any) => {
-      opts.success(mockError(429, 'RATE_LIMITED', '限流'))
+      opts.success(mockError(429, 42900, '限流'))
     })
     await expect(http.get('/users')).rejects.toThrow('限流')
   })
 
-  it('should use VALIDATION_ERROR for other status codes', async () => {
+  it('should preserve the backend validation code for 400', async () => {
     mockRequest.mockImplementation((opts: any) => {
-      opts.success(mockError(400, 'VALIDATION_ERROR', '参数错误'))
+      opts.success(mockError(400, 40000, '参数错误'))
     })
     await expect(http.get('/users')).rejects.toThrow('参数错误')
   })
@@ -179,11 +181,117 @@ describe('http.get', () => {
     await expect(http.get('/users')).rejects.toThrow('请求失败')
   })
 
-  it('should reject with RATE_LIMITED on network failure', async () => {
+  it('should reject with NETWORK_ERROR on network failure', async () => {
     mockRequest.mockImplementation((opts: any) => {
-      opts.fail({ errMsg: 'request:fail' })
+      opts.fail({ errMsg: 'request:fail https://internal.example/api/v1/users' })
     })
-    await expect(http.get('/users')).rejects.toThrow('网络异常')
+    const error = await http.get<never>('/users').catch((reason: unknown) => reason as ApiError)
+
+    expect(error).toMatchObject({
+      code: 'NETWORK_ERROR',
+      statusCode: 0,
+      message: '网络异常，请稍后重试',
+    })
+    expect(error.message).not.toContain('request:fail')
+    expect(error.message).not.toContain('internal.example')
+  })
+})
+
+describe('http.upload', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getToken).mockReturnValue('jwt-token')
+  })
+
+  it('uploads a file with only the authentication header and parses the response envelope', async () => {
+    const uploaded = {
+      id: 'asset-1',
+      purpose: 'AVATAR',
+      contentType: 'image/jpeg',
+      sizeBytes: 1024,
+      width: 320,
+      height: 320,
+    }
+    mockUploadFile.mockImplementation((opts: any) => {
+      expect(opts.header).toEqual({ Authorization: 'Bearer jwt-token' })
+      opts.success({
+        statusCode: 200,
+        data: JSON.stringify(mockSuccess(uploaded).data),
+      })
+    })
+
+    const result = await http.upload('/users/me/avatar', '/tmp/avatar.jpg')
+
+    expect(result).toEqual(uploaded)
+    expect(mockUploadFile).toHaveBeenCalledWith(expect.objectContaining({
+      url: '/api/v1/users/me/avatar',
+      filePath: '/tmp/avatar.jpg',
+      name: 'file',
+      header: { Authorization: 'Bearer jwt-token' },
+    }))
+  })
+
+  it('passes form data without adding a JSON content type', async () => {
+    mockUploadFile.mockImplementation((opts: any) => {
+      opts.success({
+        statusCode: 200,
+        data: JSON.stringify(mockSuccess({ id: 'asset-1' }).data),
+      })
+    })
+
+    await http.upload('/media', '/tmp/site.png', 'image', { purpose: 'SITE_IMAGE' })
+
+    expect(mockUploadFile).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'image',
+      formData: { purpose: 'SITE_IMAGE' },
+      header: { Authorization: 'Bearer jwt-token' },
+    }))
+  })
+
+  it('rejects a non-success business response with ApiError', async () => {
+    mockUploadFile.mockImplementation((opts: any) => {
+      opts.success({
+        statusCode: 200,
+        data: JSON.stringify(mockError(200, 40000, '头像格式不支持').data),
+      })
+    })
+
+    await expect(http.upload('/users/me/avatar', '/tmp/avatar.txt')).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 40000,
+      statusCode: 200,
+      message: '头像格式不支持',
+    })
+  })
+
+  it('clears the token when an upload receives 401', async () => {
+    mockUploadFile.mockImplementation((opts: any) => {
+      opts.success({
+        statusCode: 401,
+        data: JSON.stringify(mockError(401, 40100, '登录状态已失效').data),
+      })
+    })
+
+    await expect(http.upload('/users/me/avatar', '/tmp/avatar.jpg')).rejects.toThrow('登录状态已失效')
+    expect(clearToken).toHaveBeenCalledTimes(1)
+  })
+
+  it('converts upload transport failures to a safe ApiError without exposing errMsg', async () => {
+    mockUploadFile.mockImplementation((opts: any) => {
+      opts.fail({ errMsg: 'uploadFile:fail https://private-storage.example/avatar.jpg' })
+    })
+
+    const error = await http.upload<never>('/users/me/avatar', '/tmp/avatar.jpg')
+      .catch((reason: unknown) => reason as ApiError)
+
+    expect(error).toMatchObject({
+      name: 'ApiError',
+      code: 'NETWORK_ERROR',
+      statusCode: 0,
+      message: '网络异常，请稍后重试',
+    })
+    expect(error.message).not.toContain('uploadFile:fail')
+    expect(error.message).not.toContain('private-storage.example')
   })
 })
 

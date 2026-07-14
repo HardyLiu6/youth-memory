@@ -122,8 +122,7 @@
               @tap="onUserTap(u)"
             >
               <view class="top">
-                <image v-if="u.avatarUrl" class="avatar-img" :src="u.avatarUrl" mode="aspectFill" />
-                <view v-else class="avatar av" :style="{ background: userColor(u) }">{{ userInitial(u) }}</view>
+                <view class="avatar av" :style="{ background: userColor(u) }">{{ userInitial(u) }}</view>
                 <view class="user-heading">
                   <text class="u-name">{{ userName(u) }}</text>
                   <text class="u-ct">{{ userMeta(u) }}</text>
@@ -197,50 +196,80 @@ const FALLBACK_USERS: DirectoryUser[] = [
   {
     userId: 'fallback-1',
     nickname: '林同学',
+    realName: null,
     className: '计科1班',
+    major: null,
+    graduationYear: null,
     currentCityCode: 'shanghai',
     currentStatus: 'WORKING',
     bio: '在上海做产品研发，周末常去看展，也欢迎同学来之前打个招呼。',
+    avatarAssetId: null,
+    contacts: [],
   },
   {
     userId: 'fallback-2',
     nickname: '陈同学',
+    realName: null,
     className: '计科1班',
+    major: null,
+    graduationYear: null,
     currentCityCode: 'beijing',
     currentStatus: 'POSTGRADUATE',
     bio: '在北京读研，常驻学院路附近，论文季回复会慢一点。',
+    avatarAssetId: null,
+    contacts: [],
   },
   {
     userId: 'fallback-3',
     nickname: '周同学',
+    realName: null,
     className: '计科1班',
+    major: null,
+    graduationYear: null,
     currentCityCode: 'shenzhen',
     currentStatus: 'JOB_SEEKING',
     bio: '准备换城市，也在看深圳机会，欢迎交流简历和面试经验。',
+    avatarAssetId: null,
+    contacts: [],
   },
   {
     userId: 'fallback-4',
     nickname: '吴同学',
+    realName: null,
     className: '计科1班',
+    major: null,
+    graduationYear: null,
     currentCityCode: 'hangzhou',
     currentStatus: 'FREELANCE',
     bio: '自由职业中，最近在做影像和前端项目，时间比较弹性。',
+    avatarAssetId: null,
+    contacts: [],
   },
   {
     userId: 'fallback-5',
     nickname: '郑同学',
+    realName: null,
     className: '计科1班',
+    major: null,
+    graduationYear: null,
     currentCityCode: 'chengdu',
     currentStatus: 'WORKING',
     bio: '在成都工作，附近同学可以一起喝茶吃饭，慢慢把同学录填起来。',
+    avatarAssetId: null,
+    contacts: [],
   },
   {
     userId: 'fallback-6',
     nickname: '许同学',
+    realName: null,
     className: '计科1班',
+    major: null,
+    graduationYear: null,
     currentCityCode: 'guangzhou',
     currentStatus: 'OVERSEAS',
     bio: '目前在海外交换，偶尔回广州，联系方式默认保持关闭。',
+    avatarAssetId: null,
+    contacts: [],
   },
 ]
 
@@ -326,11 +355,11 @@ function userMeta(u: DirectoryUser) {
 }
 
 function userStatusLabel(u: DirectoryUser) {
-  return getStatusLabel(u.currentStatus)
+  return getStatusLabel(u.currentStatus ?? undefined)
 }
 
 function userStatusColor(u: DirectoryUser) {
-  return getStatusColor(u.currentStatus)
+  return getStatusColor(u.currentStatus ?? undefined)
 }
 
 function onKeywordInput(e: any) {

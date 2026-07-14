@@ -70,6 +70,7 @@ describe('useAuth composable', () => {
         userId: 'admin-user-id',
         role: 'ADMIN',
         accountStatus: 'ACTIVE',
+        rejectionReason: null,
         capabilities: ['food-map', 'classmates', 'profile', 'admin'],
       })
 
@@ -108,6 +109,7 @@ describe('useAuth composable', () => {
         userId: 'u1',
         role: 'USER',
         accountStatus: 'ACTIVE',
+        rejectionReason: null,
         capabilities: ['food-map'],
       })
       const { login, loading } = useAuth()

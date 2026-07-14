@@ -7,6 +7,25 @@ import type {
 } from '@/types';
 import { withCityAdcodes } from './adcodes';
 
+type MockFoodMapMember = Omit<
+  FoodMapMember,
+  'realName' | 'avatarAssetId' | 'locationLat' | 'locationLng' | 'locationText'
+> & Partial<Pick<
+  FoodMapMember,
+  'realName' | 'avatarAssetId' | 'locationLat' | 'locationLng' | 'locationText'
+>>;
+
+function completeMockMember(member: MockFoodMapMember): FoodMapMember {
+  return {
+    realName: null,
+    avatarAssetId: null,
+    locationLat: null,
+    locationLng: null,
+    locationText: null,
+    ...member,
+  };
+}
+
 /**
  * 蹭饭地图 mock 数据
  *
@@ -132,7 +151,7 @@ export const mockCityCatalog: CityCatalogItem[] = mockCityAggregations.map(
 );
 
 /** 按城市分组的 mock 成员 */
-const mockMembersByCity: Record<string, FoodMapMember[]> = {
+const mockMembersByCity: Record<string, MockFoodMapMember[]> = {
   shanghai: [
     {
       userId: 'm1',
@@ -142,7 +161,7 @@ const mockMembersByCity: Record<string, FoodMapMember[]> = {
       foodTags: ['COFFEE', 'HOT_POT', 'CITY_WALK'],
       message: '新到上海，周末常在浦东。咖啡和火锅都欢迎，提前一天说一声就好。',
       contacts: [
-        { id: 'c1', contactType: 'WECHAT', maskedValue: 'lin_****_2026', visibleToActiveUsers: true },
+        { type: 'WECHAT', maskedValue: 'lin_****_2026', visibleToActiveUsers: true },
       ],
       updatedAt: new Date(Date.now() - 3 * 86400000).toISOString(),
     },
@@ -174,7 +193,7 @@ const mockMembersByCity: Record<string, FoodMapMember[]> = {
       foodTags: ['COFFEE', 'CANTEEN_MEMORY'],
       message: '徐汇区，喜欢探索新咖啡店，也怀念大学食堂的味道。',
       contacts: [
-        { id: 'c2', contactType: 'EMAIL', maskedValue: 'wu***@example.com', visibleToActiveUsers: true },
+        { type: 'EMAIL', maskedValue: 'wu***@example.com', visibleToActiveUsers: true },
       ],
       updatedAt: new Date(Date.now() - 15 * 86400000).toISOString(),
     },
@@ -188,7 +207,7 @@ const mockMembersByCity: Record<string, FoodMapMember[]> = {
       foodTags: ['HOT_POT', 'BBQ', 'WEEKEND_MEAL'],
       message: '海淀，周末常约火锅和烤肉，人越多越好。',
       contacts: [
-        { id: 'c3', contactType: 'WECHAT', maskedValue: 'zhao_***_bj', visibleToActiveUsers: true },
+        { type: 'WECHAT', maskedValue: 'zhao_***_bj', visibleToActiveUsers: true },
       ],
       updatedAt: new Date(Date.now() - 7 * 86400000).toISOString(),
     },
@@ -212,7 +231,7 @@ const mockMembersByCity: Record<string, FoodMapMember[]> = {
       foodTags: ['COFFEE', 'CITY_WALK', 'MILK_TEA'],
       message: '西湖边散步爱好者，奶茶咖啡都行，随时可约。',
       contacts: [
-        { id: 'c4', contactType: 'WECHAT', maskedValue: 'zheng_***_hz', visibleToActiveUsers: true },
+        { type: 'WECHAT', maskedValue: 'zheng_***_hz', visibleToActiveUsers: true },
       ],
       updatedAt: new Date(Date.now() - 2 * 86400000).toISOString(),
     },
@@ -226,7 +245,7 @@ const mockMembersByCity: Record<string, FoodMapMember[]> = {
       foodTags: ['HOT_POT', 'BBQ', 'CANTEEN_MEMORY'],
       message: '成都本地，火锅烧烤样样行，欢迎来蹭饭。',
       contacts: [
-        { id: 'c5', contactType: 'WECHAT', maskedValue: 'wang_***_cd', visibleToActiveUsers: true },
+        { type: 'WECHAT', maskedValue: 'wang_***_cd', visibleToActiveUsers: true },
       ],
       updatedAt: new Date(Date.now() - 5 * 86400000).toISOString(),
     },
@@ -258,7 +277,7 @@ function generateDefaultMembers(cityCode: string, count: number): FoodMapMember[
     'WEEKEND_MEAL',
     'MILK_TEA',
   ];
-  return Array.from({ length: count }, (_, i) => ({
+  return Array.from({ length: count }, (_, i) => completeMockMember({
     userId: `${cityCode}_m${i}`,
     nickname: `${names[i % names.length]}同学`,
     cityCode,
@@ -266,7 +285,7 @@ function generateDefaultMembers(cityCode: string, count: number): FoodMapMember[
     foodTags: [tags[i % tags.length], tags[(i + 2) % tags.length]],
     message: i % 2 === 0 ? '欢迎来约饭，提前联系即可。' : '工作日较忙，周末有空。',
     contacts: i % 3 === 0
-      ? [{ id: `${cityCode}_c${i}`, contactType: 'WECHAT', maskedValue: `${cityCode}_***_${i}`, visibleToActiveUsers: true }]
+      ? [{ type: 'WECHAT', maskedValue: `${cityCode}_***_${i}`, visibleToActiveUsers: true }]
       : [],
     updatedAt: new Date(Date.now() - (i * 10 + 1) * 86400000).toISOString(),
   }));
@@ -275,7 +294,7 @@ function generateDefaultMembers(cityCode: string, count: number): FoodMapMember[
 /** 获取指定城市的 mock 成员 */
 export function getMockMembers(cityCode: string): FoodMapMember[] {
   if (mockMembersByCity[cityCode]) {
-    return mockMembersByCity[cityCode];
+    return mockMembersByCity[cityCode].map(completeMockMember);
   }
   const agg = mockCityAggregations.find((c) => c.cityCode === cityCode);
   const count = agg ? Math.min(agg.visibleMemberCount, 5) : 3;

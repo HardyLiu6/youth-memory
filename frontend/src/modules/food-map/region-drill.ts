@@ -110,7 +110,7 @@ function normalizeSearchText(value: string): string {
   return value.trim().toLocaleLowerCase()
 }
 
-function containsKeyword(value: string | undefined, keyword: string): boolean {
+function containsKeyword(value: string | null | undefined, keyword: string): boolean {
   return Boolean(value?.toLocaleLowerCase().includes(keyword))
 }
 

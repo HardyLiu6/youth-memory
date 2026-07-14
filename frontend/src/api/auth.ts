@@ -3,6 +3,7 @@ import type {
   CurrentAccount,
   LoginPayload,
   LoginResult,
+  ReapplyPayload,
   RegisterPayload,
   SendVerifyCodePayload,
 } from '@/types';
@@ -26,7 +27,7 @@ export const authApi = {
     return http.get<CurrentAccount>('/auth/me');
   },
   /** REJECTED 用户更新资料后重新提交审核 */
-  reapply(payload: Partial<RegisterPayload>) {
+  reapply(payload: ReapplyPayload) {
     return http.post<void>('/auth/reapply', payload);
   },
 };

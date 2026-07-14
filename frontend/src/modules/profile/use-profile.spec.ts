@@ -80,7 +80,7 @@ describe('useProfile composable', () => {
 
     it('should handle ApiError', async () => {
       vi.mocked(userApi.getMyProfile).mockRejectedValue(
-        new ApiError('UNAUTHENTICATED', '未登录', 401),
+        new ApiError(40100, '未登录', 401),
       )
 
       const { loadProfile, error, loading } = useProfile()
@@ -116,7 +116,7 @@ describe('useProfile composable', () => {
 
     it('should handle ApiError and return false', async () => {
       vi.mocked(userApi.updateMyProfile).mockRejectedValue(
-        new ApiError('VALIDATION_ERROR', '参数错误', 400),
+        new ApiError(40000, '参数错误', 400),
       )
 
       const { updateProfile, error, saving } = useProfile()

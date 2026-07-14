@@ -2,3 +2,4 @@ export * from './request';
 export * from './auth';
 export * from './user';
 export * from './food-map';
+export * from './media';

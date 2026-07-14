@@ -3,10 +3,13 @@ import type {
   ContactRevealResponse,
   ContactType,
   DirectoryUser,
+  MediaUploadResponse,
   MyProfile,
   PageData,
   PageParams,
   UpdateMyProfilePayload,
+  UserContact,
+  UserContactInput,
 } from '@/types';
 
 /** 用户资料与同学录 API（/api/v1/users/*） */
@@ -18,6 +21,18 @@ export const userApi = {
   /** 更新我的资料和展示设置 */
   updateMyProfile(payload: UpdateMyProfilePayload) {
     return http.put<MyProfile>('/users/me', payload);
+  },
+  /** 完整替换我的联系方式，响应仅包含脱敏值 */
+  updateContacts(contacts: UserContactInput[]) {
+    return http.put<UserContact[]>('/users/me/contacts', { contacts });
+  },
+  /** 上传或替换当前用户头像 */
+  uploadAvatar(filePath: string) {
+    return http.upload<MediaUploadResponse>('/users/me/avatar', filePath);
+  },
+  /** 申请删除当前账号 */
+  requestDeletion() {
+    return http.post<void>('/users/me/deletion-request');
   },
   /** 同学录分页查询 */
   listDirectory(
@@ -41,12 +56,12 @@ export const userApi = {
   },
   /** 经隐私过滤的用户详情 */
   getDetail(userId: string) {
-    return http.get<DirectoryUser>(`/users/${userId}`);
+    return http.get<DirectoryUser>(`/users/${encodeURIComponent(userId)}`);
   },
   /** 查看目标用户某联系方式的明文 */
   revealContact(userId: string, contactType: ContactType) {
     return http.post<ContactRevealResponse>(
-      `/users/${userId}/contacts/reveal`,
+      `/users/${encodeURIComponent(userId)}/contacts/reveal`,
       { contactType },
     );
   },

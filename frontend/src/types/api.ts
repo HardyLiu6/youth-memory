@@ -15,22 +15,20 @@ export type ResponseCode =
   | 40500
   | 40900
   | 42900
-  | 50000
-  | 'OK'
-  | 'UNAUTHENTICATED'
-  | 'FORBIDDEN'
-  | 'ACCOUNT_PENDING'
-  | 'ACCOUNT_DISABLED'
-  | 'VALIDATION_ERROR'
-  | 'RESOURCE_NOT_FOUND'
-  | 'CONFLICT'
-  | 'RATE_LIMITED';
+  | 50000;
+
+/** 仅由客户端传输层产生、不会冒充后端业务码的错误码 */
+export type ClientErrorCode = 'NETWORK_ERROR';
+
+/** API 调用可能返回的后端响应码或客户端传输错误码 */
+export type ApiErrorCode = ResponseCode | ClientErrorCode;
 
 /** 统一响应体 */
 export interface ApiResponse<T = unknown> {
   code: ResponseCode;
   message: string;
   data: T;
+  timestamp: string;
 }
 
 /** 分页数据 */

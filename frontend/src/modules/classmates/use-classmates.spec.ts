@@ -130,7 +130,7 @@ describe('useClassmates composable', () => {
 
     it('should handle ApiError', async () => {
       vi.mocked(userApi.listDirectory).mockRejectedValue(
-        new ApiError('VALIDATION_ERROR', '参数错误', 400),
+        new ApiError(40000, '参数错误', 400),
       )
 
       const { search, error, loading } = useClassmates()

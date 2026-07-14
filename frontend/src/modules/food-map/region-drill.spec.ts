@@ -124,9 +124,16 @@ describe('region drill state', () => {
       {
         userId: 'u1',
         nickname: '张同学',
+        realName: null,
+        avatarAssetId: null,
         cityCode: 'guangzhou',
+        locationLat: null,
+        locationLng: null,
+        locationText: null,
         availabilityStatus: 'OPEN_TO_MEET',
         foodTags: ['COFFEE'],
+        message: null,
+        contacts: [],
         updatedAt: '2026-01-01T00:00:00.000Z',
       },
     ], '张')

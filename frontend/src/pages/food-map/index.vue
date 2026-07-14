@@ -513,7 +513,7 @@ function memberTags(m: FoodMapMember) {
   return (m.foodTags || []).map((t) => FOOD_TAG_CONFIG[t]?.label || t)
 }
 function contactLabel(c: any) {
-  return c.contactType === 'WECHAT' ? '微信' : '联系邮箱'
+  return c.type === 'WECHAT' ? '微信' : '联系邮箱'
 }
 function hasVisibleContact(m: FoodMapMember) {
   return (m.contacts || []).some((c) => c.visibleToActiveUsers)
@@ -546,7 +546,7 @@ async function revealContact(m: FoodMapMember) {
   const c = (m.contacts || [])[0]
   if (!c) return
   try {
-    await userApi.revealContact(m.userId, c.contactType)
+    await userApi.revealContact(m.userId, c.type)
     revealed.value[m.userId] = true
   } catch {
     // mock 模式直接显示

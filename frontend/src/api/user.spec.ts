@@ -6,6 +6,7 @@ vi.mock('./request', () => ({
     get: vi.fn(),
     post: vi.fn(),
     put: vi.fn(),
+    upload: vi.fn(),
   },
 }))
 
@@ -119,6 +120,14 @@ describe('userApi', () => {
 
       expect(http.get).toHaveBeenCalledWith('/users/u1')
     })
+
+    it('should encode the user id path parameter', async () => {
+      vi.mocked(http.get).mockResolvedValue({ userId: 'u/1' } as never)
+
+      await userApi.getDetail('u/1')
+
+      expect(http.get).toHaveBeenCalledWith('/users/u%2F1')
+    })
   })
 
   describe('revealContact', () => {
@@ -128,6 +137,56 @@ describe('userApi', () => {
       await userApi.revealContact('u1', 'EMAIL')
 
       expect(http.post).toHaveBeenCalledWith('/users/u1/contacts/reveal', { contactType: 'EMAIL' })
+    })
+
+    it('should encode the user id when revealing a contact', async () => {
+      vi.mocked(http.post).mockResolvedValue({ contactType: 'QQ', value: '123456', displaySeconds: 60 } as never)
+
+      await userApi.revealContact('u/1', 'QQ')
+
+      expect(http.post).toHaveBeenCalledWith('/users/u%2F1/contacts/reveal', { contactType: 'QQ' })
+    })
+  })
+
+  describe('updateContacts', () => {
+    it('should replace contacts with the backend wrapper shape', async () => {
+      const contacts = [{ type: 'QQ', value: '123456', visibleToActiveUsers: true }] as const
+      vi.mocked(http.put).mockResolvedValue([
+        { type: 'QQ', maskedValue: '12****56', visibleToActiveUsers: true },
+      ] as never)
+
+      await userApi.updateContacts([...contacts])
+
+      expect(http.put).toHaveBeenCalledWith('/users/me/contacts', { contacts })
+    })
+  })
+
+  describe('uploadAvatar', () => {
+    it('should upload the selected file to the current user avatar endpoint', async () => {
+      const uploaded = {
+        id: 'asset-1',
+        purpose: 'AVATAR',
+        contentType: 'image/jpeg',
+        sizeBytes: 1024,
+        width: 320,
+        height: 320,
+      } as const
+      vi.mocked(http.upload).mockResolvedValue(uploaded as never)
+
+      const result = await userApi.uploadAvatar('/tmp/avatar.jpg')
+
+      expect(http.upload).toHaveBeenCalledWith('/users/me/avatar', '/tmp/avatar.jpg')
+      expect(result).toEqual(uploaded)
+    })
+  })
+
+  describe('requestDeletion', () => {
+    it('should post the deletion request for the current user', async () => {
+      vi.mocked(http.post).mockResolvedValue(undefined as never)
+
+      await userApi.requestDeletion()
+
+      expect(http.post).toHaveBeenCalledWith('/users/me/deletion-request')
     })
   })
 })

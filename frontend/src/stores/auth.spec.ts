@@ -94,6 +94,7 @@ describe('useAuthStore', () => {
         userId: 'u1',
         role: 'USER',
         accountStatus: 'ACTIVE',
+        rejectionReason: null,
         capabilities: [],
       })
 
@@ -118,6 +119,7 @@ describe('useAuthStore', () => {
         userId: 'admin1',
         role: 'ADMIN',
         accountStatus: 'ACTIVE',
+        rejectionReason: null,
         capabilities: [],
       })
 
@@ -136,6 +138,7 @@ describe('useAuthStore', () => {
         userId: 'u2',
         role: 'USER',
         accountStatus: 'PENDING',
+        rejectionReason: null,
         capabilities: [],
       })
 
@@ -147,7 +150,7 @@ describe('useAuthStore', () => {
 
     it('should throw on login failure', async () => {
       vi.mocked(authApi.login).mockRejectedValue(
-        new ApiError('UNAUTHENTICATED', '邮箱或密码错误', 401),
+        new ApiError(40100, '邮箱或密码错误', 401),
       )
 
       const store = useAuthStore()
@@ -190,6 +193,7 @@ describe('useAuthStore', () => {
         userId: 'u1',
         role: 'USER',
         accountStatus: 'ACTIVE',
+        rejectionReason: null,
         capabilities: [],
       })
       const store = useAuthStore()
@@ -210,6 +214,7 @@ describe('useAuthStore', () => {
         userId: 'u1',
         role: 'USER',
         accountStatus: 'ACTIVE',
+        rejectionReason: null,
         capabilities: [],
       })
 
