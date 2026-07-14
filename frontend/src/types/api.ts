@@ -23,11 +23,14 @@ export type ClientErrorCode = 'NETWORK_ERROR';
 /** API 调用可能返回的后端响应码或客户端传输错误码 */
 export type ApiErrorCode = ResponseCode | ClientErrorCode;
 
+/** 无返回值接口在 JSON 响应中的 data 固定为 null */
+export type ApiResponseData<T> = T extends void ? null : T;
+
 /** 统一响应体 */
 export interface ApiResponse<T = unknown> {
   code: ResponseCode;
   message: string;
-  data: T;
+  data: ApiResponseData<T>;
   timestamp: string;
 }
 

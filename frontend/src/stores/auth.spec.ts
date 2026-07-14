@@ -165,7 +165,7 @@ describe('useAuthStore', () => {
 
   describe('register', () => {
     it('should call authApi.register with payload', async () => {
-      vi.mocked(authApi.register).mockResolvedValue(undefined)
+      vi.mocked(authApi.register).mockResolvedValue(null)
       const payload = {
         realName: '张三',
         email: 'test@test.com',

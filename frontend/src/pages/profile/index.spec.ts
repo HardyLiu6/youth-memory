@@ -91,4 +91,21 @@ describe('profile center design implementation', () => {
     expect(pageSource).not.toContain('data-icon="weibo-wordmark"')
     expect(pageSource).not.toContain('data-icon="redbook-book"')
   })
+
+  it('loads every backend contact type into the matching profile editor kind', () => {
+    const mappingSource = pageSource.match(
+      /const CONTACT_TYPE_KINDS: Record<ContactType, ContactKind> = \{([\s\S]*?)\n\}/,
+    )?.[1]
+
+    expect(mappingSource).toContain("WECHAT: 'wechat'")
+    expect(mappingSource).toContain("QQ: 'qq'")
+    expect(mappingSource).toContain("PHONE: 'phone'")
+    expect(mappingSource).toContain("EMAIL: 'email'")
+    expect(mappingSource).toContain("WEIBO: 'weibo'")
+    expect(mappingSource).toContain("XIAOHONGSHU: 'redbook'")
+    expect(mappingSource).toContain("DOUYIN: 'douyin'")
+    expect(mappingSource).toContain("OTHER: 'other'")
+    expect(pageSource).toContain('const type = CONTACT_TYPE_KINDS[contact.type]')
+    expect(pageSource).toContain('draft.label = getContactTypeLabel(contact.type)')
+  })
 })

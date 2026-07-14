@@ -265,6 +265,7 @@ import {
   getCityColor,
 } from '@/modules/food-map/config'
 import { getCityAdcode, getProvinceAdcode } from '@/modules/food-map/adcodes'
+import { getContactTypeLabel } from '@/modules/profile/contact-type'
 import {
   buildProvinceAggregations,
   getProvinceMarkerKey,
@@ -277,7 +278,7 @@ import { createAmapRenderer } from '@/platform/map'
 import type { MapRenderer, MapCityMarker, MapScope, MapCitySelectEvent } from '@/platform/map'
 import { userApi } from '@/api'
 import { isStale } from '@/utils'
-import type { FoodMapMember, AvailabilityStatus, FoodTag, CityAggregation } from '@/types'
+import type { FoodMapMember, AvailabilityStatus, FoodTag, CityAggregation, UserContact } from '@/types'
 import type { FoodMapSearchTarget } from '@/modules/food-map/region-drill'
 
 const fm = useFoodMap()
@@ -512,8 +513,8 @@ function memberCityName(m: FoodMapMember) {
 function memberTags(m: FoodMapMember) {
   return (m.foodTags || []).map((t) => FOOD_TAG_CONFIG[t]?.label || t)
 }
-function contactLabel(c: any) {
-  return c.type === 'WECHAT' ? '微信' : '联系邮箱'
+function contactLabel(contact: UserContact) {
+  return getContactTypeLabel(contact.type)
 }
 function hasVisibleContact(m: FoodMapMember) {
   return (m.contacts || []).some((c) => c.visibleToActiveUsers)

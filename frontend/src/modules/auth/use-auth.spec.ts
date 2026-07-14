@@ -55,9 +55,9 @@ describe('useAuth composable', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
-    vi.mocked(authApi.register).mockResolvedValue(undefined)
-    vi.mocked(authApi.sendVerifyCode).mockResolvedValue(undefined)
-    vi.mocked(authApi.reapply).mockResolvedValue(undefined)
+    vi.mocked(authApi.register).mockResolvedValue(null)
+    vi.mocked(authApi.sendVerifyCode).mockResolvedValue(null)
+    vi.mocked(authApi.reapply).mockResolvedValue(null)
   })
 
   describe('login', () => {

@@ -28,6 +28,37 @@ vi.mock('@/utils', () => ({
 
 import { userApi } from '@/api/user'
 import { http } from './request'
+import type { MyProfile, UpdateMyProfilePayload } from '@/types'
+
+const profileFixture = {
+  nickname: '小林',
+  realName: '林同学',
+  className: '计科1班',
+  major: '计算机科学与技术',
+  graduationYear: 2026,
+  currentCityCode: '310000',
+  currentStatus: 'WORKING',
+  bio: '欢迎联系',
+  avatarAssetId: null,
+  directoryVisible: true,
+  showRealName: false,
+  showAvatar: false,
+  contacts: [],
+} satisfies MyProfile
+
+const updateProfilePayload = {
+  nickname: '小林',
+  realName: '林同学',
+  className: '计科1班',
+  major: '计算机科学与技术',
+  graduationYear: 2026,
+  currentCityCode: '310000',
+  currentStatus: 'WORKING',
+  bio: '欢迎联系',
+  directoryVisible: true,
+  showRealName: false,
+  showAvatar: false,
+} satisfies UpdateMyProfilePayload
 
 describe('userApi', () => {
   beforeEach(() => {
@@ -36,26 +67,23 @@ describe('userApi', () => {
 
   describe('getMyProfile', () => {
     it('should call GET /users/me', async () => {
-      const mockProfile = { userId: 'u1' } as never
-      vi.mocked(http.get).mockResolvedValue(mockProfile)
+      vi.mocked(http.get).mockResolvedValue(profileFixture)
 
       const result = await userApi.getMyProfile()
 
       expect(http.get).toHaveBeenCalledWith('/users/me')
-      expect(result).toEqual(mockProfile)
+      expect(result).toEqual(profileFixture)
     })
   })
 
   describe('updateMyProfile', () => {
     it('should call PUT /users/me with payload', async () => {
-      const mockProfile = { userId: 'u1' } as never
-      vi.mocked(http.put).mockResolvedValue(mockProfile)
-      const payload = { realName: '张三' } as never
+      vi.mocked(http.put).mockResolvedValue(profileFixture)
 
-      const result = await userApi.updateMyProfile(payload)
+      const result = await userApi.updateMyProfile(updateProfilePayload)
 
-      expect(http.put).toHaveBeenCalledWith('/users/me', payload)
-      expect(result).toEqual(mockProfile)
+      expect(http.put).toHaveBeenCalledWith('/users/me', updateProfilePayload)
+      expect(result).toEqual(profileFixture)
     })
   })
 

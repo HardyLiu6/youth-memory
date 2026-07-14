@@ -205,6 +205,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { userApi } from '@/api'
 import { getStatusLabel } from '@/modules/classmates/config'
+import { getContactTypeLabel } from '@/modules/profile/contact-type'
 import { navigateBackOrFallback } from '@/utils/navigation'
 import type { ContactType, DirectoryUser } from '@/types'
 
@@ -303,7 +304,7 @@ function shareCard() {
 }
 
 function contactLabel(type: ContactType) {
-  return type === 'EMAIL' ? '邮箱' : '微信'
+  return getContactTypeLabel(type)
 }
 
 async function revealContact(contactType: ContactType) {

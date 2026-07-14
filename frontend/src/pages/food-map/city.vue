@@ -97,9 +97,10 @@ import { ref, computed, onMounted } from 'vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
+import { getContactTypeLabel } from '@/modules/profile/contact-type'
 import { userApi } from '@/api'
 import { isStale } from '@/utils'
-import type { FoodMapMember, AvailabilityStatus, FoodTag } from '@/types'
+import type { FoodMapMember, AvailabilityStatus, FoodTag, UserContact } from '@/types'
 
 const fm = useFoodMap()
 
@@ -192,8 +193,8 @@ function memberColor(m: FoodMapMember) {
 function memberTags(m: FoodMapMember) {
   return (m.foodTags || []).map((t) => FOOD_TAG_CONFIG[t]?.label || t)
 }
-function contactLabel(c: any) {
-  return c.type === 'WECHAT' ? '微信（已公开）' : '联系邮箱'
+function contactLabel(contact: UserContact) {
+  return `${getContactTypeLabel(contact.type)}（已公开）`
 }
 function hasVisibleContact(m: FoodMapMember) {
   return (m.contacts || []).some((c) => c.visibleToActiveUsers)

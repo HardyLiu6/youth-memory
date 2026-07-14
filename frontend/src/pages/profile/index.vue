@@ -513,6 +513,7 @@ import {
   toDirtySnapshot,
   type DirtySnapshot,
 } from '@/modules/profile/dirty-state'
+import { getContactTypeLabel } from '@/modules/profile/contact-type'
 import { useProfile } from '@/modules/profile/use-profile'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
@@ -529,6 +530,7 @@ import type {
   CurrentStatus,
   FoodTag,
   LocationPrecision,
+  ContactType,
 } from '@/types'
 
 type PaneKey = 'card' | 'info' | 'foodmap' | 'contact'
@@ -546,6 +548,17 @@ interface ContactDraft {
   visible: boolean
   color: string
   icon: string
+}
+
+const CONTACT_TYPE_KINDS: Record<ContactType, ContactKind> = {
+  WECHAT: 'wechat',
+  QQ: 'qq',
+  PHONE: 'phone',
+  EMAIL: 'email',
+  WEIBO: 'weibo',
+  XIAOHONGSHU: 'redbook',
+  DOUYIN: 'douyin',
+  OTHER: 'other',
 }
 
 interface PlaceOption {
@@ -1289,8 +1302,10 @@ onMounted(async () => {
     form.directoryVisible = profile.directoryVisible
     const profileContacts = profile.contacts || []
     for (const contact of profileContacts) {
-      const type = contact.type === 'EMAIL' ? 'email' : 'wechat'
-      contacts.push(createContact(type, contact.maskedValue || '', contact.visibleToActiveUsers))
+      const type = CONTACT_TYPE_KINDS[contact.type]
+      const draft = createContact(type, contact.maskedValue || '', contact.visibleToActiveUsers)
+      draft.label = getContactTypeLabel(contact.type)
+      contacts.push(draft)
     }
   }
 

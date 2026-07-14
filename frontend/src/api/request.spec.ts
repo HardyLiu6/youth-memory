@@ -1,7 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { http, ApiError } from './request'
 import { getToken, clearToken } from '@/utils'
-import type { ResponseCode } from '@/types'
+import type { ApiResponse, ResponseCode } from '@/types'
+
+const SAFE_RESPONSE_ERROR_MESSAGE = '响应异常，请稍后重试'
+const PRIVATE_RESPONSE_FRAGMENT = 'https://internal.example/path?token=secret-token'
+
+const voidResponseFixture = {
+  code: 0,
+  message: '成功',
+  data: null,
+  timestamp: '2026-07-14T12:00:00',
+} satisfies ApiResponse<void>
 
 // Mock uni transport APIs
 const mockRequest = vi.fn()
@@ -40,6 +50,16 @@ function mockError(statusCode: number, code: ResponseCode, message: string) {
     statusCode,
     data: { code, message, data: null, timestamp: '2026-07-14T12:00:00' },
   }
+}
+
+async function captureApiError(promise: Promise<unknown>): Promise<ApiError> {
+  return promise.then(
+    () => { throw new Error('Expected request to reject') },
+    (reason: unknown) => {
+      expect(reason).toBeInstanceOf(ApiError)
+      return reason as ApiError
+    },
+  )
 }
 
 describe('ApiError', () => {
@@ -139,6 +159,30 @@ describe('http.get', () => {
     expect(clearToken).toHaveBeenCalled()
   })
 
+  it('keeps the existing token when a public request receives 401 without sending Authorization', async () => {
+    vi.mocked(getToken).mockReturnValue('existing-token')
+    mockRequest.mockImplementation((opts: any) => {
+      expect(opts.header.Authorization).toBeUndefined()
+      opts.success(mockError(401, 40100, '未登录'))
+    })
+
+    await expect(http.get('/public', undefined, false)).rejects.toThrow('未登录')
+
+    expect(clearToken).not.toHaveBeenCalled()
+  })
+
+  it('does not clear token state when an authenticated request sent no Authorization header', async () => {
+    vi.mocked(getToken).mockReturnValue(null)
+    mockRequest.mockImplementation((opts: any) => {
+      expect(opts.header.Authorization).toBeUndefined()
+      opts.success(mockError(401, 40100, '未登录'))
+    })
+
+    await expect(http.get('/users')).rejects.toThrow('未登录')
+
+    expect(clearToken).not.toHaveBeenCalled()
+  })
+
   it('should reject on 403 with the backend response code', async () => {
     mockRequest.mockImplementation((opts: any) => {
       opts.success(mockError(403, 40300, '无权限'))
@@ -178,7 +222,42 @@ describe('http.get', () => {
     mockRequest.mockImplementation((opts: any) => {
       opts.success({ statusCode: 500, data: null })
     })
-    await expect(http.get('/users')).rejects.toThrow('请求失败')
+    await expect(http.get('/users')).rejects.toThrow(SAFE_RESPONSE_ERROR_MESSAGE)
+  })
+
+  it.each([
+    ['a non-object body', `not-json ${PRIVATE_RESPONSE_FRAGMENT}`],
+    ['an array body', [PRIVATE_RESPONSE_FRAGMENT]],
+    ['a body without code', {
+      message: PRIVATE_RESPONSE_FRAGMENT,
+      data: null,
+      timestamp: '2026-07-14T12:00:00',
+    }],
+    ['a body with an illegal code', {
+      code: '40000',
+      message: PRIVATE_RESPONSE_FRAGMENT,
+      data: null,
+      timestamp: '2026-07-14T12:00:00',
+    }],
+    ['a body without timestamp', {
+      code: 40000,
+      message: PRIVATE_RESPONSE_FRAGMENT,
+      data: null,
+    }],
+  ])('rejects %s with a safe ApiError', async (_caseName, body) => {
+    mockRequest.mockImplementation((opts: any) => {
+      opts.success({ statusCode: 200, data: body })
+    })
+
+    const error = await captureApiError(http.get<never>('/users'))
+
+    expect(error).toMatchObject({
+      code: 50000,
+      statusCode: 200,
+      message: SAFE_RESPONSE_ERROR_MESSAGE,
+    })
+    expect(error.message).not.toContain('internal.example')
+    expect(error.message).not.toContain('secret-token')
   })
 
   it('should reject with NETWORK_ERROR on network failure', async () => {
@@ -276,6 +355,58 @@ describe('http.upload', () => {
     expect(clearToken).toHaveBeenCalledTimes(1)
   })
 
+  it('does not clear token state when an upload sent no Authorization header', async () => {
+    vi.mocked(getToken).mockReturnValue(null)
+    mockUploadFile.mockImplementation((opts: any) => {
+      expect(opts.header.Authorization).toBeUndefined()
+      opts.success({
+        statusCode: 401,
+        data: JSON.stringify(mockError(401, 40100, '未登录').data),
+      })
+    })
+
+    await expect(http.upload('/users/me/avatar', '/tmp/avatar.jpg')).rejects.toThrow('未登录')
+
+    expect(clearToken).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['malformed JSON', `{"code":40000,"message":"${PRIVATE_RESPONSE_FRAGMENT}`],
+    ['a non-object JSON value', JSON.stringify([PRIVATE_RESPONSE_FRAGMENT])],
+    ['an envelope without code', JSON.stringify({
+      message: PRIVATE_RESPONSE_FRAGMENT,
+      data: null,
+      timestamp: '2026-07-14T12:00:00',
+    })],
+    ['an envelope with an illegal code', JSON.stringify({
+      code: '40000',
+      message: PRIVATE_RESPONSE_FRAGMENT,
+      data: null,
+      timestamp: '2026-07-14T12:00:00',
+    })],
+    ['an envelope without timestamp', JSON.stringify({
+      code: 40000,
+      message: PRIVATE_RESPONSE_FRAGMENT,
+      data: null,
+    })],
+  ])('rejects %s with a safe ApiError', async (_caseName, responseData) => {
+    mockUploadFile.mockImplementation((opts: any) => {
+      opts.success({ statusCode: 200, data: responseData })
+    })
+
+    const error = await captureApiError(
+      http.upload<never>('/users/me/avatar', '/tmp/avatar.jpg'),
+    )
+
+    expect(error).toMatchObject({
+      code: 50000,
+      statusCode: 200,
+      message: SAFE_RESPONSE_ERROR_MESSAGE,
+    })
+    expect(error.message).not.toContain('internal.example')
+    expect(error.message).not.toContain('secret-token')
+  })
+
   it('converts upload transport failures to a safe ApiError without exposing errMsg', async () => {
     mockUploadFile.mockImplementation((opts: any) => {
       opts.fail({ errMsg: 'uploadFile:fail https://private-storage.example/avatar.jpg' })
@@ -317,6 +448,16 @@ describe('http.post', () => {
     await http.post('/auth/register', { email: 'a@b.com' }, false)
     const header = mockRequest.mock.calls[0][0].header
     expect(header['Authorization']).toBeUndefined()
+  })
+
+  it('models a void endpoint response as JSON null', async () => {
+    mockRequest.mockImplementation((opts: any) => {
+      opts.success({ statusCode: 200, data: voidResponseFixture })
+    })
+
+    const result: null = await http.post<void>('/users/me/deletion-request')
+
+    expect(result).toBeNull()
   })
 })
 

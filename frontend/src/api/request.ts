@@ -1,10 +1,13 @@
-import type { ApiErrorCode, ApiResponse, ResponseCode } from '@/types';
+import type { ApiErrorCode, ApiResponseData, ResponseCode } from '@/types';
 import { clearToken, getToken } from '@/utils';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
 /** 默认请求超时时间（毫秒），防止请求挂起导致资源泄露 */
 const DEFAULT_TIMEOUT = 30000;
+
+/** 响应结构不可信时使用固定文案，避免回显网关或内部服务信息 */
+const SAFE_RESPONSE_ERROR_MESSAGE = '响应异常，请稍后重试';
 
 /** 业务错误：携带后端语义码与 HTTP 状态码 */
 export class ApiError extends Error {
@@ -78,30 +81,69 @@ function isResponseCode(value: unknown): value is ResponseCode {
   return typeof value === 'number' && RESPONSE_CODES.includes(value as ResponseCode);
 }
 
-function handleResponse<T>(
-  statusCode: number,
-  body: ApiResponse<T> | null,
-  resolve: (data: T) => void,
-  reject: (reason: ApiError) => void,
-): void {
-  if (statusCode === 401) {
-    clearToken();
-  }
-  if (statusCode >= 200 && statusCode < 300 && body?.code === 0) {
-    resolve(body.data);
-    return;
-  }
-  const responseCode = body?.code;
-  const code = isResponseCode(responseCode)
-    ? responseCode
-    : mapStatusToCode(statusCode);
-  const message = typeof body?.message === 'string' && body.message
-    ? body.message
-    : '请求失败';
-  reject(new ApiError(code, message, statusCode));
+interface ValidatedApiResponse {
+  code: ResponseCode;
+  message: string;
+  data: unknown;
+  timestamp: string;
 }
 
-function request<T>(options: RequestOptions): Promise<T> {
+function validateResponse(body: unknown): ValidatedApiResponse | null {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return null;
+  }
+
+  const candidate = body as Record<string, unknown>;
+  if (
+    !isResponseCode(candidate.code)
+    || typeof candidate.message !== 'string'
+    || candidate.message.length === 0
+    || typeof candidate.timestamp !== 'string'
+    || candidate.timestamp.length === 0
+    || !Object.prototype.hasOwnProperty.call(candidate, 'data')
+    || candidate.data === undefined
+  ) {
+    return null;
+  }
+
+  return {
+    code: candidate.code,
+    message: candidate.message,
+    data: candidate.data,
+    timestamp: candidate.timestamp,
+  };
+}
+
+function handleResponse<Data>(
+  statusCode: number,
+  body: unknown,
+  hasAuthorization: boolean,
+  resolve: (data: Data) => void,
+  reject: (reason: ApiError) => void,
+): void {
+  if (statusCode === 401 && hasAuthorization) {
+    clearToken();
+  }
+
+  const response = validateResponse(body);
+  if (!response) {
+    reject(new ApiError(
+      mapStatusToCode(statusCode),
+      SAFE_RESPONSE_ERROR_MESSAGE,
+      statusCode,
+    ));
+    return;
+  }
+
+  if (statusCode >= 200 && statusCode < 300 && response.code === 0) {
+    resolve(response.data as Data);
+    return;
+  }
+
+  reject(new ApiError(response.code, response.message, statusCode));
+}
+
+function request<T>(options: RequestOptions): Promise<ApiResponseData<T>> {
   const { url, method = 'GET', data, params, auth = true } = options;
   const header: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -112,8 +154,9 @@ function request<T>(options: RequestOptions): Promise<T> {
       header['Authorization'] = `Bearer ${token}`;
     }
   }
+  const hasAuthorization = Boolean(header.Authorization);
 
-  return new Promise<T>((resolve, reject) => {
+  return new Promise<ApiResponseData<T>>((resolve, reject) => {
     uni.request({
       url: `${BASE_URL}${buildUrl(url, params)}`,
       // uni.request 类型枚举未包含 PATCH，H5 底层支持，此处放宽断言
@@ -122,9 +165,10 @@ function request<T>(options: RequestOptions): Promise<T> {
       header,
       timeout: DEFAULT_TIMEOUT,
       success: (res) => {
-        handleResponse(
+        handleResponse<ApiResponseData<T>>(
           res.statusCode,
-          res.data as ApiResponse<T> | null,
+          res.data,
+          hasAuthorization,
           resolve,
           reject,
         );
@@ -142,14 +186,15 @@ function upload<T>(
   filePath: string,
   name = 'file',
   formData?: Record<string, string | number | boolean>,
-): Promise<T> {
+): Promise<ApiResponseData<T>> {
   const header: Record<string, string> = {};
   const token = getToken();
   if (token) {
     header.Authorization = `Bearer ${token}`;
   }
+  const hasAuthorization = Boolean(header.Authorization);
 
-  return new Promise<T>((resolve, reject) => {
+  return new Promise<ApiResponseData<T>>((resolve, reject) => {
     uni.uploadFile({
       url: `${BASE_URL}${url}`,
       filePath,
@@ -158,17 +203,19 @@ function upload<T>(
       header,
       timeout: DEFAULT_TIMEOUT,
       success: (res) => {
-        let body: ApiResponse<T> | null = null;
+        let body: unknown;
         try {
-          body = JSON.parse(res.data) as ApiResponse<T>;
+          body = JSON.parse(res.data) as unknown;
         } catch {
-          if (res.statusCode === 401) {
-            clearToken();
-          }
-          reject(new ApiError(50000, '响应格式异常，请稍后重试', res.statusCode));
-          return;
+          body = undefined;
         }
-        handleResponse(res.statusCode, body, resolve, reject);
+        handleResponse<ApiResponseData<T>>(
+          res.statusCode,
+          body,
+          hasAuthorization,
+          resolve,
+          reject,
+        );
       },
       fail: () => {
         // 上传失败同样只返回稳定文案，不回显 errMsg、文件路径或请求地址
