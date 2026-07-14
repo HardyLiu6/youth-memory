@@ -1,0 +1,61 @@
+import { getInvalidSessionView } from '@/modules/auth/session-failure'
+import type { CurrentAccount } from '@/types'
+
+export type AuthView = 'login' | 'register' | 'pending' | 'rejected' | 'disabled'
+
+interface AuthSession {
+  token: string | null
+  account: CurrentAccount | null
+  fetchAccount: () => Promise<void>
+  logout: () => void
+}
+
+interface AuthNavigation {
+  reLaunch: (options: { url: string }) => void
+}
+
+/** 只展示后端实际返回的审核原因，空值不生成管理员备注。 */
+export function getRejectionReason(account: CurrentAccount | null): string {
+  return account?.rejectionReason?.trim() || ''
+}
+
+/**
+ * 恢复认证页会话，并将后端账号状态收敛到页面入口。
+ * PENDING/REJECTED 留在当前认证页，避免在 onLoad 中重复导航。
+ */
+export async function restoreAuthPageSession(
+  session: AuthSession,
+  requestedView: AuthView,
+  navigation: AuthNavigation,
+): Promise<AuthView> {
+  if (!session.token) return requestedView
+
+  try {
+    if (!session.account) {
+      await session.fetchAccount()
+    }
+  } catch (error) {
+    const invalidView = getInvalidSessionView(error)
+    if (invalidView) {
+      if (session.token) session.logout()
+      return invalidView
+    }
+    throw error
+  }
+
+  switch (session.account?.accountStatus) {
+    case 'ACTIVE':
+      navigation.reLaunch({ url: '/pages/dashboard/index' })
+      return requestedView
+    case 'PENDING':
+      return 'pending'
+    case 'REJECTED':
+      return 'rejected'
+    case 'DISABLED':
+    case 'DELETED':
+      session.logout()
+      return 'disabled'
+    default:
+      return requestedView
+  }
+}

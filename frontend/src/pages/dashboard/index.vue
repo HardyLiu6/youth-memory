@@ -148,14 +148,17 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
-import { ApiError } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { navigateToProfile, navigateToSettings } from '@/utils/navigation'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import type { AvailabilityStatus } from '@/types'
+import {
+  getDashboardDisplayName,
+  initializeDashboardAccess,
+  type DashboardAccessState,
+} from './runtime'
 
 const authStore = useAuthStore()
-type DashboardAccessState = 'checking' | 'active' | 'unavailable' | 'error' | 'unauthenticated'
 const accessState = ref<DashboardAccessState>('checking')
 
 // 示意数据（待接入后端）
@@ -191,10 +194,7 @@ const recent = ref([
   { name: '林同学', color: 'var(--ym-film)', action: '完善了个人资料', time: '5 天前' },
 ])
 
-const displayName = computed(() => {
-  const n = authStore.account?.userId
-  return n ? '林同学' : '同学'
-})
+const displayName = computed(getDashboardDisplayName)
 
 const greetPrefix = computed(() => {
   const h = new Date().getHours()
@@ -236,57 +236,11 @@ function goCityMembers() {
   uni.reLaunch({ url: '/pages/food-map/city?cityCode=shanghai&cityName=上海' })
 }
 
-function routeByAccountStatus() {
-  switch (authStore.account?.accountStatus) {
-    case 'ACTIVE':
-      accessState.value = 'active'
-      break
-    case 'PENDING':
-      uni.reLaunch({ url: '/pages/auth/index?view=pending' })
-      break
-    case 'REJECTED':
-      uni.reLaunch({ url: '/pages/auth/index?view=rejected' })
-      break
-    case 'DISABLED':
-    case 'DELETED':
-      authStore.logout()
-      accessState.value = 'unavailable'
-      break
-    default:
-      accessState.value = 'error'
-  }
-}
-
 async function initializeDashboard() {
   accessState.value = 'checking'
-  if (!authStore.isLoggedIn) {
-    authStore.logout()
-    accessState.value = 'unauthenticated'
-    uni.reLaunch({ url: '/pages/auth/index?view=login' })
-    return
-  }
-
-  try {
-    if (!authStore.account) {
-      await authStore.fetchAccount()
-    }
-    if (authStore.account?.accountStatus === 'ACTIVE') {
-      accessState.value = 'active'
-      return
-    }
-    routeByAccountStatus()
-  } catch (error) {
-    if (error instanceof ApiError && error.code === 40301) {
-      accessState.value = 'unavailable'
-      return
-    }
-    if (!authStore.token) {
-      accessState.value = 'unauthenticated'
-      uni.reLaunch({ url: '/pages/auth/index?view=login' })
-      return
-    }
-    accessState.value = 'error'
-  }
+  accessState.value = await initializeDashboardAccess(authStore, {
+    reLaunch: uni.reLaunch,
+  })
 }
 
 onMounted(initializeDashboard)

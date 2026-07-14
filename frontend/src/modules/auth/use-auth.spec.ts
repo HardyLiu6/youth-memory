@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { effectScope } from 'vue'
 import type { AccountStatus, CurrentAccount } from '@/types'
 
 const mockRedirectTo = vi.fn()
@@ -67,6 +68,11 @@ describe('useAuth composable', () => {
     vi.mocked(authApi.reapply).mockResolvedValue(null)
   })
 
+  afterEach(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+  })
+
   describe('sendVerifyCode', () => {
     it('normalizes the email, calls the real API, then starts countdown without echoing email', async () => {
       const { sendVerifyCode, codeCountdown } = useAuth()
@@ -98,6 +104,25 @@ describe('useAuth composable', () => {
       expect(codeCountdown.value).toBe(0)
       expect(errorMsg.value).toBe('服务暂时不可用，请稍后重试')
       expect(mockShowToast).not.toHaveBeenCalled()
+    })
+
+    it('stops and removes the countdown timer when its Vue effect scope is disposed', async () => {
+      vi.useFakeTimers()
+      const scope = effectScope()
+      let auth!: ReturnType<typeof useAuth>
+      scope.run(() => {
+        auth = useAuth()
+      })
+
+      await auth.sendVerifyCode({ email: 'student@example.com', purpose: 'REGISTER' })
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(auth.codeCountdown.value).toBe(59)
+      expect(vi.getTimerCount()).toBe(1)
+
+      scope.stop()
+      expect(vi.getTimerCount()).toBe(0)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(auth.codeCountdown.value).toBe(59)
     })
   })
 
@@ -292,6 +317,23 @@ describe('useAuth composable', () => {
       expect(mockRedirectTo).not.toHaveBeenCalled()
       expect(mockReLaunch).not.toHaveBeenCalled()
     })
+
+    it('clears a disabled session and enters the disabled view on 40301', async () => {
+      const store = useAuthStore()
+      store.token = 'pending-token'
+      store.account = account('PENDING')
+      vi.mocked(authApi.me).mockRejectedValue(new ApiError(40301, 'disabled', 403))
+      const { refreshAccount } = useAuth()
+
+      const result = await refreshAccount()
+
+      expect(result).toBe(false)
+      expect(store.token).toBeNull()
+      expect(store.account).toBeNull()
+      expect(mockReLaunch).toHaveBeenCalledWith({
+        url: '/pages/auth/index?view=disabled',
+      })
+    })
   })
 
   describe('account status routing', () => {
@@ -310,7 +352,7 @@ describe('useAuth composable', () => {
       expect(mockRedirectTo).toHaveBeenCalledWith({ url })
     })
 
-    it.each(['DISABLED', 'DELETED'] as const)('clears %s sessions and returns to login', (status) => {
+    it.each(['DISABLED', 'DELETED'] as const)('clears %s sessions and enters the unavailable view', (status) => {
       const store = useAuthStore()
       store.token = 'invalid-token'
       store.account = account(status)
@@ -321,8 +363,8 @@ describe('useAuth composable', () => {
       expect(store.token).toBeNull()
       expect(store.account).toBeNull()
       expect(errorMsg.value).toBe('账号当前不可用，请联系管理员')
-      expect(mockRedirectTo).toHaveBeenCalledWith({
-        url: '/pages/auth/index?view=login',
+      expect(mockReLaunch).toHaveBeenCalledWith({
+        url: '/pages/auth/index?view=disabled',
       })
     })
   })

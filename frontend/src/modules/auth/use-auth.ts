@@ -1,6 +1,10 @@
-import { ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref } from 'vue'
 import { authApi } from '@/api'
 import { getAuthErrorMessage } from '@/modules/auth/error-message'
+import {
+  getInvalidSessionUrl,
+  getInvalidSessionView,
+} from '@/modules/auth/session-failure'
 import { useAuthStore } from '@/stores/auth'
 import type {
   CurrentAccount,
@@ -22,16 +26,25 @@ export function useAuth() {
   }
 
   let countdownTimer: ReturnType<typeof setInterval> | null = null
+  function stopCountdown() {
+    if (!countdownTimer) return
+    clearInterval(countdownTimer)
+    countdownTimer = null
+  }
+
   function startCountdown(seconds: number) {
     codeCountdown.value = seconds
-    if (countdownTimer) clearInterval(countdownTimer)
+    stopCountdown()
     countdownTimer = setInterval(() => {
       codeCountdown.value--
       if (codeCountdown.value <= 0) {
-        if (countdownTimer) clearInterval(countdownTimer)
-        countdownTimer = null
+        stopCountdown()
       }
     }, 1000)
+  }
+
+  if (getCurrentScope()) {
+    onScopeDispose(stopCountdown)
   }
 
   async function sendVerifyCode(payload: SendVerifyCodePayload): Promise<boolean> {
@@ -135,6 +148,10 @@ export function useAuth() {
       return true
     } catch (error) {
       handleError(error)
+      const invalidView = getInvalidSessionView(error)
+      if (invalidView) {
+        uni.reLaunch({ url: getInvalidSessionUrl(invalidView) })
+      }
       return false
     } finally {
       loading.value = false
@@ -156,7 +173,7 @@ export function useAuth() {
       case 'DELETED':
         authStore.logout()
         errorMsg.value = '账号当前不可用，请联系管理员'
-        uni.redirectTo({ url: '/pages/auth/index?view=login' })
+        uni.reLaunch({ url: '/pages/auth/index?view=disabled' })
         break
     }
   }

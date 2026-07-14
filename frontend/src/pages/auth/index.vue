@@ -289,7 +289,7 @@
             <view class="card-sub">别担心，修改资料后可以重新提交审核。</view>
 
             <template v-if="hasSession">
-            <view class="reject-banner">
+            <view v-if="rejectionReason" class="reject-banner">
               <view class="ym-svg sm" v-html="iconWarning" />
               <view>
                 <view class="rt">管理员备注</view>
@@ -365,6 +365,14 @@
 
             <view class="switch-link"><text class="link" @tap.stop="switchView('login')">返回登录</text></view>
           </view>
+
+          <!-- 账号不可用视图 -->
+          <view v-show="view === 'disabled'" class="auth-card" :class="cardAnimClass">
+            <view class="card-eyebrow">ACCOUNT UNAVAILABLE</view>
+            <view class="card-title">账号暂不可用</view>
+            <view class="card-sub">当前账号无法继续访问档案馆。如需恢复使用，请联系管理员核对账号状态。</view>
+            <button class="ym-btn primary" @tap.stop="switchView('login')">返回登录</button>
+          </view>
         </view>
       </view>
     </view>
@@ -375,13 +383,18 @@
 import { ref, reactive, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { useAuth } from '@/modules/auth/use-auth'
+import { getAuthErrorMessage } from '@/modules/auth/error-message'
 import { useAuthStore } from '@/stores/auth'
+import { buildReapplyPayload } from './form'
+import {
+  getRejectionReason,
+  restoreAuthPageSession,
+  type AuthView,
+} from './runtime'
 import {
   iconMail, iconLock, iconEye, iconEyeClose, iconShield, iconWarning,
   iconInvite, iconCode, iconUser, iconCap, iconClass, iconMajor, iconClock,
 } from '@/modules/auth/icons'
-
-type AuthView = 'login' | 'register' | 'pending' | 'rejected'
 
 const {
   loading, errorMsg, codeSending, codeCountdown,
@@ -408,9 +421,7 @@ const emailOk = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regForm.email.t
 const codeOk = computed(() => /^\d{6}$/.test(regForm.emailVerifyCode))
 const confirmOk = computed(() => !!confirmPassword.value && regForm.password === confirmPassword.value)
 const hasSession = computed(() => Boolean(authStore.token))
-const rejectionReason = computed(
-  () => authStore.account?.rejectionReason || '暂未提供具体原因，请核对资料后重新提交。',
-)
+const rejectionReason = computed(() => getRejectionReason(authStore.account))
 
 const regStepTitle = computed(() => regStep.value === 1 ? '创建账号' : '完善资料')
 const regStepSub = computed(() => regStep.value === 1 ? '凭邀请码加入档案馆，开始建立同学身份。' : '这些信息用于管理员审核同学身份。')
@@ -543,25 +554,12 @@ async function onReapply() {
   errors.realName = ''
   errors.graduationYear = ''
   if (!reapplyForm.realName.trim()) { errors.realName = '请输入真实姓名'; return }
-  const graduationYear = parseReapplyGraduationYear(reapplyForm.graduationYear)
-  if (reapplyForm.graduationYear.trim() && graduationYear === null) {
+  const payload = buildReapplyPayload(reapplyForm)
+  if (reapplyForm.graduationYear.trim() && payload.graduationYear === null) {
     errors.graduationYear = '毕业年份需为 1990-2100 之间的年份'
     return
   }
-  await reapply({
-    realName: reapplyForm.realName.trim(),
-    nickname: reapplyForm.nickname.trim() || null,
-    graduationYear: parseReapplyGraduationYear(reapplyForm.graduationYear),
-    className: reapplyForm.className.trim() || null,
-    major: reapplyForm.major.trim() || null,
-  })
-}
-
-function parseReapplyGraduationYear(value: string): number | null {
-  const trimmed = value.trim()
-  if (!trimmed) return null
-  const year = Number(trimmed)
-  return Number.isInteger(year) && year >= 1990 && year <= 2100 ? year : null
+  await reapply(payload)
 }
 
 async function onRefresh() {
@@ -572,14 +570,21 @@ async function onRefresh() {
   await refreshAccount()
 }
 
-onLoad((options?: Record<string, string | undefined>) => {
+onLoad(async (options?: Record<string, string | undefined>) => {
   const initial = options?.view as AuthView | undefined
-  if (initial && ['login', 'register', 'pending', 'rejected'].includes(initial)) {
+  if (initial && ['login', 'register', 'pending', 'rejected', 'disabled'].includes(initial)) {
     view.value = initial
     if (initial === 'register') regStep.value = 1
   }
   if (options?.notice === 'application-submitted') {
     errorMsg.value = '申请已提交，请登录查看审核状态'
+  }
+  try {
+    view.value = await restoreAuthPageSession(authStore, view.value, {
+      reLaunch: uni.reLaunch,
+    })
+  } catch (error) {
+    errorMsg.value = getAuthErrorMessage(error)
   }
 })
 </script>

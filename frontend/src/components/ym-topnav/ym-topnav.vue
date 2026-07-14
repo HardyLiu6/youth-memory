@@ -99,6 +99,7 @@ import { useAuthStore } from '@/stores/auth'
 import { userApi } from '@/api'
 import { navigateToProfile, navigateToSettings } from '@/utils/navigation'
 import type { MyProfile } from '@/types'
+import { getTopnavStatusLabel, loadTopnavProfile } from './runtime'
 
 const props = withDefaults(
   defineProps<{
@@ -121,13 +122,7 @@ const sharedLoaded = ref(false)
 
 const displayName = computed(() => sharedProfile.value?.nickname || '同学')
 const avatarText = computed(() => displayName.value.charAt(0))
-const statusLabel = computed(() => {
-  if (!authStore.account) return ''
-  const s = authStore.account.accountStatus
-  if (s === 'ACTIVE') return '已验证 · ACTIVE'
-  if (s === 'PENDING') return '审核中 · PENDING'
-  return s
-})
+const statusLabel = computed(() => getTopnavStatusLabel(authStore.account?.accountStatus))
 
 const scrolled = ref(false)
 const dropdownOpen = ref(false)
@@ -331,12 +326,20 @@ function onLogout() {
 }
 
 async function loadProfileOnce() {
-  if (sharedLoaded.value || !authStore.isLoggedIn || !authStore.isActive) return
+  if (sharedLoaded.value) return
   sharedLoaded.value = true
-  try {
-    sharedProfile.value = await userApi.getMyProfile()
-  } catch {
-    // 加载失败不阻断导航
+  const result = await loadTopnavProfile({
+    isLoggedIn: authStore.isLoggedIn,
+    isActive: authStore.isActive,
+    logout: authStore.logout,
+    loadProfile: userApi.getMyProfile,
+    setProfile: (profile) => {
+      sharedProfile.value = profile
+    },
+    reLaunch: uni.reLaunch,
+  })
+  if (result === 'retryable' || result === 'skipped') {
+    sharedLoaded.value = false
   }
 }
 
