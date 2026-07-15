@@ -535,6 +535,7 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 | `GET` | `/api/v1/food-map/members` | `ACTIVE` | 按 `cityCode` 查询城市成员；支持 `keyword`、`status`、`tag`、分页 |
 | `GET` | `/api/v1/food-map/me` | `ACTIVE` | 获取我的地图资料，包括管理员隐藏提示 |
 | `PUT` | `/api/v1/food-map/me` | `ACTIVE` | 创建或完整更新我的地图资料；开启展示需提交隐私文案版本确认 |
+| `PATCH` | `/api/v1/food-map/me/visibility` | `ACTIVE` | 仅关闭我的地图展示，不改写位置、资料内容或管理员治理状态 |
 | `GET` | `/api/v1/food-map/options` | `ACTIVE` | 获取状态、标签、当前隐私文案版本 |
 | `POST` | `/api/v1/media` | `ACTIVE` | 按 `purpose` 上传受限图片 |
 | `GET` | `/api/v1/media/{id}/access-url` | `ACTIVE` | 按资源归属和可见性获取短时访问链接 |
@@ -550,8 +551,9 @@ P1 新增 `/api/v1/memories` 与对应后台审核接口。图片上传不同时
 
 1. `GET /food-map/members` 的 `cityCode` 必填；不存在或未启用的城市返回 `404` 或字段错误，不接受自由城市名称。
 2. `PUT /food-map/me` 为幂等更新；当 `visible` 从 `false` 改为 `true` 或隐私文案版本变更时，必须携带当前版本确认，其他编辑不重复弹窗。
-3. 所有用户 DTO 通过白名单组装，不直接序列化实体；管理员 DTO 和普通用户 DTO 分开定义。
-4. 文件访问链接只对当前请求授权，链接失效后需重新调用授权接口；对象存储端口不得作为用户长期访问入口。
+3. 已有资料从 `visible = true` 改为 `false` 时使用专用 visibility PATCH；该接口只允许关闭，不得用于绕过隐私确认重新开启，也不得改写其他地图资料字段。
+4. 所有用户 DTO 通过白名单组装，不直接序列化实体；管理员 DTO 和普通用户 DTO 分开定义。
+5. 文件访问链接只对当前请求授权，链接失效后需重新调用授权接口；对象存储端口不得作为用户长期访问入口。
 
 ---
 

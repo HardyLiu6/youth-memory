@@ -221,12 +221,84 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
         assertThat(storedConfirmationTime("map-owner@example.com")).isAfter(originalConfirmedAt);
     }
 
+    @Test
+    void visibilityPatchPreservesProfileFieldsAndDoesNotRestoreAdminHiddenState() {
+        Integer auditCountBefore = adminAuditCount();
+        HttpHeaders openHeaders = bearerHeaders("map-open@example.com");
+        Map<String, Object> before = storedProfile("map-open@example.com");
+        before.remove("visible");
+        List<String> beforeTags = storedTags("map-open@example.com");
+
+        ResponseEntity<Map> closed = patch(
+                "/api/v1/food-map/me/visibility", openHeaders, Map.of("visible", false));
+
+        assertThat(closed.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(data(closed)).containsEntry("visible", false)
+                .containsEntry("locationPrecision", "DISTRICT")
+                .containsEntry("locationText", "上海 · 浦东")
+                .containsEntry("moderationStatus", "NORMAL");
+        Map<String, Object> after = storedProfile("map-open@example.com");
+        assertThat(after).containsAllEntriesOf(before).containsEntry("visible", false);
+        assertThat(storedTags("map-open@example.com")).isEqualTo(beforeTags);
+
+        HttpHeaders hiddenHeaders = bearerHeaders("map-hidden@example.com");
+        Map<String, Object> hiddenAuditBefore = storedHiddenAudit("map-hidden@example.com");
+        ResponseEntity<Map> hidden = patch(
+                "/api/v1/food-map/me/visibility", hiddenHeaders, Map.of("visible", false));
+        assertThat(data(hidden)).containsEntry("visible", false).containsEntry("moderationStatus", "HIDDEN");
+        assertThat(storedProfile("map-hidden@example.com")).containsEntry("moderation_status", "HIDDEN");
+        assertThat(storedHiddenAudit("map-hidden@example.com")).isEqualTo(hiddenAuditBefore);
+        assertThat(adminAuditCount()).isEqualTo(auditCountBefore);
+
+        assertThat(patch("/api/v1/food-map/me/visibility", openHeaders, Map.of("visible", true)).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(patch("/api/v1/food-map/me/visibility", bearerHeaders("map-viewer@example.com"),
+                Map.of("visible", false)).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
     private ResponseEntity<Map> get(String path, HttpHeaders headers) {
         return restTemplate.exchange(url(path), HttpMethod.GET, new HttpEntity<>(headers), Map.class);
     }
 
     private ResponseEntity<Map> put(String path, HttpHeaders headers, Map<String, Object> body) {
         return restTemplate.exchange(url(path), HttpMethod.PUT, new HttpEntity<>(body, headers), Map.class);
+    }
+
+    private ResponseEntity<Map> patch(String path, HttpHeaders headers, Map<String, Object> body) {
+        return restTemplate.exchange(url(path), HttpMethod.PATCH, new HttpEntity<>(body, headers), Map.class);
+    }
+
+    private Map<String, Object> storedProfile(String email) {
+        return jdbcTemplate.queryForMap("""
+                SELECT city_code, location_precision, location_lat, location_lng, location_text,
+                       availability_status, message, moderation_status, privacy_policy_version,
+                       privacy_confirmed_at, visible
+                FROM food_map_profiles
+                WHERE user_id = (SELECT id FROM users WHERE email_normalized = ?)
+                """, email);
+    }
+
+    private List<String> storedTags(String email) {
+        return jdbcTemplate.queryForList("""
+                SELECT tag FROM food_map_profile_tags
+                WHERE profile_id = (
+                    SELECT id FROM food_map_profiles
+                    WHERE user_id = (SELECT id FROM users WHERE email_normalized = ?)
+                ) AND deleted_at IS NULL
+                ORDER BY tag
+                """, String.class, email);
+    }
+
+    private Map<String, Object> storedHiddenAudit(String email) {
+        return jdbcTemplate.queryForMap("""
+                SELECT moderation_status, hidden_at, hidden_by
+                FROM food_map_profiles
+                WHERE user_id = (SELECT id FROM users WHERE email_normalized = ?)
+                """, email);
+    }
+
+    private Integer adminAuditCount() {
+        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM admin_audit_logs", Integer.class);
     }
 
     private HttpHeaders bearerHeaders(String email) {

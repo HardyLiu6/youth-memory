@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 蹭饭地图查询与个人资料维护应用服务，负责 ACTIVE 授权和隐私版本裁决。
@@ -153,7 +154,7 @@ public class FoodMapService {
      * @throws BusinessException 请求违反地图隐私或字段规则
      * @author LJD
      */
-    @org.springframework.transaction.annotation.Transactional
+    @Transactional
     public MyFoodMapProfileResponse updateMine(UUID userId, UpdateFoodMapProfileRequest request) {
         userAccountService.lockActiveAccount(userId);
         if (!repository.enabledCityExists(request.cityCode())) {
@@ -194,6 +195,28 @@ public class FoodMapService {
         }
         repository.upsert(userId, request, version, confirmedAt);
         return repository.findMine(userId).orElseThrow();
+    }
+
+    /**
+     * 仅关闭资料所有者的地图展示意愿，保留完整资料与管理员治理状态。
+     *
+     * @param userId 当前用户主键
+     * @param visible 目标展示意愿；仅允许 {@code false}
+     * @return 关闭后的完整资料
+     * @throws BusinessException 账号无权限、资料不存在或尝试通过专用端点开启时抛出
+     * @author LJD
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public MyFoodMapProfileResponse updateVisibility(UUID userId, boolean visible) {
+        userAccountService.lockActiveAccount(userId);
+        if (visible) {
+            throw badRequest("开启地图展示需保存完整资料并确认当前隐私协议");
+        }
+        if (!repository.updateOwnerVisibility(userId, false)) {
+            throw new BusinessException(ApiResultCode.NOT_FOUND, "地图资料不存在");
+        }
+        return repository.findMine(userId).orElseThrow(
+                () -> new BusinessException(ApiResultCode.NOT_FOUND, "地图资料不存在"));
     }
 
     /**

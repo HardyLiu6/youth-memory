@@ -123,7 +123,7 @@
               : '关闭后立即从城市聚合与成员列表移除' }}
           </view>
         </view>
-        <wd-switch v-model="form.visible" @change="onVisibleChange" />
+        <wd-switch v-model="form.visible" />
       </view>
 
       <view class="fmp-section">
@@ -141,6 +141,9 @@
         </view>
         <view class="fmp-privacy-body">
           {{ options?.privacyPolicyText }}
+        </view>
+        <view v-if="form.locationPrecision !== 'CITY'" class="fmp-privacy-precision">
+          {{ PRECISE_LOCATION_DISCLOSURE }}
         </view>
         <view
           :class="['fmp-consent', { on: consentChecked }]"
@@ -203,7 +206,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
-import { useFoodMap } from '@/modules/food-map/use-food-map'
+import { foodMapApi } from '@/api'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
 import { formatLocationError, locateCurrentAddress } from '@/platform/location'
@@ -213,34 +216,32 @@ import {
 } from '@/modules/food-map/config'
 import {
   applyLocatedPosition,
-  buildFoodMapProfilePayload,
   confirmLocatedPosition,
   createFoodMapProfileDraft,
-  hasValidFoodMapOptions,
   locationTextForPrecision,
   resolveLocatedCityCode,
-  serializeFoodMapDraft,
   setLocationPrecision,
 } from './profile-runtime'
+import {
+  createFoodMapProfileController,
+  PRECISE_LOCATION_DISCLOSURE,
+} from './profile-controller'
 import type { AvailabilityStatus, FoodTag, CityCatalogItem, LocationPrecision } from '@/types'
 
-const {
-  myProfile,
-  myProfileLoading,
-  myProfileSaving,
-  myProfileError,
-  loadMyProfile,
-  saveMyProfile,
-  options,
-  optionsLoading,
-  optionsError,
-  loadOptions,
-  cityCatalog,
-  cityCatalogLoading,
-  cityCatalogLoaded,
-  cityCatalogError,
-  loadCityCatalog,
-} = useFoodMap()
+const profileController = createFoodMapProfileController({
+  getProfile: foodMapApi.getMyProfile,
+  getOptions: foodMapApi.getOptions,
+  listCities: foodMapApi.listCities,
+  updateProfile: foodMapApi.updateMyProfile,
+  updateVisibility: foodMapApi.updateMyVisibility,
+})
+const myProfile = profileController.profile
+const options = profileController.options
+const cityCatalog = profileController.cities
+const dependenciesLoading = profileController.loading
+const profileDependenciesReady = profileController.ready
+const dependencyError = profileController.error
+const myProfileSaving = profileController.saving
 const authStore = useAuthStore()
 const {
   accessState,
@@ -265,15 +266,6 @@ const tagOptions = computed<FoodTag[]>(() => {
   return Array.isArray(tags) ? tags : []
 })
 
-const dependenciesLoading = computed(
-  () => myProfileLoading.value || optionsLoading.value || cityCatalogLoading.value,
-)
-const profileDependenciesReady = computed(
-  () => Boolean(myProfile.value && hasValidFoodMapOptions(options.value) && cityCatalogLoaded.value),
-)
-const dependencyError = computed(
-  () => myProfileError.value || optionsError.value || cityCatalogError.value,
-)
 const canSave = computed(
   () => profileDependenciesReady.value && !dependenciesLoading.value && !myProfileSaving.value,
 )
@@ -290,11 +282,8 @@ onMounted(async () => {
 })
 
 async function loadProfileDependencies() {
-  await Promise.all([loadMyProfile(), loadOptions(), loadCityCatalog()])
-  if (profileDependenciesReady.value && myProfile.value) {
-    Object.assign(form, createFoodMapProfileDraft(myProfile.value))
-    consentChecked.value = false
-  }
+  const loaded = await profileController.load(form)
+  if (loaded) consentChecked.value = false
 }
 
 function getAvailabilityLabel(status: AvailabilityStatus): string {
@@ -351,10 +340,6 @@ function changePrecision(precision: LocationPrecision) {
   consentChecked.value = false
 }
 
-function onVisibleChange(event: { value: boolean }) {
-  if (!event.value) setLocationPrecision(form, 'CITY')
-}
-
 function precisionLabel(precision: LocationPrecision): string {
   if (precision === 'CITY') return '城市级'
   if (precision === 'DISTRICT') return '区级'
@@ -393,31 +378,17 @@ function confirmLocation() {
 }
 
 async function onSave() {
-  if (!canSave.value || !options.value) return
-  const result = buildFoodMapProfilePayload(
-    form,
-    myProfile.value,
-    options.value,
-    cityCatalog.value,
-    consentChecked.value,
-  )
+  if (!canSave.value) return
+  const result = await profileController.save(form, consentChecked.value)
   if (!result.ok) {
     uni.showToast({ title: result.error, icon: 'none' })
     return
   }
-
-  const submittedSnapshot = serializeFoodMapDraft(form)
-  const ok = await saveMyProfile(result.payload)
-  if (ok) {
-    if (myProfile.value && serializeFoodMapDraft(form) === submittedSnapshot) {
-      Object.assign(form, createFoodMapProfileDraft(myProfile.value))
-      consentChecked.value = false
-      uni.showToast({ title: '保存成功', icon: 'success' })
-    } else {
-      uni.showToast({ title: '已保存，当前修改尚未提交', icon: 'none' })
-    }
+  if (result.dirty) {
+    uni.showToast({ title: '已保存，当前修改尚未提交', icon: 'none' })
   } else {
-    uni.showToast({ title: myProfileError.value || '保存失败', icon: 'none' })
+    consentChecked.value = false
+    uni.showToast({ title: '保存成功', icon: 'success' })
   }
 }
 
@@ -744,6 +715,15 @@ function onExit() {
   font-size: 24rpx;
   line-height: 1.7;
   color: var(--ym-text-sub);
+}
+
+.fmp-privacy-precision {
+  padding-top: 18rpx;
+  margin-top: 18rpx;
+  font-size: 23rpx;
+  line-height: 1.7;
+  color: var(--ym-film);
+  border-top: 1rpx solid var(--ym-border-light);
 }
 
 .fmp-consent {

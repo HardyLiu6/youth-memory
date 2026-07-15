@@ -12,6 +12,7 @@ import type {
   UpdateFoodMapProfilePayload,
 } from '@/types'
 import { withCityAdcodes } from './adcodes'
+import { parseCityCatalogResponse } from './city-catalog'
 
 export interface FoodMapMemberRegion {
   key: string
@@ -351,7 +352,13 @@ export function useFoodMap() {
     try {
       const result = await foodMapApi.listCities()
       if (generation !== cityCatalogGeneration) return
-      cityCatalog.value = result
+      const validated = parseCityCatalogResponse(result)
+      if (!validated) {
+        cityCatalog.value = []
+        cityCatalogError.value = '城市目录数据无效，请稍后重试'
+        return
+      }
+      cityCatalog.value = validated
       cityCatalogLoaded.value = true
     } catch (error) {
       if (generation !== cityCatalogGeneration) return

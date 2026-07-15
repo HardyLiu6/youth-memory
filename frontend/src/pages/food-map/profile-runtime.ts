@@ -179,9 +179,6 @@ export function buildFoodMapProfilePayload(
     ? options.availabilityStatuses
     : []
   const foodTags = Array.isArray(options.foodTags) ? options.foodTags : []
-  const effectivePrecision = !draft.visible && !draft.locationConfirmed
-    ? 'CITY'
-    : draft.locationPrecision
   if (!cities.some((city) => city.cityCode === draft.cityCode)) {
     return { ok: false, error: '请选择受支持的城市' }
   }
@@ -191,16 +188,16 @@ export function buildFoodMapProfilePayload(
   if (draft.foodTags.some((tag) => !foodTags.includes(tag))) {
     return { ok: false, error: '请选择有效的地图标签' }
   }
-  if (!isLocationPrecision(effectivePrecision)) {
+  if (!isLocationPrecision(draft.locationPrecision)) {
     return { ok: false, error: '请选择有效的位置精度' }
   }
   if (needsPrivacyConfirmation(baseline, draft, options) && !consentChecked) {
     return { ok: false, error: '请确认蹭饭地图隐私说明' }
   }
-  if (effectivePrecision !== 'CITY' && !draft.locationConfirmed) {
+  if (draft.locationPrecision !== 'CITY' && !draft.locationConfirmed) {
     return { ok: false, error: '请先选择并确认本次位置' }
   }
-  if (effectivePrecision !== 'CITY' && (
+  if (draft.locationPrecision !== 'CITY' && (
     !isValidCoordinate(draft.locationLat, 3, 54)
     || !isValidCoordinate(draft.locationLng, 73, 136)
     || !draft.locationText?.trim()
@@ -212,10 +209,10 @@ export function buildFoodMapProfilePayload(
     ok: true,
     payload: {
       cityCode: draft.cityCode,
-      locationLat: effectivePrecision === 'CITY' ? undefined : draft.locationLat,
-      locationLng: effectivePrecision === 'CITY' ? undefined : draft.locationLng,
-      locationText: effectivePrecision === 'CITY' ? undefined : draft.locationText?.trim(),
-      locationPrecision: effectivePrecision,
+      locationLat: draft.locationPrecision === 'CITY' ? undefined : draft.locationLat,
+      locationLng: draft.locationPrecision === 'CITY' ? undefined : draft.locationLng,
+      locationText: draft.locationPrecision === 'CITY' ? undefined : draft.locationText?.trim(),
+      locationPrecision: draft.locationPrecision,
       availabilityStatus: draft.availabilityStatus,
       foodTags: [...draft.foodTags],
       message: draft.message.trim(),

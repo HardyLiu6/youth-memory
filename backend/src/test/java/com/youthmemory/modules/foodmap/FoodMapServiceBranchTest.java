@@ -159,6 +159,37 @@ class FoodMapServiceBranchTest {
         verify(repository, never()).upsert(any(), any(), any(), any());
     }
 
+    @Test
+    void visibilityPatchClosesOnlyAnExistingOwnerProfileAndReturnsStoredHiddenState() {
+        MyFoodMapProfileResponse hidden = new MyFoodMapProfileResponse(
+                "310100", bd("31.2300"), bd("121.5000"), "上海 · 浦东",
+                LocationPrecision.DISTRICT, AvailabilityStatus.OPEN_TO_MEET, List.of(), "周末可约",
+                false, ModerationStatus.HIDDEN, POLICY_VERSION, null, null);
+        when(repository.updateOwnerVisibility(USER_ID, false)).thenReturn(true);
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(hidden));
+
+        assertThat(service.updateVisibility(USER_ID, false)).isEqualTo(hidden);
+
+        verify(accountService).lockActiveAccount(USER_ID);
+        verify(repository).updateOwnerVisibility(USER_ID, false);
+        verify(repository, never()).upsert(any(), any(), any(), any());
+    }
+
+    @Test
+    void visibilityPatchRejectsMissingProfileAndCannotBypassEnableConfirmation() {
+        when(repository.updateOwnerVisibility(USER_ID, false)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.updateVisibility(USER_ID, false))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.NOT_FOUND));
+        assertThatThrownBy(() -> service.updateVisibility(USER_ID, true))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST));
+
+        verify(repository).updateOwnerVisibility(USER_ID, false);
+        verify(repository, never()).updateOwnerVisibility(USER_ID, true);
+    }
+
     @ParameterizedTest(name = "visible={0}, policy={1} 携带当前版本后刷新确认")
     @MethodSource("existingConfirmationTriggerCases")
     void reenablingAndPolicyVersionChangeWithCurrentPolicyRefreshConfirmation(boolean existingVisible,

@@ -6,6 +6,7 @@ vi.mock('./request', () => ({
     get: vi.fn(),
     post: vi.fn(),
     put: vi.fn(),
+    patch: vi.fn(),
   },
 }))
 
@@ -125,6 +126,18 @@ describe('foodMapApi', () => {
 
       expect(http.put).toHaveBeenCalledWith('/food-map/me', payload)
       expect(result).toEqual(mockProfile)
+    })
+  })
+
+  describe('updateMyVisibility', () => {
+    it('calls the dedicated PATCH endpoint so closing does not resend profile fields', async () => {
+      const stored = { visible: false, locationPrecision: 'PRECISE' } as never
+      vi.mocked(http.patch).mockResolvedValue(stored)
+
+      const result = await foodMapApi.updateMyVisibility(false)
+
+      expect(http.patch).toHaveBeenCalledWith('/food-map/me/visibility', { visible: false })
+      expect(result).toEqual(stored)
     })
   })
 

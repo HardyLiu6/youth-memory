@@ -11,6 +11,7 @@ import com.youthmemory.modules.foodmap.dto.FoodMapMemberResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapOptionsResponse;
 import com.youthmemory.modules.foodmap.dto.MyFoodMapProfileResponse;
 import com.youthmemory.modules.foodmap.dto.UpdateFoodMapProfileRequest;
+import com.youthmemory.modules.foodmap.dto.UpdateFoodMapVisibilityRequest;
 import com.youthmemory.modules.foodmap.service.AvailabilityStatus;
 import com.youthmemory.modules.foodmap.service.FoodMapService;
 import com.youthmemory.modules.foodmap.service.FoodTag;
@@ -25,6 +26,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -146,6 +148,21 @@ public class FoodMapController {
     public ApiResponse<MyFoodMapProfileResponse> updateMine(@AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody UpdateFoodMapProfileRequest request) {
         return ApiResponseFactory.success(service.updateMine(userId(jwt), request));
+    }
+
+    /**
+     * 仅关闭当前用户的地图展示意愿，不重写资料、位置或治理状态。
+     *
+     * @param jwt 已认证令牌
+     * @param request 可见性请求；开启展示不允许走此端点
+     * @return 保存后的完整地图资料
+     * @throws BusinessException 资料不存在、账号无权限或尝试绕过开启确认时抛出
+     * @author LJD
+     */
+    @PatchMapping("/food-map/me/visibility")
+    public ApiResponse<MyFoodMapProfileResponse> updateVisibility(@AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody UpdateFoodMapVisibilityRequest request) {
+        return ApiResponseFactory.success(service.updateVisibility(userId(jwt), request.visible()));
     }
 
     /**

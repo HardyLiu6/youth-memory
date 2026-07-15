@@ -197,6 +197,21 @@ public class FoodMapRepository {
     }
 
     /**
+     * 仅更新资料所有者的展示意愿，不修改位置、内容、隐私确认或治理字段。
+     *
+     * @param userId 资料所有者主键
+     * @param visible 目标展示意愿
+     * @return 成功更新现有资料时返回 true
+     * @author LJD
+     */
+    public boolean updateOwnerVisibility(UUID userId, boolean visible) {
+        return jdbcTemplate.update("""
+                UPDATE food_map_profiles SET visible = ?, updated_by = ?
+                WHERE user_id = ? AND deleted_at IS NULL
+                """, visible, userId, userId) == 1;
+    }
+
+    /**
      * 查询后台治理白名单投影，按更新时间和主键倒序保证分页稳定。
      *
      * @param moderationStatus 治理状态筛选，为空时查询全部

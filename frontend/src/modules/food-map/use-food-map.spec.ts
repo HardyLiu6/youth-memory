@@ -523,7 +523,10 @@ describe('useFoodMap composable', () => {
     it('keeps a failed controlled catalog gated and makes retry succeed', async () => {
       vi.mocked(foodMapApi.listCities)
         .mockRejectedValueOnce(new Error('network'))
-        .mockResolvedValueOnce([{ cityCode: '310100', cityName: '上海市' }] as never)
+        .mockResolvedValueOnce([{
+          cityCode: '310100', cityName: '上海市', provinceName: '上海市',
+          provinceAdcode: '310000', cityAdcode: '310100', longitude: 121.47, latitude: 31.23,
+        }] as never)
       const map = useFoodMap()
 
       await map.loadCityCatalog()
@@ -533,8 +536,29 @@ describe('useFoodMap composable', () => {
 
       await map.loadCityCatalog()
       expect(map.cityCatalogLoaded.value).toBe(true)
-      expect(map.cityCatalog.value).toEqual([{ cityCode: '310100', cityName: '上海市' }])
+      expect(map.cityCatalog.value).toEqual([expect.objectContaining({
+        cityCode: '310100', cityName: '上海市', provinceName: '上海市',
+      })])
       expect(map.cityCatalogError.value).toBe('')
+    })
+
+    it.each([
+      null,
+      { cityCode: '310100' },
+      [{ cityCode: 'free-city', cityName: '自由输入', provinceName: '测试', longitude: 121, latitude: 31 }],
+      [
+        { cityCode: '310100', cityName: '上海市', provinceName: '上海市', longitude: 121, latitude: 31 },
+        { cityCode: '310100', cityName: '重复', provinceName: '上海市', longitude: 121, latitude: 31 },
+      ],
+    ])('keeps malformed city catalog response %j gated', async (response) => {
+      vi.mocked(foodMapApi.listCities).mockResolvedValue(response as never)
+      const map = useFoodMap()
+
+      await map.loadCityCatalog()
+
+      expect(map.cityCatalogLoaded.value).toBe(false)
+      expect(map.cityCatalog.value).toEqual([])
+      expect(map.cityCatalogError.value).toBe('城市目录数据无效，请稍后重试')
     })
   })
 

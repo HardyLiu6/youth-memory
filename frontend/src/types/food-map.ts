@@ -113,3 +113,8 @@ export interface UpdateFoodMapProfilePayload {
   /** visible 由 false 改 true 或隐私版本变更时必须携带 */
   privacyPolicyVersion?: string;
 }
+
+/** 专用关闭展示请求；开启仍必须使用完整更新并确认当前隐私协议。 */
+export interface UpdateFoodMapVisibilityPayload {
+  visible: false;
+}

@@ -8,6 +8,7 @@ import type {
   PageData,
   PageParams,
   UpdateFoodMapProfilePayload,
+  UpdateFoodMapVisibilityPayload,
 } from '@/types';
 
 /** 蹭饭地图 API（/api/v1/food-map/*、/api/v1/cities） */
@@ -37,6 +38,10 @@ export const foodMapApi = {
   /** 创建或完整更新我的地图资料 */
   updateMyProfile(payload: UpdateFoodMapProfilePayload) {
     return http.put<MyFoodMapProfile>('/food-map/me', payload);
+  },
+  /** 仅关闭展示，不重发或覆盖地图资料字段 */
+  updateMyVisibility(visible: UpdateFoodMapVisibilityPayload['visible']) {
+    return http.patch<MyFoodMapProfile>('/food-map/me/visibility', { visible });
   },
   /** 状态、标签、当前隐私文案版本 */
   getOptions() {
