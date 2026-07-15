@@ -19,6 +19,9 @@ export type SaveProfileAndContactsResult =
 
 export type AvatarReplaceResult = 'success' | 'saved_without_preview' | 'failed'
 
+const AVATAR_REFRESH_RETRY_BASE_MS = 10_000
+const AVATAR_REFRESH_MAX_RETRIES = 3
+
 /**
  * 个人资料模块：资料编辑、联系方式管理、展示设置
  */
@@ -33,6 +36,7 @@ export function useProfile() {
   let avatarGeneration = 0
   let profileGeneration = 0
   let avatarRefreshTimer: ReturnType<typeof setTimeout> | null = null
+  let disposed = false
 
   function clearAvatarRefreshTimer() {
     if (avatarRefreshTimer) clearTimeout(avatarRefreshTimer)
@@ -40,14 +44,46 @@ export function useProfile() {
   }
 
   function scheduleAvatarRefresh(assetId: string, expiresInSeconds: number) {
+    if (disposed) return
     clearAvatarRefreshTimer()
     const delay = Math.max(1_000, (expiresInSeconds - 30) * 1_000)
     avatarRefreshTimer = setTimeout(() => {
       avatarRefreshTimer = null
-      if (profile.value?.avatarAssetId === assetId) void resolveAvatar(assetId)
+      if (profile.value?.avatarAssetId === assetId) void refreshAvatar(assetId)
     }, delay)
   }
-  if (getCurrentScope()) onScopeDispose(clearAvatarRefreshTimer)
+
+  function scheduleAvatarRefreshRetry(assetId: string, retryAttempt: number) {
+    if (disposed || retryAttempt >= AVATAR_REFRESH_MAX_RETRIES) return
+    clearAvatarRefreshTimer()
+    const delay = AVATAR_REFRESH_RETRY_BASE_MS * (2 ** retryAttempt)
+    avatarRefreshTimer = setTimeout(() => {
+      avatarRefreshTimer = null
+      if (profile.value?.avatarAssetId === assetId) void refreshAvatar(assetId, retryAttempt + 1)
+    }, delay)
+  }
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      disposed = true
+      clearAvatarRefreshTimer()
+    })
+  }
+
+  async function refreshAvatar(assetId: string, retryAttempt = 0): Promise<boolean> {
+    if (disposed) return false
+    const generation = ++avatarGeneration
+    try {
+      const response = await mediaApi.getAccessUrl(assetId)
+      if (generation !== avatarGeneration || profile.value?.avatarAssetId !== assetId) return false
+      avatarUrl.value = response.url
+      scheduleAvatarRefresh(assetId, response.expiresInSeconds)
+      return true
+    } catch {
+      if (generation !== avatarGeneration || profile.value?.avatarAssetId !== assetId) return false
+      scheduleAvatarRefreshRetry(assetId, retryAttempt)
+      return false
+    }
+  }
 
   async function resolveAvatar(assetId: string | null): Promise<boolean> {
     const generation = ++avatarGeneration
@@ -93,22 +129,20 @@ export function useProfile() {
     if (avatarUploading.value) return 'failed'
     avatarUploading.value = true
     error.value = ''
-    ++profileGeneration
-    loading.value = false
-    let generation = ++avatarGeneration
-    clearAvatarRefreshTimer()
-    avatarUrl.value = ''
     let uploaded
     try {
       uploaded = await userApi.uploadAvatar(filePath)
     } catch (err) {
-      if (generation === avatarGeneration) error.value = avatarErrorMessage(err)
+      error.value = avatarErrorMessage(err)
       avatarUploading.value = false
       return 'failed'
     }
 
+    ++profileGeneration
+    loading.value = false
     if (profile.value) profile.value = { ...profile.value, avatarAssetId: uploaded.id }
-    generation = ++avatarGeneration
+    const generation = ++avatarGeneration
+    clearAvatarRefreshTimer()
     avatarUrl.value = ''
     try {
       const response = await mediaApi.getAccessUrl(uploaded.id)
