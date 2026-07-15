@@ -23,7 +23,7 @@ const DEFAULT_PAGE_SIZE = 20
 const MAX_REASON_LENGTH = 200
 const MAX_INVITE_USES = 1000
 const MAX_INVITE_NOTE_LENGTH = 128
-const ISO_OFFSET_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/
+const ISO_OFFSET_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|([+-])(\d{2})(?::(\d{2})(?::(\d{2}))?)?)$/
 
 type UserFilters = { status: AccountStatus | '' }
 type InviteCodeFilters = { disabled: boolean | '' }
@@ -92,19 +92,21 @@ function isLeapYear(year: number) {
   return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
 }
 
-function isValidOffsetDateTime(value: string) {
+function parseOffsetDateTimeMillis(value: string): number | null {
   const match = ISO_OFFSET_DATE_TIME.exec(value)
-  if (!match) return false
+  if (!match) return null
   const year = Number(match[1])
   const month = Number(match[2])
   const day = Number(match[3])
   const hour = Number(match[4])
   const minute = Number(match[5])
-  const second = Number(match[6])
+  const second = match[6] ? Number(match[6]) : 0
+  const millisecond = match[7] ? Number(match[7].padEnd(3, '0').slice(0, 3)) : 0
   const offsetHour = match[8] === 'Z' ? 0 : Number(match[10])
-  const offsetMinute = match[8] === 'Z' ? 0 : Number(match[11])
+  const offsetMinute = match[8] === 'Z' || !match[11] ? 0 : Number(match[11])
+  const offsetSecond = match[8] === 'Z' || !match[12] ? 0 : Number(match[12])
   const daysPerMonth = [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-  return month >= 1
+  const validComponents = month >= 1
     && month <= 12
     && day >= 1
     && day <= daysPerMonth[month - 1]
@@ -118,7 +120,18 @@ function isValidOffsetDateTime(value: string) {
     && offsetHour <= 18
     && offsetMinute >= 0
     && offsetMinute <= 59
-    && (offsetHour < 18 || offsetMinute === 0)
+    && offsetSecond >= 0
+    && offsetSecond <= 59
+  if (!validComponents) return null
+
+  const absoluteOffsetSeconds = offsetHour * 3600 + offsetMinute * 60 + offsetSecond
+  if (absoluteOffsetSeconds > 18 * 3600) return null
+  const localDateTime = new Date(0)
+  localDateTime.setUTCFullYear(year, month - 1, day)
+  localDateTime.setUTCHours(hour, minute, second, millisecond)
+  const offsetSign = match[9] === '-' ? -1 : 1
+  const epochMillis = localDateTime.getTime() - offsetSign * absoluteOffsetSeconds * 1000
+  return Number.isFinite(epochMillis) ? epochMillis : null
 }
 
 function normalizeInviteCreatePayload(
@@ -132,8 +145,8 @@ function normalizeInviteCreatePayload(
 
   const expiresAt = payload.expiresAt ?? null
   if (expiresAt !== null) {
-    const expiresAtMillis = Date.parse(expiresAt)
-    if (!isValidOffsetDateTime(expiresAt) || !Number.isFinite(expiresAtMillis) || expiresAtMillis <= now) {
+    const expiresAtMillis = parseOffsetDateTimeMillis(expiresAt)
+    if (expiresAtMillis === null || expiresAtMillis <= now) {
       throw new AdminValidationError('过期时间必须是有效且晚于当前时间的 ISO 时间')
     }
   }
