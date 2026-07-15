@@ -6,31 +6,40 @@ const pageSource = readFileSync(resolve(__dirname, 'public.vue'), 'utf8')
 const pagesJson = readFileSync(resolve(__dirname, '../../pages.json'), 'utf8')
 
 describe('public profile page implementation', () => {
-  it('registers a public profile route for classmate cards', () => {
+  it('registers a guarded public profile route and loads the real route user', () => {
     expect(pagesJson).toContain('"path": "pages/profile/public"')
-    expect(pagesJson).toContain('"navigationBarTitleText": "个人主页"')
+    expect(pageSource).toContain('useActivePageAccess')
+    expect(pageSource).toContain('publicProfile.load(userId)')
+    expect(pageSource).toContain('decodeURIComponent')
   })
 
-  it('follows the personal homepage design structure', () => {
-    expect(pageSource).toContain('class="profile-stage"')
-    expect(pageSource).toContain('class="public-hero card"')
-    expect(pageSource).toContain('class="public-tabs"')
-    expect(pageSource).toContain('data-pane="info"')
-    expect(pageSource).toContain('data-pane="foodmap"')
-    expect(pageSource).toContain('data-pane="contact"')
-    expect(pageSource).toContain('ARCHIVE No.')
+  it('supports loading, retryable error, and null-safe content without fallback profile', () => {
+    expect(pageSource).toContain('v-if="loading"')
+    expect(pageSource).toContain('v-else-if="error"')
+    expect(pageSource).toContain('@tap="retryProfile"')
+    expect(pageSource).toContain('v-else-if="profile"')
+    expect(pageSource).not.toMatch(/fallback-1|林同学|林小满/)
   })
 
-  it('loads the clicked classmate detail and supports audited contact reveal', () => {
-    expect(pageSource).toContain('userApi.getDetail')
-    expect(pageSource).toContain('userApi.revealContact')
-    expect(pageSource).toContain('revealContact')
-    expect(pageSource).toContain('60')
-    expect(pageSource).toContain('查看明文')
+  it('uses private avatar resolution and audited reveal state', () => {
+    expect(pageSource).toContain(':src="avatarUrl"')
+    expect(pageSource).toContain('publicProfile.reveal(contactType)')
+    expect(pageSource).toContain('publicProfile.revealedValue(contact.type)')
+    expect(pageSource).toContain('publicProfile.revealRemaining(contact.type)')
+    expect(pageSource).toContain('publicProfile.revealError(contact.type)')
+    expect(pageSource).not.toMatch(/maskedValue\s*\.\s*replace|已授权联系方式/)
   })
 
-  it('falls back to the class directory when opened directly and returning', () => {
-    expect(pageSource).toContain("import { navigateBackOrFallback } from '@/utils/navigation'")
-    expect(pageSource).toContain("navigateBackOrFallback('/pages/classmates/index')")
+  it('renders only DirectoryUser fields and no invented map or archive statistics', () => {
+    expect(pageSource).toContain('value.nickname')
+    expect(pageSource).toContain('profile.realName')
+    expect(pageSource).toContain('profile.className')
+    expect(pageSource).toContain('value.major')
+    expect(pageSource).toContain('profile.graduationYear')
+    expect(pageSource).toContain('profile.currentCityCode')
+    expect(pageSource).toContain('profile.value?.currentStatus')
+    expect(pageSource).toContain('profile.bio')
+    expect(pageSource).toContain('profile.contacts')
+    expect(pageSource).not.toMatch(/archiveNo|viewCount|foodMap|完整度|档案编号|被查看/)
   })
 })

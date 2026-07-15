@@ -47,6 +47,7 @@
                 <text>{{ c.label }}</text>
               </view>
             </view>
+            <text v-if="cityError" class="filter-hint city-error">{{ cityError }}</text>
 
             <view class="filter-title-row status-title-row">
               <text class="sg">当前状态</text>
@@ -98,7 +99,7 @@
             </view>
           </view>
 
-          <view v-if="loading && users.length === 0 && !isUsingFallbackUsers" class="skeleton-grid">
+          <view v-if="loading && users.length === 0" class="skeleton-grid">
             <view v-for="n in 6" :key="n" class="card skeleton-card">
               <view class="sk-avatar" />
               <view class="sk-lines">
@@ -108,7 +109,13 @@
             </view>
           </view>
 
-          <view v-else-if="displayUsers.length === 0" class="state-card state-empty">
+          <view v-else-if="error && users.length === 0" class="state-card state-error">
+            <text class="state-title">同学录暂时无法加载</text>
+            <text class="state-copy">{{ error }}</text>
+            <view class="state-action soft" @tap="onRetry">重新加载</view>
+          </view>
+
+          <view v-else-if="users.length === 0" class="state-card state-empty">
             <text class="state-title">暂时没有同学加入该筛选范围</text>
             <text class="state-copy">你可以清空筛选条件，也可以切换城市或状态后再试。</text>
             <view class="state-action soft" @tap="onClearFilters">查看全部</view>
@@ -116,13 +123,14 @@
 
           <view v-else class="cl-grid">
             <view
-              v-for="u in displayUsers"
+              v-for="u in users"
               :key="u.userId"
               class="card cl-card hover"
               @tap="onUserTap(u)"
             >
               <view class="top">
-                <view class="avatar av" :style="{ background: userColor(u) }">{{ userInitial(u) }}</view>
+                <image v-if="cls.avatarUrl(u.userId)" class="avatar av avatar-image" :src="cls.avatarUrl(u.userId)" mode="aspectFill" />
+                <view v-else class="avatar av" :style="{ background: userColor(u) }">{{ userInitial(u) }}</view>
                 <view class="user-heading">
                   <text class="u-name">{{ userName(u) }}</text>
                   <text class="u-ct">{{ userMeta(u) }}</text>
@@ -133,8 +141,14 @@
 
               <view class="meta">
                 <text v-if="userStatusLabel(u)" class="tag-mini" :style="{ color: userStatusColor(u) }">{{ userStatusLabel(u) }}</text>
+                <text v-for="contact in u.contacts" :key="contact.type" class="tag-mini">{{ contact.maskedValue }}</text>
               </view>
             </view>
+          </view>
+
+          <view v-if="error && users.length > 0" class="load-error">
+            <text>{{ error }}</text>
+            <text class="clear-action" @tap="onLoadMore">重试加载</text>
           </view>
 
           <view v-if="canLoadMore" class="load-more" @tap="onLoadMore">{{ loadMoreText }}</view>
@@ -151,7 +165,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted } from 'vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useClassmates } from '@/modules/classmates/use-classmates'
@@ -182,23 +196,21 @@ const {
 const {
   users,
   loading,
+  error,
   total,
   page,
   hasMore,
   keyword,
   cityCode,
   currentStatus,
+  cityOptions,
+  cityError,
 } = cls
 
-const cityFilterOptions: FilterOption<string>[] = [
+const cityFilterOptions = computed<FilterOption<string>[]>(() => [
   { label: '全部城市', value: '' },
-  { label: '上海', value: 'shanghai' },
-  { label: '北京', value: 'beijing' },
-  { label: '深圳', value: 'shenzhen' },
-  { label: '广州', value: 'guangzhou' },
-  { label: '杭州', value: 'hangzhou' },
-  { label: '成都', value: 'chengdu' },
-]
+  ...cityOptions.value,
+])
 
 const statusFilterOptions: Array<FilterOption<CurrentStatus | ''> & { color: string }> = [
   { label: '不限状态', value: '', color: 'var(--ym-text-sub)' },
@@ -209,121 +221,10 @@ const statusFilterOptions: Array<FilterOption<CurrentStatus | ''> & { color: str
   })),
 ]
 
-const FALLBACK_USERS: DirectoryUser[] = [
-  {
-    userId: 'fallback-1',
-    nickname: '林同学',
-    realName: null,
-    className: '计科1班',
-    major: null,
-    graduationYear: null,
-    currentCityCode: 'shanghai',
-    currentStatus: 'WORKING',
-    bio: '在上海做产品研发，周末常去看展，也欢迎同学来之前打个招呼。',
-    avatarAssetId: null,
-    contacts: [],
-  },
-  {
-    userId: 'fallback-2',
-    nickname: '陈同学',
-    realName: null,
-    className: '计科1班',
-    major: null,
-    graduationYear: null,
-    currentCityCode: 'beijing',
-    currentStatus: 'POSTGRADUATE',
-    bio: '在北京读研，常驻学院路附近，论文季回复会慢一点。',
-    avatarAssetId: null,
-    contacts: [],
-  },
-  {
-    userId: 'fallback-3',
-    nickname: '周同学',
-    realName: null,
-    className: '计科1班',
-    major: null,
-    graduationYear: null,
-    currentCityCode: 'shenzhen',
-    currentStatus: 'JOB_SEEKING',
-    bio: '准备换城市，也在看深圳机会，欢迎交流简历和面试经验。',
-    avatarAssetId: null,
-    contacts: [],
-  },
-  {
-    userId: 'fallback-4',
-    nickname: '吴同学',
-    realName: null,
-    className: '计科1班',
-    major: null,
-    graduationYear: null,
-    currentCityCode: 'hangzhou',
-    currentStatus: 'FREELANCE',
-    bio: '自由职业中，最近在做影像和前端项目，时间比较弹性。',
-    avatarAssetId: null,
-    contacts: [],
-  },
-  {
-    userId: 'fallback-5',
-    nickname: '郑同学',
-    realName: null,
-    className: '计科1班',
-    major: null,
-    graduationYear: null,
-    currentCityCode: 'chengdu',
-    currentStatus: 'WORKING',
-    bio: '在成都工作，附近同学可以一起喝茶吃饭，慢慢把同学录填起来。',
-    avatarAssetId: null,
-    contacts: [],
-  },
-  {
-    userId: 'fallback-6',
-    nickname: '许同学',
-    realName: null,
-    className: '计科1班',
-    major: null,
-    graduationYear: null,
-    currentCityCode: 'guangzhou',
-    currentStatus: 'OVERSEAS',
-    bio: '目前在海外交换，偶尔回广州，联系方式默认保持关闭。',
-    avatarAssetId: null,
-    contacts: [],
-  },
-]
-
-const cityNameMap: Record<string, string> = {
-  shanghai: '上海',
-  beijing: '北京',
-  shenzhen: '深圳',
-  guangzhou: '广州',
-  hangzhou: '杭州',
-  chengdu: '成都',
-}
-
-const isUsingFallbackUsers = computed(() => users.value.length === 0)
-
-const displayUsers = computed(() => {
-  const source = users.value.length > 0 ? users.value : FALLBACK_USERS
-  const cleanKeyword = keyword.value.trim().toLowerCase()
-
-  return source.filter((user) => {
-    const name = userName(user).toLowerCase()
-    const meta = userMeta(user).toLowerCase()
-    const bio = (user.bio || '').toLowerCase()
-    const matchesKeyword = !cleanKeyword
-      || name.includes(cleanKeyword)
-      || meta.includes(cleanKeyword)
-      || bio.includes(cleanKeyword)
-    const matchesCity = !cityCode.value || user.currentCityCode === cityCode.value
-    const matchesStatus = !currentStatus.value || user.currentStatus === currentStatus.value
-
-    return matchesKeyword && matchesCity && matchesStatus
-  })
-})
-
 const activeFilterLabels = computed(() => {
   const labels: string[] = []
   const cleanKeyword = keyword.value.trim()
-  const city = cityFilterOptions.find((item) => item.value === cityCode.value)
+  const city = cityFilterOptions.value.find((item) => item.value === cityCode.value)
   const status = statusFilterOptions.find((item) => item.value === currentStatus.value)
 
   if (cleanKeyword) labels.push(`关键词：${cleanKeyword}`)
@@ -334,9 +235,8 @@ const activeFilterLabels = computed(() => {
 })
 
 const resultTitle = computed(() => {
-  if (loading.value && displayUsers.value.length === 0) return '正在读取同学录'
-  const count = isUsingFallbackUsers.value ? displayUsers.value.length : total.value || users.value.length
-  return `${count} 位同学`
+  if (loading.value && users.value.length === 0) return '正在读取同学录'
+  return `${total.value} 位同学`
 })
 
 const resultSubtitle = computed(() => {
@@ -345,7 +245,7 @@ const resultSubtitle = computed(() => {
 })
 
 const loadMoreText = computed(() => (loading.value ? '加载中...' : '加载更多'))
-const canLoadMore = computed(() => !isUsingFallbackUsers.value && hasMore.value && !loading.value)
+const canLoadMore = computed(() => hasMore.value && !loading.value)
 const pageLabel = computed(() => `第 ${page.value} 页`)
 
 function userName(u: DirectoryUser) {
@@ -363,12 +263,11 @@ function userColor(u: DirectoryUser) {
 
 function userMeta(u: DirectoryUser) {
   const parts: string[] = []
-  const city = u.currentCityCode ? cityNameMap[u.currentCityCode] || u.currentCityCode : ''
-
   if (u.className) parts.push(u.className)
-  if (city) parts.push(city)
-
-  return parts.join(' · ') || '资料简洁展示'
+  if (u.major) parts.push(u.major)
+  if (u.graduationYear) parts.push(`${u.graduationYear} 届`)
+  if (u.currentCityCode) parts.push(u.currentCityCode)
+  return parts.join(' · ')
 }
 
 function userStatusLabel(u: DirectoryUser) {
@@ -397,6 +296,10 @@ function onLoadMore() {
   }
 }
 
+function onRetry() {
+  cls.search(true)
+}
+
 function onUserTap(u: DirectoryUser) {
   uni.navigateTo({ url: `/pages/profile/public?userId=${encodeURIComponent(u.userId)}` })
 }
@@ -409,9 +312,11 @@ onMounted(() => {
     if (kw) {
       cls.setKeyword(decodeURIComponent(kw))
     }
-    cls.search(true)
+    return Promise.all([cls.loadCities(), cls.search(true)]).then(() => undefined)
   })
 })
+
+onBeforeUnmount(() => cls.cleanup())
 </script>
 
 <style lang="scss" scoped>
@@ -1062,6 +967,15 @@ onMounted(() => {
 .load-more.muted {
   color: var(--ym-text-light);
   cursor: default;
+}
+
+.load-error {
+  margin-top: 16px;
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  color: var(--ym-text-sub);
+  font-size: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {

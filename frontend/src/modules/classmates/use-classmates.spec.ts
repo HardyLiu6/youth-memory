@@ -16,6 +16,8 @@ vi.mock('@/api', () => ({
     getDetail: vi.fn(),
     revealContact: vi.fn(),
   },
+  foodMapApi: { listCities: vi.fn() },
+  mediaApi: { getAccessUrl: vi.fn() },
 }))
 
 // Mock uni APIs
@@ -32,11 +34,12 @@ vi.mock('@/api', () => ({
 }
 
 import { useClassmates } from '@/modules/classmates/use-classmates'
-import { userApi, ApiError } from '@/api'
+import { userApi, foodMapApi, mediaApi, ApiError } from '@/api'
 
 describe('useClassmates composable', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(foodMapApi.listCities).mockResolvedValue([])
   })
 
   describe('initial state', () => {
@@ -70,6 +73,34 @@ describe('useClassmates composable', () => {
   })
 
   describe('search', () => {
+    it('keeps an empty API result empty and clears stale data on reset failure', async () => {
+      vi.mocked(userApi.listDirectory)
+        .mockResolvedValueOnce({ items: [], total: 0, page: 1, pageSize: 20 })
+        .mockRejectedValueOnce(new Error('network'))
+      const state = useClassmates()
+      await state.search(true)
+      expect(state.users.value).toEqual([])
+      state.users.value = [{ userId: 'stale' } as never]
+      await state.search(true)
+      expect(state.users.value).toEqual([])
+      expect(state.total.value).toBe(0)
+      expect(state.error.value).toBeTruthy()
+    })
+
+    it('ignores a stale reset response', async () => {
+      let finishOld!: (value: never) => void
+      vi.mocked(userApi.listDirectory)
+        .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve }))
+        .mockResolvedValueOnce({ items: [{ userId: 'new' } as never], total: 1, page: 1, pageSize: 20 })
+      const state = useClassmates()
+      const old = state.search(true)
+      state.keyword.value = 'new'
+      await state.search(true)
+      finishOld({ items: [{ userId: 'old' }], total: 1, page: 1, pageSize: 20 } as never)
+      await old
+      expect(state.users.value.map((item) => item.userId)).toEqual(['new'])
+    })
+
     it('should load users on search', async () => {
       vi.mocked(userApi.listDirectory).mockResolvedValue({
         items: [{ userId: 'u1', nickname: 'Alice' } as never],
@@ -168,6 +199,21 @@ describe('useClassmates composable', () => {
   })
 
   describe('loadMore', () => {
+    it('deduplicates in-flight loadMore and does not advance page after failure', async () => {
+      const state = useClassmates()
+      state.users.value = [{ userId: 'u1' } as never]
+      state.total.value = 2
+      let reject!: (reason: Error) => void
+      vi.mocked(userApi.listDirectory).mockImplementation(() => new Promise((_, rejectRequest) => { reject = rejectRequest }))
+      const first = state.loadMore()
+      const second = state.loadMore()
+      expect(userApi.listDirectory).toHaveBeenCalledTimes(1)
+      reject(new Error('network'))
+      await Promise.all([first, second])
+      expect(state.page.value).toBe(1)
+      expect(state.users.value.map((item) => item.userId)).toEqual(['u1'])
+    })
+
     it('should not load more when hasMore is false', async () => {
       const { loadMore } = useClassmates()
       await loadMore()
@@ -202,6 +248,34 @@ describe('useClassmates composable', () => {
       })
       await loadMore()
       expect(page.value).toBe(2)
+    })
+  })
+
+  describe('city catalog', () => {
+    it('builds city filters only from the controlled city API', async () => {
+      vi.mocked(foodMapApi.listCities).mockResolvedValue([{ cityCode: '310100', cityName: '上海市' } as never])
+      const state = useClassmates()
+      await state.loadCities()
+      expect(state.cityOptions.value).toEqual([{ label: '上海市', value: '310100' }])
+    })
+
+    it('does not invent cities when the catalog fails', async () => {
+      vi.mocked(foodMapApi.listCities).mockRejectedValue(new Error('network'))
+      const state = useClassmates()
+      await state.loadCities()
+      expect(state.cityOptions.value).toEqual([])
+      expect(state.cityError.value).toBeTruthy()
+    })
+  })
+
+  describe('avatars', () => {
+    it('resolves signed avatars independently and resets them with the list', async () => {
+      vi.mocked(mediaApi.getAccessUrl).mockResolvedValue({ url: 'https://signed/avatar', expiresInSeconds: 300 })
+      const state = useClassmates()
+      await state.resolveAvatars([{ userId: 'u1', avatarAssetId: 'a1' } as never])
+      expect(state.avatarUrl('u1')).toBe('https://signed/avatar')
+      state.cleanup()
+      expect(state.avatarUrl('u1')).toBeUndefined()
     })
   })
 
