@@ -11,7 +11,7 @@
           {{ dependencyError === '暂未开放城市' ? '暂未开放城市' : '暂时无法加载蹭饭资料' }}
         </view>
         <view class="fmp-state-desc">{{ dependencyError || '请检查网络后重试' }}</view>
-        <wd-button type="primary" size="small" @click="loadProfileDependencies">重新加载</wd-button>
+        <wd-button type="primary" size="small" tabindex="0" @click="loadProfileDependencies" @keydown.enter.prevent="loadProfileDependencies" @keydown.space.prevent="loadProfileDependencies">重新加载</wd-button>
       </view>
     </template>
     <template v-else>
@@ -21,7 +21,7 @@
       </view>
 
       <view class="fmp-section-title">所在城市</view>
-      <button type="button" class="fmp-city-card fmp-control-button" aria-label="选择所在城市" @tap="openCityPicker">
+      <button id="food-map-city-trigger" type="button" tabindex="0" class="fmp-city-card fmp-control-button" aria-label="选择所在城市" @tap="openCityPicker" @keydown.enter.prevent="openCityPicker" @keydown.space.prevent="openCityPicker">
         <view class="fmp-city-icon">
           <wd-icon name="location" size="20px" />
         </view>
@@ -40,9 +40,12 @@
           v-for="status in statusOptions"
           :key="status"
           type="button"
+          tabindex="0"
           :class="['fmp-opt', { on: form.availabilityStatus === status }]"
           v-bind="getSelectableControlA11yState('radio', form.availabilityStatus === status, getAvailabilityLabel(status))"
-          @tap="form.availabilityStatus = status"
+          @tap="selectAvailability(status)"
+          @keydown.enter.prevent="activateControl($event, () => selectAvailability(status))"
+          @keydown.space.prevent="activateControl($event, () => selectAvailability(status))"
         >
           <view class="fmp-opt-icon" :style="{ background: getStatusColor(status) }">
             {{ getStatusIcon(status) }}
@@ -63,9 +66,12 @@
           v-for="tag in tagOptions"
           :key="tag"
           type="button"
+          tabindex="0"
           :class="['fmp-chip', { active: form.foodTags.includes(tag) }]"
           v-bind="getSelectableControlA11yState('toggle', form.foodTags.includes(tag), getTagLabel(tag))"
           @tap="toggleTag(tag)"
+          @keydown.enter.prevent="activateControl($event, () => toggleTag(tag))"
+          @keydown.space.prevent="activateControl($event, () => toggleTag(tag))"
         >
           {{ getTagLabel(tag) }}
         </button>
@@ -93,9 +99,12 @@
           v-for="precision in precisionOptions"
           :key="precision"
           type="button"
+          tabindex="0"
           :class="['fmp-chip', { active: form.locationPrecision === precision }]"
           v-bind="getSelectableControlA11yState('radio', form.locationPrecision === precision, precisionLabel(precision))"
           @tap="changePrecision(precision)"
+          @keydown.enter.prevent="activateControl($event, () => changePrecision(precision))"
+          @keydown.space.prevent="activateControl($event, () => changePrecision(precision))"
         >
           {{ precisionLabel(precision) }}
         </button>
@@ -107,12 +116,15 @@
             {{ form.locationText || '请主动选择一次位置，再确认用于本次保存' }}
           </view>
         </view>
-        <wd-button size="small" plain :loading="locating" @click="locateOnce">使用当前位置辅助</wd-button>
+        <wd-button size="small" plain tabindex="0" :loading="locating" @click="locateOnce" @keydown.enter.prevent="activateControl($event, locateOnce, locating)" @keydown.space.prevent="activateControl($event, locateOnce, locating)">使用当前位置辅助</wd-button>
         <wd-button
           v-if="form.locationText && !form.locationConfirmed"
           size="small"
           type="primary"
+          tabindex="0"
           @click="confirmLocation"
+          @keydown.enter.prevent="confirmLocation"
+          @keydown.space.prevent="confirmLocation"
         >
           确认使用本次位置
         </wd-button>
@@ -122,7 +134,16 @@
       <view class="fmp-section">
         <view class="fmp-section-title">地图展示</view>
       </view>
-      <view class="fmp-visible-card">
+      <view
+        class="fmp-visible-card"
+        role="switch"
+        tabindex="0"
+        aria-label="在蹭饭地图上展示我"
+        :aria-checked="form.visible"
+        :aria-disabled="!canSave"
+        @keydown.enter.prevent="toggleVisibilityFromKeyboard"
+        @keydown.space.prevent="toggleVisibilityFromKeyboard"
+      >
         <view class="fmp-visible-info">
           <view class="fmp-visible-title">在蹭饭地图上展示我</view>
           <view class="fmp-visible-desc">
@@ -131,7 +152,7 @@
               : '关闭后立即从城市聚合与成员列表移除' }}
           </view>
         </view>
-        <wd-switch v-model="form.visible" />
+        <wd-switch v-model="form.visible" :disabled="!canSave" aria-label="在蹭饭地图上展示我" @keydown.stop />
       </view>
 
       <view class="fmp-section">
@@ -155,9 +176,12 @@
         </view>
         <button
           type="button"
+          tabindex="0"
           :class="['fmp-consent', { on: consentChecked }]"
           v-bind="getSelectableControlA11yState('checkbox', consentChecked, consentCopy)"
-          @tap="consentChecked = !consentChecked"
+          @tap="toggleConsent"
+          @keydown.enter.prevent="activateControl($event, toggleConsent)"
+          @keydown.space.prevent="activateControl($event, toggleConsent)"
         >
           <view class="fmp-consent-box" />
           <text>{{ consentCopy }}</text>
@@ -168,44 +192,56 @@
         <wd-button
           type="primary"
           block
+          tabindex="0"
           :loading="myProfileSaving"
           :disabled="!canSave"
           custom-class="fmp-submit-btn"
           @click="onSave"
+          @keydown.enter.prevent="activateControl($event, onSave, !canSave)"
+          @keydown.space.prevent="activateControl($event, onSave, !canSave)"
         >
           保存资料
         </wd-button>
         <wd-button
           block
           plain
+          tabindex="0"
           :disabled="!canSave"
           custom-class="fmp-exit-btn"
           @click="onExit"
+          @keydown.enter.prevent="activateControl($event, onExit, !canSave)"
+          @keydown.space.prevent="activateControl($event, onExit, !canSave)"
         >
           退出蹭饭地图
         </wd-button>
       </view>
     </template>
 
-    <wd-popup v-model="showCityPicker" position="bottom" custom-class="fmp-city-popup" role="dialog" aria-modal="true" aria-label="选择城市">
-      <view class="fmp-city-popup-head">
-        <view class="fmp-city-popup-title">选择城市</view>
-        <button type="button" class="fmp-city-popup-close fmp-control-button" aria-label="关闭城市选择" @tap="showCityPicker = false">✕</button>
+    <wd-popup v-model="showCityPicker" position="bottom" custom-class="fmp-city-popup" @close="closeCityPicker">
+      <view class="fmp-city-dialog" role="dialog" aria-modal="true" aria-label="选择城市" @keydown.esc.prevent="handleCityDialogEscape">
+        <view class="fmp-city-popup-head">
+          <view class="fmp-city-popup-title">选择城市</view>
+          <button id="food-map-city-close" type="button" tabindex="0" class="fmp-city-popup-close fmp-control-button" aria-label="关闭城市选择" @tap="closeCityPicker" @keydown.enter.prevent="closeCityPicker" @keydown.space.prevent="closeCityPicker">✕</button>
+        </view>
+        <scroll-view scroll-y class="fmp-city-popup-list ym-scroll-y">
+          <button
+            v-for="city in cityCatalog"
+            :key="city.cityCode"
+            :id="cityOptionId(city.cityCode)"
+            type="button"
+            tabindex="0"
+            :class="['fmp-city-popup-item', { active: form.cityCode === city.cityCode }]"
+            :aria-pressed="form.cityCode === city.cityCode"
+            :aria-label="`选择${city.cityName}`"
+            @tap="selectCity(city)"
+            @keydown.enter.prevent="activateControl($event, () => selectCity(city))"
+            @keydown.space.prevent="activateControl($event, () => selectCity(city))"
+          >
+            <view class="fmp-city-popup-name">{{ city.cityName }}</view>
+            <view class="fmp-city-popup-province">{{ city.provinceName }}</view>
+          </button>
+        </scroll-view>
       </view>
-      <scroll-view scroll-y class="fmp-city-popup-list ym-scroll-y">
-        <button
-          v-for="city in cityCatalog"
-          :key="city.cityCode"
-          type="button"
-          :class="['fmp-city-popup-item', { active: form.cityCode === city.cityCode }]"
-          :aria-pressed="form.cityCode === city.cityCode"
-          :aria-label="`选择${city.cityName}`"
-          @tap="selectCity(city)"
-        >
-          <view class="fmp-city-popup-name">{{ city.cityName }}</view>
-          <view class="fmp-city-popup-province">{{ city.provinceName }}</view>
-        </button>
-      </scroll-view>
     </wd-popup>
   </view>
   <YmPageAccessState
@@ -216,7 +252,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
 import { foodMapApi } from '@/api'
@@ -241,6 +277,14 @@ import {
   getSelectableControlA11yState,
   useFoodMapProfilePageActions,
 } from './profile-page-actions'
+import {
+  cityOptionId,
+  createCityPickerFocusController,
+  handleAccessibleActivation,
+  handleDialogEscape,
+  resolveH5FocusableElement,
+  type AccessibleKeyboardEvent,
+} from './profile-accessibility'
 import type { AvailabilityStatus, FoodTag, CityCatalogItem, LocationPrecision } from '@/types'
 
 const profileController = createFoodMapProfileController({
@@ -287,6 +331,11 @@ const canSave = computed(
 const selectedCityName = computed(() => {
   const city = cityCatalog.value.find((c) => c.cityCode === form.cityCode)
   return city?.cityName || ''
+})
+const cityPickerFocus = createCityPickerFocusController({
+  setOpen: (open) => { showCityPicker.value = open },
+  nextTick,
+  resolveElement: resolveH5FocusableElement,
 })
 const consentCopy = computed(() => form.locationPrecision === 'CITY'
   ? CITY_LOCATION_CONSENT
@@ -348,16 +397,48 @@ function toggleTag(tag: FoodTag) {
   }
 }
 
-function openCityPicker() {
-  showCityPicker.value = true
+function selectAvailability(status: AvailabilityStatus) {
+  form.availabilityStatus = status
 }
 
-function selectCity(city: CityCatalogItem) {
+function toggleConsent() {
+  consentChecked.value = !consentChecked.value
+}
+
+function activateControl(
+  event: AccessibleKeyboardEvent,
+  action: () => void | Promise<void>,
+  disabled = false,
+) {
+  handleAccessibleActivation(event, () => { void action() }, { disabled })
+}
+
+function toggleVisibilityFromKeyboard(event: AccessibleKeyboardEvent) {
+  handleAccessibleActivation(
+    event,
+    () => { form.visible = !form.visible },
+    { disabled: !canSave.value, selfOnly: true },
+  )
+}
+
+async function openCityPicker() {
+  await cityPickerFocus.open(form.cityCode)
+}
+
+async function closeCityPicker() {
+  await cityPickerFocus.close()
+}
+
+async function handleCityDialogEscape(event: AccessibleKeyboardEvent) {
+  await handleDialogEscape(event, closeCityPicker)
+}
+
+async function selectCity(city: CityCatalogItem) {
   form.cityCode = city.cityCode
   if (form.locationPrecision !== 'CITY') {
     setLocationPrecision(form, form.locationPrecision)
   }
-  showCityPicker.value = false
+  await cityPickerFocus.close()
 }
 
 function changePrecision(precision: LocationPrecision) {

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { computed, defineComponent, h, reactive, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
@@ -24,6 +26,16 @@ import {
 } from './profile-runtime'
 import type { CityCatalogItem, FoodMapOptions, MyFoodMapProfile } from '@/types'
 import type { LocatedAddress } from '@/platform/location'
+import {
+  CITY_CLOSE_ID,
+  CITY_TRIGGER_ID,
+  cityOptionId,
+  createCityPickerFocusController,
+  handleAccessibleActivation,
+  handleDialogEscape,
+} from './profile-accessibility'
+
+const profileTemplateSource = readFileSync(resolve(__dirname, 'profile.vue'), 'utf8')
 
 const city: CityCatalogItem = {
   cityCode: '310100',
@@ -286,6 +298,99 @@ describe('food-map profile page states', () => {
     expect(getSelectableControlA11yState('toggle', true, '咖啡')).toEqual({
       'aria-pressed': 'true', 'aria-label': '咖啡',
     })
+  })
+
+  it('wires every production uni-button root for explicit keyboard activation', () => {
+    expect(profileTemplateSource.match(/tabindex="0"/gu)?.length || 0).toBeGreaterThanOrEqual(7)
+    expect(profileTemplateSource).toContain('@keydown.enter.prevent')
+    expect(profileTemplateSource).toContain('@keydown.space.prevent')
+    expect(profileTemplateSource).toContain('role="switch"')
+    expect(profileTemplateSource).toContain(':aria-disabled="!canSave"')
+  })
+
+  it('wires city popup focus entry, Escape close and focus restoration through one controller', () => {
+    expect(profileTemplateSource).toContain('id="food-map-city-trigger"')
+    expect(profileTemplateSource).toContain('id="food-map-city-close"')
+    expect(profileTemplateSource).toContain('@keydown.esc.prevent="handleCityDialogEscape"')
+    expect(profileTemplateSource).toContain('@close="closeCityPicker"')
+    expect(profileTemplateSource).toContain('cityPickerFocus.open')
+    expect(profileTemplateSource).toContain('cityPickerFocus.close')
+  })
+})
+
+describe('food-map profile keyboard and focus runtime', () => {
+  it.each(['Enter', ' '])('activates %j once and prevents its default keyboard behavior', (key) => {
+    const action = vi.fn()
+    const event = { key, preventDefault: vi.fn() }
+
+    expect(handleAccessibleActivation(event, action)).toBe(true)
+    expect(event.preventDefault).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not toggle a disabled switch or a key event bubbled from its child control', () => {
+    const action = vi.fn()
+    const root = {}
+    const child = {}
+    const disabledEvent = { key: 'Enter', target: root, currentTarget: root, preventDefault: vi.fn() }
+    const childEvent = { key: ' ', target: child, currentTarget: root, preventDefault: vi.fn() }
+
+    expect(handleAccessibleActivation(disabledEvent, action, { disabled: true, selfOnly: true })).toBe(false)
+    expect(handleAccessibleActivation(childEvent, action, { selfOnly: true })).toBe(false)
+    expect(action).not.toHaveBeenCalled()
+  })
+
+  it('focuses the selected city on open, closes on request and restores the trigger focus', async () => {
+    const focused: string[] = []
+    let open = false
+    const elements = new Map([
+      [CITY_TRIGGER_ID, { focus: () => focused.push(CITY_TRIGGER_ID) }],
+      [CITY_CLOSE_ID, { focus: () => focused.push(CITY_CLOSE_ID) }],
+      [cityOptionId('310100'), { focus: () => focused.push(cityOptionId('310100')) }],
+    ])
+    const focus = createCityPickerFocusController({
+      setOpen: (value) => { open = value },
+      nextTick: async () => {},
+      resolveElement: (id) => elements.get(id) || null,
+    })
+
+    await focus.open('310100')
+    expect(open).toBe(true)
+    expect(focused).toEqual([cityOptionId('310100')])
+
+    await focus.close()
+    expect(open).toBe(false)
+    expect(focused).toEqual([cityOptionId('310100'), CITY_TRIGGER_ID])
+  })
+
+  it('routes Escape through close and restores trigger focus', async () => {
+    const triggerFocus = vi.fn()
+    let open = true
+    const focus = createCityPickerFocusController({
+      setOpen: (value) => { open = value },
+      nextTick: async () => {},
+      resolveElement: (id) => id === CITY_TRIGGER_ID ? { focus: triggerFocus } : null,
+    })
+    const event = { key: 'Escape', preventDefault: vi.fn() }
+
+    await expect(handleDialogEscape(event, focus.close)).resolves.toBe(true)
+
+    expect(open).toBe(false)
+    expect(event.preventDefault).toHaveBeenCalledTimes(1)
+    expect(triggerFocus).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to focusing the close control when the selected city is unavailable', async () => {
+    const closeFocus = vi.fn()
+    const focus = createCityPickerFocusController({
+      setOpen: vi.fn(),
+      nextTick: async () => {},
+      resolveElement: (id) => id === CITY_CLOSE_ID ? { focus: closeFocus } : null,
+    })
+
+    await focus.open('missing')
+
+    expect(closeFocus).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -572,6 +677,39 @@ describe('food-map profile production controller', () => {
     expect(controller.saving.value).toBe(false)
   })
 
+  it.each([
+    ['rejected', new Error('GET failed')],
+    ['malformed', { unexpected: true }],
+  ])('releases the mutation lock when authoritative GET is %s and allows a retry load', async (_, failedGet) => {
+    const cityProfile = {
+      ...profile, locationPrecision: 'CITY' as const, locationLat: null, locationLng: null,
+    }
+    const refreshed = { ...cityProfile, message: '重试后权威资料' }
+    const getProfile = vi.fn()
+      .mockResolvedValueOnce(cityProfile)
+      .mockImplementationOnce(() => failedGet instanceof Error
+        ? Promise.reject(failedGet)
+        : Promise.resolve(failedGet))
+      .mockResolvedValueOnce(refreshed)
+    const dependencies = controllerDependencies({ getProfile })
+    const controller = createFoodMapProfileController(dependencies)
+    const draft = createFoodMapProfileDraft(null)
+    await controller.load(draft)
+    draft.message = '已提交的草稿'
+
+    await expect(controller.save(draft, true)).resolves.toEqual({
+      ok: false, error: '资料已提交，但暂时无法刷新，请稍后重试',
+    })
+    expect(controller.profile.value).toEqual(cityProfile)
+    expect(draft.message).toBe('已提交的草稿')
+    expect(controller.saving.value).toBe(false)
+    expect(controller.error.value).toBe('资料已提交，但暂时无法刷新，请稍后重试')
+
+    await expect(controller.load(draft)).resolves.toBe(true)
+    expect(controller.profile.value).toEqual(refreshed)
+    expect(controller.error.value).toBe('')
+  })
+
   it('shows the exact additional disclosure only for DISTRICT and PRECISE', () => {
     expect(PRECISE_LOCATION_DISCLOSURE).toBe(
       '开启精确地址后，已验证同学可以在地图上看到你选定的位置点。系统不会持续获取你的实时定位；当前位置辅助仅在你主动点击时用于本次填充，可随时关闭或调整精度。',
@@ -587,6 +725,7 @@ function mountProfilePageActions({
   updateProfile,
   profileRequest,
   deferModal = false,
+  getProfile,
 }: {
   active?: boolean
   loadedProfile?: MyFoodMapProfile
@@ -595,9 +734,10 @@ function mountProfilePageActions({
   updateProfile?: () => Promise<MyFoodMapProfile>
   profileRequest?: Promise<MyFoodMapProfile>
   deferModal?: boolean
+  getProfile?: () => Promise<unknown>
 } = {}) {
   const dependencies = controllerDependencies({
-    getProfile: vi.fn(async () => profileRequest ? await profileRequest : loadedProfile),
+    getProfile: vi.fn(getProfile || (async () => profileRequest ? await profileRequest : loadedProfile)),
     ...(updateProfile ? { updateProfile: vi.fn(updateProfile) } : {}),
     updateVisibility: vi.fn(async () => ({ ...loadedProfile, visible: false })),
   })
@@ -741,6 +881,26 @@ describe('food-map profile mounted page glue', () => {
       title: '请确认蹭饭地图隐私说明',
       icon: 'none',
     })
+  })
+
+  it('reports authoritative GET failure without showing a false save success toast', async () => {
+    const cityProfile = {
+      ...profile, locationPrecision: 'CITY' as const, locationLat: null, locationLng: null,
+    }
+    const getProfile = vi.fn()
+      .mockResolvedValueOnce(cityProfile)
+      .mockRejectedValueOnce(new Error('GET failed'))
+    const page = mountProfilePageActions({ getProfile })
+    await flushPromises()
+
+    await page.wrapper.get('[data-action="save"]').trigger('click')
+    await flushPromises()
+
+    expect(page.showToast).toHaveBeenCalledWith({
+      title: '资料已提交，但暂时无法刷新，请稍后重试',
+      icon: 'none',
+    })
+    expect(page.showToast).not.toHaveBeenCalledWith({ title: '保存成功', icon: 'success' })
   })
 
   it('does not write page state when a pending initial load resolves after unmount', async () => {
