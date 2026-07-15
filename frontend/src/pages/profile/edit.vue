@@ -89,7 +89,7 @@
         <view class="edit-switch-row">
           <view class="edit-switch-label">
             <view class="edit-switch-title">出现在同学录</view>
-            <view class="edit-switch-desc">directory_visible</view>
+            <view class="edit-switch-desc">关闭后不会出现在同学录中</view>
           </view>
           <wd-switch v-model="form.directoryVisible" />
         </view>

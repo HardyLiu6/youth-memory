@@ -146,4 +146,14 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('isSubmissionCurrent: () => countDirtyFields(')
     expect(pageSource).toContain("'本次内容已保存，新的修改尚未保存'")
   })
+
+  it('uploads one compressed avatar without treating its temporary path as unsaved profile data', () => {
+    expect(pageSource).toContain('chooseAndReplaceAvatar')
+    expect(pageSource).toContain('replaceAvatar: (filePath) => profileMod.replaceAvatar(filePath)')
+    expect(pageSource).toContain('const avatarUrl = profileMod.avatarUrl')
+    expect(pageSource).not.toContain('form.avatarUrl = res.tempFilePaths')
+    expect(pageSource).not.toContain("'form.avatarUrl': form.avatarUrl")
+    expect(pageSource).toContain('onShow(() =>')
+    expect(pageSource).toContain('profileMod.resolveAvatar(profileMod.profile.value.avatarAssetId)')
+  })
 })

@@ -114,7 +114,7 @@
                     <view class="bc-inner">
                       <view class="avatar-zone">
                         <view class="avatar-ring">
-                          <image v-if="form.avatarUrl && showCard.avatar" class="bc-avatar image-avatar" :src="form.avatarUrl" mode="aspectFill" />
+                          <image v-if="avatarUrl && showCard.avatar" class="bc-avatar image-avatar" :src="avatarUrl" mode="aspectFill" />
                           <view v-else class="bc-avatar" @tap="chooseAvatar">
                             <text>{{ avatarText }}</text>
                             <view class="bc-avatar-hint">
@@ -510,6 +510,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmAddressCascade from '@/components/ym-address-cascade/ym-address-cascade.vue'
 import YmScrollPanel from '@/components/ym-scroll-panel/ym-scroll-panel.vue'
@@ -535,6 +536,7 @@ import {
 } from '@/modules/profile/profile-page-save'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useProfile } from '@/modules/profile/use-profile'
+import { chooseAndReplaceAvatar } from '@/modules/profile/choose-avatar'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import { useAuthStore } from '@/stores/auth'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
@@ -576,6 +578,7 @@ interface PlaceOption {
 }
 
 const profileMod = useProfile()
+const avatarUrl = profileMod.avatarUrl
 const foodMapMod = useFoodMap()
 const authStore = useAuthStore()
 const {
@@ -615,7 +618,6 @@ const form = reactive({
   showRealName: false,
   showAvatar: false,
   directoryVisible: false,
-  avatarUrl: '',
 })
 
 const foodForm = reactive({
@@ -1219,14 +1221,13 @@ function confirmPickedPoint() {
   markDirty()
 }
 
-function chooseAvatar() {
-  uni.chooseImage({
-    count: 1,
-    success: (res) => {
-      form.avatarUrl = res.tempFilePaths[0] || ''
-      markDirty()
-    },
+async function chooseAvatar() {
+  if (profileMod.avatarUploading.value) return
+  const result = await chooseAndReplaceAvatar({
+    chooseImage: uni.chooseImage,
+    replaceAvatar: (filePath) => profileMod.replaceAvatar(filePath),
   })
+  if (result === 'failed') uni.showToast({ title: profileMod.error.value, icon: 'none' })
 }
 
 function chooseBackground() {
@@ -1256,7 +1257,6 @@ function maskContact(contact: ContactDraft) {
 
 function buildDirtySource(): Record<string, unknown> {
   return {
-    'form.avatarUrl': form.avatarUrl,
     'form.bio': form.bio,
     'form.className': form.className,
     'form.currentCityCode': form.currentCityCode,
@@ -1409,6 +1409,12 @@ async function loadProfilePage() {
 
 onMounted(async () => {
   await initializePageAccess(loadProfilePage)
+})
+
+onShow(() => {
+  if (profileMod.profile.value) {
+    void profileMod.resolveAvatar(profileMod.profile.value.avatarAssetId)
+  }
 })
 </script>
 
