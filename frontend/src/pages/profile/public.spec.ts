@@ -27,6 +27,7 @@ describe('public profile page implementation', () => {
     expect(pageSource).toContain('publicProfile.revealedValue(contact.type)')
     expect(pageSource).toContain('publicProfile.revealRemaining(contact.type)')
     expect(pageSource).toContain('publicProfile.revealError(contact.type)')
+    expect(pageSource).toContain('publicProfile.revealLoading(contact.type)')
     expect(pageSource).not.toMatch(/maskedValue\s*\.\s*replace|已授权联系方式/)
   })
 
@@ -37,6 +38,8 @@ describe('public profile page implementation', () => {
     expect(pageSource).toContain('value.major')
     expect(pageSource).toContain('profile.graduationYear')
     expect(pageSource).toContain('profile.currentCityCode')
+    expect(pageSource).toContain('cityName')
+    expect(pageSource).toContain('@tap="publicProfile.retryCities"')
     expect(pageSource).toContain('profile.value?.currentStatus')
     expect(pageSource).toContain('profile.bio')
     expect(pageSource).toContain('profile.contacts')

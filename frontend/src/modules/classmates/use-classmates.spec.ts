@@ -143,11 +143,11 @@ describe('useClassmates composable', () => {
       expect(users.value).toHaveLength(1)
     })
 
-    it('should append users when reset=false', async () => {
+    it('search always reloads the first page instead of appending', async () => {
       vi.mocked(userApi.listDirectory).mockResolvedValue({
         items: [{ userId: 'u2' } as never],
         total: 2,
-        page: 2,
+        page: 1,
         pageSize: 20,
       })
 
@@ -156,7 +156,9 @@ describe('useClassmates composable', () => {
       page.value = 2
       await search(false)
 
-      expect(users.value).toHaveLength(2)
+      expect(userApi.listDirectory).toHaveBeenCalledWith(expect.objectContaining({ page: 1 }))
+      expect(users.value.map((item) => item.userId)).toEqual(['u2'])
+      expect(page.value).toBe(1)
     })
 
     it('should handle ApiError', async () => {
@@ -199,6 +201,41 @@ describe('useClassmates composable', () => {
   })
 
   describe('loadMore', () => {
+    it('detaches an old loadMore on reset and protects a new loadMore from the old completion', async () => {
+      const state = useClassmates()
+      state.users.value = [{ userId: 'old-first' } as never]
+      state.total.value = 3
+      const finishes: Array<(value: never) => void> = []
+      vi.mocked(userApi.listDirectory)
+        .mockImplementationOnce(() => new Promise((resolve) => finishes.push(resolve)))
+        .mockResolvedValueOnce({ items: [{ userId: 'new-first' } as never], total: 3, page: 1, pageSize: 20 })
+        .mockImplementationOnce(() => new Promise((resolve) => finishes.push(resolve)))
+
+      const oldLoadMore = state.loadMore()
+      await state.search(true)
+      const newLoadMore = state.loadMore()
+      expect(userApi.listDirectory).toHaveBeenCalledTimes(3)
+      finishes[0]({ items: [{ userId: 'old-second' }], total: 3, page: 2, pageSize: 20 } as never)
+      await oldLoadMore
+      expect(state.loading.value).toBe(true)
+      expect(state.users.value.map((item) => item.userId)).toEqual(['new-first'])
+      finishes[1]({ items: [{ userId: 'new-second' }], total: 3, page: 2, pageSize: 20 } as never)
+      await newLoadMore
+      expect(state.users.value.map((item) => item.userId)).toEqual(['new-first', 'new-second'])
+      expect(state.page.value).toBe(2)
+    })
+
+    it('deduplicates overlapping users across pages', async () => {
+      vi.mocked(userApi.listDirectory)
+        .mockResolvedValueOnce({ items: [{ userId: 'u1' } as never, { userId: 'u2' } as never], total: 3, page: 1, pageSize: 20 })
+        .mockResolvedValueOnce({ items: [{ userId: 'u2' } as never, { userId: 'u3' } as never], total: 3, page: 2, pageSize: 20 })
+      const state = useClassmates()
+      await state.search(true)
+      await state.loadMore()
+      expect(state.users.value.map((item) => item.userId)).toEqual(['u1', 'u2', 'u3'])
+      expect(state.hasMore.value).toBe(false)
+    })
+
     it('deduplicates in-flight loadMore and does not advance page after failure', async () => {
       const state = useClassmates()
       state.users.value = [{ userId: 'u1' } as never]
@@ -265,6 +302,35 @@ describe('useClassmates composable', () => {
       await state.loadCities()
       expect(state.cityOptions.value).toEqual([])
       expect(state.cityError.value).toBeTruthy()
+    })
+
+    it('ignores an old city failure after a successful retry and blocks writes after cleanup', async () => {
+      let rejectOld!: (reason: Error) => void
+      let finishAfterCleanup!: (value: never) => void
+      vi.mocked(foodMapApi.listCities)
+        .mockImplementationOnce(() => new Promise((_, reject) => { rejectOld = reject }))
+        .mockResolvedValueOnce([{ cityCode: '310100', cityName: '上海市' } as never])
+        .mockImplementationOnce(() => new Promise((resolve) => { finishAfterCleanup = resolve }))
+      const state = useClassmates()
+      const old = state.loadCities()
+      await state.retryCities()
+      rejectOld(new Error('old failure'))
+      await old
+      expect(state.cityOptions.value).toEqual([{ label: '上海市', value: '310100' }])
+      expect(state.cityError.value).toBe('')
+      const late = state.retryCities()
+      state.cleanup()
+      finishAfterCleanup([{ cityCode: '110100', cityName: '北京市' }] as never)
+      await late
+      expect(state.cityOptions.value).toEqual([{ label: '上海市', value: '310100' }])
+    })
+
+    it('maps directory city codes to controlled names without exposing unknown codes', async () => {
+      vi.mocked(foodMapApi.listCities).mockResolvedValue([{ cityCode: '310100', cityName: '上海市' } as never])
+      const state = useClassmates()
+      await state.loadCities()
+      expect(state.cityName('310100')).toBe('上海市')
+      expect(state.cityName('999999')).toBe('')
     })
   })
 

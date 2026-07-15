@@ -13,8 +13,8 @@ describe('createRevealState', () => {
     const first = createRevealKey('u1', 'WECHAT')
     const second = createRevealKey('u2', 'WECHAT')
 
-    state.show(first, { contactType: 'WECHAT', value: 'alice', displaySeconds: 5 })
-    state.show(second, { contactType: 'WECHAT', value: 'bob', displaySeconds: 5 })
+    state.show(first, 'WECHAT', { contactType: 'WECHAT', value: 'alice', displaySeconds: 5 })
+    state.show(second, 'WECHAT', { contactType: 'WECHAT', value: 'bob', displaySeconds: 5 })
 
     expect(state.value(first)).toBe('alice')
     expect(state.value(second)).toBe('bob')
@@ -27,7 +27,7 @@ describe('createRevealState', () => {
   ])('expires displaySeconds=%s at the bounded duration', (seconds, beforeMs, beforeValue, remaining, afterValue) => {
     const state = createRevealState()
     const key = createRevealKey('u1', 'PHONE')
-    state.show(key, { contactType: 'PHONE', value: 'secret', displaySeconds: seconds })
+    state.show(key, 'PHONE', { contactType: 'PHONE', value: 'secret', displaySeconds: seconds })
 
     vi.advanceTimersByTime(beforeMs)
     expect(state.value(key)).toBe(beforeValue)
@@ -39,9 +39,9 @@ describe('createRevealState', () => {
   it('resets the same key timer on repeated show', () => {
     const state = createRevealState()
     const key = createRevealKey('u1', 'QQ')
-    state.show(key, { contactType: 'QQ', value: 'old', displaySeconds: 5 })
+    state.show(key, 'QQ', { contactType: 'QQ', value: 'old', displaySeconds: 5 })
     vi.advanceTimersByTime(4_000)
-    state.show(key, { contactType: 'QQ', value: 'new', displaySeconds: 5 })
+    state.show(key, 'QQ', { contactType: 'QQ', value: 'new', displaySeconds: 5 })
     vi.advanceTimersByTime(4_000)
     expect(state.value(key)).toBe('new')
     vi.advanceTimersByTime(1_000)
@@ -51,7 +51,7 @@ describe('createRevealState', () => {
   it('clears all plaintext and timers on cleanup', () => {
     const state = createRevealState()
     const key = createRevealKey('u1', 'EMAIL')
-    state.show(key, { contactType: 'EMAIL', value: 'private@example.test', displaySeconds: 60 })
+    state.show(key, 'EMAIL', { contactType: 'EMAIL', value: 'private@example.test', displaySeconds: 60 })
     state.cleanup()
 
     expect(state.value(key)).toBeUndefined()
@@ -63,15 +63,58 @@ describe('createRevealState', () => {
     const state = createRevealState()
     const key = createRevealKey('u1', 'WECHAT')
     let resolveOld!: (value: { contactType: 'WECHAT'; value: string; displaySeconds: number }) => void
-    const oldRequest = state.reveal(key, () => new Promise((resolve) => { resolveOld = resolve }))
-    await state.reveal(key, async () => ({ contactType: 'WECHAT', value: 'api-new', displaySeconds: 5 }))
+    const oldRequest = state.reveal(key, 'WECHAT', () => new Promise((resolve) => { resolveOld = resolve }))
+    const duplicate = state.reveal(key, 'WECHAT', async () => ({ contactType: 'WECHAT', value: 'ignored', displaySeconds: 5 }))
     resolveOld({ contactType: 'WECHAT', value: 'api-old', displaySeconds: 5 })
-    await oldRequest
+    await Promise.all([oldRequest, duplicate])
 
-    expect(state.value(key)).toBe('api-new')
+    expect(state.value(key)).toBe('api-old')
 
-    await expect(state.reveal(key, async () => { throw new Error('network') })).resolves.toBe(false)
-    expect(state.value(key)).toBe('api-new')
+    await expect(state.reveal(key, 'WECHAT', async () => { throw new Error('network') })).resolves.toBe(false)
+    expect(state.value(key)).toBe('api-old')
     expect(state.error(key)).toBe('暂时无法查看，请稍后重试')
+  })
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1, 0, undefined])(
+    'never stores plaintext for invalid displaySeconds=%s',
+    (displaySeconds) => {
+      const state = createRevealState()
+      const key = createRevealKey('u1', 'PHONE')
+      const shown = state.show(key, 'PHONE', {
+        contactType: 'PHONE',
+        value: 'must-not-persist',
+        displaySeconds,
+      } as never)
+      expect(shown).toBe(false)
+      expect(state.value(key)).toBeUndefined()
+      expect(state.error(key)).toBe('联系方式展示时长无效，请稍后重试')
+    },
+  )
+
+  it('rejects a mismatched response type and deduplicates an in-flight audit request', async () => {
+    const state = createRevealState()
+    const key = createRevealKey('u1', 'WECHAT')
+    const loader = vi.fn(async () => ({ contactType: 'QQ' as const, value: 'wrong-secret', displaySeconds: 5 }))
+    const first = state.reveal(key, 'WECHAT', loader)
+    const second = state.reveal(key, 'WECHAT', loader)
+    expect(first).toBe(second)
+    await expect(first).resolves.toBe(false)
+    expect(loader).toHaveBeenCalledTimes(1)
+    expect(state.value(key)).toBeUndefined()
+    expect(state.error(key)).toBe('联系方式响应校验失败，请稍后重试')
+    expect(state.loading(key)).toBe(false)
+  })
+
+  it('invalidates an in-flight response during cleanup', async () => {
+    const state = createRevealState()
+    const key = createRevealKey('u1', 'QQ')
+    let finish!: (value: { contactType: 'QQ'; value: string; displaySeconds: number }) => void
+    const request = state.reveal(key, 'QQ', () => new Promise((resolve) => { finish = resolve }))
+    expect(state.loading(key)).toBe(true)
+    state.cleanup()
+    finish({ contactType: 'QQ', value: 'late-secret', displaySeconds: 5 })
+    await request
+    expect(state.value(key)).toBeUndefined()
+    expect(state.loading(key)).toBe(false)
   })
 })

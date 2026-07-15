@@ -28,11 +28,12 @@
               </view>
               <text v-if="profile.bio" class="bio">{{ profile.bio }}</text>
               <view class="chips-row">
-                <text v-if="profile.currentCityCode" class="chip">{{ profile.currentCityCode }}</text>
+                <text v-if="profile.currentCityCode" class="chip">{{ cityName || '城市信息暂不可用' }}</text>
                 <text v-if="profile.graduationYear" class="chip">{{ profile.graduationYear }} 届</text>
                 <text v-if="profile.className" class="chip">{{ profile.className }}</text>
                 <text v-if="statusLabel" class="chip">{{ statusLabel }}</text>
               </view>
+              <text v-if="cityError" class="city-retry" @tap="publicProfile.retryCities">{{ cityError }} · 重新加载城市</text>
             </view>
           </view>
         </section>
@@ -61,8 +62,8 @@
                 <text class="contact-value">{{ publicProfile.revealedValue(contact.type) || contact.maskedValue }}</text>
                 <text v-if="publicProfile.revealError(contact.type)" class="contact-error">{{ publicProfile.revealError(contact.type) }}</text>
               </view>
-              <view class="reveal-btn" :class="{ counting: publicProfile.revealRemaining(contact.type) > 0 }" @tap="revealContact(contact.type)">
-                {{ publicProfile.revealRemaining(contact.type) > 0 ? `${publicProfile.revealRemaining(contact.type)}s` : '查看明文' }}
+              <view class="reveal-btn" :class="{ counting: publicProfile.revealRemaining(contact.type) > 0 || publicProfile.revealLoading(contact.type) }" @tap="revealContact(contact.type)">
+                {{ publicProfile.revealLoading(contact.type) ? '读取中' : publicProfile.revealRemaining(contact.type) > 0 ? `${publicProfile.revealRemaining(contact.type)}s` : '查看明文' }}
               </view>
             </view>
           </view>
@@ -90,7 +91,7 @@ type TabKey = 'info' | 'contact'
 
 const activeTab = ref<TabKey>('info')
 const publicProfile = usePublicProfile()
-const { profile, loading, error, avatarUrl } = publicProfile
+const { profile, loading, error, avatarUrl, cityName, cityError } = publicProfile
 const authStore = useAuthStore()
 const { accessState, initialize: initializePageAccess, retry: retryPageAccess } = useActivePageAccess(authStore, {
   reLaunch: uni.reLaunch,
@@ -109,7 +110,7 @@ const infoRows = computed(() => {
     value.graduationYear ? { key: '毕业年份', value: `${value.graduationYear}` } : null,
     value.className ? { key: '班级', value: value.className } : null,
     value.major ? { key: '专业', value: value.major } : null,
-    value.currentCityCode ? { key: '当前城市', value: value.currentCityCode } : null,
+    value.currentCityCode && cityName.value ? { key: '当前城市', value: cityName.value } : null,
     statusLabel.value ? { key: '当前状态', value: statusLabel.value } : null,
     value.bio ? { key: '一句话介绍', value: value.bio } : null,
   ].filter((item): item is { key: string; value: string } => item !== null)
@@ -124,7 +125,7 @@ function contactLabel(type: ContactType) {
 }
 
 function revealContact(contactType: ContactType) {
-  if (publicProfile.revealRemaining(contactType) > 0) return Promise.resolve(false)
+  if (publicProfile.revealRemaining(contactType) > 0 || publicProfile.revealLoading(contactType)) return Promise.resolve(false)
   return publicProfile.reveal(contactType)
 }
 
@@ -189,6 +190,7 @@ onBeforeUnmount(() => publicProfile.cleanup())
 .contact-type { font-weight: 700; }
 .contact-value { margin-top: 4px; word-break: break-all; color: var(--ym-text-sub); }
 .contact-error { margin-top: 5px; color: #b5483b; font-size: 11px; }
+.city-retry { display: block; margin-top: 9px; color: var(--ym-primary); font-size: 11px; cursor: pointer; }
 .reveal-btn.counting { background: var(--ym-campus-green); }
 .contact-empty { padding: 18px; text-align: center; color: var(--ym-text-sub); }
 .contact-hint { display: block; margin-top: 16px; font-size: 12px; }

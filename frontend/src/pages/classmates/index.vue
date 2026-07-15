@@ -47,7 +47,10 @@
                 <text>{{ c.label }}</text>
               </view>
             </view>
-            <text v-if="cityError" class="filter-hint city-error">{{ cityError }}</text>
+            <view v-if="cityError" class="city-error">
+              <text class="filter-hint">{{ cityError }}</text>
+              <text class="clear-action" @tap="cls.retryCities">重新加载城市</text>
+            </view>
 
             <view class="filter-title-row status-title-row">
               <text class="sg">当前状态</text>
@@ -266,7 +269,8 @@ function userMeta(u: DirectoryUser) {
   if (u.className) parts.push(u.className)
   if (u.major) parts.push(u.major)
   if (u.graduationYear) parts.push(`${u.graduationYear} 届`)
-  if (u.currentCityCode) parts.push(u.currentCityCode)
+  const controlledCityName = cls.cityName(u.currentCityCode)
+  if (controlledCityName) parts.push(controlledCityName)
   return parts.join(' · ')
 }
 
@@ -511,6 +515,14 @@ onBeforeUnmount(() => cls.cleanup())
 .filter-hint {
   color: var(--ym-text-light);
   font-size: 11px;
+}
+
+.city-error {
+  margin-top: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .filter-panel {

@@ -3,6 +3,15 @@ import { ApiError, foodMapApi, mediaApi, userApi } from '@/api'
 import { createAvatarResolver } from '@/modules/profile/avatar-resolver'
 import type { DirectoryUser, PageData } from '@/types'
 
+function uniqueUsers(items: DirectoryUser[]) {
+  const seen = new Set<string>()
+  return items.filter((item) => {
+    if (seen.has(item.userId)) return false
+    seen.add(item.userId)
+    return true
+  })
+}
+
 /** 同学录真实数据编排：筛选、受控城市、分页与短时头像。 */
 export function useClassmates() {
   const users = ref<DirectoryUser[]>([])
@@ -21,7 +30,10 @@ export function useClassmates() {
   const cityError = ref('')
   const avatars = createAvatarResolver(mediaApi.getAccessUrl)
   let generation = 0
-  let loadMorePromise: Promise<void> | null = null
+  let loadingIdentity: object | null = null
+  let loadMoreRequest: { promise: Promise<void>; identity: object } | null = null
+  let cityGeneration = 0
+  let cityRequest: Promise<void> | null = null
 
   function query(requestPage: number) {
     return {
@@ -35,51 +47,63 @@ export function useClassmates() {
     }
   }
 
-  async function search(reset = false): Promise<boolean> {
-    const requestGeneration = reset ? ++generation : generation
-    const requestPage = reset ? 1 : page.value
-    if (reset) {
-      page.value = 1
-      users.value = []
-      total.value = 0
-      avatars.reset()
-    }
+  function startLoading(identity: object) {
+    loadingIdentity = identity
     loading.value = true
+  }
+
+  function finishLoading(identity: object) {
+    if (loadingIdentity !== identity) return
+    loadingIdentity = null
+    loading.value = false
+  }
+
+  async function search(_reset = true): Promise<boolean> {
+    const requestGeneration = ++generation
+    const identity = {}
+    loadMoreRequest = null
+    page.value = 1
+    users.value = []
+    total.value = 0
+    avatars.reset()
+    startLoading(identity)
     error.value = ''
     try {
-      const result: PageData<DirectoryUser> = await userApi.listDirectory(query(requestPage))
+      const result: PageData<DirectoryUser> = await userApi.listDirectory(query(1))
       if (requestGeneration !== generation) return false
-      users.value = reset ? result.items : [...users.value, ...result.items]
+      users.value = uniqueUsers(result.items)
       total.value = result.total
-      void resolveAvatars(result.items)
+      void resolveAvatars(users.value)
       return true
     } catch (err) {
       if (requestGeneration !== generation) return false
-      if (reset) {
-        users.value = []
-        total.value = 0
-      }
+      users.value = []
+      total.value = 0
       error.value = err instanceof ApiError ? err.message : '搜索失败，请稍后重试'
       return false
     } finally {
-      if (requestGeneration === generation) loading.value = false
+      finishLoading(identity)
     }
   }
 
   function loadMore(): Promise<void> {
     if (!hasMore.value) return Promise.resolve()
-    if (loadMorePromise) return loadMorePromise
-    const nextPage = page.value + 1
+    if (loadMoreRequest) return loadMoreRequest.promise
     const requestGeneration = generation
-    loading.value = true
+    const nextPage = page.value + 1
+    const identity = {}
+    startLoading(identity)
     error.value = ''
-    loadMorePromise = userApi.listDirectory(query(nextPage))
+    let operation: Promise<void>
+    operation = userApi.listDirectory(query(nextPage))
       .then((result) => {
         if (requestGeneration !== generation) return
-        users.value = [...users.value, ...result.items]
+        const existingIds = new Set(users.value.map((item) => item.userId))
+        const additions = uniqueUsers(result.items).filter((item) => !existingIds.has(item.userId))
+        users.value = [...users.value, ...additions]
         total.value = result.total
         page.value = nextPage
-        void resolveAvatars(result.items)
+        void resolveAvatars(additions)
       })
       .catch((err) => {
         if (requestGeneration === generation) {
@@ -87,21 +111,40 @@ export function useClassmates() {
         }
       })
       .finally(() => {
-        if (requestGeneration === generation) loading.value = false
-        loadMorePromise = null
+        if (loadMoreRequest?.promise === operation) loadMoreRequest = null
+        finishLoading(identity)
       })
-    return loadMorePromise
+    loadMoreRequest = { promise: operation, identity }
+    return operation
   }
 
-  async function loadCities() {
+  function loadCities() {
+    const requestGeneration = ++cityGeneration
     cityError.value = ''
-    try {
-      const cities = await foodMapApi.listCities()
-      cityOptions.value = cities.map((city) => ({ label: city.cityName, value: city.cityCode }))
-    } catch {
-      cityOptions.value = []
-      cityError.value = '城市目录暂时无法加载，同学录仍可继续浏览'
-    }
+    let operation: Promise<void>
+    operation = foodMapApi.listCities()
+      .then((cities) => {
+        if (requestGeneration !== cityGeneration) return
+        cityOptions.value = cities.map((city) => ({ label: city.cityName, value: city.cityCode }))
+      })
+      .catch(() => {
+        if (requestGeneration !== cityGeneration) return
+        cityOptions.value = []
+        cityError.value = '城市目录暂时无法加载，同学录仍可继续浏览'
+      })
+      .finally(() => {
+        if (cityRequest === operation) cityRequest = null
+      })
+    cityRequest = operation
+    return operation
+  }
+
+  function retryCities() {
+    return loadCities()
+  }
+
+  function cityName(code: string | null | undefined) {
+    return code ? cityOptions.value.find((item) => item.value === code)?.label ?? '' : ''
   }
 
   function resolveAvatars(items: DirectoryUser[]) {
@@ -121,16 +164,21 @@ export function useClassmates() {
     graduationYear.value = ''
     return search(true)
   }
+
   function cleanup() {
     generation++
-    loadMorePromise = null
+    cityGeneration++
+    loadMoreRequest = null
+    cityRequest = null
+    loadingIdentity = null
+    loading.value = false
     avatars.cleanup()
   }
 
   return {
     users, loading, error, page, total, hasMore, keyword, cityCode, currentStatus,
     className, graduationYear, cityOptions, cityError, search, loadMore, loadCities,
-    resolveAvatars, avatarUrl: avatars.url, setKeyword, setCityFilter, setStatusFilter,
-    setClassNameFilter, setGraduationYearFilter, clearFilters, cleanup,
+    retryCities, cityName, resolveAvatars, avatarUrl: avatars.url, setKeyword, setCityFilter,
+    setStatusFilter, setClassNameFilter, setGraduationYearFilter, clearFilters, cleanup,
   }
 }

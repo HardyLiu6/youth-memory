@@ -18,6 +18,8 @@ describe('classmates page requirements', () => {
     expect(pageSource).toContain('cls.loadCities()')
     expect(pageSource).toContain('cityOptions')
     expect(pageSource).toContain('cityError')
+    expect(pageSource).toContain('@tap="cls.retryCities"')
+    expect(pageSource).toContain('cls.cityName(u.currentCityCode)')
     expect(pageSource).toContain(':src="cls.avatarUrl(u.userId)"')
     expect(pageSource).toContain('cls.cleanup()')
     expect(pageSource).not.toContain("{ label: '上海'")
