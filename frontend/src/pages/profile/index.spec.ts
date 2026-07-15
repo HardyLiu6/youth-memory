@@ -130,7 +130,13 @@ describe('profile center design implementation', () => {
   })
 
   it('wires the real save action through the tested profile-page coordinator', () => {
-    expect(pageSource).toContain("import { executeProfilePageSave } from '@/modules/profile/profile-page-save'")
+    expect(pageSource).toContain('createProfilePageSaveController')
     expect(pageSource).toContain('return executeProfilePageSave({')
+    expect(pageSource).toContain('const saveController = createProfilePageSaveController(executeSaveAll)')
+    expect(pageSource).toContain(':disabled="saveController.saving.value"')
+    expect(pageSource).toContain(':aria-disabled="saveController.saving.value"')
+    expect(pageSource).toContain(':aria-busy="saveController.saving.value"')
+    expect(pageSource).toContain(':class="{ loading: saveController.saving.value }"')
+    expect(pageSource).toContain('@tap.stop="saveAll"')
   })
 })

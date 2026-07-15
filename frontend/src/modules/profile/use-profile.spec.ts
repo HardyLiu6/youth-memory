@@ -182,7 +182,7 @@ describe('useProfile composable', () => {
       const { saveProfileAndContacts } = useProfile()
       const result = await saveProfileAndContacts(updatePayload)
 
-      expect(result).toBe(true)
+      expect(result).toEqual({ ok: true, profile: updated })
       expect(userApi.updateMyProfile).toHaveBeenCalledWith(updatePayload)
       expect(userApi.updateContacts).not.toHaveBeenCalled()
     })
@@ -252,7 +252,7 @@ describe('useProfile composable', () => {
 
       const result = await saveProfileAndContacts(updatePayload, contacts as never)
 
-      expect(result).toBe(false)
+      expect(result).toEqual({ ok: false, profilePersisted: false })
       expect(error.value).toBe(message)
       expect(userApi.updateMyProfile).not.toHaveBeenCalled()
       expect(userApi.updateContacts).not.toHaveBeenCalled()
@@ -270,10 +270,34 @@ describe('useProfile composable', () => {
         { type: 'wechat', value: 'new-wechat', maskedValue: 'old****', visible: true, saved: true },
       ])
 
-      expect(result).toBe(false)
+      expect(result).toEqual({
+        ok: false,
+        profilePersisted: true,
+        profile: reloaded,
+      })
       expect(userApi.getMyProfile).toHaveBeenCalledOnce()
       expect(profile.value).toEqual(reloaded)
       expect(error.value).toBe('联系方式保存失败')
+    })
+
+    it('keeps the profile PUT response when reloading after contact failure also fails', async () => {
+      const profileAfterPut = profileFixture({ nickname: '已规范化昵称' })
+      vi.mocked(userApi.updateMyProfile).mockResolvedValue(profileAfterPut)
+      vi.mocked(userApi.updateContacts).mockRejectedValue(new Error('contact network'))
+      vi.mocked(userApi.getMyProfile).mockRejectedValue(new Error('reload network'))
+
+      const { saveProfileAndContacts, profile, error } = useProfile()
+      const result = await saveProfileAndContacts(updatePayload, [
+        { type: 'wechat', value: 'new-wechat', maskedValue: 'old****', visible: true, saved: true },
+      ])
+
+      expect(result).toEqual({
+        ok: false,
+        profilePersisted: true,
+        profile: profileAfterPut,
+      })
+      expect(profile.value).toEqual(profileAfterPut)
+      expect(error.value).toBe('联系方式保存失败，请稍后重试')
     })
 
     it('stores returned masked contacts after both writes succeed', async () => {
@@ -291,8 +315,9 @@ describe('useProfile composable', () => {
         { type: 'wechat', value: 'new-wechat', maskedValue: 'old****', visible: true, saved: true },
       ])
 
-      expect(result).toBe(true)
-      expect(profile.value).toEqual({ ...updated, contacts: maskedContacts })
+      const savedProfile = { ...updated, contacts: [...maskedContacts] }
+      expect(result).toEqual({ ok: true, profile: savedProfile })
+      expect(profile.value).toEqual(savedProfile)
     })
   })
 

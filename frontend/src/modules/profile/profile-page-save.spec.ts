@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
-import { executeProfilePageSave } from './profile-page-save'
+import {
+  createProfilePageSaveController,
+  executeProfilePageSave,
+} from './profile-page-save'
 import type {
   ContactDraftInput,
 } from './profile-contract'
 import type {
   UpdateMyProfilePayload,
+  MyProfile,
   UserContact,
 } from '@/types'
 
@@ -51,9 +55,27 @@ const savedContacts = [{
   visibleToActiveUsers: true,
 }] satisfies UserContact[]
 
+const savedProfile = {
+  nickname: '服务端昵称',
+  realName: '林小满',
+  className: '计科 2 班',
+  major: '计算机科学与技术',
+  graduationYear: 2026,
+  currentCityCode: '310100',
+  currentStatus: 'WORKING',
+  bio: '服务端规范化介绍',
+  avatarAssetId: null,
+  directoryVisible: true,
+  showRealName: false,
+  showAvatar: true,
+  contacts: savedContacts,
+} satisfies MyProfile
+
 function createHarness(options: {
   contactsChanged?: boolean
   profileSaved?: boolean
+  profilePersisted?: boolean
+  persistedProfile?: MyProfile
   foodMapSaved?: boolean
 } = {}) {
   const initialContact = options.contactsChanged === false
@@ -66,7 +88,13 @@ function createHarness(options: {
   const saveProfileAndContacts = vi.fn(async (
     _profile: UpdateMyProfilePayload,
     _contacts?: ContactDraftInput[],
-  ) => options.profileSaved ?? true)
+  ) => options.profileSaved === false
+    ? {
+        ok: false as const,
+        profilePersisted: options.profilePersisted ?? false,
+        profile: options.persistedProfile,
+      }
+    : { ok: true as const, profile: savedProfile })
   const saveFoodMapProfile = vi.fn(async () => options.foodMapSaved ?? true)
   const replaceContactsWithSavedMasks = vi.fn((contacts: UserContact[]) => {
     pageContacts.splice(0, pageContacts.length, ...contacts.map((contact) => ({
@@ -77,6 +105,7 @@ function createHarness(options: {
       saved: true,
     })))
   })
+  const syncProfileFields = vi.fn()
 
   return {
     pageContacts,
@@ -92,13 +121,14 @@ function createHarness(options: {
     saveProfileAndContacts,
     saveFoodMapProfile,
     replaceContactsWithSavedMasks,
+    syncProfileFields,
     run: () => executeProfilePageSave({
       profileForm,
       contactDrafts: pageContacts.map((contact) => ({ ...contact })),
       contactsChanged: options.contactsChanged ?? true,
       saveProfileAndContacts,
       saveFoodMapProfile,
-      readSavedContacts: () => savedContacts,
+      syncProfileFields,
       replaceContactsWithSavedMasks,
       resetBaseline: () => {
         baselineVersion += 1
@@ -147,9 +177,28 @@ describe('executeProfilePageSave', () => {
     expect(result).toBe(false)
     expect(harness.pageContacts).toEqual([plaintextDraft])
     expect(harness.replaceContactsWithSavedMasks).not.toHaveBeenCalled()
+    expect(harness.saveFoodMapProfile).not.toHaveBeenCalled()
     expect(harness.baselineVersion).toBe(0)
     expect(harness.successCount).toBe(0)
     expect(harness.failureCount).toBe(1)
+  })
+
+  it('syncs persisted server profile fields after contact failure without touching plaintext drafts or baseline', async () => {
+    const reloaded = { ...savedProfile, nickname: '重载后的昵称', contacts: [] }
+    const harness = createHarness({
+      profileSaved: false,
+      profilePersisted: true,
+      persistedProfile: reloaded,
+    })
+
+    const result = await harness.run()
+
+    expect(result).toBe(false)
+    expect(harness.syncProfileFields).toHaveBeenCalledWith(reloaded)
+    expect(harness.pageContacts).toEqual([plaintextDraft])
+    expect(harness.replaceContactsWithSavedMasks).not.toHaveBeenCalled()
+    expect(harness.baselineVersion).toBe(0)
+    expect(harness.saveFoodMapProfile).not.toHaveBeenCalled()
   })
 
   it('preserves plaintext drafts and baseline when food-map saving fails after profile/contact succeeds', async () => {
@@ -182,5 +231,55 @@ describe('executeProfilePageSave', () => {
     expect(harness.baselineVersion).toBe(1)
     expect(harness.successCount).toBe(1)
     expect(harness.failureCount).toBe(0)
+  })
+})
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}
+
+describe('createProfilePageSaveController', () => {
+  it('reuses one in-flight promise and unlocks after completion for retry', async () => {
+    const first = deferred<boolean>()
+    const execute = vi.fn()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(true)
+    const controller = createProfilePageSaveController(execute)
+
+    const firstCall = controller.save()
+    const duplicateCall = controller.save()
+
+    expect(firstCall).toBe(duplicateCall)
+    expect(controller.saving.value).toBe(true)
+    expect(execute).toHaveBeenCalledOnce()
+
+    first.resolve(false)
+    await expect(firstCall).resolves.toBe(false)
+    expect(controller.saving.value).toBe(false)
+
+    await expect(controller.save()).resolves.toBe(true)
+    expect(execute).toHaveBeenCalledTimes(2)
+  })
+
+  it('unlocks after rejection so a failed flow can be retried', async () => {
+    const first = deferred<boolean>()
+    const execute = vi.fn()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(true)
+    const controller = createProfilePageSaveController(execute)
+
+    const firstCall = controller.save()
+    first.reject(new Error('network'))
+
+    await expect(firstCall).rejects.toThrow('network')
+    expect(controller.saving.value).toBe(false)
+    await expect(controller.save()).resolves.toBe(true)
+    expect(execute).toHaveBeenCalledTimes(2)
   })
 })

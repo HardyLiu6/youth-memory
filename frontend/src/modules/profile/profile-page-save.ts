@@ -1,6 +1,9 @@
+import { ref } from 'vue'
 import type { ContactDraftInput } from './profile-contract'
+import type { SaveProfileAndContactsResult } from './use-profile'
 import type {
   CurrentStatus,
+  MyProfile,
   UpdateMyProfilePayload,
   UserContact,
 } from '@/types'
@@ -27,9 +30,9 @@ export interface ProfilePageSaveOptions {
   saveProfileAndContacts: (
     profile: UpdateMyProfilePayload,
     contacts?: ContactDraftInput[],
-  ) => Promise<boolean>
+  ) => Promise<SaveProfileAndContactsResult>
   saveFoodMapProfile: () => Promise<boolean>
-  readSavedContacts: () => UserContact[]
+  syncProfileFields: (profile: MyProfile) => void
   replaceContactsWithSavedMasks: (contacts: UserContact[]) => void
   resetBaseline: () => void
   showSuccess: () => void
@@ -56,11 +59,19 @@ export async function executeProfilePageSave(
   const contactDrafts = options.contactsChanged
     ? options.contactDrafts
     : undefined
-  const profileSaved = await options.saveProfileAndContacts(profilePayload, contactDrafts)
+  const profileResult = await options.saveProfileAndContacts(profilePayload, contactDrafts)
+  if (!profileResult.ok) {
+    if (profileResult.profilePersisted && profileResult.profile) {
+      options.syncProfileFields(profileResult.profile)
+    }
+    options.showFailure()
+    return false
+  }
+
   const foodMapSaved = await options.saveFoodMapProfile()
-  if (profileSaved && foodMapSaved) {
+  if (foodMapSaved) {
     if (options.contactsChanged) {
-      options.replaceContactsWithSavedMasks(options.readSavedContacts())
+      options.replaceContactsWithSavedMasks(profileResult.profile.contacts)
     }
     options.resetBaseline()
     options.showSuccess()
@@ -69,4 +80,40 @@ export async function executeProfilePageSave(
 
   options.showFailure()
   return false
+}
+
+export interface ProfilePageSaveController {
+  saving: ReturnType<typeof ref<boolean>>
+  save: () => Promise<boolean>
+}
+
+/** 为整条资料保存流程提供单一的并发锁和保存状态。 */
+export function createProfilePageSaveController(
+  execute: () => Promise<boolean>,
+): ProfilePageSaveController {
+  const saving = ref(false)
+  let inFlight: Promise<boolean> | null = null
+
+  function save(): Promise<boolean> {
+    if (inFlight) return inFlight
+
+    saving.value = true
+    let execution: Promise<boolean>
+    try {
+      execution = execute()
+    } catch (error) {
+      execution = Promise.reject(error)
+    }
+    const operation = execution
+      .finally(() => {
+        if (inFlight === operation) {
+          inFlight = null
+          saving.value = false
+        }
+      })
+    inFlight = operation
+    return operation
+  }
+
+  return { saving, save }
 }

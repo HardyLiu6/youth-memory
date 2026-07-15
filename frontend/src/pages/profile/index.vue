@@ -18,10 +18,17 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
           <text>预览公开主页</text>
         </view>
-        <view class="tb-btn primary" @tap="saveAll">
+        <button
+          class="tb-btn primary"
+          :class="{ loading: saveController.saving.value }"
+          :disabled="saveController.saving.value"
+          :aria-disabled="saveController.saving.value"
+          :aria-busy="saveController.saving.value"
+          @tap.stop="saveAll"
+        >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
-          <text>保存资料</text>
-        </view>
+          <text>{{ saveController.saving.value ? '保存中…' : '保存资料' }}</text>
+        </button>
       </view>
     </nav>
 
@@ -522,7 +529,10 @@ import {
   type ContactDraftInput,
   type ContactKind,
 } from '@/modules/profile/profile-contract'
-import { executeProfilePageSave } from '@/modules/profile/profile-page-save'
+import {
+  createProfilePageSaveController,
+  executeProfilePageSave,
+} from '@/modules/profile/profile-page-save'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useProfile } from '@/modules/profile/use-profile'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
@@ -1286,10 +1296,10 @@ function resetDirtyBaseline() {
   dirtyBaseline.value = currentDirtySnapshot.value
 }
 
-async function saveAll() {
+async function executeSaveAll() {
   if (!foodForm.consent && foodForm.visible) {
     uni.showToast({ title: '请先确认隐私声明', icon: 'none' })
-    return
+    return false
   }
 
   return executeProfilePageSave({
@@ -1313,7 +1323,7 @@ async function saveAll() {
       visible: foodForm.visible,
       privacyPolicyVersion: 'v2',
     }),
-    readSavedContacts: () => profileMod.profile.value?.contacts ?? [],
+    syncProfileFields: applyProfileFields,
     replaceContactsWithSavedMasks,
     resetBaseline: resetDirtyBaseline,
     showSuccess: () => uni.showToast({ title: '保存成功', icon: 'success' }),
@@ -1322,6 +1332,12 @@ async function saveAll() {
       icon: 'none',
     }),
   })
+}
+
+const saveController = createProfilePageSaveController(executeSaveAll)
+
+function saveAll() {
+  return saveController.save()
 }
 
 function applyProfileFields(profile: MyProfile) {
@@ -1458,6 +1474,11 @@ onMounted(async () => {
 .dirty .d, .live { width: 7px; height: 7px; border-radius: 50%; background: var(--ym-film); animation: pulse 1.6s infinite; }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 .tb-btn { gap: 6px; font-size: 12px; font-weight: 600; padding: 8px 14px; border-radius: 10px; cursor: pointer; transition: 0.18s; border: 1.2px solid transparent; }
+button.tb-btn { width: auto; margin: 0; line-height: normal; }
+button.tb-btn::after { border: 0; }
+.tb-btn[disabled] { cursor: not-allowed; opacity: 0.65; }
+.tb-btn.loading svg { animation: savePulse 0.9s ease-in-out infinite alternate; }
+@keyframes savePulse { to { opacity: 0.35; } }
 .tb-btn svg { width: 13px; height: 13px; }
 .tb-btn.ghost { background: var(--ym-bg-soft); color: var(--ym-campus-green); border-color: rgba(111, 139, 104, 0.25); }
 .tb-btn.primary { background: var(--ym-primary); color: #fff; box-shadow: 0 4px 12px -3px rgba(139, 94, 60, 0.4); }
