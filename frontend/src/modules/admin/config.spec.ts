@@ -3,13 +3,13 @@ import { ADMIN_TABS } from '@/modules/admin/config'
 
 describe('admin config', () => {
   describe('ADMIN_TABS', () => {
-    it('should have four tabs', () => {
-      expect(ADMIN_TABS).toHaveLength(4)
+    it('covers all five P0 governance resources', () => {
+      expect(ADMIN_TABS).toHaveLength(5)
     })
 
     it('should have correct keys', () => {
       const keys = ADMIN_TABS.map((t) => t.key)
-      expect(keys).toEqual(['users', 'invite-codes', 'food-map', 'audit-logs'])
+      expect(keys).toEqual(['users', 'invite-codes', 'food-map', 'media', 'audit-logs'])
     })
 
     it('should have label for each tab', () => {
