@@ -5,6 +5,15 @@ import { resolve } from 'node:path'
 const source = readFileSync(resolve(__dirname, 'index.vue'), 'utf8')
 
 describe('P0 system settings page', () => {
+  it('gates the complete settings root behind a continuously verified ACTIVE session', () => {
+    expect(source).toMatch(/<template>\s*<view\s+v-if="accessState === 'active'"/)
+    expect(source).toContain('useActivePageAccess(authStore')
+    expect(source).toContain('initializePageAccess(loadSettings)')
+    expect(source).toContain('<YmPageAccessState')
+    expect(source).toContain(':state="accessState"')
+    expect(source).toContain('@retry="retryPageAccess"')
+  })
+
   it('loads real profile state and saves directory visibility with a complete payload', () => {
     expect(source).toContain('useDirectoryVisibility(profileMod)')
     expect(source).toContain('await directorySetting.load()')
@@ -23,6 +32,9 @@ describe('P0 system settings page', () => {
     expect(source).toContain('profileMod.profile.value?.nickname')
     expect(source).toContain("|| '同学'")
     expect(source).not.toContain('林同学')
+    expect(source).toContain('getSettingsAccountStatus(authStore.account?.accountStatus)')
+    expect(source).toContain('{{ accountStatus.label }}')
+    expect(source).toContain('{{ accountStatus.detail }}')
     expect(source).not.toMatch(/SETTINGS_DEVICES|SETTINGS_AUDIT_LOGS|privacyScore|searchable|导出|回忆墙|通知|两步验证|登录设备|注册时间|最近活动|暂未开放|后续/)
   })
 

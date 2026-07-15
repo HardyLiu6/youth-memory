@@ -1,4 +1,4 @@
-import type { MyProfile, UpdateMyProfilePayload } from '@/types'
+import type { AccountStatus, MyProfile, UpdateMyProfilePayload } from '@/types'
 
 export const SETTINGS_STORAGE_KEY = 'ym_settings_draft_v2'
 
@@ -35,6 +35,22 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 ]
 
 export const DEFAULT_SETTINGS_DRAFT: SettingsDraft = { theme: 'light', reducedMotion: false }
+
+export interface SettingsAccountStatusCopy {
+  label: string
+  detail: string
+}
+
+export function getSettingsAccountStatus(status?: AccountStatus): SettingsAccountStatusCopy {
+  switch (status) {
+    case 'ACTIVE': return { label: '已验证账号', detail: '账号状态：已验证' }
+    case 'PENDING': return { label: '审核中账号', detail: '账号状态：审核中' }
+    case 'REJECTED': return { label: '审核未通过', detail: '账号状态：审核未通过' }
+    case 'DISABLED':
+    case 'DELETED': return { label: '账号不可用', detail: '账号状态：不可用' }
+    default: return { label: '账号状态待确认', detail: '账号状态待确认' }
+  }
+}
 
 export function resolveSettingsSection(value?: unknown): SettingsSectionKey {
   return typeof value === 'string' && SETTINGS_SECTION_KEYS.includes(value as SettingsSectionKey)

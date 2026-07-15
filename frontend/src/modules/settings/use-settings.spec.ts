@@ -9,6 +9,7 @@ import {
   resolveSettingsSection,
   saveSettingsDraft,
   toUpdateMyProfilePayload,
+  getSettingsAccountStatus,
 } from './use-settings'
 import type { MyProfile } from '@/types'
 
@@ -89,5 +90,16 @@ describe('settings local draft state', () => {
       graduationYear: null, currentCityCode: null, currentStatus: null, bio: null,
       directoryVisible: false, showRealName: false, showAvatar: true,
     })
+  })
+
+  it.each([
+    ['ACTIVE', { label: '已验证账号', detail: '账号状态：已验证' }],
+    ['PENDING', { label: '审核中账号', detail: '账号状态：审核中' }],
+    ['REJECTED', { label: '审核未通过', detail: '账号状态：审核未通过' }],
+    ['DISABLED', { label: '账号不可用', detail: '账号状态：不可用' }],
+    ['DELETED', { label: '账号不可用', detail: '账号状态：不可用' }],
+    [undefined, { label: '账号状态待确认', detail: '账号状态待确认' }],
+  ] as const)('derives stable account copy from %s', (status, expected) => {
+    expect(getSettingsAccountStatus(status)).toEqual(expected)
   })
 })

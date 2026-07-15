@@ -250,6 +250,7 @@ describe('protected page templates', () => {
     '../../pages/food-map/profile.vue',
     '../../pages/profile/index.vue',
     '../../pages/profile/public.vue',
+    '../../pages/settings/index.vue',
   ]
 
   it.each(protectedPages)('%s hides its complete business root until access is active', (relativePath) => {

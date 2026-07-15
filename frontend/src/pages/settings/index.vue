@@ -1,5 +1,5 @@
 <template>
-  <view class="settings-page" :class="{ 'reduce-motion': draft.reducedMotion }" :data-theme="draft.theme">
+  <view v-if="accessState === 'active'" class="settings-page" :class="{ 'reduce-motion': draft.reducedMotion }" :data-theme="draft.theme">
     <nav class="topbar">
       <view class="brand"><text class="mark">档</text><text>青春档案馆</text></view>
       <view class="top-actions">
@@ -12,7 +12,7 @@
       <aside class="sidebar ym-scroll-y">
         <view class="identity">
           <view class="avatar">{{ avatarText }}</view>
-          <view><text class="name">{{ displayName }}</text><text class="status">已验证账号</text></view>
+          <view><text class="name">{{ displayName }}</text><text class="status">{{ accountStatus.label }}</text></view>
         </view>
         <view
           v-for="item in SETTINGS_SECTIONS"
@@ -39,7 +39,7 @@
             <p>查看当前账号与个人资料状态。</p>
             <view class="account-row">
               <view class="avatar large">{{ avatarText }}</view>
-              <view><text class="account-name">{{ displayName }}</text><text class="status">账号状态：已验证</text></view>
+              <view><text class="account-name">{{ displayName }}</text><text class="status">{{ accountStatus.detail }}</text></view>
               <button class="button secondary" @tap="goProfile">编辑资料</button>
             </view>
           </section>
@@ -93,12 +93,15 @@
       </main>
     </view>
   </view>
+  <YmPageAccessState v-else :state="accessState" @retry="retryPageAccess" />
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useProfile } from '@/modules/profile/use-profile'
 import { useAuthStore } from '@/stores/auth'
+import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
+import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAccountLifecycle } from '@/modules/settings/account-lifecycle'
 import { useDirectoryVisibility } from '@/modules/settings/directory-visibility'
 import {
@@ -106,6 +109,7 @@ import {
   loadSettingsDraft,
   resolveSettingsSection,
   saveSettingsDraft,
+  getSettingsAccountStatus,
   type SettingsDraft,
   type SettingsSectionKey,
 } from '@/modules/settings/use-settings'
@@ -114,11 +118,20 @@ import { navigateBackOrFallback, navigateToDashboard, navigateToProfile } from '
 const profileMod = useProfile()
 const directorySetting = useDirectoryVisibility(profileMod)
 const authStore = useAuthStore()
+const {
+  accessState,
+  initialize: initializePageAccess,
+  retry: retryPageAccess,
+} = useActivePageAccess(authStore, {
+  reLaunch: uni.reLaunch,
+  showToast: uni.showToast,
+})
 const draft = reactive<SettingsDraft>(loadSettingsDraft())
 const activeSection = ref<SettingsSectionKey>('overview')
 const directoryVisible = directorySetting.value
 const visibilityError = directorySetting.error
 const displayName = computed(() => profileMod.profile.value?.nickname?.trim() || profileMod.profile.value?.realName?.trim() || '同学')
+const accountStatus = computed(() => getSettingsAccountStatus(authStore.account?.accountStatus))
 const avatarText = computed(() => displayName.value.charAt(0) || '同')
 const themeOptions: Array<{ label: string; value: SettingsDraft['theme'] }> = [
   { label: '浅色', value: 'light' }, { label: '深色', value: 'dark' }, { label: '跟随系统', value: 'system' },
@@ -163,7 +176,7 @@ onMounted(async () => {
   const pages = getCurrentPages()
   const page = pages[pages.length - 1] as { options?: Record<string, unknown> } | undefined
   activeSection.value = resolveSettingsSection(page?.options?.section)
-  await loadSettings()
+  await initializePageAccess(loadSettings)
 })
 </script>
 
