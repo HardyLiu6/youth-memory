@@ -49,6 +49,7 @@ export interface AdminInviteCodeQuery extends PageParams {
 
 export interface AdminInviteCodeCreatePayload {
   maxUses?: number | null
+  /** Java OffsetDateTime 文本；前端契约仅接受 0001 到 9999 的四位年份。 */
   expiresAt?: string | null
   note?: string | null
 }

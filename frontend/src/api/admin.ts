@@ -1,4 +1,5 @@
 import { ApiError, http } from './request'
+import { isOffsetDateTime } from '@/utils/offset-date-time'
 import type {
   AccountStatus,
   AdminAuditAction,
@@ -67,6 +68,17 @@ function nullableString(value: unknown): string | null {
   return string(value)
 }
 
+function offsetDateTime(value: unknown): string {
+  const parsed = string(value)
+  if (!isOffsetDateTime(parsed)) invalidResponse()
+  return parsed
+}
+
+function nullableOffsetDateTime(value: unknown): string | null {
+  if (value === null) return null
+  return offsetDateTime(value)
+}
+
 function uuid(value: unknown): string {
   const parsed = string(value)
   if (!UUID_PATTERN.test(parsed)) invalidResponse()
@@ -121,8 +133,8 @@ function parseAdminUser(value: unknown): AdminUser {
     className: nullableString(item.className),
     major: nullableString(item.major),
     rejectionReason: nullableString(item.rejectionReason),
-    createdAt: string(item.createdAt),
-    updatedAt: string(item.updatedAt),
+    createdAt: offsetDateTime(item.createdAt),
+    updatedAt: offsetDateTime(item.updatedAt),
   }
 }
 
@@ -132,11 +144,11 @@ function parseInviteCode(value: unknown): AdminInviteCode {
     id: uuid(item.id),
     maxUses: integer(item.maxUses, 1),
     usedCount: integer(item.usedCount),
-    expiresAt: nullableString(item.expiresAt),
+    expiresAt: nullableOffsetDateTime(item.expiresAt),
     disabled: boolean(item.disabled),
-    disabledAt: nullableString(item.disabledAt),
+    disabledAt: nullableOffsetDateTime(item.disabledAt),
     note: nullableString(item.note),
-    createdAt: string(item.createdAt),
+    createdAt: offsetDateTime(item.createdAt),
   }
 }
 
@@ -146,8 +158,8 @@ function parseInviteCodeCreateResult(value: unknown): AdminInviteCodeCreateResul
     id: uuid(item.id),
     plaintext: string(item.plaintext),
     maxUses: integer(item.maxUses, 1),
-    expiresAt: nullableString(item.expiresAt),
-    createdAt: string(item.createdAt),
+    expiresAt: nullableOffsetDateTime(item.expiresAt),
+    createdAt: offsetDateTime(item.createdAt),
   }
 }
 
@@ -163,8 +175,8 @@ function parseFoodMapProfile(value: unknown): AdminFoodMapProfile {
     message: nullableString(item.message),
     visible: boolean(item.visible),
     moderationStatus: enumeration(item.moderationStatus, MODERATION_STATUSES),
-    hiddenAt: nullableString(item.hiddenAt),
-    updatedAt: string(item.updatedAt),
+    hiddenAt: nullableOffsetDateTime(item.hiddenAt),
+    updatedAt: offsetDateTime(item.updatedAt),
   }
 }
 
@@ -179,8 +191,8 @@ function parseMediaAsset(value: unknown): AdminMediaAsset {
     sizeBytes: nullableInteger(item.sizeBytes),
     width: nullableInteger(item.width),
     height: nullableInteger(item.height),
-    createdAt: string(item.createdAt),
-    updatedAt: string(item.updatedAt),
+    createdAt: offsetDateTime(item.createdAt),
+    updatedAt: offsetDateTime(item.updatedAt),
   }
 }
 
@@ -194,7 +206,7 @@ function parseAuditLog(value: unknown): AdminAuditLog {
     targetId: uuid(item.targetId),
     action: enumeration(item.action, AUDIT_ACTIONS),
     reasonSummary: nullableString(item.reasonSummary),
-    createdAt: string(item.createdAt),
+    createdAt: offsetDateTime(item.createdAt),
   }
 }
 

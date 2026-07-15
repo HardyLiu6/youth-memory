@@ -18,12 +18,12 @@ import type {
   PageData,
 } from '@/types'
 import type { AdminTabKey } from './config'
+import { parseOffsetDateTimeMillis } from '@/utils/offset-date-time'
 
 const DEFAULT_PAGE_SIZE = 20
 const MAX_REASON_LENGTH = 200
 const MAX_INVITE_USES = 1000
 const MAX_INVITE_NOTE_LENGTH = 128
-const ISO_OFFSET_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|([+-])(\d{2})(?::(\d{2})(?::(\d{2}))?)?)$/
 
 type UserFilters = { status: AccountStatus | '' }
 type InviteCodeFilters = { disabled: boolean | '' }
@@ -79,6 +79,22 @@ function message(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback
 }
 
+function mergeById<T>(existing: T[], incoming: T[], idOf: (item: T) => string): T[] {
+  const merged = [...existing]
+  const indexes = new Map(merged.map((item, index) => [idOf(item), index]))
+  incoming.forEach((item) => {
+    const id = idOf(item)
+    const index = indexes.get(id)
+    if (index === undefined) {
+      indexes.set(id, merged.length)
+      merged.push(item)
+    } else {
+      merged[index] = item
+    }
+  })
+  return merged
+}
+
 function normalizeReason(reason: string | undefined, required: boolean): string | undefined {
   const normalized = reason?.trim() || ''
   if (required && !normalized) throw new AdminValidationError('请填写操作原因')
@@ -86,52 +102,6 @@ function normalizeReason(reason: string | undefined, required: boolean): string 
     throw new AdminValidationError(`操作原因不能超过 ${MAX_REASON_LENGTH} 个字符`)
   }
   return normalized || undefined
-}
-
-function isLeapYear(year: number) {
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
-}
-
-function parseOffsetDateTimeMillis(value: string): number | null {
-  const match = ISO_OFFSET_DATE_TIME.exec(value)
-  if (!match) return null
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const hour = Number(match[4])
-  const minute = Number(match[5])
-  const second = match[6] ? Number(match[6]) : 0
-  const millisecond = match[7] ? Number(match[7].padEnd(3, '0').slice(0, 3)) : 0
-  const offsetHour = match[8] === 'Z' ? 0 : Number(match[10])
-  const offsetMinute = match[8] === 'Z' || !match[11] ? 0 : Number(match[11])
-  const offsetSecond = match[8] === 'Z' || !match[12] ? 0 : Number(match[12])
-  const daysPerMonth = [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-  const validComponents = month >= 1
-    && month <= 12
-    && day >= 1
-    && day <= daysPerMonth[month - 1]
-    && hour >= 0
-    && hour <= 23
-    && minute >= 0
-    && minute <= 59
-    && second >= 0
-    && second <= 59
-    && offsetHour >= 0
-    && offsetHour <= 18
-    && offsetMinute >= 0
-    && offsetMinute <= 59
-    && offsetSecond >= 0
-    && offsetSecond <= 59
-  if (!validComponents) return null
-
-  const absoluteOffsetSeconds = offsetHour * 3600 + offsetMinute * 60 + offsetSecond
-  if (absoluteOffsetSeconds > 18 * 3600) return null
-  const localDateTime = new Date(0)
-  localDateTime.setUTCFullYear(year, month - 1, day)
-  localDateTime.setUTCHours(hour, minute, second, millisecond)
-  const offsetSign = match[9] === '-' ? -1 : 1
-  const epochMillis = localDateTime.getTime() - offsetSign * absoluteOffsetSeconds * 1000
-  return Number.isFinite(epochMillis) ? epochMillis : null
 }
 
 function normalizeInviteCreatePayload(
@@ -147,7 +117,7 @@ function normalizeInviteCreatePayload(
   if (expiresAt !== null) {
     const expiresAtMillis = parseOffsetDateTimeMillis(expiresAt)
     if (expiresAtMillis === null || expiresAtMillis <= now) {
-      throw new AdminValidationError('过期时间必须是有效且晚于当前时间的 ISO 时间')
+      throw new AdminValidationError('过期时间必须是 0001 到 9999 四位年份、有效且晚于当前时间的 ISO 时间')
     }
   }
 
@@ -180,9 +150,12 @@ export function useAdmin() {
     'audit-logs': 0,
   }
   const loadingIdentities: Partial<Record<AdminTabKey, object>> = {}
+  const appliedQueryKeys: Partial<Record<AdminTabKey, string>> = {}
   const loadMoreRequests = new Map<AdminTabKey, Promise<void>>()
   const mutationRequests = new Map<string, Promise<boolean>>()
   let mutationCount = 0
+  let mutationSequence = 0
+  let latestMutationOwner = 0
   let lifecycleGeneration = 0
   let disposed = false
 
@@ -202,9 +175,20 @@ export function useAdmin() {
     state: AdminListState<T, F>,
     fetchPage: (page: number) => Promise<PageData<T>>,
     append: boolean,
+    queryKey: string,
+    idOf: (item: T) => string,
   ): Promise<void> {
     const generation = append ? generations[key] : ++generations[key]
-    if (!append) loadMoreRequests.delete(key)
+    const queryChanged = appliedQueryKeys[key] !== queryKey
+    if (!append) {
+      loadMoreRequests.delete(key)
+      if (queryChanged) {
+        state.items = []
+        state.total = 0
+        state.page = 1
+        state.loaded = false
+      }
+    }
     const requestPageNumber = append ? state.page + 1 : 1
     const identity = {}
     startLoading(key, identity)
@@ -212,14 +196,15 @@ export function useAdmin() {
     try {
       const result = await fetchPage(requestPageNumber)
       if (disposed || generation !== generations[key]) return
-      state.items = append ? [...state.items, ...result.items] : result.items
+      state.items = mergeById(append ? state.items : [], result.items, idOf)
       state.page = result.page
       state.total = result.total
       state.loaded = true
+      appliedQueryKeys[key] = queryKey
     } catch (error) {
       if (disposed || generation !== generations[key]) return
       state.error = message(error, append ? '加载更多失败，请稍后重试' : '加载失败，请稍后重试')
-      state.loaded = true
+      if (!queryChanged) state.loaded = true
     } finally {
       finishLoading(key, identity)
     }
@@ -227,50 +212,99 @@ export function useAdmin() {
 
   function loadUsers(append = false) {
     const state = tabs.users
+    const queryKey = JSON.stringify({ status: state.filters.status || null, pageSize: state.pageSize })
     return requestPage('users', state, (page) => adminApi.listUsers({
       status: state.filters.status || undefined,
       page,
       pageSize: state.pageSize,
-    }), append)
+    }), append, queryKey, (item) => item.userId)
   }
 
   function loadInviteCodes(append = false) {
     const state = tabs['invite-codes']
+    const queryKey = JSON.stringify({
+      disabled: typeof state.filters.disabled === 'boolean' ? state.filters.disabled : null,
+      pageSize: state.pageSize,
+    })
     return requestPage('invite-codes', state, (page) => adminApi.listInviteCodes({
       disabled: typeof state.filters.disabled === 'boolean' ? state.filters.disabled : undefined,
       page,
       pageSize: state.pageSize,
-    }), append)
+    }), append, queryKey, (item) => item.id)
   }
 
   function loadFoodMapProfiles(append = false) {
     const state = tabs['food-map']
+    const queryKey = JSON.stringify({
+      moderationStatus: state.filters.moderationStatus || null,
+      pageSize: state.pageSize,
+    })
     return requestPage('food-map', state, (page) => adminApi.listFoodMapProfiles({
       moderationStatus: state.filters.moderationStatus || undefined,
       page,
       pageSize: state.pageSize,
-    }), append)
+    }), append, queryKey, (item) => item.profileId)
   }
 
   function loadMediaAssets(append = false) {
     const state = tabs.media
+    const queryKey = JSON.stringify({
+      status: state.filters.status || null,
+      purpose: state.filters.purpose || null,
+      pageSize: state.pageSize,
+    })
     return requestPage('media', state, (page) => adminApi.listMediaAssets({
       status: state.filters.status || undefined,
       purpose: state.filters.purpose || undefined,
       page,
       pageSize: state.pageSize,
-    }), append)
+    }), append, queryKey, (item) => item.id)
   }
 
   function loadAuditLogs(append = false) {
     const state = tabs['audit-logs']
+    const queryKey = JSON.stringify({
+      targetType: state.filters.targetType || null,
+      targetId: state.filters.targetId.trim() || null,
+      action: state.filters.action || null,
+      pageSize: state.pageSize,
+    })
     return requestPage('audit-logs', state, (page) => adminApi.listAuditLogs({
       targetType: state.filters.targetType || undefined,
       targetId: state.filters.targetId.trim() || undefined,
       action: state.filters.action || undefined,
       page,
       pageSize: state.pageSize,
-    }), append)
+    }), append, queryKey, (item) => item.id)
+  }
+
+  function currentQueryKey(key: AdminTabKey): string {
+    switch (key) {
+      case 'users': return JSON.stringify({
+        status: tabs.users.filters.status || null, pageSize: tabs.users.pageSize,
+      })
+      case 'invite-codes': return JSON.stringify({
+        disabled: typeof tabs['invite-codes'].filters.disabled === 'boolean'
+          ? tabs['invite-codes'].filters.disabled
+          : null,
+        pageSize: tabs['invite-codes'].pageSize,
+      })
+      case 'food-map': return JSON.stringify({
+        moderationStatus: tabs['food-map'].filters.moderationStatus || null,
+        pageSize: tabs['food-map'].pageSize,
+      })
+      case 'media': return JSON.stringify({
+        status: tabs.media.filters.status || null,
+        purpose: tabs.media.filters.purpose || null,
+        pageSize: tabs.media.pageSize,
+      })
+      case 'audit-logs': return JSON.stringify({
+        targetType: tabs['audit-logs'].filters.targetType || null,
+        targetId: tabs['audit-logs'].filters.targetId.trim() || null,
+        action: tabs['audit-logs'].filters.action || null,
+        pageSize: tabs['audit-logs'].pageSize,
+      })
+    }
   }
 
   function appendPage(key: AdminTabKey): Promise<void> {
@@ -285,6 +319,7 @@ export function useAdmin() {
 
   function loadMore(key: AdminTabKey): Promise<void> {
     const state = tabs[key]
+    if (appliedQueryKeys[key] !== currentQueryKey(key)) return Promise.resolve()
     if (state.items.length >= state.total) return Promise.resolve()
     const existing = loadMoreRequests.get(key)
     if (existing) return existing
@@ -310,6 +345,8 @@ export function useAdmin() {
     const duplicate = mutationRequests.get(key)
     if (duplicate) return duplicate
     const expectedLifecycle = lifecycleGeneration
+    const owner = ++mutationSequence
+    latestMutationOwner = owner
     mutation.error = ''
     mutationCount += 1
     mutation.loading = true
@@ -321,7 +358,7 @@ export function useAdmin() {
         return true
       })
       .catch((error) => {
-        if (!disposed && expectedLifecycle === lifecycleGeneration) {
+        if (!disposed && expectedLifecycle === lifecycleGeneration && owner === latestMutationOwner) {
           mutation.error = message(error, '操作失败，请稍后重试')
         }
         return false
@@ -408,18 +445,20 @@ export function useAdmin() {
       throw error
     }
     const expectedLifecycle = lifecycleGeneration
+    const owner = ++mutationSequence
+    latestMutationOwner = owner
     mutationCount += 1
     mutation.loading = true
     let request: Promise<boolean>
     request = adminApi.createInviteCode(normalizedPayload)
-      .then(async (created) => {
+      .then((created) => {
         if (disposed || expectedLifecycle !== lifecycleGeneration) return false
-        lastCreatedInviteCode.value = created.plaintext
-        await loadInviteCodes()
-        return true
+        const plaintext = created.plaintext
+        lastCreatedInviteCode.value = plaintext
+        return loadInviteCodes().then(() => true)
       })
       .catch((error) => {
-        if (!disposed && expectedLifecycle === lifecycleGeneration) {
+        if (!disposed && expectedLifecycle === lifecycleGeneration && owner === latestMutationOwner) {
           mutation.error = message(error, '邀请码创建失败，请稍后重试')
         }
         return false
@@ -448,6 +487,7 @@ export function useAdmin() {
       tabs[key].loading = false
     })
     loadMoreRequests.clear()
+    ;(Object.keys(appliedQueryKeys) as AdminTabKey[]).forEach((key) => delete appliedQueryKeys[key])
     mutationRequests.clear()
     mutationCount = 0
     mutation.loading = false

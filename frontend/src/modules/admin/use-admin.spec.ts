@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 
 vi.mock('@/api', () => ({
   ApiError: class ApiError extends Error {
@@ -32,6 +33,17 @@ const createdInvite = {
   maxUses: 1,
   expiresAt: null,
   createdAt: '2026-07-15T00:00:00Z',
+}
+const useAdminSource = readFileSync('src/modules/admin/use-admin.ts', 'utf8')
+
+function changeTabFilter(admin: ReturnType<typeof useAdmin>, key: keyof ReturnType<typeof useAdmin>['tabs']) {
+  switch (key) {
+    case 'users': admin.tabs.users.filters.status = 'ACTIVE'; break
+    case 'invite-codes': admin.tabs['invite-codes'].filters.disabled = true; break
+    case 'food-map': admin.tabs['food-map'].filters.moderationStatus = 'HIDDEN'; break
+    case 'media': admin.tabs.media.filters.status = 'DELETED'; break
+    case 'audit-logs': admin.tabs['audit-logs'].filters.action = 'DISABLE'; break
+  }
 }
 
 describe('useAdmin', () => {
@@ -90,8 +102,10 @@ describe('useAdmin', () => {
 
   it('deduplicates loadMore and does not advance the page when it fails', async () => {
     const admin = useAdmin()
-    admin.tabs.users.items = [{ userId: UUID } as never]
-    admin.tabs.users.total = 2
+    vi.mocked(adminApi.listUsers).mockResolvedValueOnce({
+      items: [{ userId: UUID } as never], page: 1, pageSize: 20, total: 2,
+    })
+    await admin.loadUsers()
     let rejectRequest!: (reason: Error) => void
     vi.mocked(adminApi.listUsers).mockImplementation(
       () => new Promise((_, reject) => { rejectRequest = reject }),
@@ -99,7 +113,7 @@ describe('useAdmin', () => {
 
     const first = admin.loadMore('users')
     const second = admin.loadMore('users')
-    expect(adminApi.listUsers).toHaveBeenCalledTimes(1)
+    expect(adminApi.listUsers).toHaveBeenCalledTimes(2)
     rejectRequest(new Error('network'))
     await Promise.all([first, second])
 
@@ -134,12 +148,81 @@ describe('useAdmin', () => {
     expect(state.items).toEqual([])
   })
 
+  it.each([
+    ['users', 'loadUsers', 'listUsers'],
+    ['invite-codes', 'loadInviteCodes', 'listInviteCodes'],
+    ['food-map', 'loadFoodMapProfiles', 'listFoodMapProfiles'],
+    ['media', 'loadMediaAssets', 'listMediaAssets'],
+    ['audit-logs', 'loadAuditLogs', 'listAuditLogs'],
+  ] as const)('clears stale %s data immediately and blocks loadMore after a changed query fails', async (
+    key, loadMethod, apiMethod,
+  ) => {
+    const listMock = adminApi[apiMethod] as unknown as ReturnType<typeof vi.fn>
+    listMock.mockResolvedValueOnce({ items: [{ id: 'old' }], page: 1, pageSize: 20, total: 1 })
+    const admin = useAdmin()
+    await (admin[loadMethod] as () => Promise<void>)()
+    const state = admin.tabs[key] as { items: unknown[]; total: number; page: number; loaded: boolean }
+    state.page = 3
+    state.total = 10
+    changeTabFilter(admin, key)
+
+    let rejectChanged!: (reason: Error) => void
+    listMock.mockImplementationOnce(() => new Promise((_, reject) => { rejectChanged = reject }))
+    const changed = (admin[loadMethod] as () => Promise<void>)()
+
+    expect(state.items).toEqual([])
+    expect(state.total).toBe(0)
+    expect(state.page).toBe(1)
+    expect(state.loaded).toBe(false)
+    rejectChanged(new Error('changed query failed'))
+    await changed
+    await admin.loadMore(key)
+
+    expect(listMock).toHaveBeenCalledTimes(2)
+    expect(state.items).toEqual([])
+    expect(state.page).toBe(1)
+  })
+
+  it.each([
+    ['users', 'loadUsers', 'listUsers', 'userId'],
+    ['invite-codes', 'loadInviteCodes', 'listInviteCodes', 'id'],
+    ['food-map', 'loadFoodMapProfiles', 'listFoodMapProfiles', 'profileId'],
+    ['media', 'loadMediaAssets', 'listMediaAssets', 'id'],
+    ['audit-logs', 'loadAuditLogs', 'listAuditLogs', 'id'],
+  ] as const)('deduplicates %s append results by resource id and keeps the newer record', async (
+    key, loadMethod, apiMethod, idField,
+  ) => {
+    const listMock = adminApi[apiMethod] as unknown as ReturnType<typeof vi.fn>
+    listMock
+      .mockResolvedValueOnce({
+        items: [{ [idField]: 'a', marker: 'old-a' }, { [idField]: 'b', marker: 'old-b' }],
+        page: 1, pageSize: 2, total: 3,
+      })
+      .mockResolvedValueOnce({
+        items: [{ [idField]: 'b', marker: 'new-b' }, { [idField]: 'c', marker: 'new-c' }],
+        page: 2, pageSize: 2, total: 3,
+      })
+    const admin = useAdmin()
+
+    await (admin[loadMethod] as () => Promise<void>)()
+    await admin.loadMore(key)
+
+    const state = admin.tabs[key] as { items: Array<Record<string, unknown>>; page: number; total: number }
+    expect(state.items.map((item) => item[idField])).toEqual(['a', 'b', 'c'])
+    expect(state.items[1]?.marker).toBe('new-b')
+    expect(state.page).toBe(2)
+    expect(state.total).toBe(3)
+  })
+
   it('retains a loaded list, filters, and page when a refresh fails', async () => {
     const admin = useAdmin()
-    admin.tabs.users.items = [{ userId: UUID } as never]
+    admin.tabs.users.filters.status = 'ACTIVE'
+    vi.mocked(adminApi.listUsers).mockResolvedValueOnce({
+      items: [{ userId: UUID } as never], page: 3, pageSize: 20, total: 1,
+    })
+    await admin.loadUsers()
     admin.tabs.users.total = 1
     admin.tabs.users.page = 3
-    admin.tabs.users.filters.status = 'ACTIVE'
     vi.mocked(adminApi.listUsers).mockRejectedValue(new ApiError(50000, '服务暂不可用', 500))
 
     await admin.loadUsers()
@@ -217,6 +300,56 @@ describe('useAdmin', () => {
     expect(adminApi.listUsers).not.toHaveBeenCalled()
   })
 
+  it('lets only the latest network mutation own the global error while loading tracks both', async () => {
+    let rejectOlder!: (reason: Error) => void
+    let rejectLatest!: (reason: Error) => void
+    vi.mocked(adminApi.patchUser).mockImplementationOnce(
+      () => new Promise((_, reject) => { rejectOlder = reject }),
+    )
+    vi.mocked(adminApi.patchMediaAsset).mockImplementationOnce(
+      () => new Promise((_, reject) => { rejectLatest = reject }),
+    )
+    const admin = useAdmin()
+    const older = admin.reviewUser(UUID, 'APPROVE')
+    const latest = admin.deleteMediaAsset('22222222-2222-4222-8222-222222222222')
+
+    rejectLatest(new ApiError(40900, '最新操作失败', 409))
+    await latest
+    expect(admin.mutation.error).toBe('最新操作失败')
+    expect(admin.mutation.loading).toBe(true)
+
+    rejectOlder(new ApiError(50000, '旧操作失败', 500))
+    await older
+    expect(admin.mutation.error).toBe('最新操作失败')
+    expect(admin.mutation.loading).toBe(false)
+  })
+
+  it('does not let an older failed mutation overwrite a newer successful operation', async () => {
+    let rejectOlder!: (reason: Error) => void
+    vi.mocked(adminApi.patchUser).mockImplementationOnce(
+      () => new Promise((_, reject) => { rejectOlder = reject }),
+    )
+    const admin = useAdmin()
+    const older = admin.reviewUser(UUID, 'APPROVE')
+
+    await expect(admin.deleteMediaAsset('22222222-2222-4222-8222-222222222222')).resolves.toBe(true)
+    rejectOlder(new ApiError(50000, '旧操作失败', 500))
+    await older
+
+    expect(admin.mutation.error).toBe('')
+    expect(admin.mutation.loading).toBe(false)
+  })
+
+  it('reports mutation success when the write succeeds but records a refresh failure on its tab', async () => {
+    vi.mocked(adminApi.listUsers).mockRejectedValueOnce(new ApiError(50000, '刷新失败', 500))
+    const admin = useAdmin()
+
+    await expect(admin.reviewUser(UUID, 'APPROVE')).resolves.toBe(true)
+
+    expect(admin.mutation.error).toBe('')
+    expect(admin.tabs.users.error).toBe('刷新失败')
+  })
+
   it('holds invite plaintext only in memory, deduplicates create, and clears it explicitly', async () => {
     let finish!: (value: never) => void
     vi.mocked(adminApi.createInviteCode).mockImplementation(
@@ -276,6 +409,8 @@ describe('useAdmin', () => {
     '2027-01-01T00:00:00+18:00:01',
     '2027-01-01T00:00:00+19:00',
     '2027-01-01T00:00:00+08:60',
+    '0000-01-01T00:00:00Z',
+    '+10000-01-01T00:00:00Z',
     '2026-07-14T23:59:59Z',
     '2026-07-15T00:00:00Z',
   ])('rejects an invalid or non-future expiry %s', async (expiresAt) => {
@@ -394,5 +529,11 @@ describe('useAdmin', () => {
 
     expect(admin.lastCreatedInviteCode.value).toBe('')
     expect(admin.tabs['invite-codes'].items).toEqual([])
+  })
+
+  it('extracts one-time plaintext before starting refresh and never awaits with the response object in scope', () => {
+    expect(useAdminSource).not.toMatch(/\.then\(async\s*\(created\)/)
+    expect(useAdminSource).not.toMatch(/await\s+loadInviteCodes\(\)/)
+    expect(useAdminSource).toMatch(/const\s+plaintext\s*=\s*created\.plaintext/)
   })
 })

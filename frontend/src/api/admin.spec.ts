@@ -154,6 +154,54 @@ describe('adminApi', () => {
     await expect(adminApi.listUsers({})).rejects.toThrow('响应异常')
   })
 
+  it.each([
+    ['user.createdAt', 'get', {
+      userId: UUID, realName: '林同学', nickname: null, emailMasked: 'l***@***.com',
+      role: 'USER', accountStatus: 'ACTIVE', graduationYear: null, className: null,
+      major: null, rejectionReason: null, createdAt: 'not-a-time', updatedAt: '2026-07-15T00:00:00Z',
+    }, () => adminApi.getUser(UUID)],
+    ['user.updatedAt', 'get', {
+      userId: UUID, realName: '林同学', nickname: null, emailMasked: 'l***@***.com',
+      role: 'USER', accountStatus: 'ACTIVE', graduationYear: null, className: null,
+      major: null, rejectionReason: null, createdAt: '2026-07-15T00:00:00Z', updatedAt: '2026-02-30T00:00:00Z',
+    }, () => adminApi.getUser(UUID)],
+    ...(['expiresAt', 'disabledAt', 'createdAt'] as const).map((field) => [
+      `invite.${field}`, 'get', page([{
+        id: UUID, maxUses: 1, usedCount: 0, expiresAt: null, disabled: false,
+        disabledAt: null, note: null, createdAt: '2026-07-15T00:00:00Z', [field]: 'not-a-time',
+      }]), () => adminApi.listInviteCodes({}),
+    ]),
+    ...(['hiddenAt', 'updatedAt'] as const).map((field) => [
+      `food.${field}`, 'get', page([{
+        profileId: UUID, userId: UUID_2, nickname: null, cityCode: '110100', cityName: '北京市',
+        availabilityStatus: 'OPEN_TO_MEET', message: null, visible: true, moderationStatus: 'NORMAL',
+        hiddenAt: null, updatedAt: '2026-07-15T00:00:00Z', [field]: 'not-a-time',
+      }]), () => adminApi.listFoodMapProfiles({}),
+    ]),
+    ...(['createdAt', 'updatedAt'] as const).map((field) => [
+      `media.${field}`, 'get', page([{
+        id: UUID, ownerId: UUID_2, purpose: 'AVATAR', status: 'ACTIVE', contentType: 'image/png',
+        sizeBytes: null, width: null, height: null, createdAt: '2026-07-15T00:00:00Z',
+        updatedAt: '2026-07-15T00:00:00Z', [field]: 'not-a-time',
+      }]), () => adminApi.listMediaAssets({}),
+    ]),
+    ['audit.createdAt', 'get', page([{
+      id: UUID, actorId: UUID_2, actorIp: null, targetType: 'USER', targetId: UUID,
+      action: 'DISABLE', reasonSummary: null, createdAt: 'not-a-time',
+    }]), () => adminApi.listAuditLogs({})],
+    ...(['expiresAt', 'createdAt'] as const).map((field) => [
+      `create.${field}`, 'post', {
+        id: UUID, plaintext: 'one-time-code', maxUses: 1, expiresAt: null,
+        createdAt: '2026-07-15T00:00:00Z', [field]: 'not-a-time',
+      }, () => adminApi.createInviteCode({ maxUses: 1 }),
+    ]),
+  ] as Array<[string, 'get' | 'post', unknown, () => Promise<unknown>]>)('rejects malformed %s OffsetDateTime', async (
+    _label, transport, response, request,
+  ) => {
+    vi.mocked(http[transport]).mockResolvedValueOnce(response as never)
+    await expect(request()).rejects.toThrow('响应异常')
+  })
+
   it('rejects a malformed one-time invite response without returning partial plaintext', async () => {
     vi.mocked(http.post).mockResolvedValue({
       id: UUID,
