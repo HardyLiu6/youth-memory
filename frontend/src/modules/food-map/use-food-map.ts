@@ -190,6 +190,7 @@ export function useFoodMap() {
 
   async function selectMemberRegion(payload: SelectMemberRegionPayload) {
     const generation = ++membersGeneration
+    membersLoading.value = false
     activeMemberCityCode = ''
     selectedCity.value = null
     selectedMemberRegion.value = {

@@ -699,6 +699,32 @@ describe('useFoodMap composable', () => {
     expect(map.members.value.map((member) => member.userId)).toEqual(['new'])
   })
 
+  it('releases loading when switching from a pending region to an empty region', async () => {
+    let finishOld!: (value: any) => void
+    vi.mocked(foodMapApi.listMembers)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve }))
+    const map = useFoodMap()
+    const old = map.selectMemberRegion({
+      key: 'region-a', title: '区域 A',
+      cities: [{ cityCode: 'a', visibleMemberCount: 1 }] as never,
+    })
+    expect(map.membersLoading.value).toBe(true)
+
+    await map.selectMemberRegion({
+      key: 'region-b', title: '区域 B',
+      cities: [{ cityCode: 'b', visibleMemberCount: 0 }] as never,
+    })
+    expect(map.members.value).toEqual([])
+    expect(map.memberTotal.value).toBe(0)
+    expect(map.hasMoreMembers.value).toBe(false)
+    expect(map.membersLoading.value).toBe(false)
+
+    finishOld({ items: [{ userId: 'old' }], total: 1, page: 1, pageSize: 20 })
+    await old
+    expect(map.members.value).toEqual([])
+    expect(map.membersLoading.value).toBe(false)
+  })
+
   it('keeps a failed region city cursor retryable', async () => {
     vi.mocked(foodMapApi.listMembers)
       .mockRejectedValueOnce(new Error('temporary'))
