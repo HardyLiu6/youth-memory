@@ -169,6 +169,31 @@ describe('useProfile composable', () => {
   })
 
   describe('replaceAvatar', () => {
+    it('merges a successful first-screen upload into the pending initial profile', async () => {
+      let finishGet!: (profile: MyProfile) => void
+      vi.mocked(userApi.getMyProfile).mockImplementationOnce(() => new Promise((resolve) => { finishGet = resolve }))
+      vi.mocked(userApi.uploadAvatar).mockResolvedValueOnce({
+        id: 'asset-new', purpose: 'AVATAR', contentType: 'image/png', sizeBytes: 100, width: 10, height: 10,
+      })
+      vi.mocked(mediaApi.getAccessUrl).mockResolvedValueOnce({ url: 'https://signed/new', expiresInSeconds: 300 })
+      const state = useProfile()
+
+      const loading = state.loadProfile()
+      await Promise.resolve()
+      expect(await state.replaceAvatar('/tmp/new.png')).toBe('success')
+      expect(state.loading.value).toBe(true)
+
+      finishGet(profileFixture({ nickname: '首屏昵称', bio: '首屏资料', avatarAssetId: 'asset-old' }))
+      await loading
+
+      expect(state.profile.value?.nickname).toBe('首屏昵称')
+      expect(state.profile.value?.bio).toBe('首屏资料')
+      expect(state.profile.value?.avatarAssetId).toBe('asset-new')
+      expect(state.loading.value).toBe(false)
+      expect(state.avatarUrl.value).toBe('https://signed/new')
+      expect(mediaApi.getAccessUrl).toHaveBeenCalledTimes(1)
+    })
+
     it('keeps an initial profile load authoritative when avatar upload fails', async () => {
       let finishGet!: (profile: MyProfile) => void
       vi.mocked(userApi.getMyProfile).mockImplementationOnce(() => new Promise((resolve) => { finishGet = resolve }))
@@ -186,6 +211,23 @@ describe('useProfile composable', () => {
 
       expect(state.profile.value?.nickname).toBe('正常加载')
       expect(state.loading.value).toBe(false)
+    })
+
+    it('reloads and merges profile data when upload succeeds without an active initial load', async () => {
+      vi.mocked(userApi.uploadAvatar).mockResolvedValueOnce({
+        id: 'asset-new', purpose: 'AVATAR', contentType: 'image/png', sizeBytes: 100, width: 10, height: 10,
+      })
+      vi.mocked(mediaApi.getAccessUrl).mockResolvedValueOnce({ url: 'https://signed/new', expiresInSeconds: 300 })
+      vi.mocked(userApi.getMyProfile).mockResolvedValueOnce(profileFixture({ nickname: '补载昵称', avatarAssetId: 'asset-old' }))
+      const state = useProfile()
+
+      expect(await state.replaceAvatar('/tmp/new.png')).toBe('success')
+
+      expect(userApi.getMyProfile).toHaveBeenCalledOnce()
+      expect(state.profile.value?.nickname).toBe('补载昵称')
+      expect(state.profile.value?.avatarAssetId).toBe('asset-new')
+      expect(state.avatarUrl.value).toBe('https://signed/new')
+      expect(mediaApi.getAccessUrl).toHaveBeenCalledTimes(1)
     })
 
     it('uploads then resolves the returned asset and updates in-memory profile', async () => {

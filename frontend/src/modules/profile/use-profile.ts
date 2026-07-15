@@ -35,6 +35,8 @@ export function useProfile() {
   const avatarUploading = ref(false)
   let avatarGeneration = 0
   let profileGeneration = 0
+  let pendingInitialLoadGeneration: number | null = null
+  let pendingUploadedAvatarAssetId: string | null = null
   let avatarRefreshTimer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
 
@@ -106,13 +108,21 @@ export function useProfile() {
 
   async function loadProfile() {
     const generation = ++profileGeneration
+    if (!profile.value) pendingInitialLoadGeneration = generation
     loading.value = true
     error.value = ''
     try {
       const loadedProfile = await userApi.getMyProfile()
       if (generation !== profileGeneration) return
-      profile.value = loadedProfile
-      await resolveAvatar(loadedProfile.avatarAssetId)
+      const uploadedAvatarAssetId = pendingUploadedAvatarAssetId
+      profile.value = uploadedAvatarAssetId
+        ? { ...loadedProfile, avatarAssetId: uploadedAvatarAssetId }
+        : loadedProfile
+      if (uploadedAvatarAssetId) {
+        pendingUploadedAvatarAssetId = null
+      } else {
+        await resolveAvatar(loadedProfile.avatarAssetId)
+      }
     } catch (err) {
       if (generation !== profileGeneration) return
       if (err instanceof ApiError) {
@@ -121,6 +131,7 @@ export function useProfile() {
         error.value = '加载资料失败'
       }
     } finally {
+      if (pendingInitialLoadGeneration === generation) pendingInitialLoadGeneration = null
       if (generation === profileGeneration) loading.value = false
     }
   }
@@ -138,27 +149,39 @@ export function useProfile() {
       return 'failed'
     }
 
-    ++profileGeneration
-    loading.value = false
-    if (profile.value) profile.value = { ...profile.value, avatarAssetId: uploaded.id }
+    const mergeIntoPendingInitialLoad = profile.value === null
+      && pendingInitialLoadGeneration === profileGeneration
+    const reloadProfileAfterUpload = profile.value === null && !mergeIntoPendingInitialLoad
+    if (profile.value) {
+      ++profileGeneration
+      loading.value = false
+      profile.value = { ...profile.value, avatarAssetId: uploaded.id }
+    } else {
+      pendingUploadedAvatarAssetId = uploaded.id
+    }
     const generation = ++avatarGeneration
     clearAvatarRefreshTimer()
     avatarUrl.value = ''
+    let result: AvatarReplaceResult
     try {
       const response = await mediaApi.getAccessUrl(uploaded.id)
-      if (generation !== avatarGeneration) return 'saved_without_preview'
-      avatarUrl.value = response.url
-      scheduleAvatarRefresh(uploaded.id, response.expiresInSeconds)
-      return 'success'
+      if (generation !== avatarGeneration) {
+        result = 'saved_without_preview'
+      } else {
+        avatarUrl.value = response.url
+        scheduleAvatarRefresh(uploaded.id, response.expiresInSeconds)
+        result = 'success'
+      }
     } catch {
       if (generation === avatarGeneration) {
         avatarUrl.value = ''
         error.value = '头像已更新，暂时无法显示，请稍后刷新'
       }
-      return 'saved_without_preview'
-    } finally {
-      avatarUploading.value = false
+      result = 'saved_without_preview'
     }
+    avatarUploading.value = false
+    if (reloadProfileAfterUpload) await loadProfile()
+    return result
   }
 
   async function updateProfile(payload: UpdateMyProfilePayload): Promise<boolean> {
