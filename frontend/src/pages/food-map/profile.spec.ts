@@ -1,10 +1,13 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { computed, defineComponent, h, reactive, ref } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  CITY_LOCATION_CONSENT,
+  PRECISE_LOCATION_CONSENT,
   PRECISE_LOCATION_DISCLOSURE,
   createFoodMapProfileController,
 } from './profile-controller'
+import { useFoodMapProfilePageActions } from './profile-page-actions'
 import {
   applyLocatedPosition,
   buildFoodMapProfilePayload,
@@ -17,7 +20,6 @@ import {
 } from './profile-runtime'
 import type { CityCatalogItem, FoodMapOptions, MyFoodMapProfile } from '@/types'
 
-const source = readFileSync(resolve(__dirname, 'profile.vue'), 'utf8')
 const city: CityCatalogItem = {
   cityCode: '310100',
   cityName: '上海',
@@ -233,35 +235,9 @@ describe('food-map privacy confirmation rules', () => {
 })
 
 describe('food-map profile page states', () => {
-  it('gates save on all three real dependencies and provides retryable product states', () => {
-    expect(source).toContain('loadProfileDependencies')
-    expect(source).toContain('profileDependenciesReady')
-    expect(source).toContain('暂时无法加载蹭饭资料')
-    expect(source).toContain('@click="loadProfileDependencies"')
-    expect(source).toContain(':disabled="!canSave"')
-  })
-
-  it('renders statuses and tags from options and cities from the controlled catalog', () => {
-    expect(source).toContain('options.value?.availabilityStatuses')
-    expect(source).toContain('options.value?.foodTags')
-    expect(source).toContain('cityCatalog')
-    expect(source).not.toContain("ref<AvailabilityStatus[]>([")
-    expect(source).not.toContain("ref<FoodTag[]>([")
-  })
-
-  it('keeps admin moderation separate from owner visibility and uses active location only', () => {
-    expect(source).toContain("myProfile?.moderationStatus === 'HIDDEN'")
-    expect(source).toContain('管理员隐藏期间不会公开展示')
-    expect(source).toContain('locateCurrentAddress')
-    expect(source).toContain('确认使用本次位置')
-    expect(source).not.toContain('defaultPrivacyText')
-  })
-
-  it('keeps drafts on failure and protects edits made while saving', () => {
-    expect(source).toContain('createFoodMapProfileController')
-    expect(source).toContain('profileController.save(form, consentChecked.value)')
-    expect(source).toContain('已保存，当前修改尚未提交')
-    expect(source).not.toContain('onVisibleChange')
+  it('uses the exact CITY consent copy and reserves precise disclosure for precise modes', () => {
+    expect(CITY_LOCATION_CONSENT).toBe('我已了解并同意仅展示城市级位置信息。')
+    expect(PRECISE_LOCATION_CONSENT).toBe('我已阅读并确认本次地图隐私说明与位置精度。')
   })
 
   it('does not change visibility when a one-time location result is rejected', () => {
@@ -438,11 +414,253 @@ describe('food-map profile production controller', () => {
     expect(controller.profile.value?.message).toBe('周末可约')
   })
 
+  it('ignores an old save resolution after a newer load succeeds', async () => {
+    const pendingSave = deferred<MyFoodMapProfile>()
+    const cityProfile = {
+      ...profile, locationPrecision: 'CITY' as const, locationLat: null, locationLng: null,
+    }
+    const newerProfile = { ...cityProfile, message: '新加载基线', visible: false }
+    const dependencies = controllerDependencies({
+      getProfile: vi.fn()
+        .mockResolvedValueOnce(cityProfile)
+        .mockResolvedValueOnce(newerProfile),
+      updateProfile: vi.fn(() => pendingSave.promise),
+    })
+    const controller = createFoodMapProfileController(dependencies)
+    const draft = createFoodMapProfileDraft(null)
+    await controller.load(draft)
+    draft.message = '旧保存快照'
+    const oldSave = controller.save(draft, true)
+
+    await controller.load(draft)
+    const loadedDraft = { ...draft, foodTags: [...draft.foodTags] }
+    pendingSave.resolve({ ...profile, message: '迟到保存结果' })
+    await expect(oldSave).resolves.toEqual({
+      ok: false, error: '蹭饭资料已重新加载', stale: true,
+    })
+
+    expect(controller.profile.value).toEqual(newerProfile)
+    expect(draft).toEqual(loadedDraft)
+    expect(controller.error.value).toBe('')
+    expect(controller.saving.value).toBe(false)
+  })
+
+  it('ignores an old save rejection after a newer load succeeds', async () => {
+    const pendingSave = deferred<MyFoodMapProfile>()
+    const cityProfile = {
+      ...profile, locationPrecision: 'CITY' as const, locationLat: null, locationLng: null,
+    }
+    const newerProfile = { ...cityProfile, message: '新加载基线', visible: false }
+    const dependencies = controllerDependencies({
+      getProfile: vi.fn()
+        .mockResolvedValueOnce(cityProfile)
+        .mockResolvedValueOnce(newerProfile),
+      updateProfile: vi.fn(() => pendingSave.promise),
+    })
+    const controller = createFoodMapProfileController(dependencies)
+    const draft = createFoodMapProfileDraft(null)
+    await controller.load(draft)
+    draft.message = '旧保存快照'
+    const oldSave = controller.save(draft, true)
+
+    await controller.load(draft)
+    const loadedDraft = { ...draft, foodTags: [...draft.foodTags] }
+    pendingSave.reject(new Error('old request failed'))
+    await expect(oldSave).resolves.toEqual({
+      ok: false, error: '蹭饭资料已重新加载', stale: true,
+    })
+
+    expect(controller.profile.value).toEqual(newerProfile)
+    expect(draft).toEqual(loadedDraft)
+    expect(controller.error.value).toBe('')
+    expect(controller.saving.value).toBe(false)
+  })
+
+  it('does not let an invalidated save release saving ownership from a newer save', async () => {
+    const oldSaveResponse = deferred<MyFoodMapProfile>()
+    const newSaveResponse = deferred<MyFoodMapProfile>()
+    const cityProfile = {
+      ...profile, locationPrecision: 'CITY' as const, locationLat: null, locationLng: null,
+    }
+    const dependencies = controllerDependencies({
+      getProfile: vi.fn().mockResolvedValue(cityProfile),
+      updateProfile: vi.fn()
+        .mockReturnValueOnce(oldSaveResponse.promise)
+        .mockReturnValueOnce(newSaveResponse.promise),
+    })
+    const controller = createFoodMapProfileController(dependencies)
+    const draft = createFoodMapProfileDraft(null)
+    await controller.load(draft)
+    const oldSave = controller.save(draft, true)
+    await controller.load(draft)
+    const newSave = controller.save(draft, true)
+
+    oldSaveResponse.resolve(cityProfile)
+    await oldSave
+    expect(controller.saving.value).toBe(true)
+
+    newSaveResponse.resolve(cityProfile)
+    await newSave
+    expect(controller.saving.value).toBe(false)
+  })
+
   it('shows the exact additional disclosure only for DISTRICT and PRECISE', () => {
     expect(PRECISE_LOCATION_DISCLOSURE).toBe(
       '开启精确地址后，已验证同学可以在地图上看到你选定的位置点。系统不会持续获取你的实时定位；当前位置辅助仅在你主动点击时用于本次填充，可随时关闭或调整精度。',
     )
-    expect(source).toContain('PRECISE_LOCATION_DISCLOSURE')
-    expect(source).toContain("form.locationPrecision !== 'CITY'")
+  })
+})
+
+function mountProfilePageActions({
+  active = true,
+  loadedProfile = profile,
+  locate = vi.fn(async () => { throw new Error('location denied') }),
+  confirmExit = true,
+  updateProfile,
+}: {
+  active?: boolean
+  loadedProfile?: MyFoodMapProfile
+  locate?: () => Promise<never>
+  confirmExit?: boolean
+  updateProfile?: () => Promise<MyFoodMapProfile>
+} = {}) {
+  const dependencies = controllerDependencies({
+    getProfile: vi.fn(async () => loadedProfile),
+    ...(updateProfile ? { updateProfile: vi.fn(updateProfile) } : {}),
+    updateVisibility: vi.fn(async () => ({ ...loadedProfile, visible: false })),
+  })
+  const controller = createFoodMapProfileController(dependencies)
+  const form = reactive(createFoodMapProfileDraft(null))
+  const consentChecked = ref(false)
+  const canSave = computed(() => controller.ready.value
+    && !controller.loading.value
+    && !controller.saving.value)
+  const initializePageAccess = vi.fn(async (loader: () => void | Promise<void>) => {
+    if (!active) return false
+    await loader()
+    return true
+  })
+  const showToast = vi.fn()
+  const showModal = vi.fn((modal: { success: (result: { confirm: boolean }) => void | Promise<void> }) => {
+    void modal.success({ confirm: confirmExit })
+  })
+
+  const wrapper = mount(defineComponent({
+    setup() {
+      const actions = useFoodMapProfilePageActions({
+        controller,
+        form,
+        consentChecked,
+        canSave,
+        cityCatalog: controller.cities,
+        initializePageAccess,
+        locateCurrentAddress: locate,
+        formatLocationError: () => '定位失败，请手动选择地址',
+        showToast,
+        showModal,
+      })
+      return () => h('div', [
+        h('button', { 'data-action': 'locate', onClick: actions.locateOnce }, '定位'),
+        h('button', { 'data-action': 'save', onClick: actions.onSave }, '保存'),
+        h('button', { 'data-action': 'exit', onClick: actions.onExit }, '退出'),
+      ])
+    },
+  }))
+
+  return {
+    wrapper,
+    dependencies,
+    controller,
+    form,
+    consentChecked,
+    initializePageAccess,
+    showToast,
+  }
+}
+
+describe('food-map profile mounted page glue', () => {
+  it('does not request options, cities or profile when ACTIVE access is denied', async () => {
+    const page = mountProfilePageActions({ active: false })
+    await flushPromises()
+
+    expect(page.initializePageAccess).toHaveBeenCalledTimes(1)
+    expect(page.dependencies.getProfile).not.toHaveBeenCalled()
+    expect(page.dependencies.getOptions).not.toHaveBeenCalled()
+    expect(page.dependencies.listCities).not.toHaveBeenCalled()
+  })
+
+  it('keeps visibility and confirmation unchanged when one-time location fails', async () => {
+    const page = mountProfilePageActions({
+      loadedProfile: { ...profile, visible: false },
+    })
+    await flushPromises()
+    page.form.locationPrecision = 'PRECISE'
+    const before = {
+      visible: page.form.visible,
+      locationConfirmed: page.form.locationConfirmed,
+    }
+
+    await page.wrapper.get('[data-action="locate"]').trigger('click')
+    await flushPromises()
+
+    expect({
+      visible: page.form.visible,
+      locationConfirmed: page.form.locationConfirmed,
+    }).toEqual(before)
+  })
+
+  it('confirms exit through visibility PATCH instead of profile PUT', async () => {
+    const page = mountProfilePageActions()
+    await flushPromises()
+
+    await page.wrapper.get('[data-action="exit"]').trigger('click')
+    await flushPromises()
+
+    expect(page.dependencies.updateVisibility).toHaveBeenCalledWith(false)
+    expect(page.dependencies.updateProfile).not.toHaveBeenCalled()
+  })
+
+  it('does not PUT when the mounted page refuses missing privacy confirmation', async () => {
+    const cityProfile = {
+      ...profile,
+      visible: false,
+      locationPrecision: 'CITY' as const,
+      locationLat: null,
+      locationLng: null,
+    }
+    const page = mountProfilePageActions({ loadedProfile: cityProfile })
+    await flushPromises()
+    page.form.visible = true
+
+    await page.wrapper.get('[data-action="save"]').trigger('click')
+    await flushPromises()
+
+    expect(page.dependencies.updateProfile).not.toHaveBeenCalled()
+    expect(page.showToast).toHaveBeenCalledWith({
+      title: '请确认蹭饭地图隐私说明',
+      icon: 'none',
+    })
+  })
+
+  it('does not show a stale save result after the page establishes a newer load baseline', async () => {
+    const pending = deferred<MyFoodMapProfile>()
+    const cityProfile = {
+      ...profile,
+      locationPrecision: 'CITY' as const,
+      locationLat: null,
+      locationLng: null,
+    }
+    const page = mountProfilePageActions({
+      loadedProfile: cityProfile,
+      updateProfile: () => pending.promise,
+    })
+    await flushPromises()
+
+    await page.wrapper.get('[data-action="save"]').trigger('click')
+    await page.controller.load(page.form)
+    pending.resolve(cityProfile)
+    await flushPromises()
+
+    expect(page.showToast).not.toHaveBeenCalled()
   })
 })

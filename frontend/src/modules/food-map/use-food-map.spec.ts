@@ -546,9 +546,35 @@ describe('useFoodMap composable', () => {
       null,
       { cityCode: '310100' },
       [{ cityCode: 'free-city', cityName: '自由输入', provinceName: '测试', longitude: 121, latitude: 31 }],
+      [{
+        cityCode: '310100', cityName: '上海市', provinceName: '上海市',
+        cityAdcode: '310100', longitude: 121, latitude: 31,
+      }],
+      [{
+        cityCode: '310100', cityName: '上海市', provinceName: '上海市',
+        provinceAdcode: null, cityAdcode: '310100', longitude: 121, latitude: 31,
+      }],
+      [{
+        cityCode: '310100', cityName: '上海市', provinceName: '上海市',
+        provinceAdcode: '31000', cityAdcode: '310100', longitude: 121, latitude: 31,
+      }],
+      [{
+        cityCode: '310100', cityName: '上海市', provinceName: '上海市',
+        provinceAdcode: '310000', cityAdcode: null, longitude: 121, latitude: 31,
+      }],
+      [{
+        cityCode: '310100', cityName: '上海市', provinceName: '上海市',
+        provinceAdcode: '310000', cityAdcode: 'city-310100', longitude: 121, latitude: 31,
+      }],
       [
-        { cityCode: '310100', cityName: '上海市', provinceName: '上海市', longitude: 121, latitude: 31 },
-        { cityCode: '310100', cityName: '重复', provinceName: '上海市', longitude: 121, latitude: 31 },
+        {
+          cityCode: '310100', cityName: '上海市', provinceName: '上海市',
+          provinceAdcode: '310000', cityAdcode: '310100', longitude: 121, latitude: 31,
+        },
+        {
+          cityCode: '310100', cityName: '重复', provinceName: '上海市',
+          provinceAdcode: '310000', cityAdcode: '310100', longitude: 121, latitude: 31,
+        },
       ],
     ])('keeps malformed city catalog response %j gated', async (response) => {
       vi.mocked(foodMapApi.listCities).mockResolvedValue(response as never)

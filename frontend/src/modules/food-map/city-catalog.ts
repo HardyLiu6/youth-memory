@@ -22,8 +22,8 @@ function isCityCatalogItem(value: unknown): value is CityCatalogItem {
     && isNonBlank(item.provinceName)
     && isCoordinate(item.longitude, 73, 136)
     && isCoordinate(item.latitude, 3, 54)
-    && isOptionalAdcode(item.provinceAdcode)
-    && isOptionalAdcode(item.cityAdcode)
+    && isAdcode(item.provinceAdcode)
+    && isAdcode(item.cityAdcode)
 }
 
 function isNonBlank(value: unknown): value is string {
@@ -34,6 +34,6 @@ function isCoordinate(value: unknown, min: number, max: number): value is number
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
 }
 
-function isOptionalAdcode(value: unknown): boolean {
-  return value === undefined || (typeof value === 'string' && /^\d{6}$/u.test(value))
+function isAdcode(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{6}$/u.test(value)
 }

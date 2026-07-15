@@ -16,6 +16,8 @@ import {
 
 export const PRECISE_LOCATION_DISCLOSURE =
   '开启精确地址后，已验证同学可以在地图上看到你选定的位置点。系统不会持续获取你的实时定位；当前位置辅助仅在你主动点击时用于本次填充，可随时关闭或调整精度。'
+export const CITY_LOCATION_CONSENT = '我已了解并同意仅展示城市级位置信息。'
+export const PRECISE_LOCATION_CONSENT = '我已阅读并确认本次地图隐私说明与位置精度。'
 
 export interface FoodMapProfileControllerDependencies {
   getProfile: () => Promise<unknown>
@@ -27,7 +29,7 @@ export interface FoodMapProfileControllerDependencies {
 
 export type FoodMapProfileSaveResult =
   | { ok: true, dirty: boolean }
-  | { ok: false, error: string }
+  | { ok: false, error: string, stale?: boolean }
 
 /** 页面实际使用的三依赖加载、保存分流与迟到响应控制器。 */
 export function createFoodMapProfileController(dependencies: FoodMapProfileControllerDependencies) {
@@ -41,11 +43,13 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
   const ready = computed(() => loaded.value
     && profile.value !== null
     && hasValidFoodMapOptions(options.value))
-  let loadGeneration = 0
+  let operationGeneration = 0
 
   async function load(draft: FoodMapProfileDraft): Promise<boolean> {
-    const generation = ++loadGeneration
+    const generation = ++operationGeneration
     const draftSnapshot = serializeFoodMapDraft(draft)
+    // 重新加载建立新的 UI 基线，在途保存仍可在后端完成，但不再拥有页面回写权。
+    saving.value = false
     loading.value = true
     loaded.value = false
     error.value = ''
@@ -53,7 +57,7 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
       const [profileResult, optionsResult, citiesResult] = await Promise.all([
         dependencies.getProfile(), dependencies.getOptions(), dependencies.listCities(),
       ])
-      if (generation !== loadGeneration) return false
+      if (generation !== operationGeneration) return false
       const normalizedProfile = parseProfileResponse(profileResult)
       const normalizedOptions = hasValidFoodMapOptions(optionsResult as FoodMapOptions)
         ? optionsResult as FoodMapOptions
@@ -72,10 +76,10 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
       }
       return true
     } catch {
-      if (generation === loadGeneration) error.value = '暂时无法加载蹭饭资料，请稍后重试'
+      if (generation === operationGeneration) error.value = '暂时无法加载蹭饭资料，请稍后重试'
       return false
     } finally {
-      if (generation === loadGeneration) loading.value = false
+      if (generation === operationGeneration) loading.value = false
     }
   }
 
@@ -99,12 +103,16 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
     }
 
     const snapshot = serializeFoodMapDraft(draft)
+    const generation = ++operationGeneration
     saving.value = true
     error.value = ''
     try {
       const response = isClosing
         ? await dependencies.updateVisibility(false)
         : await dependencies.updateProfile(payload as UpdateFoodMapProfilePayload)
+      if (generation !== operationGeneration) {
+        return { ok: false, error: '蹭饭资料已重新加载', stale: true }
+      }
       const stored = parseProfileResponse(response)
       if (!stored) return { ok: false, error: '保存结果无效，请重新加载' }
       profile.value = stored
@@ -115,10 +123,13 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
       if (!dirty) Object.assign(draft, createFoodMapProfileDraft(stored))
       return { ok: true, dirty }
     } catch {
+      if (generation !== operationGeneration) {
+        return { ok: false, error: '蹭饭资料已重新加载', stale: true }
+      }
       error.value = '保存资料失败，请稍后重试'
       return { ok: false, error: error.value }
     } finally {
-      saving.value = false
+      if (generation === operationGeneration) saving.value = false
     }
   }
 

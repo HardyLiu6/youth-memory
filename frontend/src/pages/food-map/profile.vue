@@ -150,7 +150,7 @@
           @tap="consentChecked = !consentChecked"
         >
           <view class="fmp-consent-box" />
-          <text>我已阅读并确认本次地图隐私说明与位置精度。</text>
+          <text>{{ consentCopy }}</text>
         </view>
       </view>
 
@@ -203,7 +203,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
 import { foodMapApi } from '@/api'
@@ -215,17 +215,16 @@ import {
   FOOD_TAG_CONFIG,
 } from '@/modules/food-map/config'
 import {
-  applyLocatedPosition,
-  confirmLocatedPosition,
   createFoodMapProfileDraft,
-  locationTextForPrecision,
-  resolveLocatedCityCode,
   setLocationPrecision,
 } from './profile-runtime'
 import {
+  CITY_LOCATION_CONSENT,
   createFoodMapProfileController,
+  PRECISE_LOCATION_CONSENT,
   PRECISE_LOCATION_DISCLOSURE,
 } from './profile-controller'
+import { useFoodMapProfilePageActions } from './profile-page-actions'
 import type { AvailabilityStatus, FoodTag, CityCatalogItem, LocationPrecision } from '@/types'
 
 const profileController = createFoodMapProfileController({
@@ -254,7 +253,6 @@ const {
 
 const consentChecked = ref(false)
 const showCityPicker = ref(false)
-const locating = ref(false)
 const form = reactive(createFoodMapProfileDraft(null))
 const precisionOptions: LocationPrecision[] = ['CITY', 'DISTRICT', 'PRECISE']
 const statusOptions = computed<AvailabilityStatus[]>(() => {
@@ -274,17 +272,28 @@ const selectedCityName = computed(() => {
   const city = cityCatalog.value.find((c) => c.cityCode === form.cityCode)
   return city?.cityName || ''
 })
-
-onMounted(async () => {
-  await initializePageAccess(async () => {
-    await loadProfileDependencies()
-  })
+const consentCopy = computed(() => form.locationPrecision === 'CITY'
+  ? CITY_LOCATION_CONSENT
+  : PRECISE_LOCATION_CONSENT)
+const {
+  locating,
+  loadProfileDependencies,
+  locateOnce,
+  confirmLocation,
+  onSave,
+  onExit,
+} = useFoodMapProfilePageActions({
+  controller: profileController,
+  form,
+  consentChecked,
+  canSave,
+  cityCatalog,
+  initializePageAccess,
+  locateCurrentAddress,
+  formatLocationError,
+  showToast: uni.showToast,
+  showModal: uni.showModal,
 })
-
-async function loadProfileDependencies() {
-  const loaded = await profileController.load(form)
-  if (loaded) consentChecked.value = false
-}
 
 function getAvailabilityLabel(status: AvailabilityStatus): string {
   return AVAILABILITY_STATUS_CONFIG[status]?.label || status
@@ -346,65 +355,6 @@ function precisionLabel(precision: LocationPrecision): string {
   return '精确标记点'
 }
 
-async function locateOnce() {
-  if (!form.cityCode) {
-    uni.showToast({ title: '请先选择所在城市', icon: 'none' })
-    return
-  }
-  locating.value = true
-  try {
-    const located = await locateCurrentAddress()
-    const controlledCityCode = resolveLocatedCityCode(located.address, cityCatalog.value)
-    const accepted = applyLocatedPosition(form, {
-      longitude: located.longitude,
-      latitude: located.latitude,
-      formattedAddress: locationTextForPrecision(form.locationPrecision as 'DISTRICT' | 'PRECISE', located),
-      cityCode: controlledCityCode,
-    })
-    if (!accepted) {
-      uni.showToast({ title: '定位结果与所选城市不一致，请重新选择', icon: 'none' })
-    }
-  } catch (error) {
-    uni.showToast({ title: formatLocationError(error), icon: 'none' })
-  } finally {
-    locating.value = false
-  }
-}
-
-function confirmLocation() {
-  if (!confirmLocatedPosition(form)) {
-    uni.showToast({ title: '位置数据无效，请重新选择', icon: 'none' })
-  }
-}
-
-async function onSave() {
-  if (!canSave.value) return
-  const result = await profileController.save(form, consentChecked.value)
-  if (!result.ok) {
-    uni.showToast({ title: result.error, icon: 'none' })
-    return
-  }
-  if (result.dirty) {
-    uni.showToast({ title: '已保存，当前修改尚未提交', icon: 'none' })
-  } else {
-    consentChecked.value = false
-    uni.showToast({ title: '保存成功', icon: 'success' })
-  }
-}
-
-function onExit() {
-  uni.showModal({
-    title: '退出蹭饭地图',
-    content: '退出后你将不再出现在城市聚合和成员列表中。资料会保留，可随时重新开启。',
-    confirmText: '确认退出',
-    success: async (res) => {
-      if (res.confirm) {
-        form.visible = false
-        await onSave()
-      }
-    },
-  })
-}
 </script>
 
 <style lang="scss" scoped>

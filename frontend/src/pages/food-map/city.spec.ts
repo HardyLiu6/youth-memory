@@ -6,6 +6,8 @@ const shanghai = {
   cityCode: '310100',
   cityName: '上海',
   provinceName: '上海市',
+  provinceAdcode: '310000',
+  cityAdcode: '310100',
   longitude: 121.47,
   latitude: 31.23,
 }
