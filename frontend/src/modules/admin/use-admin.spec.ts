@@ -266,7 +266,15 @@ describe('useAdmin', () => {
   it.each([
     'not-a-date',
     '2026-07-15',
-    '2026-02-30T00:00:00Z',
+    '2027-02-30T00:00:00Z',
+    '2027-04-31T00:00:00Z',
+    '2027-02-29T00:00:00Z',
+    '2027-01-01T24:00:00Z',
+    '2027-01-01T23:60:00Z',
+    '2027-01-01T23:59:60Z',
+    '2027-01-01T00:00:00+18:01',
+    '2027-01-01T00:00:00+19:00',
+    '2027-01-01T00:00:00+08:60',
     '2026-07-14T23:59:59Z',
     '2026-07-15T00:00:00Z',
   ])('rejects an invalid or non-future expiry %s', async (expiresAt) => {
@@ -274,6 +282,20 @@ describe('useAdmin', () => {
     await expect(admin.createInviteCode({ expiresAt })).rejects.toBeInstanceOf(AdminValidationError)
     expect(adminApi.createInviteCode).not.toHaveBeenCalled()
     expect(admin.mutation.error).toContain('过期时间')
+  })
+
+  it.each([
+    '2028-02-29T00:00:00Z',
+    '2027-12-31T23:59:59.123456789+18:00',
+    '2027-12-31T23:59:59.1-18:00',
+  ])('accepts a valid Java OffsetDateTime-compatible expiry %s', async (expiresAt) => {
+    const admin = useAdmin()
+    await admin.createInviteCode({ expiresAt })
+    expect(adminApi.createInviteCode).toHaveBeenCalledWith({
+      maxUses: 1,
+      expiresAt,
+      note: null,
+    })
   })
 
   it('accepts a valid future ISO expiry and a 128-character trimmed note', async () => {
@@ -293,6 +315,21 @@ describe('useAdmin', () => {
       .rejects.toBeInstanceOf(AdminValidationError)
     expect(adminApi.createInviteCode).not.toHaveBeenCalled()
     expect(admin.mutation.error).toContain('128')
+  })
+
+  it.each([
+    [{ maxUses: 0 }, '使用次数'],
+    [{ note: 'x'.repeat(129) }, '128'],
+    [{ expiresAt: 'invalid-date' }, '过期时间'],
+  ] as const)('clears old plaintext before rejecting invalid create payload %#', async (payload, errorText) => {
+    const admin = useAdmin()
+    admin.lastCreatedInviteCode.value = 'old-code'
+
+    await expect(admin.createInviteCode(payload)).rejects.toBeInstanceOf(AdminValidationError)
+
+    expect(admin.lastCreatedInviteCode.value).toBe('')
+    expect(admin.mutation.error).toContain(errorText)
+    expect(adminApi.createInviteCode).not.toHaveBeenCalled()
   })
 
   it('clears an old plaintext before a real create, keeps it empty on failure, and does not clear on duplicate', async () => {

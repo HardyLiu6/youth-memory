@@ -23,7 +23,7 @@ const DEFAULT_PAGE_SIZE = 20
 const MAX_REASON_LENGTH = 200
 const MAX_INVITE_USES = 1000
 const MAX_INVITE_NOTE_LENGTH = 128
-const ISO_OFFSET_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
+const ISO_OFFSET_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/
 
 type UserFilters = { status: AccountStatus | '' }
 type InviteCodeFilters = { disabled: boolean | '' }
@@ -88,6 +88,39 @@ function normalizeReason(reason: string | undefined, required: boolean): string 
   return normalized || undefined
 }
 
+function isLeapYear(year: number) {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+}
+
+function isValidOffsetDateTime(value: string) {
+  const match = ISO_OFFSET_DATE_TIME.exec(value)
+  if (!match) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = Number(match[6])
+  const offsetHour = match[8] === 'Z' ? 0 : Number(match[10])
+  const offsetMinute = match[8] === 'Z' ? 0 : Number(match[11])
+  const daysPerMonth = [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  return month >= 1
+    && month <= 12
+    && day >= 1
+    && day <= daysPerMonth[month - 1]
+    && hour >= 0
+    && hour <= 23
+    && minute >= 0
+    && minute <= 59
+    && second >= 0
+    && second <= 59
+    && offsetHour >= 0
+    && offsetHour <= 18
+    && offsetMinute >= 0
+    && offsetMinute <= 59
+    && (offsetHour < 18 || offsetMinute === 0)
+}
+
 function normalizeInviteCreatePayload(
   payload: AdminInviteCodeCreatePayload,
   now = Date.now(),
@@ -100,7 +133,7 @@ function normalizeInviteCreatePayload(
   const expiresAt = payload.expiresAt ?? null
   if (expiresAt !== null) {
     const expiresAtMillis = Date.parse(expiresAt)
-    if (!ISO_OFFSET_DATE_TIME.test(expiresAt) || !Number.isFinite(expiresAtMillis) || expiresAtMillis <= now) {
+    if (!isValidOffsetDateTime(expiresAt) || !Number.isFinite(expiresAtMillis) || expiresAtMillis <= now) {
       throw new AdminValidationError('过期时间必须是有效且晚于当前时间的 ISO 时间')
     }
   }
@@ -352,6 +385,7 @@ export function useAdmin() {
   async function createInviteCode(payload: AdminInviteCodeCreatePayload) {
     const duplicate = mutationRequests.get('invite:create')
     if (duplicate) return duplicate
+    clearLastCreatedInviteCode()
     mutation.error = ''
     let normalizedPayload: Required<AdminInviteCodeCreatePayload>
     try {
@@ -360,7 +394,6 @@ export function useAdmin() {
       mutation.error = error instanceof AdminValidationError ? error.message : '邀请码参数不符合要求'
       throw error
     }
-    clearLastCreatedInviteCode()
     const expectedLifecycle = lifecycleGeneration
     mutationCount += 1
     mutation.loading = true
