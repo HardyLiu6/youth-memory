@@ -104,7 +104,7 @@ describe('useFoodMap composable', () => {
       expect(citiesError.value).toBe('')
     })
 
-    it('should handle ApiError and fallback to mock data', async () => {
+    it('reports an aggregation error without inserting demo cities', async () => {
       vi.mocked(foodMapApi.listCityAggregations).mockRejectedValue(
         new ApiError(40000, '参数错误', 400),
       )
@@ -112,20 +112,19 @@ describe('useFoodMap composable', () => {
       const { loadCities, citiesError, citiesLoading, cities } = useFoodMap()
       await loadCities()
 
-      // API 失败时回退到 mock 数据，cities 有值
-      expect(cities.value.length).toBeGreaterThan(0)
+      expect(cities.value).toEqual([])
       expect(citiesError.value).toBe('参数错误')
       expect(citiesLoading.value).toBe(false)
     })
 
-    it('should handle non-ApiError and fallback to mock data', async () => {
+    it('reports a safe aggregation error for an unknown failure', async () => {
       vi.mocked(foodMapApi.listCityAggregations).mockRejectedValue(new Error('network'))
 
       const { loadCities, citiesError, cities } = useFoodMap()
       await loadCities()
 
-      expect(cities.value.length).toBeGreaterThan(0)
-      expect(citiesError.value).toBe('后端未就绪，已使用演示数据')
+      expect(cities.value).toEqual([])
+      expect(citiesError.value).toBe('暂时无法加载城市，请稍后重试')
     })
 
     it('should pass status and tag filters', async () => {
@@ -192,7 +191,23 @@ describe('useFoodMap composable', () => {
       expect(members.value).toHaveLength(2)
     })
 
-    it('should handle ApiError and fallback to mock data', async () => {
+    it('sends keyword, status, tag and pagination to the backend query', async () => {
+      vi.mocked(foodMapApi.listMembers).mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 })
+      const map = useFoodMap()
+      map.keywordFilter.value = '  林同学  '
+      map.statusFilter.value = 'OPEN_TO_MEET'
+      map.tagFilter.value = 'COFFEE'
+      await map.loadMembers('310100', true)
+      expect(foodMapApi.listMembers).toHaveBeenCalledWith('310100', {
+        page: 1,
+        pageSize: 20,
+        keyword: '林同学',
+        status: 'OPEN_TO_MEET',
+        tag: 'COFFEE',
+      })
+    })
+
+    it('keeps the member list empty and retryable after an API error', async () => {
       vi.mocked(foodMapApi.listMembers).mockRejectedValue(
         new ApiError(40300, '无权访问', 403),
       )
@@ -200,20 +215,19 @@ describe('useFoodMap composable', () => {
       const { loadMembers, membersError, membersLoading, members } = useFoodMap()
       await loadMembers('BJ')
 
-      // API 失败时回退到 mock 成员
-      expect(members.value.length).toBeGreaterThan(0)
+      expect(members.value).toEqual([])
       expect(membersError.value).toBe('无权访问')
       expect(membersLoading.value).toBe(false)
     })
 
-    it('should handle non-ApiError and fallback to mock data', async () => {
+    it('keeps the member list empty after an unknown failure', async () => {
       vi.mocked(foodMapApi.listMembers).mockRejectedValue(new Error('network'))
 
       const { loadMembers, membersError, members } = useFoodMap()
       await loadMembers('BJ')
 
-      expect(members.value.length).toBeGreaterThan(0)
-      expect(membersError.value).toBe('后端未就绪，已使用演示数据')
+      expect(members.value).toEqual([])
+      expect(membersError.value).toBe('暂时无法加载同学，请稍后重试')
     })
   })
 
@@ -365,6 +379,17 @@ describe('useFoodMap composable', () => {
       await loadMoreMembers()
       expect(foodMapApi.listMembers).not.toHaveBeenCalled()
     })
+
+    it('loads the next page for a city detail request without a selected map marker', async () => {
+      vi.mocked(foodMapApi.listMembers)
+        .mockResolvedValueOnce({ items: [{ userId: 'u1' } as never], total: 2, page: 1, pageSize: 20 })
+        .mockResolvedValueOnce({ items: [{ userId: 'u2' } as never], total: 2, page: 2, pageSize: 20 })
+      const map = useFoodMap()
+      await map.loadMembers('310100', true)
+      await map.loadMoreMembers()
+      expect(foodMapApi.listMembers).toHaveBeenNthCalledWith(2, '310100', expect.objectContaining({ page: 2 }))
+      expect(map.members.value.map((member) => member.userId)).toEqual(['u1', 'u2'])
+    })
   })
 
   describe('setStatusFilter', () => {
@@ -442,7 +467,7 @@ describe('useFoodMap composable', () => {
       expect(myProfileError.value).toBe('')
     })
 
-    it('should handle ApiError and fallback to mock profile', async () => {
+    it('clears the profile and exposes an ApiError', async () => {
       vi.mocked(foodMapApi.getMyProfile).mockRejectedValue(
         new ApiError(40100, '未登录', 401),
       )
@@ -450,19 +475,18 @@ describe('useFoodMap composable', () => {
       const { loadMyProfile, myProfileError, myProfileLoading, myProfile } = useFoodMap()
       await loadMyProfile()
 
-      // API 失败时回退到 mock 资料
-      expect(myProfile.value).not.toBeNull()
+      expect(myProfile.value).toBeNull()
       expect(myProfileError.value).toBe('未登录')
       expect(myProfileLoading.value).toBe(false)
     })
 
-    it('should handle non-ApiError and fallback to mock profile', async () => {
+    it('clears the profile after an unknown failure', async () => {
       vi.mocked(foodMapApi.getMyProfile).mockRejectedValue(new Error('network'))
 
       const { loadMyProfile, myProfileError, myProfile } = useFoodMap()
       await loadMyProfile()
 
-      expect(myProfile.value).not.toBeNull()
+      expect(myProfile.value).toBeNull()
       expect(myProfileError.value).toBe('加载我的资料失败')
     })
   })
@@ -483,15 +507,15 @@ describe('useFoodMap composable', () => {
       expect(options.value).toEqual(mockOptions)
     })
 
-    it('should fallback to mock options on error', async () => {
+    it('clears options and exposes loading and error state on failure', async () => {
       vi.mocked(foodMapApi.getOptions).mockRejectedValue(new Error('network'))
 
-      const { loadOptions, options } = useFoodMap()
+      const { loadOptions, options, optionsLoading, optionsError } = useFoodMap()
       await loadOptions()
 
-      // API 失败时回退到 mock 选项
-      expect(options.value).not.toBeNull()
-      expect(options.value?.availabilityStatuses).toBeDefined()
+      expect(options.value).toBeNull()
+      expect(optionsLoading.value).toBe(false)
+      expect(optionsError.value).toBe('暂时无法加载地图选项，请稍后重试')
     })
   })
 
@@ -543,5 +567,91 @@ describe('useFoodMap composable', () => {
       expect(mapAvailable.value).toBe(false)
       expect(viewMode.value).toBe('list')
     })
+
+    it('keeps real city data available when the map SDK fails', async () => {
+      const city = { cityCode: '310100', cityName: '上海', provinceName: '上海市' } as never
+      vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue([city])
+      const { loadCities, setMapUnavailable, cities, viewMode } = useFoodMap()
+      await loadCities()
+      setMapUnavailable()
+      expect(viewMode.value).toBe('list')
+      expect(cities.value).toEqual(expect.arrayContaining([expect.objectContaining({ cityCode: '310100' })]))
+    })
+  })
+
+  it('ignores a stale city response after filters change', async () => {
+    let finishOld!: (value: never[]) => void
+    vi.mocked(foodMapApi.listCityAggregations)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve }))
+      .mockResolvedValueOnce([{ cityCode: 'new', cityName: '新结果' }] as never)
+    const map = useFoodMap()
+    const old = map.loadCities()
+    const fresh = map.setStatusFilter('OPEN_TO_MEET')
+    await fresh
+    finishOld([{ cityCode: 'old', cityName: '旧结果' }] as never)
+    await old
+    expect(map.cities.value.map((city) => city.cityCode)).toEqual(['new'])
+  })
+
+  it('does not advance a page after load-more fails and deduplicates members by userId', async () => {
+    vi.mocked(foodMapApi.listMembers)
+      .mockResolvedValueOnce({ items: [{ userId: 'u1' } as never], total: 2, page: 1, pageSize: 20 })
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce({ items: [{ userId: 'u1' } as never, { userId: 'u2' } as never], total: 2, page: 2, pageSize: 20 })
+    const map = useFoodMap()
+    await map.selectCity({ cityCode: '310100', cityName: '上海' } as never)
+    await map.loadMoreMembers()
+    expect(map.memberPage.value).toBe(1)
+    await map.loadMoreMembers()
+    expect(map.memberPage.value).toBe(2)
+    expect(map.members.value.map((member) => member.userId)).toEqual(['u1', 'u2'])
+  })
+
+  it('deduplicates concurrent load-more requests', async () => {
+    let finish!: (value: any) => void
+    vi.mocked(foodMapApi.listMembers)
+      .mockResolvedValueOnce({ items: [{ userId: 'u1' } as never], total: 2, page: 1, pageSize: 20 })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const map = useFoodMap()
+    await map.selectCity({ cityCode: '310100', cityName: '上海' } as never)
+    const first = map.loadMoreMembers()
+    const duplicate = map.loadMoreMembers()
+    expect(foodMapApi.listMembers).toHaveBeenCalledTimes(2)
+    finish({ items: [{ userId: 'u2' }], total: 2, page: 2, pageSize: 20 })
+    await Promise.all([first, duplicate])
+    expect(map.members.value.map((member) => member.userId)).toEqual(['u1', 'u2'])
+  })
+
+  it('ignores members returned for a city that is no longer selected', async () => {
+    let finishOld!: (value: any) => void
+    vi.mocked(foodMapApi.listMembers)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve }))
+      .mockResolvedValueOnce({ items: [{ userId: 'new' } as never], total: 1, page: 1, pageSize: 20 })
+    const map = useFoodMap()
+    const old = map.selectCity({ cityCode: 'old', cityName: '旧城' } as never)
+    await map.selectCity({ cityCode: 'new', cityName: '新城' } as never)
+    finishOld({ items: [{ userId: 'old' }], total: 1, page: 1, pageSize: 20 })
+    await old
+    expect(map.members.value.map((member) => member.userId)).toEqual(['new'])
+  })
+
+  it('keeps a failed region city cursor retryable', async () => {
+    vi.mocked(foodMapApi.listMembers)
+      .mockRejectedValueOnce(new Error('temporary'))
+      .mockResolvedValueOnce({ items: [{ userId: 'ok' } as never], total: 1, page: 1, pageSize: 20 })
+      .mockResolvedValueOnce({ items: [{ userId: 'retry' } as never], total: 1, page: 1, pageSize: 20 })
+    const map = useFoodMap()
+    await map.selectMemberRegion({
+      key: 'region', title: '区域',
+      cities: [
+        { cityCode: 'failed', visibleMemberCount: 1 },
+        { cityCode: 'ok', visibleMemberCount: 1 },
+      ] as never,
+    })
+    expect(map.members.value.map((member) => member.userId)).toEqual(['ok'])
+    expect(map.membersError.value).toBeTruthy()
+    await map.loadMoreMembers()
+    expect(foodMapApi.listMembers).toHaveBeenNthCalledWith(3, 'failed', expect.objectContaining({ page: 1 }))
+    expect(map.members.value.map((member) => member.userId)).toEqual(['ok', 'retry'])
   })
 })

@@ -14,14 +14,16 @@
 
       <view class="page-head">
         <text class="h1">{{ cityName }}</text>
-        <view class="ph-right">
-          <text class="tiny">{{ openCount }} 位愿意约饭 · 更新于 3 天前</text>
-        </view>
+        <view class="ph-right"><text class="tiny">共 {{ totalCount }} 位同学</text></view>
       </view>
 
       <view class="cm-layout">
         <!-- 侧边筛选 -->
         <view class="cm-side">
+          <view class="card sf">
+            <text class="sg">关键词</text>
+            <input v-model="keyword" class="keyword-input" placeholder="搜索昵称或留言" confirm-type="search" @confirm="applyFilters" />
+          </view>
           <view class="card sf">
             <text class="sg">状态</text>
             <view class="opts">
@@ -55,12 +57,26 @@
 
         <!-- 成员网格 -->
         <view>
-          <view v-if="loading && displayMembers.length === 0" class="loading-tip">加载中...</view>
-          <view v-else-if="displayMembers.length === 0" class="loading-tip">暂无同学</view>
+          <view v-if="fm.optionsError.value" class="loading-tip error-tip">
+            <text>{{ fm.optionsError.value }}</text>
+            <text class="state-action" @tap="fm.loadOptions()">重试</text>
+          </view>
+          <view v-if="invalidCity" class="loading-tip error-tip">城市不在可用目录中，请返回地图重新选择</view>
+          <view v-else-if="catalogError" class="loading-tip error-tip">
+            <text>{{ catalogError }}</text>
+            <text class="state-action" @tap="initializeCity">重试</text>
+          </view>
+          <view v-else-if="fm.membersLoading.value && displayMembers.length === 0" class="loading-tip">加载中...</view>
+          <view v-else-if="fm.membersError.value && displayMembers.length === 0" class="loading-tip error-tip">
+            <text>{{ fm.membersError.value }}</text>
+            <text class="state-action" @tap="loadCityMembers">重试</text>
+          </view>
+          <view v-else-if="displayMembers.length === 0" class="loading-tip">这个筛选范围暂时还没有同学加入地图。你可以先完善自己的蹭饭资料。</view>
           <view class="cm-grid">
             <view v-for="m in displayMembers" :key="m.userId" class="card member hover">
               <view class="member-top">
-                <view class="avatar av" :style="{ background: memberColor(m) }">{{ memberInitial(m) }}</view>
+                <image v-if="avatarUrl(m)" class="avatar av avatar-image" :src="avatarUrl(m)" mode="aspectFill" @error="handleAvatarError(m)" />
+                <view v-else class="avatar av" :style="{ background: memberColor(m) }">{{ memberInitial(m) }}</view>
                 <view class="mi">
                   <text class="mi-b">{{ memberName(m) }}</text>
                   <text class="mi-ct">{{ cityName }}</text>
@@ -72,12 +88,16 @@
                 <text v-for="t in memberTags(m)" :key="t" class="tag-mini">{{ t }}</text>
               </view>
               <view v-if="m.contacts && m.contacts.length" class="contact-row" :class="{ locked: !hasVisibleContact(m) }">
-                <text class="cl">{{ contactLabel(m.contacts[0]) }}</text>
+                <text class="cl">{{ contactLabelForMember(m) }}</text>
                 <view class="cv">
                   <text>{{ contactDisplay(m) }}</text>
-                  <view v-if="!revealed[m.userId] && hasVisibleContact(m)" class="reveal-btn" @tap.stop="revealContact(m)">查看</view>
+                  <text v-if="contactRemaining(m)" class="reveal-countdown">{{ contactRemaining(m) }} 秒</text>
+                  <view v-if="!hasContactReveal(m) && hasVisibleContact(m)" class="reveal-btn" @tap.stop="revealContact(m)">
+                    {{ contactLoading(m) ? '加载中' : '查看' }}
+                  </view>
                 </view>
               </view>
+              <text v-if="contactError(m)" class="contact-error">{{ contactError(m) }}</text>
               <view v-if="m.updatedAt && isStale(m.updatedAt)" class="stale">
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
                 <text>资料较久未更新</text>
@@ -85,7 +105,12 @@
             </view>
           </view>
 
-          <view v-if="hasMore" class="load-more" @tap="loadMore()">加载更多 ›</view>
+          <view v-if="fm.membersError.value && displayMembers.length > 0" class="loading-tip error-tip">
+            <text>{{ fm.membersError.value }}</text>
+            <text class="state-action" @tap="loadMore">重试</text>
+          </view>
+
+          <view v-if="hasMore" class="load-more" @tap="loadMore()">{{ fm.membersLoading.value ? '加载中...' : '加载更多 ›' }}</view>
         </view>
       </view>
     </view>
@@ -98,7 +123,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
@@ -106,7 +131,9 @@ import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
-import { userApi } from '@/api'
+import { createRevealKey, createRevealState } from '@/modules/profile/reveal-state'
+import { createAvatarResolver } from '@/modules/profile/avatar-resolver'
+import { foodMapApi, mediaApi, userApi } from '@/api'
 import { isStale } from '@/utils'
 import type { FoodMapMember, AvailabilityStatus, FoodTag, UserContact } from '@/types'
 
@@ -123,73 +150,34 @@ const {
 
 const cityCode = ref('')
 const cityName = ref('城市')
-const loading = ref(false)
+const keyword = ref('')
+const invalidCity = ref(false)
+const catalogError = ref('')
 const hasMore = computed(() => fm.hasMoreMembers.value)
 const localStatus = ref<AvailabilityStatus | ''>('')
 const localTag = ref<FoodTag | ''>('')
-const revealed = ref<Record<string, boolean>>({})
+const revealState = createRevealState()
+const avatarResolver = createAvatarResolver(mediaApi.getAccessUrl)
+const revealActivity = ref(0)
 
-const statusOptions = [
+const statusOptions = computed(() => [
   { value: '' as AvailabilityStatus | '', label: '全部', dot: 'var(--ym-text-sub)' },
-  { value: 'OPEN_TO_MEET' as AvailabilityStatus, label: '欢迎约饭', dot: 'var(--ym-film)' },
-  { value: 'LIMITED_AVAILABILITY' as AvailabilityStatus, label: '建议提前联系', dot: 'var(--ym-campus-blue)' },
-  { value: 'PASSING_BY' as AvailabilityStatus, label: '路过可问', dot: 'var(--ym-text-sub)' },
-]
-const tagOptions: { value: FoodTag | ''; label: string }[] = [
+  ...(fm.options.value?.availabilityStatuses || []).map((value) => ({
+    value,
+    label: AVAILABILITY_STATUS_CONFIG[value]?.label || value,
+    dot: AVAILABILITY_STATUS_CONFIG[value]?.dotColor || 'var(--ym-text-sub)',
+  })),
+])
+const tagOptions = computed<Array<{ value: FoodTag | ''; label: string }>>(() => [
   { value: '', label: '全部' },
-  { value: 'COFFEE', label: '咖啡' },
-  { value: 'HOT_POT', label: '火锅' },
-  { value: 'CITY_WALK', label: 'city walk' },
-  { value: 'WEEKEND_MEAL', label: '周末饭局' },
-]
+  ...(fm.options.value?.foodTags || []).map((value) => ({
+    value,
+    label: FOOD_TAG_CONFIG[value]?.label || value,
+  })),
+])
 
-const mockMembers: FoodMapMember[] = [
-  {
-    userId: 'm1', nickname: '林同学', cityCode: 'shanghai',
-    realName: null, avatarAssetId: null,
-    locationLat: null, locationLng: null, locationText: null,
-    availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE', 'HOT_POT'],
-    message: '新到上海，周末常在浦东。咖啡和火锅都欢迎，提前一天说一声就好。',
-    contacts: [{ type: 'WECHAT', maskedValue: 'lin_****_2026', visibleToActiveUsers: true }],
-    updatedAt: new Date(Date.now() - 3 * 86400000).toISOString(),
-  },
-  {
-    userId: 'm2', nickname: '陈同学', cityCode: 'shanghai',
-    realName: null, avatarAssetId: null,
-    locationLat: null, locationLng: null, locationText: null,
-    availabilityStatus: 'LIMITED_AVAILABILITY', foodTags: ['WEEKEND_MEAL'],
-    message: '工作日较忙，周末可约，麻烦提前一周协调时间。',
-    contacts: [],
-    updatedAt: new Date(Date.now() - 400 * 86400000).toISOString(),
-  },
-  {
-    userId: 'm3', nickname: '周同学', cityCode: 'shanghai',
-    realName: null, avatarAssetId: null,
-    locationLat: null, locationLng: null, locationText: null,
-    availabilityStatus: 'PASSING_BY', foodTags: ['MILK_TEA'],
-    message: '经常出差，不一定在沪，路过可以问一声。',
-    contacts: [],
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    userId: 'm4', nickname: '吴同学', cityCode: 'shanghai',
-    realName: null, avatarAssetId: null,
-    locationLat: null, locationLng: null, locationText: null,
-    availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE'],
-    message: '长宁常驻，工作日午休也能约杯咖啡。',
-    contacts: [{ type: 'WECHAT', maskedValue: 'wu_****_2026', visibleToActiveUsers: true }],
-    updatedAt: new Date().toISOString(),
-  },
-]
-
-const displayMembers = computed(() => {
-  let list = fm.members.value.length > 0 ? fm.members.value : mockMembers
-  if (localStatus.value) list = list.filter((m) => m.availabilityStatus === localStatus.value)
-  if (localTag.value) list = list.filter((m) => m.foodTags?.includes(localTag.value as FoodTag))
-  return list
-})
-const totalCount = computed(() => fm.memberTotal.value || displayMembers.value.length)
-const openCount = computed(() => displayMembers.value.filter((m) => m.availabilityStatus === 'OPEN_TO_MEET').length)
+const displayMembers = computed(() => fm.members.value)
+const totalCount = computed(() => fm.memberTotal.value)
 
 function statusLabel(s: AvailabilityStatus) {
   return AVAILABILITY_STATUS_CONFIG[s]?.label || s
@@ -213,31 +201,76 @@ function memberTags(m: FoodMapMember) {
 function contactLabel(contact: UserContact) {
   return `${getContactTypeLabel(contact.type)}（已公开）`
 }
+function contactLabelForMember(m: FoodMapMember) {
+  const contact = visibleContact(m)
+  return contact ? contactLabel(contact) : '联系方式'
+}
 function hasVisibleContact(m: FoodMapMember) {
   return (m.contacts || []).some((c) => c.visibleToActiveUsers)
 }
+function visibleContact(m: FoodMapMember) {
+  return (m.contacts || []).find((contact) => contact.visibleToActiveUsers)
+}
+function contactKey(m: FoodMapMember) {
+  const contact = visibleContact(m)
+  return contact ? createRevealKey(m.userId, contact.type) : null
+}
+function contactRevealedValue(m: FoodMapMember) {
+  const key = contactKey(m)
+  return key ? revealState.value(key) : undefined
+}
+function hasContactReveal(m: FoodMapMember) {
+  return contactRevealedValue(m) !== undefined
+}
 function contactDisplay(m: FoodMapMember) {
-  const c = (m.contacts || [])[0]
-  if (!c || !c.visibleToActiveUsers) return '对方未公开'
-  if (revealed.value[m.userId]) return c.maskedValue?.replace(/\*/g, '') || '已查看'
+  const c = visibleContact(m)
+  if (!c) return '对方未公开'
+  const revealedValue = contactRevealedValue(m)
+  if (revealedValue !== undefined) return revealedValue
   return c.maskedValue || '点击查看'
 }
+function contactRemaining(m: FoodMapMember) {
+  const key = contactKey(m)
+  return key ? revealState.remaining(key) : 0
+}
+function contactLoading(m: FoodMapMember) {
+  revealActivity.value
+  const key = contactKey(m)
+  return key ? revealState.loading(key) : false
+}
+function contactError(m: FoodMapMember) {
+  const key = contactKey(m)
+  return key ? revealState.error(key) : ''
+}
+function avatarUrl(m: FoodMapMember) {
+  return avatarResolver.url(m.userId)
+}
+function handleAvatarError(m: FoodMapMember) {
+  void avatarResolver.resolve(m.userId, null)
+}
 async function revealContact(m: FoodMapMember) {
-  const c = (m.contacts || [])[0]
-  if (!c) return
-  try {
-    await userApi.revealContact(m.userId, c.type)
-  } catch {
-    // mock 模式忽略
-  }
-  revealed.value[m.userId] = true
+  const contact = visibleContact(m)
+  if (!contact) return
+  const key = createRevealKey(m.userId, contact.type)
+  const request = revealState.reveal(key, contact.type, () => userApi.revealContact(m.userId, contact.type))
+  revealActivity.value += 1
+  await request
+  revealActivity.value += 1
 }
 
-function setLocalStatus(v: AvailabilityStatus | '') {
+async function setLocalStatus(v: AvailabilityStatus | '') {
   localStatus.value = v
+  await applyFilters()
 }
-function setLocalTag(v: FoodTag | '') {
+async function setLocalTag(v: FoodTag | '') {
   localTag.value = v
+  await applyFilters()
+}
+async function applyFilters() {
+  fm.keywordFilter.value = keyword.value.trim()
+  fm.statusFilter.value = localStatus.value
+  fm.tagFilter.value = localTag.value
+  await loadCityMembers()
 }
 
 function goFoodMap() {
@@ -248,20 +281,48 @@ function loadMore() {
 }
 
 async function loadCityMembers() {
-  if (!cityCode.value) return
-  loading.value = true
+  if (!cityCode.value || invalidCity.value) return
   await fm.loadMembers(cityCode.value, true)
-  loading.value = false
 }
 
-onMounted(() => {
-  return initializePageAccess(async () => {
-    const pages = getCurrentPages()
-    const cur = pages[pages.length - 1] as any
-    cityCode.value = cur?.options?.cityCode || 'shanghai'
-    cityName.value = cur?.options?.cityName ? decodeURIComponent(cur.options.cityName) : '上海'
-    await loadCityMembers()
+async function initializeCity() {
+  catalogError.value = ''
+  invalidCity.value = false
+  const pages = getCurrentPages()
+  const cur = pages[pages.length - 1] as any
+  const routeCityCode = typeof cur?.options?.cityCode === 'string' ? cur.options.cityCode.trim() : ''
+  cityCode.value = routeCityCode
+  if (!routeCityCode) {
+    invalidCity.value = true
+    return
+  }
+  try {
+    const catalog = await foodMapApi.listCities()
+    const city = catalog.find((city) => city.cityCode === routeCityCode)
+    if (!city) {
+      invalidCity.value = true
+      return
+    }
+    cityName.value = city.cityName
+    await Promise.all([fm.loadOptions(), loadCityMembers()])
+  } catch {
+    catalogError.value = '暂时无法加载城市信息，请稍后重试'
+  }
+}
+
+watch(displayMembers, (currentMembers) => {
+  currentMembers.forEach((member) => {
+    void avatarResolver.resolve(member.userId, member.avatarAssetId)
   })
+}, { immediate: true })
+
+onMounted(() => {
+  return initializePageAccess(initializeCity)
+})
+
+onUnmounted(() => {
+  revealState.cleanup()
+  avatarResolver.cleanup()
 })
 </script>
 
@@ -415,6 +476,39 @@ onMounted(() => {
   font-size: 13px;
   color: var(--ym-text-light);
   padding: 40px 0;
+}
+.error-tip,
+.contact-error {
+  color: var(--ym-film);
+}
+.state-action {
+  display: block;
+  margin-top: 8px;
+  color: var(--ym-primary);
+  font-weight: 700;
+  cursor: pointer;
+}
+.keyword-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 10px;
+  border: 1px solid var(--ym-border-faint);
+  border-radius: 9px;
+  background: var(--ym-bg-soft);
+  color: var(--ym-text-main);
+  font-size: 12px;
+}
+.avatar-image {
+  background: var(--ym-bg-soft);
+}
+.reveal-countdown,
+.contact-error {
+  font-size: 10px;
+}
+.contact-error {
+  display: block;
+  margin-top: 6px;
+  text-align: right;
 }
 
 .cm-grid {

@@ -39,6 +39,18 @@
         </view>
       </view>
 
+      <view v-if="fm.citiesError.value" class="data-state error-state">
+        <text>{{ fm.citiesError.value }}</text>
+        <text class="state-action" @tap="reloadMapData">重试</text>
+      </view>
+      <view v-else-if="!fm.citiesLoading.value && fm.cities.value.length === 0" class="data-state">
+        <text>暂时没有同学加入蹭饭地图</text>
+      </view>
+      <view v-if="fm.optionsError.value" class="data-state error-state">
+        <text>{{ fm.optionsError.value }}</text>
+        <text class="state-action" @tap="fm.loadOptions()">重试</text>
+      </view>
+
       <view class="map-control-bar">
         <view class="control-search">
           <view class="map-search-box">
@@ -159,9 +171,9 @@
       <view class="fm-split">
         <!-- 地图 -->
         <view class="mapwrap">
-          <view v-if="!mapOk" class="map-fallback-note">高德地图加载失败 · 请检查地图配置或网络</view>
+          <view v-if="!mapOk" class="map-unavailable-note">地图暂不可用，城市列表仍可使用</view>
           <view class="map-el" id="foodMapContainer" ref="mapContainerRef"></view>
-          <!-- 示意 pin 层（amap 不可用时显示） -->
+          <!-- 地图不可用时，用真实聚合数据保留可点击的城市视图 -->
           <template v-if="!mapOk">
             <svg class="contour" viewBox="0 0 600 560" preserveAspectRatio="none">
               <g fill="none" stroke="#b89a73" stroke-width="1" opacity="0.5">
@@ -173,13 +185,13 @@
               </g>
             </svg>
             <view
-              v-for="c in fallbackCities"
+              v-for="c in geometryCities"
               :key="c.cityCode"
               class="pin"
               :class="{ sel: selectedMarkerKey === c.cityCode, province: c.markerLevel === 'province', city: c.markerLevel === 'city' }"
               :style="{ left: c.left + '%', top: c.top + '%' }"
-              @tap="onFallbackCityTap(c)"
-              @dblclick="onFallbackCityDblClick(c)"
+              @tap="onGeometryCityTap(c)"
+              @dblclick="onGeometryCityDblClick(c)"
             >
               <view class="bub">{{ c.cityName }} · {{ c.count }}</view>
               <view class="dot" />
@@ -216,10 +228,15 @@
             <scroll-view scroll-y class="drawer-list ym-scroll-y" @scrolltolower="handleDrawerScrollToLower">
               <template v-if="hasMemberScope">
                 <view v-if="fm.membersLoading.value && displayMembers.length === 0" class="loading-tip">加载中...</view>
-                <view v-else-if="displayMembers.length === 0" class="loading-tip">暂无愿意约饭的同学</view>
+                <view v-else-if="fm.membersError.value && displayMembers.length === 0" class="loading-tip error-tip">
+                  <text>{{ fm.membersError.value }}</text>
+                  <text class="state-action" @tap="retrySelectedMembers">重试</text>
+                </view>
+                <view v-else-if="displayMembers.length === 0" class="loading-tip">这个筛选范围暂时还没有同学加入地图</view>
                 <view v-for="m in displayMembers" :key="m.userId" class="card member">
                   <view class="member-top">
-                    <view class="avatar av" :style="{ background: memberColor(m) }">{{ memberInitial(m) }}</view>
+                    <image v-if="avatarUrl(m)" class="avatar av avatar-image" :src="avatarUrl(m)" mode="aspectFill" @error="handleAvatarError(m)" />
+                    <view v-else class="avatar av" :style="{ background: memberColor(m) }">{{ memberInitial(m) }}</view>
                     <view class="mi">
                       <text class="mi-b">{{ memberName(m) }}</text>
                       <text class="mi-ct">{{ memberCityName(m) }}</text>
@@ -231,16 +248,24 @@
                     <text v-for="t in memberTags(m)" :key="t" class="tag-mini">{{ t }}</text>
                   </view>
                   <view v-if="m.contacts && m.contacts.length" class="contact-row" :class="{ locked: !hasVisibleContact(m) }">
-                    <text class="cl">{{ contactLabel(m.contacts[0]) }}</text>
+                    <text class="cl">{{ contactLabelForMember(m) }}</text>
                     <view class="cv">
                       <text>{{ contactDisplay(m) }}</text>
-                      <view v-if="!revealed[m.userId] && hasVisibleContact(m)" class="reveal-btn" @tap.stop="revealContact(m)">查看</view>
+                      <text v-if="contactRemaining(m)" class="reveal-countdown">{{ contactRemaining(m) }} 秒</text>
+                      <view v-if="!hasContactReveal(m) && hasVisibleContact(m)" class="reveal-btn" @tap.stop="revealContact(m)">
+                        {{ contactLoading(m) ? '加载中' : '查看' }}
+                      </view>
                     </view>
                   </view>
+                  <text v-if="contactError(m)" class="contact-error">{{ contactError(m) }}</text>
                   <view v-if="m.updatedAt && isStale(m.updatedAt)" class="stale">
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
                     <text>资料较久未更新</text>
                   </view>
+                </view>
+                <view v-if="fm.membersError.value && displayMembers.length > 0" class="loading-tip error-tip">
+                  <text>{{ fm.membersError.value }}</text>
+                  <text class="state-action" @tap="retrySelectedMembers">重试</text>
                 </view>
               </template>
               <template v-else>
@@ -274,6 +299,8 @@ import {
 } from '@/modules/food-map/config'
 import { getCityAdcode, getProvinceAdcode } from '@/modules/food-map/adcodes'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
+import { createRevealKey, createRevealState } from '@/modules/profile/reveal-state'
+import { createAvatarResolver } from '@/modules/profile/avatar-resolver'
 import {
   buildProvinceAggregations,
   getProvinceMarkerKey,
@@ -284,7 +311,7 @@ import {
 } from '@/modules/food-map/region-drill'
 import { createAmapRenderer } from '@/platform/map'
 import type { MapRenderer, MapCityMarker, MapScope, MapCitySelectEvent } from '@/platform/map'
-import { userApi } from '@/api'
+import { mediaApi, userApi } from '@/api'
 import { isStale } from '@/utils'
 import type { FoodMapMember, AvailabilityStatus, FoodTag, CityAggregation, UserContact } from '@/types'
 import type { FoodMapSearchTarget } from '@/modules/food-map/region-drill'
@@ -308,7 +335,9 @@ const mapOk = ref(true)
 let mapObserver: IntersectionObserver | null = null
 let mapInitStarted = false
 
-const revealed = ref<Record<string, boolean>>({})
+const revealState = createRevealState()
+const avatarResolver = createAvatarResolver(mediaApi.getAccessUrl)
+const revealActivity = ref(0)
 const selectedCityName = ref('')
 const selectedProvinceName = ref('')
 const mapSearchKeyword = ref('')
@@ -330,24 +359,24 @@ const notice = ref<{
   tone: 'info',
 })
 
-const statusOptions: Array<{ value: AvailabilityStatus | ''; label: string; dot: string }> = [
+const statusOptions = computed<Array<{ value: AvailabilityStatus | ''; label: string; dot: string }>>(() => [
   { value: '', label: '全部', dot: 'var(--ym-text-sub)' },
-  ...Object.entries(AVAILABILITY_STATUS_CONFIG).map(([value, config]) => ({
-    value: value as AvailabilityStatus,
-    label: config.shortLabel,
-    dot: config.dotColor,
+  ...(fm.options.value?.availabilityStatuses || []).map((value) => ({
+    value,
+    label: AVAILABILITY_STATUS_CONFIG[value]?.shortLabel || value,
+    dot: AVAILABILITY_STATUS_CONFIG[value]?.dotColor || 'var(--ym-text-sub)',
   })),
-]
-const tagOptions: Array<{ value: FoodTag | ''; label: string }> = [
+])
+const tagOptions = computed<Array<{ value: FoodTag | ''; label: string }>>(() => [
   { value: '', label: '不限' },
-  ...Object.entries(FOOD_TAG_CONFIG).map(([value, config]) => ({
-    value: value as FoodTag,
-    label: config.label,
+  ...(fm.options.value?.foodTags || []).map((value) => ({
+    value,
+    label: FOOD_TAG_CONFIG[value]?.label || value,
   })),
-]
-const lastTagPageStart = computed(() => Math.max(0, tagOptions.length - TAG_PAGE_SIZE))
+])
+const lastTagPageStart = computed(() => Math.max(0, tagOptions.value.length - TAG_PAGE_SIZE))
 const visibleTagOptions = computed(() =>
-  tagOptions.slice(tagPageStart.value, tagPageStart.value + TAG_PAGE_SIZE),
+  tagOptions.value.slice(tagPageStart.value, tagPageStart.value + TAG_PAGE_SIZE),
 )
 const canPageTagsBackward = computed(() => tagPageStart.value > 0)
 const canPageTagsForward = computed(() => tagPageStart.value < lastTagPageStart.value)
@@ -385,7 +414,7 @@ const membersTotal = computed(() =>
 )
 const openCount = computed(() =>
   fm.selectedCity.value
-    ? displayMembers.value.filter((m) => m.availabilityStatus === 'OPEN_TO_MEET').length
+    ? fm.selectedCity.value.openToMeetCount
     : drawerCities.value.reduce((sum, city) => sum + city.openToMeetCount, 0),
 )
 const provinceOptions = computed(() => {
@@ -453,13 +482,13 @@ const mapScope = computed<MapScope>(() => {
 
   return { level: 'country' }
 })
-const fallbackCities = computed(() =>
+const geometryCities = computed(() =>
   mapMarkers.value.map((m) => ({
     cityCode: m.cityCode,
     cityName: m.cityName,
     markerLevel: m.markerLevel || 'city',
     count: m.visibleMemberCount,
-    ...fallbackPosition(m.longitude, m.latitude),
+    ...geometryPosition(m.longitude, m.latitude),
   })),
 )
 const mapMarkers = computed<MapCityMarker[]>(() => {
@@ -533,15 +562,52 @@ function memberTags(m: FoodMapMember) {
 function contactLabel(contact: UserContact) {
   return getContactTypeLabel(contact.type)
 }
+function contactLabelForMember(m: FoodMapMember) {
+  const contact = visibleContact(m)
+  return contact ? contactLabel(contact) : '联系方式'
+}
 function hasVisibleContact(m: FoodMapMember) {
   return (m.contacts || []).some((c) => c.visibleToActiveUsers)
 }
+function visibleContact(m: FoodMapMember) {
+  return (m.contacts || []).find((contact) => contact.visibleToActiveUsers)
+}
+function contactKey(m: FoodMapMember) {
+  const contact = visibleContact(m)
+  return contact ? createRevealKey(m.userId, contact.type) : null
+}
+function contactRevealedValue(m: FoodMapMember) {
+  const key = contactKey(m)
+  return key ? revealState.value(key) : undefined
+}
+function hasContactReveal(m: FoodMapMember) {
+  return contactRevealedValue(m) !== undefined
+}
 function contactDisplay(m: FoodMapMember) {
-  const c = (m.contacts || [])[0]
+  const c = visibleContact(m)
   if (!c) return '对方未公开'
-  if (!c.visibleToActiveUsers) return '对方未公开'
-  if (revealed.value[m.userId]) return c.maskedValue?.replace(/\*/g, '') || '已查看'
+  const revealedValue = contactRevealedValue(m)
+  if (revealedValue !== undefined) return revealedValue
   return c.maskedValue || '点击查看'
+}
+function contactRemaining(m: FoodMapMember) {
+  const key = contactKey(m)
+  return key ? revealState.remaining(key) : 0
+}
+function contactLoading(m: FoodMapMember) {
+  revealActivity.value
+  const key = contactKey(m)
+  return key ? revealState.loading(key) : false
+}
+function contactError(m: FoodMapMember) {
+  const key = contactKey(m)
+  return key ? revealState.error(key) : ''
+}
+function avatarUrl(m: FoodMapMember) {
+  return avatarResolver.url(m.userId)
+}
+function handleAvatarError(m: FoodMapMember) {
+  void avatarResolver.resolve(m.userId, null)
 }
 
 function clampTagPageStart(start: number) {
@@ -553,7 +619,7 @@ function pageTags(direction: -1 | 1) {
 }
 
 function ensureTagVisible(tagValue: FoodTag | '') {
-  const activeIndex = tagOptions.findIndex((tag) => tag.value === tagValue)
+  const activeIndex = tagOptions.value.findIndex((tag) => tag.value === tagValue)
   if (activeIndex < 0) return
   if (activeIndex < tagPageStart.value || activeIndex >= tagPageStart.value + TAG_PAGE_SIZE) {
     tagPageStart.value = clampTagPageStart(Math.floor(activeIndex / TAG_PAGE_STEP) * TAG_PAGE_STEP)
@@ -561,15 +627,13 @@ function ensureTagVisible(tagValue: FoodTag | '') {
 }
 
 async function revealContact(m: FoodMapMember) {
-  const c = (m.contacts || [])[0]
-  if (!c) return
-  try {
-    await userApi.revealContact(m.userId, c.type)
-    revealed.value[m.userId] = true
-  } catch {
-    // mock 模式直接显示
-    revealed.value[m.userId] = true
-  }
+  const contact = visibleContact(m)
+  if (!contact) return
+  const key = createRevealKey(m.userId, contact.type)
+  const request = revealState.reveal(key, contact.type, () => userApi.revealContact(m.userId, contact.type))
+  revealActivity.value += 1
+  await request
+  revealActivity.value += 1
 }
 
 async function ensureMapContainer(): Promise<HTMLElement | null> {
@@ -611,7 +675,7 @@ async function ensureMapContainer(): Promise<HTMLElement | null> {
   return null
 }
 
-function onFallbackCityTap(c: { cityCode: string; cityName: string; markerLevel: string; count: number }) {
+function onGeometryCityTap(c: { cityCode: string; cityName: string; markerLevel: string; count: number }) {
   if (c.markerLevel === 'province') {
     selectProvincePreview(c.cityName)
     return
@@ -620,7 +684,7 @@ function onFallbackCityTap(c: { cityCode: string; cityName: string; markerLevel:
   if (city) selectCity(city)
 }
 
-function onFallbackCityDblClick(c: { cityCode: string; cityName: string; markerLevel: string; count: number }) {
+function onGeometryCityDblClick(c: { cityCode: string; cityName: string; markerLevel: string; count: number }) {
   if (c.markerLevel === 'province') {
     enterProvinceScope(c.cityName)
     return
@@ -629,7 +693,7 @@ function onFallbackCityDblClick(c: { cityCode: string; cityName: string; markerL
   if (city) enterCityScope(city)
 }
 
-function fallbackPosition(longitude: number, latitude: number) {
+function geometryPosition(longitude: number, latitude: number) {
   const left = ((longitude - 73) / (135 - 73)) * 100
   const top = ((54 - latitude) / (54 - 18)) * 100
   return {
@@ -673,6 +737,19 @@ async function resetMapState() {
   await nextTick()
   renderMarkers(true)
   renderer?.resetView()
+}
+
+async function reloadMapData() {
+  await fm.loadCities()
+  if (!fm.citiesError.value) await selectCountryMembers()
+}
+
+function retrySelectedMembers() {
+  if (fm.selectedCity.value) {
+    fm.loadMembers(fm.selectedCity.value.cityCode, true)
+    return
+  }
+  if (fm.selectedMemberRegion.value) fm.loadMoreMembers()
 }
 
 function dismissNotice() {
@@ -891,6 +968,7 @@ async function initMapRenderer() {
   const el = await ensureMapContainer()
   if (!el) {
     mapOk.value = false
+    fm.setMapUnavailable()
     return
   }
 
@@ -904,8 +982,10 @@ async function initMapRenderer() {
       return
     }
     mapOk.value = false
+    fm.setMapUnavailable()
   } catch {
     mapOk.value = false
+    fm.setMapUnavailable()
   }
 }
 
@@ -951,6 +1031,11 @@ watch(() => fm.selectedCity.value, (c) => {
 watch(() => fm.tagFilter.value, (tagValue) => {
   ensureTagVisible(tagValue)
 })
+watch(displayMembers, (currentMembers) => {
+  currentMembers.forEach((member) => {
+    void avatarResolver.resolve(member.userId, member.avatarAssetId)
+  })
+}, { immediate: true })
 
 onMounted(async () => {
   await initializePageAccess(async () => {
@@ -967,6 +1052,8 @@ onUnmounted(() => {
   mapObserver?.disconnect()
   mapObserver = null
   renderer?.destroy()
+  revealState.cleanup()
+  avatarResolver.cleanup()
 })
 </script>
 
@@ -1459,7 +1546,7 @@ onUnmounted(() => {
   height: 100%;
   opacity: 0.5;
 }
-.map-fallback-note {
+.map-unavailable-note {
   position: absolute;
   left: 14px;
   top: 14px;
@@ -1470,6 +1557,40 @@ onUnmounted(() => {
   border-radius: 999px;
   border: 1px solid var(--ym-border-faint);
   z-index: 3;
+}
+.data-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(255, 253, 248, 0.72);
+  color: var(--ym-text-sub);
+  font-size: 12px;
+}
+.error-state,
+.error-tip,
+.contact-error {
+  color: var(--ym-film);
+}
+.state-action {
+  color: var(--ym-primary);
+  font-weight: 700;
+  cursor: pointer;
+}
+.avatar-image {
+  background: var(--ym-bg-soft);
+}
+.reveal-countdown,
+.contact-error {
+  font-size: 10px;
+}
+.contact-error {
+  display: block;
+  margin-top: 6px;
+  text-align: right;
 }
 .pin {
   position: absolute;

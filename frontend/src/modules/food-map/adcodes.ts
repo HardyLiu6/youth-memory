@@ -1,8 +1,8 @@
 /**
  * 蹭饭地图 H5 行政区展示所需 adcode。
  *
- * 后端城市目录后续可直接返回 provinceAdcode/cityAdcode；当前 mock 与
- * 前端兜底先使用这份受控映射，避免用中文名作为业务主键。
+ * 后端城市目录可直接返回 provinceAdcode/cityAdcode；为兼容历史聚合响应，
+ * 前端使用这份受控映射补齐展示字段，不使用中文名作为业务主键。
  */
 
 export const PROVINCE_ADCODE_BY_NAME: Record<string, string> = {
