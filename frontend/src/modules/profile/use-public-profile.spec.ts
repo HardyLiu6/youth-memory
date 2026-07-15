@@ -107,4 +107,46 @@ describe('usePublicProfile', () => {
     await state.retryCities()
     expect(state.cityName.value).toBe('上海市')
   })
+
+  it('finishes a successful profile load while the city catalog is still pending', async () => {
+    let finishCities!: (value: never[]) => void
+    vi.mocked(userApi.getDetail).mockResolvedValue({ ...profile(USER_ID), currentCityCode: '310100' })
+    vi.mocked(foodMapApi.listCities).mockImplementation(() => new Promise((resolve) => { finishCities = resolve }))
+    const state = usePublicProfile()
+    let settled = false
+    const loadingProfile = state.load(USER_ID).then(() => { settled = true })
+
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(state.profile.value?.userId).toBe(USER_ID)
+    expect(state.loading.value).toBe(false)
+    expect(settled).toBe(true)
+    expect(state.cityName.value).toBe('')
+
+    finishCities([{ cityCode: '310100', cityName: '上海市' } as never])
+    await loadingProfile
+    await Promise.resolve()
+    expect(state.cityName.value).toBe('上海市')
+  })
+
+  it('shows a detail error without waiting for a pending city catalog', async () => {
+    let finishCities!: (value: never[]) => void
+    vi.mocked(userApi.getDetail).mockRejectedValue(new Error('profile down'))
+    vi.mocked(foodMapApi.listCities).mockImplementation(() => new Promise((resolve) => { finishCities = resolve }))
+    const state = usePublicProfile()
+    let settled = false
+    const loadingProfile = state.load(USER_ID).then(() => { settled = true })
+
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(state.error.value).toBe('个人资料加载失败，请稍后重试')
+    expect(state.loading.value).toBe(false)
+    expect(settled).toBe(true)
+
+    state.cleanup()
+    finishCities([{ cityCode: '310100', cityName: '不应写入' } as never])
+    await loadingProfile
+    await Promise.resolve()
+    expect(state.cityName.value).toBe('')
+  })
 })

@@ -68,7 +68,7 @@ export function usePublicProfile() {
       return
     }
     loading.value = true
-    const cities = loadCities()
+    void loadCities()
     try {
       const result = await userApi.getDetail(normalizedUserId)
       if (generation !== loadGeneration) return
@@ -81,7 +81,6 @@ export function usePublicProfile() {
     } catch {
       if (generation === loadGeneration) error.value = '个人资料加载失败，请稍后重试'
     } finally {
-      await cities
       if (generation === loadGeneration) loading.value = false
     }
   }
