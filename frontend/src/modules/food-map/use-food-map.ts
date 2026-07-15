@@ -3,6 +3,7 @@ import { ApiError, foodMapApi } from '@/api'
 import type {
   AvailabilityStatus,
   CityAggregation,
+  CityCatalogItem,
   FoodMapMember,
   FoodMapOptions,
   FoodTag,
@@ -77,8 +78,15 @@ export function useFoodMap() {
 
   const myProfile = ref<MyFoodMapProfile | null>(null)
   const myProfileLoading = ref(false)
+  const myProfileSaving = ref(false)
   const myProfileError = ref('')
   let profileGeneration = 0
+
+  const cityCatalog = ref<CityCatalogItem[]>([])
+  const cityCatalogLoading = ref(false)
+  const cityCatalogLoaded = ref(false)
+  const cityCatalogError = ref('')
+  let cityCatalogGeneration = 0
 
   const options = ref<FoodMapOptions | null>(null)
   const optionsLoading = ref(false)
@@ -335,6 +343,25 @@ export function useFoodMap() {
     }
   }
 
+  async function loadCityCatalog() {
+    const generation = ++cityCatalogGeneration
+    cityCatalogLoading.value = true
+    cityCatalogError.value = ''
+    cityCatalogLoaded.value = false
+    try {
+      const result = await foodMapApi.listCities()
+      if (generation !== cityCatalogGeneration) return
+      cityCatalog.value = result
+      cityCatalogLoaded.value = true
+    } catch (error) {
+      if (generation !== cityCatalogGeneration) return
+      cityCatalog.value = []
+      cityCatalogError.value = errorMessage(error, '暂时无法加载城市目录，请稍后重试')
+    } finally {
+      if (generation === cityCatalogGeneration) cityCatalogLoading.value = false
+    }
+  }
+
   async function loadOptions() {
     const generation = ++optionsGeneration
     optionsLoading.value = true
@@ -352,13 +379,21 @@ export function useFoodMap() {
   }
 
   async function saveMyProfile(payload: UpdateFoodMapProfilePayload): Promise<boolean> {
+    if (myProfileSaving.value) return false
+    const generation = ++profileGeneration
+    myProfileSaving.value = true
     myProfileError.value = ''
     try {
-      myProfile.value = await foodMapApi.updateMyProfile(payload)
+      const result = await foodMapApi.updateMyProfile(payload)
+      if (generation === profileGeneration) myProfile.value = result
       return true
     } catch (error) {
-      myProfileError.value = errorMessage(error, '保存资料失败')
+      if (generation === profileGeneration) {
+        myProfileError.value = errorMessage(error, '保存资料失败')
+      }
       return false
+    } finally {
+      myProfileSaving.value = false
     }
   }
 
@@ -377,7 +412,8 @@ export function useFoodMap() {
     loadMembers, loadMoreMembers, selectedCity, selectedMemberRegion, selectCity,
     selectMemberRegion, clearSelectedCity,
     keywordFilter, statusFilter, tagFilter, setStatusFilter, setTagFilter,
-    myProfile, myProfileLoading, myProfileError, loadMyProfile, saveMyProfile,
+    myProfile, myProfileLoading, myProfileSaving, myProfileError, loadMyProfile, saveMyProfile,
+    cityCatalog, cityCatalogLoading, cityCatalogLoaded, cityCatalogError, loadCityCatalog,
     options, optionsLoading, optionsError, loadOptions,
     viewMode, mapAvailable, setViewMode, setMapUnavailable,
   }

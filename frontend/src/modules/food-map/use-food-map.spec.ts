@@ -519,6 +519,25 @@ describe('useFoodMap composable', () => {
     })
   })
 
+  describe('loadCityCatalog', () => {
+    it('keeps a failed controlled catalog gated and makes retry succeed', async () => {
+      vi.mocked(foodMapApi.listCities)
+        .mockRejectedValueOnce(new Error('network'))
+        .mockResolvedValueOnce([{ cityCode: '310100', cityName: '上海市' }] as never)
+      const map = useFoodMap()
+
+      await map.loadCityCatalog()
+      expect(map.cityCatalogLoaded.value).toBe(false)
+      expect(map.cityCatalog.value).toEqual([])
+      expect(map.cityCatalogError.value).toBe('暂时无法加载城市目录，请稍后重试')
+
+      await map.loadCityCatalog()
+      expect(map.cityCatalogLoaded.value).toBe(true)
+      expect(map.cityCatalog.value).toEqual([{ cityCode: '310100', cityName: '上海市' }])
+      expect(map.cityCatalogError.value).toBe('')
+    })
+  })
+
   describe('saveMyProfile', () => {
     it('should save profile successfully and return true', async () => {
       const mockProfile = { visible: true } as never
@@ -532,15 +551,19 @@ describe('useFoodMap composable', () => {
     })
 
     it('should handle ApiError and return false', async () => {
+      const existing = { cityCode: 'existing', message: '保留草稿基线' } as never
+      vi.mocked(foodMapApi.getMyProfile).mockResolvedValue(existing)
       vi.mocked(foodMapApi.updateMyProfile).mockRejectedValue(
         new ApiError(40000, '参数错误', 400),
       )
 
-      const { saveMyProfile, myProfileError } = useFoodMap()
+      const { loadMyProfile, saveMyProfile, myProfile, myProfileError } = useFoodMap()
+      await loadMyProfile()
       const result = await saveMyProfile({ cityCode: 'BJ' } as never)
 
       expect(result).toBe(false)
       expect(myProfileError.value).toBe('参数错误')
+      expect(myProfile.value).toEqual(existing)
     })
 
     it('should handle non-ApiError and return false', async () => {
@@ -551,6 +574,40 @@ describe('useFoodMap composable', () => {
 
       expect(result).toBe(false)
       expect(myProfileError.value).toBe('保存资料失败')
+    })
+
+    it('deduplicates a repeated save while the first request is pending', async () => {
+      let finish!: (value: never) => void
+      vi.mocked(foodMapApi.updateMyProfile).mockImplementationOnce(
+        () => new Promise((resolve) => { finish = resolve }),
+      )
+      const map = useFoodMap()
+
+      const first = map.saveMyProfile({ cityCode: 'BJ' } as never)
+      const repeated = await map.saveMyProfile({ cityCode: 'SH' } as never)
+
+      expect(repeated).toBe(false)
+      expect(map.myProfileSaving.value).toBe(true)
+      expect(foodMapApi.updateMyProfile).toHaveBeenCalledTimes(1)
+      finish({ cityCode: 'BJ' } as never)
+      await expect(first).resolves.toBe(true)
+      expect(map.myProfileSaving.value).toBe(false)
+    })
+
+    it('does not let a late save response overwrite a newer profile load', async () => {
+      let finishSave!: (value: never) => void
+      vi.mocked(foodMapApi.updateMyProfile).mockImplementationOnce(
+        () => new Promise((resolve) => { finishSave = resolve }),
+      )
+      vi.mocked(foodMapApi.getMyProfile).mockResolvedValue({ cityCode: 'new' } as never)
+      const map = useFoodMap()
+
+      const pendingSave = map.saveMyProfile({ cityCode: 'old' } as never)
+      await map.loadMyProfile()
+      finishSave({ cityCode: 'old' } as never)
+      await pendingSave
+
+      expect(map.myProfile.value).toEqual({ cityCode: 'new' })
     })
   })
 

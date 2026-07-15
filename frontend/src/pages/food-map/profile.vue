@@ -2,17 +2,22 @@
   <view v-if="accessState === 'active'" class="fmp-page">
     <YmNavbar title="我的蹭饭资料" show-back />
 
-    <template v-if="myProfileLoading && !myProfile">
-      <view class="fmp-loading">加载中…</view>
+    <template v-if="dependenciesLoading">
+      <view class="fmp-loading">正在加载蹭饭资料…</view>
+    </template>
+    <template v-else-if="!profileDependenciesReady">
+      <view class="fmp-state-card">
+        <view class="fmp-state-title">暂时无法加载蹭饭资料</view>
+        <view class="fmp-state-desc">{{ dependencyError || '请检查网络后重试' }}</view>
+        <wd-button type="primary" size="small" @click="loadProfileDependencies">重新加载</wd-button>
+      </view>
     </template>
     <template v-else>
-      <!-- 管理员隐藏提示 -->
       <view v-if="myProfile?.moderationStatus === 'HIDDEN'" class="fmp-notice">
         <wd-icon name="warning" size="16px" />
-        <text>你的地图资料已被管理员暂时隐藏。请留意管理员通知。</text>
+        <text>你的地图资料已被管理员隐藏，当前不会对外展示。用户开关仅保留你的个人意愿，管理员隐藏期间不会公开展示。</text>
       </view>
 
-      <!-- 所在城市 -->
       <view class="fmp-section-title">所在城市</view>
       <view class="fmp-city-card" @tap="openCityPicker">
         <view class="fmp-city-icon">
@@ -20,12 +25,11 @@
         </view>
         <view class="fmp-city-info">
           <view class="fmp-city-name">{{ selectedCityName || '请选择城市' }}</view>
-          <view class="fmp-city-desc">城市中心点 · 不采集精确位置</view>
+          <view class="fmp-city-desc">城市来自平台受控目录</view>
         </view>
         <view class="fmp-city-action">更换</view>
       </view>
 
-      <!-- 约饭状态 -->
       <view class="fmp-section">
         <view class="fmp-section-title">约饭状态</view>
       </view>
@@ -47,7 +51,6 @@
         </view>
       </view>
 
-      <!-- 标签 -->
       <view class="fmp-section">
         <view class="fmp-section-title">标签（最多 5 个）</view>
       </view>
@@ -62,7 +65,6 @@
         </view>
       </view>
 
-      <!-- 留言 -->
       <view class="fmp-section">
         <view class="fmp-section-head">
           <view class="fmp-section-title">留言</view>
@@ -77,24 +79,58 @@
       />
       <view class="fmp-count">{{ (form.message || '').length }} / 120</view>
 
-      <!-- 地图展示开关 -->
+      <view class="fmp-section">
+        <view class="fmp-section-title">位置精度</view>
+      </view>
+      <view class="fmp-precision-list">
+        <view
+          v-for="precision in precisionOptions"
+          :key="precision"
+          :class="['fmp-chip', { active: form.locationPrecision === precision }]"
+          @tap="changePrecision(precision)"
+        >
+          {{ precisionLabel(precision) }}
+        </view>
+      </view>
+      <view v-if="form.locationPrecision !== 'CITY'" class="fmp-location-card">
+        <view class="fmp-visible-info">
+          <view class="fmp-visible-title">本次位置</view>
+          <view class="fmp-visible-desc">
+            {{ form.locationText || '请主动选择一次位置，再确认用于本次保存' }}
+          </view>
+        </view>
+        <wd-button size="small" plain :loading="locating" @click="locateOnce">使用当前位置辅助</wd-button>
+        <wd-button
+          v-if="form.locationText && !form.locationConfirmed"
+          size="small"
+          type="primary"
+          @click="confirmLocation"
+        >
+          确认使用本次位置
+        </wd-button>
+        <text v-if="form.locationConfirmed" class="fmp-location-confirmed">已确认本次位置</text>
+      </view>
+
       <view class="fmp-section">
         <view class="fmp-section-title">地图展示</view>
       </view>
       <view class="fmp-visible-card">
         <view class="fmp-visible-info">
           <view class="fmp-visible-title">在蹭饭地图上展示我</view>
-          <view class="fmp-visible-desc">关闭后立即从城市聚合与成员列表移除</view>
+          <view class="fmp-visible-desc">
+            {{ myProfile?.moderationStatus === 'HIDDEN'
+              ? '管理员隐藏期间不会公开展示；此开关仅表示你的个人意愿'
+              : '关闭后立即从城市聚合与成员列表移除' }}
+          </view>
         </view>
         <wd-switch v-model="form.visible" @change="onVisibleChange" />
       </view>
 
-      <!-- 隐私确认 -->
       <view class="fmp-section">
         <view class="fmp-section-head">
           <view class="fmp-section-title">隐私确认</view>
           <view class="fmp-section-hint">
-            版本 {{ options?.privacyPolicyVersion || 'v1' }}
+            版本 {{ options?.privacyPolicyVersion }}
           </view>
         </view>
       </view>
@@ -104,23 +140,23 @@
           加入蹭饭地图须知
         </view>
         <view class="fmp-privacy-body">
-          {{ options?.privacyPolicyText || defaultPrivacyText }}
+          {{ options?.privacyPolicyText }}
         </view>
         <view
           :class="['fmp-consent', { on: consentChecked }]"
           @tap="consentChecked = !consentChecked"
         >
           <view class="fmp-consent-box" />
-          <text>我已了解并同意仅展示城市级位置信息。</text>
+          <text>我已阅读并确认本次地图隐私说明与位置精度。</text>
         </view>
       </view>
 
-      <!-- 操作按钮 -->
       <view class="fmp-actions">
         <wd-button
           type="primary"
           block
-          :loading="saving"
+          :loading="myProfileSaving"
+          :disabled="!canSave"
           custom-class="fmp-submit-btn"
           @click="onSave"
         >
@@ -129,6 +165,7 @@
         <wd-button
           block
           plain
+          :disabled="!canSave"
           custom-class="fmp-exit-btn"
           @click="onExit"
         >
@@ -137,7 +174,6 @@
       </view>
     </template>
 
-    <!-- 城市选择弹窗 -->
     <wd-popup v-model="showCityPicker" position="bottom" custom-class="fmp-city-popup">
       <view class="fmp-city-popup-head">
         <view class="fmp-city-popup-title">选择城市</view>
@@ -145,7 +181,7 @@
       </view>
       <scroll-view scroll-y class="fmp-city-popup-list ym-scroll-y">
         <view
-          v-for="city in cityList"
+          v-for="city in cityCatalog"
           :key="city.cityCode"
           :class="['fmp-city-popup-item', { active: form.cityCode === city.cityCode }]"
           @tap="selectCity(city)"
@@ -164,27 +200,46 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
-import { foodMapApi } from '@/api'
+import { formatLocationError, locateCurrentAddress } from '@/platform/location'
 import {
   AVAILABILITY_STATUS_CONFIG,
   FOOD_TAG_CONFIG,
 } from '@/modules/food-map/config'
-import type { AvailabilityStatus, FoodTag, CityCatalogItem, UpdateFoodMapProfilePayload } from '@/types'
+import {
+  applyLocatedPosition,
+  buildFoodMapProfilePayload,
+  confirmLocatedPosition,
+  createFoodMapProfileDraft,
+  hasValidFoodMapOptions,
+  locationTextForPrecision,
+  resolveLocatedCityCode,
+  serializeFoodMapDraft,
+  setLocationPrecision,
+} from './profile-runtime'
+import type { AvailabilityStatus, FoodTag, CityCatalogItem, LocationPrecision } from '@/types'
 
 const {
   myProfile,
   myProfileLoading,
+  myProfileSaving,
   myProfileError,
   loadMyProfile,
   saveMyProfile,
   options,
+  optionsLoading,
+  optionsError,
   loadOptions,
+  cityCatalog,
+  cityCatalogLoading,
+  cityCatalogLoaded,
+  cityCatalogError,
+  loadCityCatalog,
 } = useFoodMap()
 const authStore = useAuthStore()
 const {
@@ -196,64 +251,49 @@ const {
   showToast: uni.showToast,
 })
 
-const saving = ref(false)
 const consentChecked = ref(false)
 const showCityPicker = ref(false)
-const cityList = ref<CityCatalogItem[]>([])
-
-const form = reactive<UpdateFoodMapProfilePayload>({
-  cityCode: '',
-  availabilityStatus: 'OPEN_TO_MEET',
-  foodTags: [],
-  message: '',
-  visible: false,
-  locationPrecision: 'CITY',
+const locating = ref(false)
+const form = reactive(createFoodMapProfileDraft(null))
+const precisionOptions: LocationPrecision[] = ['CITY', 'DISTRICT', 'PRECISE']
+const statusOptions = computed<AvailabilityStatus[]>(() => {
+  const statuses = options.value?.availabilityStatuses
+  return Array.isArray(statuses) ? statuses : []
+})
+const tagOptions = computed<FoodTag[]>(() => {
+  const tags = options.value?.foodTags
+  return Array.isArray(tags) ? tags : []
 })
 
-const statusOptions = ref<AvailabilityStatus[]>([
-  'OPEN_TO_MEET',
-  'LIMITED_AVAILABILITY',
-  'PASSING_BY',
-])
-const tagOptions = ref<FoodTag[]>([
-  'COFFEE',
-  'MILK_TEA',
-  'HOT_POT',
-  'BBQ',
-  'CANTEEN_MEMORY',
-  'CITY_WALK',
-  'WEEKEND_MEAL',
-  'OTHER',
-])
-
-const defaultPrivacyText =
-  '加入蹭饭地图后，已验证同学可以看到你选择的城市、约饭状态和你主动公开的资料。系统不会获取实时定位，也不会展示精确地址。你可以随时关闭地图展示。'
+const dependenciesLoading = computed(
+  () => myProfileLoading.value || optionsLoading.value || cityCatalogLoading.value,
+)
+const profileDependenciesReady = computed(
+  () => Boolean(myProfile.value && hasValidFoodMapOptions(options.value) && cityCatalogLoaded.value),
+)
+const dependencyError = computed(
+  () => myProfileError.value || optionsError.value || cityCatalogError.value,
+)
+const canSave = computed(
+  () => profileDependenciesReady.value && !dependenciesLoading.value && !myProfileSaving.value,
+)
 
 const selectedCityName = computed(() => {
-  const city = cityList.value.find((c) => c.cityCode === form.cityCode)
+  const city = cityCatalog.value.find((c) => c.cityCode === form.cityCode)
   return city?.cityName || ''
 })
 
 onMounted(async () => {
   await initializePageAccess(async () => {
-    await Promise.all([loadMyProfile(), loadOptions(), loadCities()])
-    if (myProfile.value) {
-      form.cityCode = myProfile.value.cityCode || ''
-      form.availabilityStatus = myProfile.value.availabilityStatus || 'OPEN_TO_MEET'
-      form.foodTags = [...(myProfile.value.foodTags || [])]
-      form.message = myProfile.value.message || ''
-      form.visible = myProfile.value.visible
-      form.locationPrecision = myProfile.value.locationPrecision || 'CITY'
-      consentChecked.value = !!myProfile.value.privacyConfirmedAt
-    }
+    await loadProfileDependencies()
   })
 })
 
-async function loadCities() {
-  try {
-    cityList.value = await foodMapApi.listCities()
-  } catch {
-    // 城市列表加载失败不阻断
+async function loadProfileDependencies() {
+  await Promise.all([loadMyProfile(), loadOptions(), loadCityCatalog()])
+  if (profileDependenciesReady.value && myProfile.value) {
+    Object.assign(form, createFoodMapProfileDraft(myProfile.value))
+    consentChecked.value = false
   }
 }
 
@@ -300,49 +340,82 @@ function openCityPicker() {
 
 function selectCity(city: CityCatalogItem) {
   form.cityCode = city.cityCode
+  if (form.locationPrecision !== 'CITY') {
+    setLocationPrecision(form, form.locationPrecision)
+  }
   showCityPicker.value = false
 }
 
-function onVisibleChange(val: { value: boolean }) {
-  if (val.value && !consentChecked.value) {
-    uni.showModal({
-      title: '需要隐私确认',
-      content: '开启地图展示前需确认隐私文案',
-      showCancel: false,
+function changePrecision(precision: LocationPrecision) {
+  setLocationPrecision(form, precision)
+  consentChecked.value = false
+}
+
+function onVisibleChange(event: { value: boolean }) {
+  if (!event.value) setLocationPrecision(form, 'CITY')
+}
+
+function precisionLabel(precision: LocationPrecision): string {
+  if (precision === 'CITY') return '城市级'
+  if (precision === 'DISTRICT') return '区级'
+  return '精确标记点'
+}
+
+async function locateOnce() {
+  if (!form.cityCode) {
+    uni.showToast({ title: '请先选择所在城市', icon: 'none' })
+    return
+  }
+  locating.value = true
+  try {
+    const located = await locateCurrentAddress()
+    const controlledCityCode = resolveLocatedCityCode(located.address, cityCatalog.value)
+    const accepted = applyLocatedPosition(form, {
+      longitude: located.longitude,
+      latitude: located.latitude,
+      formattedAddress: locationTextForPrecision(form.locationPrecision as 'DISTRICT' | 'PRECISE', located),
+      cityCode: controlledCityCode,
     })
-    form.visible = false
+    if (!accepted) {
+      uni.showToast({ title: '定位结果与所选城市不一致，请重新选择', icon: 'none' })
+    }
+  } catch (error) {
+    uni.showToast({ title: formatLocationError(error), icon: 'none' })
+  } finally {
+    locating.value = false
+  }
+}
+
+function confirmLocation() {
+  if (!confirmLocatedPosition(form)) {
+    uni.showToast({ title: '位置数据无效，请重新选择', icon: 'none' })
   }
 }
 
 async function onSave() {
-  if (!form.cityCode) {
-    uni.showToast({ title: '请选择所在城市', icon: 'none' })
+  if (!canSave.value || !options.value) return
+  const result = buildFoodMapProfilePayload(
+    form,
+    myProfile.value,
+    options.value,
+    cityCatalog.value,
+    consentChecked.value,
+  )
+  if (!result.ok) {
+    uni.showToast({ title: result.error, icon: 'none' })
     return
   }
 
-  // 开启展示需要隐私确认
-  if (form.visible && !consentChecked.value) {
-    uni.showToast({ title: '请勾选隐私确认', icon: 'none' })
-    return
-  }
-
-  // visible 从 false 改 true 或隐私版本变更时需提交版本确认
-  const needVersionConfirm =
-    (form.visible && !myProfile.value?.visible) ||
-    (form.visible &&
-      options.value &&
-      myProfile.value?.privacyPolicyVersion !== options.value.privacyPolicyVersion)
-
-  if (needVersionConfirm) {
-    form.privacyPolicyVersion = options.value?.privacyPolicyVersion
-  }
-
-  saving.value = true
-  const ok = await saveMyProfile({ ...form })
-  saving.value = false
+  const submittedSnapshot = serializeFoodMapDraft(form)
+  const ok = await saveMyProfile(result.payload)
   if (ok) {
-    uni.showToast({ title: '保存成功', icon: 'success' })
-    setTimeout(() => uni.navigateBack(), 1000)
+    if (myProfile.value && serializeFoodMapDraft(form) === submittedSnapshot) {
+      Object.assign(form, createFoodMapProfileDraft(myProfile.value))
+      consentChecked.value = false
+      uni.showToast({ title: '保存成功', icon: 'success' })
+    } else {
+      uni.showToast({ title: '已保存，当前修改尚未提交', icon: 'none' })
+    }
   } else {
     uni.showToast({ title: myProfileError.value || '保存失败', icon: 'none' })
   }
@@ -356,13 +429,7 @@ function onExit() {
     success: async (res) => {
       if (res.confirm) {
         form.visible = false
-        saving.value = true
-        const ok = await saveMyProfile({ ...form })
-        saving.value = false
-        if (ok) {
-          uni.showToast({ title: '已退出', icon: 'success' })
-          setTimeout(() => uni.navigateBack(), 1000)
-        }
+        await onSave()
       }
     },
   })
@@ -380,6 +447,43 @@ function onExit() {
   text-align: center;
   font-size: 28rpx;
   color: var(--ym-text-sub);
+}
+
+.fmp-state-card,
+.fmp-location-card {
+  display: grid;
+  gap: 18rpx;
+  padding: 30rpx;
+  background: var(--ym-paper);
+  border: 1rpx solid var(--ym-border-light);
+  border-radius: 24rpx;
+}
+
+.fmp-state-card {
+  margin-top: 48rpx;
+  text-align: center;
+}
+
+.fmp-state-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--ym-text-main);
+}
+
+.fmp-state-desc,
+.fmp-location-confirmed {
+  font-size: 23rpx;
+  color: var(--ym-text-sub);
+}
+
+.fmp-precision-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+
+.fmp-location-card {
+  margin-top: 18rpx;
 }
 
 /* 管理员隐藏通知 */
