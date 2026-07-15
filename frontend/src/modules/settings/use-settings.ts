@@ -1,6 +1,7 @@
 import type { AccountStatus, MyProfile, UpdateMyProfilePayload } from '@/types'
 
 export const SETTINGS_STORAGE_KEY = 'ym_settings_draft_v2'
+export const LEGACY_SETTINGS_STORAGE_KEY = 'ym_settings_draft_v1'
 
 export const SETTINGS_SECTION_KEYS = ['overview', 'visibility', 'appearance', 'danger'] as const
 export type SettingsSectionKey = (typeof SETTINGS_SECTION_KEYS)[number]
@@ -17,6 +18,11 @@ export interface SettingsSection {
 export interface SettingsDraft {
   theme: 'light' | 'dark' | 'system'
   reducedMotion: boolean
+}
+
+export interface SettingsThemePresentation {
+  dataTheme: SettingsDraft['theme']
+  classes: string[]
 }
 
 const icon = (path: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${path}</svg>`
@@ -65,10 +71,26 @@ export function createSettingsDraft(overrides: Record<string, unknown> = {}): Se
   }
 }
 
+export function getSettingsThemePresentation(theme: SettingsDraft['theme']): SettingsThemePresentation {
+  return {
+    dataTheme: theme,
+    classes: theme === 'light' ? [] : [`theme-${theme}`],
+  }
+}
+
 export function loadSettingsDraft(): SettingsDraft {
   try {
     const stored = uni.getStorageSync(SETTINGS_STORAGE_KEY)
-    return stored && typeof stored === 'object' ? createSettingsDraft(stored as Record<string, unknown>) : createSettingsDraft()
+    if (stored && typeof stored === 'object') return createSettingsDraft(stored as Record<string, unknown>)
+
+    const legacy = uni.getStorageSync(LEGACY_SETTINGS_STORAGE_KEY)
+    if (legacy && typeof legacy === 'object') {
+      const migrated = createSettingsDraft(legacy as Record<string, unknown>)
+      saveSettingsDraft(migrated)
+      uni.removeStorageSync(LEGACY_SETTINGS_STORAGE_KEY)
+      return migrated
+    }
+    return createSettingsDraft()
   } catch { return createSettingsDraft() }
 }
 

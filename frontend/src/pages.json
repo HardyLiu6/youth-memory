@@ -65,13 +65,6 @@
       }
     },
     {
-      "path": "pages/profile/edit",
-      "style": {
-        "navigationBarTitleText": "编辑资料",
-        "navigationStyle": "custom"
-      }
-    },
-    {
       "path": "pages/settings/index",
       "style": {
         "navigationBarTitleText": "系统设置",

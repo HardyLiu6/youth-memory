@@ -1227,7 +1227,15 @@ async function chooseAvatar() {
     chooseImage: uni.chooseImage,
     replaceAvatar: (filePath) => profileMod.replaceAvatar(filePath),
   })
-  if (result === 'failed') uni.showToast({ title: profileMod.error.value, icon: 'none' })
+  if (result === 'saved_without_preview') {
+    uni.showToast({ title: profileMod.error.value, icon: 'none' })
+  } else if (result === 'picker_failed') {
+    uni.showToast({ title: '无法选择图片，请检查相册权限后重试', icon: 'none' })
+  } else if (result === 'upload_failed') {
+    uni.showToast({ title: '头像上传失败，请稍后重试', icon: 'none' })
+  } else if (result === 'failed') {
+    uni.showToast({ title: profileMod.error.value, icon: 'none' })
+  }
 }
 
 function chooseBackground() {

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const source = readFileSync(resolve(__dirname, 'index.vue'), 'utf8')
+const pagesJson = readFileSync(resolve(__dirname, '../../pages.json'), 'utf8')
 
 describe('P0 system settings page', () => {
   it('gates the complete settings root behind a continuously verified ACTIVE session', () => {
@@ -44,10 +45,34 @@ describe('P0 system settings page', () => {
     expect(source).toContain('立即隐藏资料并退出当前账号')
     expect(source).toContain(':class="{ disabled: accountLifecycle.deleting.value }"')
     expect(source).toContain('accountLifecycle.requestDeletion()')
+    expect(source).toContain('v-if="accountLifecycle.submitted.value"')
+    expect(source).toContain('{{ accountLifecycle.navigationError.value }}')
+    expect(source).toContain('@tap="accountLifecycle.returnHome"')
   })
 
   it('persists only local appearance preferences', () => {
     expect(source).toContain('saveSettingsDraft(draft)')
     expect(source).not.toContain('draft.directoryVisible')
+  })
+
+  it('applies dark and system themes with actual visual variables', () => {
+    expect(source).toContain('getSettingsThemePresentation(draft.theme)')
+    expect(source).toContain(':data-theme="themePresentation.dataTheme"')
+    expect(source).toContain("[data-theme='dark']")
+    expect(source).toContain('@media (prefers-color-scheme: dark)')
+    expect(source).toContain("[data-theme='system']")
+  })
+
+  it('uses keyboard-operable native controls with switch semantics', () => {
+    expect(source).toContain('<button\n          v-for="item in SETTINGS_SECTIONS"')
+    expect(source).toContain('role="switch"')
+    expect(source).toContain(':aria-checked="directoryVisible"')
+    expect(source).toContain(':disabled="profileMod.saving.value"')
+    expect(source).toContain('<button v-for="option in themeOptions"')
+  })
+
+  it('removes the unguarded legacy profile edit route and file', () => {
+    expect(pagesJson).not.toContain('pages/profile/edit')
+    expect(existsSync(resolve(__dirname, '../profile/edit.vue'))).toBe(false)
   })
 })

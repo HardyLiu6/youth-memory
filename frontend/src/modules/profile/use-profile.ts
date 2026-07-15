@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref } from 'vue'
 import { mediaApi, userApi } from '@/api'
 import { ApiError } from '@/api'
 import type { MyProfile, UpdateMyProfilePayload } from '@/types'
@@ -17,6 +17,8 @@ export type SaveProfileAndContactsResult =
       profile?: MyProfile
     }
 
+export type AvatarReplaceResult = 'success' | 'saved_without_preview' | 'failed'
+
 /**
  * 个人资料模块：资料编辑、联系方式管理、展示设置
  */
@@ -29,15 +31,34 @@ export function useProfile() {
   const avatarUrl = ref('')
   const avatarUploading = ref(false)
   let avatarGeneration = 0
+  let profileGeneration = 0
+  let avatarRefreshTimer: ReturnType<typeof setTimeout> | null = null
+
+  function clearAvatarRefreshTimer() {
+    if (avatarRefreshTimer) clearTimeout(avatarRefreshTimer)
+    avatarRefreshTimer = null
+  }
+
+  function scheduleAvatarRefresh(assetId: string, expiresInSeconds: number) {
+    clearAvatarRefreshTimer()
+    const delay = Math.max(1_000, (expiresInSeconds - 30) * 1_000)
+    avatarRefreshTimer = setTimeout(() => {
+      avatarRefreshTimer = null
+      if (profile.value?.avatarAssetId === assetId) void resolveAvatar(assetId)
+    }, delay)
+  }
+  if (getCurrentScope()) onScopeDispose(clearAvatarRefreshTimer)
 
   async function resolveAvatar(assetId: string | null): Promise<boolean> {
     const generation = ++avatarGeneration
+    clearAvatarRefreshTimer()
     avatarUrl.value = ''
     if (!assetId) return true
     try {
       const response = await mediaApi.getAccessUrl(assetId)
       if (generation !== avatarGeneration) return false
       avatarUrl.value = response.url
+      scheduleAvatarRefresh(assetId, response.expiresInSeconds)
       return true
     } catch {
       if (generation !== avatarGeneration) return false
@@ -48,43 +69,59 @@ export function useProfile() {
   }
 
   async function loadProfile() {
+    const generation = ++profileGeneration
     loading.value = true
     error.value = ''
     try {
-      profile.value = await userApi.getMyProfile()
-      await resolveAvatar(profile.value.avatarAssetId)
+      const loadedProfile = await userApi.getMyProfile()
+      if (generation !== profileGeneration) return
+      profile.value = loadedProfile
+      await resolveAvatar(loadedProfile.avatarAssetId)
     } catch (err) {
+      if (generation !== profileGeneration) return
       if (err instanceof ApiError) {
         error.value = err.message
       } else {
         error.value = '加载资料失败'
       }
     } finally {
-      loading.value = false
+      if (generation === profileGeneration) loading.value = false
     }
   }
 
-  async function replaceAvatar(filePath: string): Promise<boolean> {
-    if (avatarUploading.value) return false
+  async function replaceAvatar(filePath: string): Promise<AvatarReplaceResult> {
+    if (avatarUploading.value) return 'failed'
     avatarUploading.value = true
     error.value = ''
+    ++profileGeneration
+    loading.value = false
     let generation = ++avatarGeneration
+    clearAvatarRefreshTimer()
+    avatarUrl.value = ''
+    let uploaded
+    try {
+      uploaded = await userApi.uploadAvatar(filePath)
+    } catch (err) {
+      if (generation === avatarGeneration) error.value = avatarErrorMessage(err)
+      avatarUploading.value = false
+      return 'failed'
+    }
+
+    if (profile.value) profile.value = { ...profile.value, avatarAssetId: uploaded.id }
+    generation = ++avatarGeneration
     avatarUrl.value = ''
     try {
-      const uploaded = await userApi.uploadAvatar(filePath)
-      if (profile.value) profile.value = { ...profile.value, avatarAssetId: uploaded.id }
-      generation = ++avatarGeneration
-      avatarUrl.value = ''
       const response = await mediaApi.getAccessUrl(uploaded.id)
-      if (generation !== avatarGeneration) return false
+      if (generation !== avatarGeneration) return 'saved_without_preview'
       avatarUrl.value = response.url
-      return true
-    } catch (err) {
+      scheduleAvatarRefresh(uploaded.id, response.expiresInSeconds)
+      return 'success'
+    } catch {
       if (generation === avatarGeneration) {
         avatarUrl.value = ''
-        error.value = avatarErrorMessage(err)
+        error.value = '头像已更新，暂时无法显示，请稍后刷新'
       }
-      return false
+      return 'saved_without_preview'
     } finally {
       avatarUploading.value = false
     }

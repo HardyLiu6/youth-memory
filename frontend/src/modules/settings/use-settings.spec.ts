@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_SETTINGS_DRAFT,
   SETTINGS_SECTIONS,
@@ -10,6 +10,8 @@ import {
   saveSettingsDraft,
   toUpdateMyProfilePayload,
   getSettingsAccountStatus,
+  getSettingsThemePresentation,
+  LEGACY_SETTINGS_STORAGE_KEY,
 } from './use-settings'
 import type { MyProfile } from '@/types'
 
@@ -20,6 +22,11 @@ const profile: MyProfile = {
 }
 
 describe('settings local draft state', () => {
+  beforeEach(() => {
+    uni.removeStorageSync(SETTINGS_STORAGE_KEY)
+    uni.removeStorageSync(LEGACY_SETTINGS_STORAGE_KEY)
+    vi.restoreAllMocks()
+  })
   it('defines the supported system settings sections in route order', () => {
     expect(SETTINGS_SECTION_KEYS).toEqual([
       'overview',
@@ -82,6 +89,25 @@ describe('settings local draft state', () => {
       searchable: false, contactValue: 'secret', memoryPost: true,
     })
     expect(loadSettingsDraft()).toEqual({ theme: 'system', reducedMotion: true })
+  })
+
+  it('migrates only theme and reducedMotion from the v1 draft once', () => {
+    uni.setStorageSync(LEGACY_SETTINGS_STORAGE_KEY, {
+      theme: 'dark', reducedMotion: true, directoryVisible: false,
+      searchable: false, contactValue: 'secret', memoryPost: true,
+    })
+
+    expect(loadSettingsDraft()).toEqual({ theme: 'dark', reducedMotion: true })
+    expect(uni.getStorageSync(SETTINGS_STORAGE_KEY)).toEqual({ theme: 'dark', reducedMotion: true })
+    expect(uni.getStorageSync(LEGACY_SETTINGS_STORAGE_KEY)).toBe('')
+  })
+
+  it.each([
+    ['light', { dataTheme: 'light', classes: [] }],
+    ['dark', { dataTheme: 'dark', classes: ['theme-dark'] }],
+    ['system', { dataTheme: 'system', classes: ['theme-system'] }],
+  ] as const)('derives rendered theme attributes for %s', (theme, expected) => {
+    expect(getSettingsThemePresentation(theme)).toEqual(expected)
   })
 
   it('constructs the exact complete eleven-field profile PUT payload', () => {

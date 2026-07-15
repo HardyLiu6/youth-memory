@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
 // Mock the API module
@@ -93,6 +93,7 @@ describe('useProfile composable', () => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
   })
+  afterEach(() => vi.useRealTimers())
 
   describe('initial state', () => {
     it('should have correct initial values', () => {
@@ -176,12 +177,27 @@ describe('useProfile composable', () => {
       const state = useProfile()
       await state.loadProfile()
 
-      expect(await state.replaceAvatar('/tmp/private-photo.png')).toBe(true)
+      expect(await state.replaceAvatar('/tmp/private-photo.png')).toBe('success')
       expect(userApi.uploadAvatar).toHaveBeenCalledWith('/tmp/private-photo.png')
       expect(mediaApi.getAccessUrl).toHaveBeenCalledWith('asset-new')
       expect(state.profile.value?.avatarAssetId).toBe('asset-new')
       expect(state.avatarUrl.value).toBe('https://signed/new')
       expect(state.avatarUploading.value).toBe(false)
+    })
+
+    it('reports saved_without_preview when upload persists but access URL resolution fails', async () => {
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(profileFixture())
+      vi.mocked(userApi.uploadAvatar).mockResolvedValue({
+        id: 'asset-saved', purpose: 'AVATAR', contentType: 'image/png', sizeBytes: 100, width: 10, height: 10,
+      })
+      vi.mocked(mediaApi.getAccessUrl).mockRejectedValueOnce(new Error('network'))
+      const state = useProfile()
+      await state.loadProfile()
+
+      expect(await state.replaceAvatar('/tmp/new.png')).toBe('saved_without_preview')
+      expect(state.profile.value?.avatarAssetId).toBe('asset-saved')
+      expect(state.avatarUrl.value).toBe('')
+      expect(state.error.value).toBe('头像已更新，暂时无法显示，请稍后刷新')
     })
 
     it('does not let an older resolver overwrite a newer avatar', async () => {
@@ -195,12 +211,53 @@ describe('useProfile composable', () => {
       })
       const state = useProfile()
       const loading = state.loadProfile()
-      await Promise.resolve()
+      await vi.waitFor(() => expect(mediaApi.getAccessUrl).toHaveBeenCalledWith('asset-old'))
       await state.replaceAvatar('/tmp/new.png')
       resolveOld({ url: 'https://signed/old', expiresInSeconds: 300 })
       await loading
 
       expect(state.avatarUrl.value).toBe('https://signed/new')
+    })
+
+    it('does not let a delayed profile GET overwrite an avatar uploaded after the GET started', async () => {
+      let finishGet!: (profile: MyProfile) => void
+      vi.mocked(userApi.getMyProfile)
+        .mockResolvedValueOnce(profileFixture({ avatarAssetId: 'asset-old', nickname: '当前昵称' }))
+        .mockImplementationOnce(() => new Promise((resolve) => { finishGet = resolve }))
+      vi.mocked(userApi.uploadAvatar).mockResolvedValue({
+        id: 'asset-new', purpose: 'AVATAR', contentType: 'image/png', sizeBytes: 100, width: 10, height: 10,
+      })
+      vi.mocked(mediaApi.getAccessUrl).mockResolvedValue({ url: 'https://signed/new', expiresInSeconds: 300 })
+      const state = useProfile()
+      await state.loadProfile()
+      const oldLoad = state.loadProfile()
+      await Promise.resolve()
+
+      expect(await state.replaceAvatar('/tmp/new.png')).toBe('success')
+      finishGet(profileFixture({ avatarAssetId: 'asset-old', nickname: '旧昵称' }))
+      await oldLoad
+
+      expect(state.profile.value?.avatarAssetId).toBe('asset-new')
+      expect(state.profile.value?.nickname).not.toBe('旧昵称')
+      expect(state.avatarUrl.value).toBe('https://signed/new')
+      expect(state.loading.value).toBe(false)
+      expect(state.error.value).toBe('')
+    })
+
+    it('refreshes the current signed URL before its in-memory expiry', async () => {
+      vi.useFakeTimers()
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(profileFixture({ avatarAssetId: 'asset-old' }))
+      vi.mocked(mediaApi.getAccessUrl)
+        .mockResolvedValueOnce({ url: 'https://signed/first', expiresInSeconds: 60 })
+        .mockResolvedValueOnce({ url: 'https://signed/refreshed', expiresInSeconds: 60 })
+      const state = useProfile()
+      await state.loadProfile()
+
+      await vi.advanceTimersByTimeAsync(30_000)
+
+      expect(mediaApi.getAccessUrl).toHaveBeenCalledTimes(2)
+      expect(state.avatarUrl.value).toBe('https://signed/refreshed')
+      vi.useRealTimers()
     })
 
     it('supersedes an old-asset refresh that starts while a new avatar is uploading', async () => {
@@ -234,7 +291,7 @@ describe('useProfile composable', () => {
       vi.mocked(userApi.uploadAvatar).mockRejectedValue(new ApiError(40000, message, 400))
       const state = useProfile()
 
-      expect(await state.replaceAvatar('/tmp/secret.jpg')).toBe(false)
+      expect(await state.replaceAvatar('/tmp/secret.jpg')).toBe('failed')
       expect(state.error.value).toBe(expected)
       expect(state.error.value).not.toContain('/tmp')
       expect(state.avatarUrl.value).toBe('')
