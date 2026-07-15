@@ -4,18 +4,64 @@ type RendererFactory = (
   element: HTMLElement,
 ) => Promise<{ renderer: MapRenderer | null; result: MapLoadResult }>
 
-/** 获取地图 renderer；SDK 不可用时只通知视图降级，不触碰业务聚合数据。 */
-export async function acquireFoodMapRenderer(
-  element: HTMLElement,
+/** 持有地图 renderer 的异步代际；卸载后的迟到实例会立即销毁且不会激活页面。 */
+export function createFoodMapRendererRuntime(
   factory: RendererFactory,
   markUnavailable: () => void,
-): Promise<MapRenderer | null> {
-  try {
-    const { renderer, result } = await factory(element)
-    if (renderer && result === 'ok') return renderer
-  } catch {
-    // 统一按不可用处理，具体 SDK/网络错误不进入用户文案。
+) {
+  let generation = 0
+  let disposed = false
+  let activeRenderer: MapRenderer | null = null
+
+  async function initialize(
+    element: HTMLElement,
+    activate: (renderer: MapRenderer) => void,
+  ): Promise<MapRenderer | null> {
+    const requestGeneration = ++generation
+    let candidate: MapRenderer | null = null
+    try {
+      const result = await factory(element)
+      candidate = result.renderer
+      if (disposed || requestGeneration !== generation) {
+        candidate?.destroy()
+        return null
+      }
+      if (!candidate || result.result !== 'ok') {
+        candidate?.destroy()
+        markUnavailable()
+        return null
+      }
+      activeRenderer?.destroy()
+      activeRenderer = candidate
+      try {
+        activate(candidate)
+      } catch {
+        candidate.destroy()
+        activeRenderer = null
+        markUnavailable()
+        return null
+      }
+      return candidate
+    } catch {
+      if (disposed || requestGeneration !== generation) {
+        candidate?.destroy()
+        return null
+      }
+      markUnavailable()
+      return null
+    }
   }
-  markUnavailable()
-  return null
+
+  function cleanup() {
+    disposed = true
+    generation += 1
+    activeRenderer?.destroy()
+    activeRenderer = null
+  }
+
+  return {
+    initialize,
+    isDisposed: () => disposed,
+    cleanup,
+  }
 }

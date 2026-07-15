@@ -65,9 +65,18 @@ export function createFoodMapCityRuntime(
       return
     }
 
-    let catalog: CityCatalogItem[]
+    let city: CityCatalogItem | undefined
     try {
-      catalog = await listCities()
+      const catalog = await listCities()
+      if (!Array.isArray(catalog)) throw new TypeError('invalid city catalog')
+      city = catalog.find((item) => item?.cityCode === cityCode.value)
+      if (city && (
+        typeof city.cityCode !== 'string'
+        || typeof city.cityName !== 'string'
+        || city.cityName.trim().length === 0
+      )) {
+        throw new TypeError('invalid city catalog item')
+      }
     } catch {
       if (generation === initializationGeneration) {
         catalogError.value = '暂时无法加载城市信息，请稍后重试'
@@ -75,7 +84,6 @@ export function createFoodMapCityRuntime(
       return
     }
     if (generation !== initializationGeneration) return
-    const city = catalog.find((item) => item.cityCode === cityCode.value)
     if (!city) {
       invalidCity.value = true
       return

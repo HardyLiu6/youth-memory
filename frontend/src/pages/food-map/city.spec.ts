@@ -78,4 +78,12 @@ describe('food map city page runtime', () => {
     expect(map.tagFilter.value).toBe('COFFEE')
     expect(map.loadMembers).toHaveBeenLastCalledWith('310100', true)
   })
+
+  it.each([null, {}, { items: [] }])('turns malformed catalog response %j into a retryable error', async (catalog) => {
+    const map = createMapModel()
+    const runtime = createFoodMapCityRuntime(map, async () => catalog as never)
+    await expect(runtime.initialize('310100')).resolves.toBeUndefined()
+    expect(runtime.memberState.value).toBe('catalog-error')
+    expect(map.loadMembers).not.toHaveBeenCalled()
+  })
 })

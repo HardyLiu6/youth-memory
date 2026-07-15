@@ -37,6 +37,10 @@ export function createRevealState() {
       errors.set(key, '联系方式响应校验失败，请稍后重试')
       return false
     }
+    if (typeof response.value !== 'string' || response.value.trim().length === 0) {
+      errors.set(key, '联系方式响应校验失败，请稍后重试')
+      return false
+    }
     const rawSeconds = response.displaySeconds
     if (!Number.isFinite(rawSeconds) || rawSeconds <= 0) {
       errors.set(key, '联系方式展示时长无效，请稍后重试')
@@ -96,6 +100,32 @@ export function createRevealState() {
     errors.clear()
   }
 
+  function clearSensitiveKey(key: RevealKey) {
+    generations.set(key, (generations.get(key) ?? 0) + 1)
+    clearTimer(key)
+    inFlight.delete(key)
+    values.delete(key)
+    remainingSeconds.delete(key)
+    errors.delete(key)
+  }
+
+  function reconcileUsers(activeUserIds: Iterable<string>) {
+    const active = new Set(activeUserIds)
+    const keys = new Set<RevealKey>([
+      ...values.keys(),
+      ...remainingSeconds.keys(),
+      ...errors.keys(),
+      ...timers.keys(),
+      ...generations.keys(),
+      ...inFlight.keys(),
+    ])
+    keys.forEach((key) => {
+      const separator = key.lastIndexOf(':')
+      const userId = separator >= 0 ? key.slice(0, separator) : key
+      if (!active.has(userId)) clearSensitiveKey(key)
+    })
+  }
+
   return {
     show,
     reveal,
@@ -103,6 +133,7 @@ export function createRevealState() {
     remaining: (key: RevealKey) => remainingSeconds.get(key) ?? 0,
     error: (key: RevealKey) => errors.get(key) ?? '',
     loading: (key: RevealKey) => inFlight.has(key),
+    reconcileUsers,
     cleanup,
   }
 }

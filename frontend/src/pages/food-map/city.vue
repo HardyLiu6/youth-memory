@@ -261,9 +261,7 @@ async function initializeCity() {
 }
 
 watch(displayMembers, (currentMembers) => {
-  currentMembers.forEach((member) => {
-    void memberRuntime.syncAvatars([member])
-  })
+  void memberRuntime.syncAvatars(currentMembers)
 }, { immediate: true })
 
 onMounted(() => {

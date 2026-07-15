@@ -171,10 +171,10 @@
       <view class="fm-split">
         <!-- 地图 -->
         <view class="mapwrap">
-          <view v-if="!mapOk" class="map-unavailable-note">地图暂不可用，城市列表仍可使用</view>
+          <view v-if="!fm.mapAvailable.value" class="map-unavailable-note">地图暂不可用，城市列表仍可使用</view>
           <view class="map-el" id="foodMapContainer" ref="mapContainerRef"></view>
           <!-- 地图不可用时，用真实聚合数据保留可点击的城市视图 -->
-          <template v-if="!mapOk">
+          <template v-if="!fm.mapAvailable.value">
             <svg class="contour" viewBox="0 0 600 560" preserveAspectRatio="none">
               <g fill="none" stroke="#b89a73" stroke-width="1" opacity="0.5">
                 <path d="M-10,140 C100,90 220,160 360,110 C460,75 560,140 620,110"/>
@@ -300,7 +300,7 @@ import {
 import { getCityAdcode, getProvinceAdcode } from '@/modules/food-map/adcodes'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
 import { createFoodMapMemberRuntime } from './member-card-runtime'
-import { acquireFoodMapRenderer } from './map-renderer-runtime'
+import { createFoodMapRendererRuntime } from './map-renderer-runtime'
 import { getFoodMapOpenCount } from './map-summary-runtime'
 import {
   buildProvinceAggregations,
@@ -332,9 +332,14 @@ const TAG_PAGE_STEP = 7
 
 const mapContainerRef = ref<any>(null)
 let renderer: MapRenderer | null = null
-const mapOk = ref(true)
 let mapObserver: IntersectionObserver | null = null
 let mapInitStarted = false
+let mapDisposed = false
+let mapInitGeneration = 0
+
+const mapRendererRuntime = createFoodMapRendererRuntime(createAmapRenderer, () => {
+  fm.setMapUnavailable()
+})
 
 const memberRuntime = createFoodMapMemberRuntime({
   revealContact: userApi.revealContact,
@@ -609,7 +614,7 @@ async function revealContact(m: FoodMapMember) {
   await memberRuntime.reveal(m)
 }
 
-async function ensureMapContainer(): Promise<HTMLElement | null> {
+async function ensureMapContainer(cancelled: () => boolean): Promise<HTMLElement | null> {
   const containerId = 'foodMapContainer'
   const wrapperSelector = '.mapwrap'
 
@@ -621,6 +626,7 @@ async function ensureMapContainer(): Promise<HTMLElement | null> {
       : refVal?.$el instanceof HTMLElement
         ? refVal.$el
         : null
+  if (cancelled()) return null
   if (refEl) {
     if (!refEl.id) refEl.id = containerId
     return refEl
@@ -635,6 +641,7 @@ async function ensureMapContainer(): Promise<HTMLElement | null> {
 
   // 3. 等待 .mapwrap 渲染完成并动态创建容器
   for (let i = 0; i < 100; i++) {
+    if (cancelled()) return null
     const wrapper = document.querySelector(wrapperSelector)
     if (wrapper) {
       const el = document.createElement('div')
@@ -644,6 +651,7 @@ async function ensureMapContainer(): Promise<HTMLElement | null> {
       return el
     }
     await new Promise((resolve) => setTimeout(resolve, 50))
+    if (cancelled()) return null
   }
   return null
 }
@@ -933,28 +941,27 @@ function submitMapSearch() {
 }
 
 async function initMapRenderer() {
-  if (mapInitStarted || renderer) return
+  if (mapDisposed || mapInitStarted || renderer) return
   mapInitStarted = true
+  const generation = ++mapInitGeneration
+  const cancelled = () => mapDisposed || generation !== mapInitGeneration
   await nextTick()
+  if (cancelled()) return
   await new Promise((resolve) => setTimeout(resolve, 0))
+  if (cancelled()) return
 
-  const el = await ensureMapContainer()
+  const el = await ensureMapContainer(cancelled)
+  if (cancelled()) return
   if (!el) {
-    mapOk.value = false
     fm.setMapUnavailable()
     return
   }
 
-  const acquired = await acquireFoodMapRenderer(el, createAmapRenderer, () => {
-    mapOk.value = false
-    fm.setMapUnavailable()
-  })
-  if (acquired) {
+  await mapRendererRuntime.initialize(el, (acquired) => {
     renderer = acquired
     acquired.onCitySelect(onMapMarkerSelect)
     renderMarkers(true)
-    mapOk.value = true
-  }
+  })
 }
 
 function initMapWhenVisible() {
@@ -1000,9 +1007,7 @@ watch(() => fm.tagFilter.value, (tagValue) => {
   ensureTagVisible(tagValue)
 })
 watch(displayMembers, (currentMembers) => {
-  currentMembers.forEach((member) => {
-    void memberRuntime.syncAvatars([member])
-  })
+  void memberRuntime.syncAvatars(currentMembers)
 }, { immediate: true })
 
 onMounted(async () => {
@@ -1016,10 +1021,13 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  mapDisposed = true
+  mapInitGeneration += 1
   dismissNotice()
   mapObserver?.disconnect()
   mapObserver = null
-  renderer?.destroy()
+  mapRendererRuntime.cleanup()
+  renderer = null
   memberRuntime.cleanup()
 })
 </script>

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, vi } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createFoodMapMemberRuntime } from './member-card-runtime'
-import { acquireFoodMapRenderer } from './map-renderer-runtime'
+import { createFoodMapRendererRuntime } from './map-renderer-runtime'
 import { getFoodMapOpenCount } from './map-summary-runtime'
 
 const pageSource = readFileSync(resolve(__dirname, 'index.vue'), 'utf8')
@@ -66,6 +66,8 @@ describe('food map page layout', () => {
 
   it('marks the map unavailable without replacing real aggregation data', () => {
     expect(pageSource).toContain('fm.setMapUnavailable()')
+    expect(pageSource).toContain('!fm.mapAvailable.value')
+    expect(pageSource).not.toContain('mapOk')
     expect(pageSource).not.toContain('mockCity')
   })
 
@@ -94,14 +96,32 @@ describe('food map page runtime behavior', () => {
   it('keeps real aggregations when the map SDK is unavailable', async () => {
     const cities = [{ cityCode: '310100', openToMeetCount: 1 }]
     const markUnavailable = vi.fn()
-    const renderer = await acquireFoodMapRenderer(
-      {} as HTMLElement,
+    const runtime = createFoodMapRendererRuntime(
       vi.fn(async () => ({ renderer: null, result: 'unavailable' as const })),
       markUnavailable,
     )
+    const renderer = await runtime.initialize({} as HTMLElement, vi.fn())
     expect(renderer).toBeNull()
     expect(markUnavailable).toHaveBeenCalledTimes(1)
     expect(cities).toEqual([{ cityCode: '310100', openToMeetCount: 1 }])
+  })
+
+  it('destroys a renderer that resolves after unmount without activating or changing view state', async () => {
+    let finish!: (value: any) => void
+    const destroy = vi.fn()
+    const activate = vi.fn()
+    const markUnavailable = vi.fn()
+    const runtime = createFoodMapRendererRuntime(
+      () => new Promise((resolve) => { finish = resolve }),
+      markUnavailable,
+    )
+    const pending = runtime.initialize({} as HTMLElement, activate)
+    runtime.cleanup()
+    finish({ renderer: { destroy } as any, result: 'ok' })
+    await expect(pending).resolves.toBeNull()
+    expect(destroy).toHaveBeenCalledTimes(1)
+    expect(activate).not.toHaveBeenCalled()
+    expect(markUnavailable).not.toHaveBeenCalled()
   })
 
   it('derives drawer open count from the refreshed selected aggregation or a safe current scope', () => {
@@ -150,5 +170,24 @@ describe('food map page runtime behavior', () => {
     runtime.cleanup()
     expect(runtime.avatarUrl(member)).toBeUndefined()
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('reconciles reveal and avatar state when members leave the current result set', async () => {
+    const revealContact = vi.fn(async () => ({ contactType: 'WECHAT' as const, value: 'secret', displaySeconds: 60 }))
+    const loadAvatarAccessUrl = vi.fn(async (assetId: string) => ({ url: `https://signed.test/${assetId}`, expiresInSeconds: 1 }))
+    const runtime = createFoodMapMemberRuntime({ revealContact, loadAvatarAccessUrl })
+    const removed = {
+      userId: 'u1', avatarAssetId: 'a1',
+      contacts: [{ type: 'WECHAT', maskedValue: 'mask-1', visibleToActiveUsers: true }],
+    } as any
+    const retained = { userId: 'u2', avatarAssetId: 'a2', contacts: [] } as any
+    await runtime.syncAvatars([removed, retained])
+    await runtime.reveal(removed)
+    await runtime.syncAvatars([retained])
+    expect(runtime.avatarUrl(removed)).toBeUndefined()
+    expect(runtime.value(removed)).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(loadAvatarAccessUrl).toHaveBeenCalledTimes(3)
+    expect(loadAvatarAccessUrl).toHaveBeenLastCalledWith('a2')
   })
 })

@@ -75,6 +75,9 @@ export function createFoodMapMemberRuntime(dependencies: MemberRuntimeDependenci
   }
 
   async function syncAvatars(members: FoodMapMember[]) {
+    const userIds = members.map((member) => member.userId)
+    avatarResolver.reconcileUsers(userIds)
+    revealState.reconcileUsers(userIds)
     await Promise.all(members.map((member) => avatarResolver.resolve(member.userId, member.avatarAssetId)))
   }
 

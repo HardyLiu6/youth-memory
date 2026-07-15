@@ -718,4 +718,24 @@ describe('useFoodMap composable', () => {
     expect(foodMapApi.listMembers).toHaveBeenNthCalledWith(3, 'failed', expect.objectContaining({ page: 1 }))
     expect(map.members.value.map((member) => member.userId)).toEqual(['ok', 'retry'])
   })
+
+  it('rotates failed region cities behind untried cities without advancing failed pages', async () => {
+    vi.mocked(foodMapApi.listMembers)
+      .mockRejectedValueOnce(new Error('c1'))
+      .mockRejectedValueOnce(new Error('c2'))
+      .mockRejectedValueOnce(new Error('c3'))
+      .mockResolvedValueOnce({ items: [{ userId: 'u4' } as never], total: 1, page: 1, pageSize: 20 })
+      .mockResolvedValueOnce({ items: [{ userId: 'u1' } as never], total: 1, page: 1, pageSize: 20 })
+      .mockRejectedValueOnce(new Error('c2-again'))
+    const map = useFoodMap()
+    await map.selectMemberRegion({
+      key: 'region', title: '区域',
+      cities: ['c1', 'c2', 'c3', 'c4'].map((cityCode) => ({ cityCode, visibleMemberCount: 1 })) as never,
+    })
+    await map.loadMoreMembers()
+    expect(foodMapApi.listMembers).toHaveBeenNthCalledWith(4, 'c4', expect.objectContaining({ page: 1 }))
+    expect(foodMapApi.listMembers).toHaveBeenNthCalledWith(5, 'c1', expect.objectContaining({ page: 1 }))
+    expect(foodMapApi.listMembers).toHaveBeenNthCalledWith(6, 'c2', expect.objectContaining({ page: 1 }))
+    expect(map.members.value.map((member) => member.userId)).toEqual(['u4', 'u1'])
+  })
 })

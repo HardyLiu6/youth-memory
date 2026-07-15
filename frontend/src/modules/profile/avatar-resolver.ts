@@ -10,6 +10,20 @@ export function createAvatarResolver(loadAccessUrl: AccessUrlLoader) {
   const generations = new Map<string, number>()
   const inFlight = new Map<string, Promise<boolean>>()
   const expiryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const inFlightUsers = new Map<string, string>()
+
+  function safeAccessUrl(value: unknown): value is string {
+    if (typeof value !== 'string' || value.trim().length === 0) return false
+    try {
+      const parsed = new URL(value)
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:')
+        && Boolean(parsed.hostname)
+        && !parsed.username
+        && !parsed.password
+    } catch {
+      return false
+    }
+  }
 
   function requestKey(userId: string, assetId: string) {
     return `${userId}:${assetId}`
@@ -23,10 +37,7 @@ export function createAvatarResolver(loadAccessUrl: AccessUrlLoader) {
 
   function resolve(userId: string, assetId: string | null | undefined): Promise<boolean> {
     if (!assetId) {
-      generations.set(userId, (generations.get(userId) ?? 0) + 1)
-      clearExpiry(userId)
-      urls.delete(userId)
-      assets.delete(userId)
+      clearUser(userId)
       return Promise.resolve(false)
     }
 
@@ -45,9 +56,11 @@ export function createAvatarResolver(loadAccessUrl: AccessUrlLoader) {
     operation = loadAccessUrl(assetId)
       .then((response) => {
         if (generations.get(userId) !== generation || assets.get(userId) !== assetId) return false
+        if (!safeAccessUrl(response.url)) return false
         if (!Number.isFinite(response.expiresInSeconds) || response.expiresInSeconds <= 0) return false
         urls.set(userId, response.url)
-        const expiresInMs = Math.max(1, Math.trunc(response.expiresInSeconds * 1_000))
+        const expiresInSeconds = Math.min(300, Math.trunc(response.expiresInSeconds))
+        const expiresInMs = Math.max(1, expiresInSeconds * 1_000)
         const timer = setTimeout(() => {
           if (generations.get(userId) !== generation || assets.get(userId) !== assetId) return
           expiryTimers.delete(userId)
@@ -59,10 +72,40 @@ export function createAvatarResolver(loadAccessUrl: AccessUrlLoader) {
       })
       .catch(() => false)
       .finally(() => {
-        if (inFlight.get(key) === operation) inFlight.delete(key)
+        if (inFlight.get(key) === operation) {
+          inFlight.delete(key)
+          inFlightUsers.delete(key)
+        }
       })
     inFlight.set(key, operation)
+    inFlightUsers.set(key, userId)
     return operation
+  }
+
+  function clearUser(userId: string) {
+    generations.set(userId, (generations.get(userId) ?? 0) + 1)
+    clearExpiry(userId)
+    urls.delete(userId)
+    assets.delete(userId)
+    inFlightUsers.forEach((owner, key) => {
+      if (owner !== userId) return
+      inFlight.delete(key)
+      inFlightUsers.delete(key)
+    })
+  }
+
+  function reconcileUsers(activeUserIds: Iterable<string>) {
+    const active = new Set(activeUserIds)
+    const knownUsers = new Set<string>([
+      ...urls.keys(),
+      ...assets.keys(),
+      ...generations.keys(),
+      ...expiryTimers.keys(),
+      ...inFlightUsers.values(),
+    ])
+    knownUsers.forEach((userId) => {
+      if (!active.has(userId)) clearUser(userId)
+    })
   }
 
   function reset() {
@@ -72,12 +115,14 @@ export function createAvatarResolver(loadAccessUrl: AccessUrlLoader) {
     urls.clear()
     assets.clear()
     inFlight.clear()
+    inFlightUsers.clear()
   }
 
   return {
     resolve,
     url: (userId: string) => urls.get(userId),
     reset,
+    reconcileUsers,
     cleanup: reset,
   }
 }

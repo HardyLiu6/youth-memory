@@ -242,10 +242,12 @@ export function useFoodMap() {
     if (expectedGeneration !== membersGeneration || selectedMemberRegion.value?.key !== region.key) return
 
     const successfulItems: FoodMapMember[] = []
+    const failedCursors: RegionCityMemberCursor[] = []
     let firstError: unknown = null
     results.forEach(({ cursor, page, error }) => {
       if (error || !page) {
         firstError ??= error
+        failedCursors.push(cursor)
         return
       }
       successfulItems.push(...page.items)
@@ -257,6 +259,13 @@ export function useFoodMap() {
         cursor.nextPage += 1
       }
     })
+    if (failedCursors.length > 0) {
+      const failed = new Set(failedCursors)
+      regionCityCursors.value = [
+        ...regionCityCursors.value.filter((cursor) => !failed.has(cursor)),
+        ...failedCursors,
+      ]
+    }
     members.value = mergeUniqueMembers(reset ? [] : members.value, successfulItems)
     if (firstError) {
       membersError.value = errorMessage(firstError, '部分城市暂时无法加载，请稍后重试')

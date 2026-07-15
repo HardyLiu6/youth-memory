@@ -117,4 +117,29 @@ describe('createRevealState', () => {
     expect(state.value(key)).toBeUndefined()
     expect(state.loading(key)).toBe(false)
   })
+
+  it.each(['', '   ', null, undefined])('rejects an empty reveal value %s', (value) => {
+    const state = createRevealState()
+    const key = createRevealKey('u1', 'WECHAT')
+    expect(state.show(key, 'WECHAT', {
+      contactType: 'WECHAT', value, displaySeconds: 60,
+    } as never)).toBe(false)
+    expect(state.value(key)).toBeUndefined()
+    expect(state.error(key)).toBeTruthy()
+  })
+
+  it('reconciles absent users and prevents late plaintext from returning', async () => {
+    const state = createRevealState()
+    const retained = createRevealKey('u2', 'EMAIL')
+    const removed = createRevealKey('u1', 'WECHAT')
+    state.show(retained, 'EMAIL', { contactType: 'EMAIL', value: 'keep@test.dev', displaySeconds: 60 })
+    let finish!: (value: any) => void
+    const pending = state.reveal(removed, 'WECHAT', () => new Promise((resolve) => { finish = resolve }))
+    state.reconcileUsers(['u2'])
+    finish({ contactType: 'WECHAT', value: 'late-secret', displaySeconds: 60 })
+    await pending
+    expect(state.value(removed)).toBeUndefined()
+    expect(state.value(retained)).toBe('keep@test.dev')
+    expect(state.loading(removed)).toBe(false)
+  })
 })

@@ -72,23 +72,23 @@ describe('createAvatarResolver', () => {
     const newA = resolver.resolve('u1', 'a')
     expect(newA).not.toBe(oldA)
     expect(finishes).toHaveLength(3)
-    finishes[0]({ url: 'old-a', expiresInSeconds: 300 })
-    finishes[1]({ url: 'b', expiresInSeconds: 300 })
-    finishes[2]({ url: 'new-a', expiresInSeconds: 300 })
+    finishes[0]({ url: 'https://signed.test/old-a', expiresInSeconds: 300 })
+    finishes[1]({ url: 'https://signed.test/b', expiresInSeconds: 300 })
+    finishes[2]({ url: 'https://signed.test/new-a', expiresInSeconds: 300 })
     await Promise.all([oldA, b, newA])
-    expect(resolver.url('u1')).toBe('new-a')
+    expect(resolver.url('u1')).toBe('https://signed.test/new-a')
   })
 
   it('clears an expired URL, refreshes once, and cancels expiry work on cleanup', async () => {
     const access = vi.fn()
-      .mockResolvedValueOnce({ url: 'first', expiresInSeconds: 2 })
-      .mockResolvedValueOnce({ url: 'refreshed', expiresInSeconds: 300 })
+      .mockResolvedValueOnce({ url: 'https://signed.test/first', expiresInSeconds: 2 })
+      .mockResolvedValueOnce({ url: 'https://signed.test/refreshed', expiresInSeconds: 300 })
     const resolver = createAvatarResolver(access)
     await resolver.resolve('u1', 'a')
-    expect(resolver.url('u1')).toBe('first')
+    expect(resolver.url('u1')).toBe('https://signed.test/first')
     await vi.advanceTimersByTimeAsync(2_000)
     expect(access).toHaveBeenCalledTimes(2)
-    expect(resolver.url('u1')).toBe('refreshed')
+    expect(resolver.url('u1')).toBe('https://signed.test/refreshed')
     resolver.cleanup()
     expect(resolver.url('u1')).toBeUndefined()
     expect(vi.getTimerCount()).toBe(0)
@@ -97,14 +97,56 @@ describe('createAvatarResolver', () => {
   it('ignores expiry refresh results after reset', async () => {
     let finishRefresh!: (value: { url: string; expiresInSeconds: number }) => void
     const access = vi.fn()
-      .mockResolvedValueOnce({ url: 'first', expiresInSeconds: 1 })
+      .mockResolvedValueOnce({ url: 'https://signed.test/first', expiresInSeconds: 1 })
       .mockImplementationOnce(() => new Promise((resolve) => { finishRefresh = resolve }))
     const resolver = createAvatarResolver(access)
     await resolver.resolve('u1', 'a')
     await vi.advanceTimersByTimeAsync(1_000)
     resolver.reset()
-    finishRefresh({ url: 'late-refresh', expiresInSeconds: 300 })
+    finishRefresh({ url: 'https://signed.test/late-refresh', expiresInSeconds: 300 })
     await Promise.resolve()
     expect(resolver.url('u1')).toBeUndefined()
+  })
+
+  it.each(['', 'javascript:alert(1)', 'ftp://files.test/avatar', 'https://'])('rejects unsafe signed URL %s', async (url) => {
+    const resolver = createAvatarResolver(async () => ({ url, expiresInSeconds: 300 }))
+    await expect(resolver.resolve('u1', 'a')).resolves.toBe(false)
+    expect(resolver.url('u1')).toBeUndefined()
+  })
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])('rejects invalid signed URL TTL %s', async (expiresInSeconds) => {
+    const resolver = createAvatarResolver(async () => ({
+      url: 'https://signed.test/avatar', expiresInSeconds,
+    }))
+    await expect(resolver.resolve('u1', 'a')).resolves.toBe(false)
+    expect(resolver.url('u1')).toBeUndefined()
+  })
+
+  it('clamps local signed URL lifetime to 300 seconds', async () => {
+    const access = vi.fn()
+      .mockResolvedValueOnce({ url: 'https://signed.test/first', expiresInSeconds: 3_600 })
+      .mockResolvedValueOnce({ url: 'https://signed.test/refreshed', expiresInSeconds: 300 })
+    const resolver = createAvatarResolver(access)
+    await resolver.resolve('u1', 'a')
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(access).toHaveBeenCalledTimes(2)
+    expect(resolver.url('u1')).toBe('https://signed.test/refreshed')
+  })
+
+  it('reconciles absent users, cancels renewal, and ignores their late responses', async () => {
+    let finish!: (value: any) => void
+    const access = vi.fn()
+      .mockResolvedValueOnce({ url: 'https://signed.test/keep', expiresInSeconds: 300 })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const resolver = createAvatarResolver(access)
+    await resolver.resolve('u2', 'keep')
+    const pending = resolver.resolve('u1', 'remove')
+    resolver.reconcileUsers(['u2'])
+    finish({ url: 'https://signed.test/late', expiresInSeconds: 1 })
+    await pending
+    expect(resolver.url('u1')).toBeUndefined()
+    expect(resolver.url('u2')).toBe('https://signed.test/keep')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(access).toHaveBeenCalledTimes(2)
   })
 })
