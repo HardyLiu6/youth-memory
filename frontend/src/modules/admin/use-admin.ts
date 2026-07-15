@@ -44,6 +44,7 @@ interface AdminListState<T, F> {
   loading: boolean
   error: string
   loaded: boolean
+  hasMore: boolean
 }
 
 type AdminTabs = {
@@ -72,6 +73,7 @@ function listState<T, F>(filters: F): AdminListState<T, F> {
     loading: false,
     error: '',
     loaded: false,
+    hasMore: false,
   }) as AdminListState<T, F>
 }
 
@@ -187,6 +189,7 @@ export function useAdmin() {
         state.total = 0
         state.page = 1
         state.loaded = false
+        state.hasMore = false
       }
     }
     const requestPageNumber = append ? state.page + 1 : 1
@@ -200,6 +203,7 @@ export function useAdmin() {
       state.page = result.page
       state.total = result.total
       state.loaded = true
+      state.hasMore = result.items.length > 0 && result.page * result.pageSize < result.total
       appliedQueryKeys[key] = queryKey
     } catch (error) {
       if (disposed || generation !== generations[key]) return
@@ -320,7 +324,7 @@ export function useAdmin() {
   function loadMore(key: AdminTabKey): Promise<void> {
     const state = tabs[key]
     if (appliedQueryKeys[key] !== currentQueryKey(key)) return Promise.resolve()
-    if (state.items.length >= state.total) return Promise.resolve()
+    if (!state.hasMore) return Promise.resolve()
     const existing = loadMoreRequests.get(key)
     if (existing) return existing
     if (state.loading) return Promise.resolve()
@@ -341,13 +345,34 @@ export function useAdmin() {
     }
   }
 
-  function runMutation(key: string, operation: () => Promise<unknown>, refresh: () => Promise<void>) {
-    const duplicate = mutationRequests.get(key)
-    if (duplicate) return duplicate
-    const expectedLifecycle = lifecycleGeneration
+  function claimMutationOwner() {
     const owner = ++mutationSequence
     latestMutationOwner = owner
     mutation.error = ''
+    return owner
+  }
+
+  function ownValidationError(error: unknown, fallback: string) {
+    claimMutationOwner()
+    mutation.error = error instanceof AdminValidationError ? error.message : fallback
+  }
+
+  function runMutation(
+    key: string,
+    prepare: () => () => Promise<unknown>,
+    refresh: () => Promise<void>,
+  ) {
+    const duplicate = mutationRequests.get(key)
+    if (duplicate) return duplicate
+    let operation: () => Promise<unknown>
+    try {
+      operation = prepare()
+    } catch (error) {
+      ownValidationError(error, '操作参数不符合要求')
+      return Promise.reject(error)
+    }
+    const expectedLifecycle = lifecycleGeneration
+    const owner = claimMutationOwner()
     mutationCount += 1
     mutation.loading = true
     let request: Promise<boolean>
@@ -374,60 +399,58 @@ export function useAdmin() {
     return request
   }
 
-  function mutationReason(reason: string | undefined, required: boolean) {
-    mutation.error = ''
-    try {
-      return normalizeReason(reason, required)
-    } catch (error) {
-      mutation.error = error instanceof AdminValidationError ? error.message : '操作参数不符合要求'
-      throw error
-    }
-  }
-
   async function reviewUser(userId: string, action: AdminUserAction, reason?: string) {
-    const normalizedReason = mutationReason(reason, action === 'REJECT')
     return runMutation(
       `user:${userId}:${action}`,
-      () => adminApi.patchUser(userId, {
-        action,
-        ...(normalizedReason ? { reason: normalizedReason } : {}),
-      }),
+      () => {
+        const normalizedReason = normalizeReason(reason, action === 'REJECT')
+        return () => adminApi.patchUser(userId, {
+          action,
+          ...(normalizedReason ? { reason: normalizedReason } : {}),
+        })
+      },
       loadUsers,
     )
   }
 
   async function disableInviteCode(inviteId: string, reason?: string) {
-    const normalizedReason = mutationReason(reason, false)
     return runMutation(
       `invite:${inviteId}:DISABLE`,
-      () => adminApi.disableInviteCode(inviteId, {
-        action: 'DISABLE',
-        ...(normalizedReason ? { reason: normalizedReason } : {}),
-      }),
+      () => {
+        const normalizedReason = normalizeReason(reason, false)
+        return () => adminApi.disableInviteCode(inviteId, {
+          action: 'DISABLE',
+          ...(normalizedReason ? { reason: normalizedReason } : {}),
+        })
+      },
       loadInviteCodes,
     )
   }
 
   async function governFoodMapProfile(profileId: string, action: AdminFoodMapAction, reason?: string) {
-    const normalizedReason = mutationReason(reason, false)
     return runMutation(
       `food-map:${profileId}:${action}`,
-      () => adminApi.patchFoodMapProfile(profileId, {
-        action,
-        ...(normalizedReason ? { reason: normalizedReason } : {}),
-      }),
+      () => {
+        const normalizedReason = normalizeReason(reason, false)
+        return () => adminApi.patchFoodMapProfile(profileId, {
+          action,
+          ...(normalizedReason ? { reason: normalizedReason } : {}),
+        })
+      },
       loadFoodMapProfiles,
     )
   }
 
   async function deleteMediaAsset(assetId: string, reason?: string) {
-    const normalizedReason = mutationReason(reason, false)
     return runMutation(
       `media:${assetId}:DELETE`,
-      () => adminApi.patchMediaAsset(assetId, {
-        action: 'DELETE',
-        ...(normalizedReason ? { reason: normalizedReason } : {}),
-      }),
+      () => {
+        const normalizedReason = normalizeReason(reason, false)
+        return () => adminApi.patchMediaAsset(assetId, {
+          action: 'DELETE',
+          ...(normalizedReason ? { reason: normalizedReason } : {}),
+        })
+      },
       loadMediaAssets,
     )
   }
@@ -436,17 +459,15 @@ export function useAdmin() {
     const duplicate = mutationRequests.get('invite:create')
     if (duplicate) return duplicate
     clearLastCreatedInviteCode()
-    mutation.error = ''
     let normalizedPayload: Required<AdminInviteCodeCreatePayload>
     try {
       normalizedPayload = normalizeInviteCreatePayload(payload)
     } catch (error) {
-      mutation.error = error instanceof AdminValidationError ? error.message : '邀请码参数不符合要求'
+      ownValidationError(error, '邀请码参数不符合要求')
       throw error
     }
     const expectedLifecycle = lifecycleGeneration
-    const owner = ++mutationSequence
-    latestMutationOwner = owner
+    const owner = claimMutationOwner()
     mutationCount += 1
     mutation.loading = true
     let request: Promise<boolean>
