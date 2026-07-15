@@ -4,6 +4,7 @@ import type { SaveProfileAndContactsResult } from './use-profile'
 import type {
   CurrentStatus,
   MyProfile,
+  UpdateFoodMapProfilePayload,
   UpdateMyProfilePayload,
   UserContact,
 } from '@/types'
@@ -31,11 +32,13 @@ export interface ProfilePageSaveOptions {
     profile: UpdateMyProfilePayload,
     contacts?: ContactDraftInput[],
   ) => Promise<SaveProfileAndContactsResult>
-  saveFoodMapProfile: () => Promise<boolean>
+  foodMapPayload: UpdateFoodMapProfilePayload
+  saveFoodMapProfile: (payload: UpdateFoodMapProfilePayload) => Promise<boolean>
+  isSubmissionCurrent: () => boolean
   syncProfileFields: (profile: MyProfile) => void
   replaceContactsWithSavedMasks: (contacts: UserContact[]) => void
   resetBaseline: () => void
-  showSuccess: () => void
+  showSuccess: (hasNewChanges: boolean) => void
   showFailure: () => void
 }
 
@@ -57,24 +60,35 @@ export async function executeProfilePageSave(
     showAvatar: options.profileForm.showAvatar,
   }
   const contactDrafts = options.contactsChanged
-    ? options.contactDrafts
+    ? options.contactDrafts.map((contact) => ({ ...contact }))
     : undefined
+  const foodMapPayload = {
+    ...options.foodMapPayload,
+    foodTags: [...options.foodMapPayload.foodTags],
+  }
   const profileResult = await options.saveProfileAndContacts(profilePayload, contactDrafts)
   if (!profileResult.ok) {
-    if (profileResult.profilePersisted && profileResult.profile) {
+    if (
+      options.isSubmissionCurrent()
+      && profileResult.profilePersisted
+      && profileResult.profile
+    ) {
       options.syncProfileFields(profileResult.profile)
     }
     options.showFailure()
     return false
   }
 
-  const foodMapSaved = await options.saveFoodMapProfile()
+  const foodMapSaved = await options.saveFoodMapProfile(foodMapPayload)
   if (foodMapSaved) {
-    if (options.contactsChanged) {
-      options.replaceContactsWithSavedMasks(profileResult.profile.contacts)
+    const hasNewChanges = !options.isSubmissionCurrent()
+    if (!hasNewChanges) {
+      if (options.contactsChanged) {
+        options.replaceContactsWithSavedMasks(profileResult.profile.contacts)
+      }
+      options.resetBaseline()
     }
-    options.resetBaseline()
-    options.showSuccess()
+    options.showSuccess(hasNewChanges)
     return true
   }
 

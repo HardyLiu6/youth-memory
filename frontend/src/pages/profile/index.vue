@@ -1297,17 +1297,13 @@ function resetDirtyBaseline() {
 }
 
 async function executeSaveAll() {
-  if (!foodForm.consent && foodForm.visible) {
-    uni.showToast({ title: '请先确认隐私声明', icon: 'none' })
-    return false
-  }
-
-  return executeProfilePageSave({
-    profileForm: form,
-    contactDrafts: contacts.map(toContactSnapshotItem),
+  const submissionSnapshot = {
+    dirty: { ...currentDirtySnapshot.value },
+    profileForm: { ...form },
+    contactDrafts: contacts.map((contact) => ({ ...toContactSnapshotItem(contact) })),
     contactsChanged: contactsChanged.value,
-    saveProfileAndContacts: profileMod.saveProfileAndContacts,
-    saveFoodMapProfile: () => foodMapMod.saveMyProfile({
+    consent: foodForm.consent,
+    foodMapPayload: {
       cityCode: foodForm.cityCode,
       locationPrecision: foodForm.locationPrecision,
       locationLng: foodForm.lng ? Number(foodForm.lng) : undefined,
@@ -1318,15 +1314,36 @@ async function executeSaveAll() {
           ? (foodForm.locationText || foodForm.district)
           : (foodForm.locationText || undefined),
       availabilityStatus: foodForm.status,
-      foodTags: foodForm.tags,
+      foodTags: [...foodForm.tags],
       message: foodForm.message,
       visible: foodForm.visible,
       privacyPolicyVersion: 'v2',
-    }),
+    },
+  }
+
+  if (!submissionSnapshot.consent && submissionSnapshot.foodMapPayload.visible) {
+    uni.showToast({ title: '请先确认隐私声明', icon: 'none' })
+    return false
+  }
+
+  return executeProfilePageSave({
+    profileForm: submissionSnapshot.profileForm,
+    contactDrafts: submissionSnapshot.contactDrafts,
+    contactsChanged: submissionSnapshot.contactsChanged,
+    saveProfileAndContacts: profileMod.saveProfileAndContacts,
+    foodMapPayload: submissionSnapshot.foodMapPayload,
+    saveFoodMapProfile: foodMapMod.saveMyProfile,
+    isSubmissionCurrent: () => countDirtyFields(
+      currentDirtySnapshot.value,
+      submissionSnapshot.dirty,
+    ) === 0,
     syncProfileFields: applyProfileFields,
     replaceContactsWithSavedMasks,
     resetBaseline: resetDirtyBaseline,
-    showSuccess: () => uni.showToast({ title: '保存成功', icon: 'success' }),
+    showSuccess: (hasNewChanges) => uni.showToast({
+      title: hasNewChanges ? '本次内容已保存，新的修改尚未保存' : '保存成功',
+      icon: hasNewChanges ? 'none' : 'success',
+    }),
     showFailure: () => uni.showToast({
       title: profileMod.error.value || foodMapMod.myProfileError.value || '部分内容保存失败，请检查后重试',
       icon: 'none',

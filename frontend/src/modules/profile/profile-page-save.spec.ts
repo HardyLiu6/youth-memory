@@ -9,6 +9,7 @@ import type {
 import type {
   UpdateMyProfilePayload,
   MyProfile,
+  UpdateFoodMapProfilePayload,
   UserContact,
 } from '@/types'
 
@@ -71,11 +72,25 @@ const savedProfile = {
   contacts: savedContacts,
 } satisfies MyProfile
 
+const foodMapPayload: UpdateFoodMapProfilePayload = {
+  cityCode: '310100',
+  locationPrecision: 'CITY',
+  availabilityStatus: 'OPEN_TO_MEET',
+  foodTags: ['COFFEE'],
+  message: '周末有空',
+  visible: true,
+  privacyPolicyVersion: 'v2',
+}
+
 function createHarness(options: {
   contactsChanged?: boolean
   profileSaved?: boolean
   profilePersisted?: boolean
   persistedProfile?: MyProfile
+  profileSavePromise?: Promise<
+    | { ok: true; profile: MyProfile }
+    | { ok: false; profilePersisted: boolean; profile?: MyProfile }
+  >
   foodMapSaved?: boolean
 } = {}) {
   const initialContact = options.contactsChanged === false
@@ -85,17 +100,25 @@ function createHarness(options: {
   let baselineVersion = 0
   let successCount = 0
   let failureCount = 0
-  const saveProfileAndContacts = vi.fn(async (
+  const successStates: boolean[] = []
+  let submissionCurrent = true
+  let liveNickname: string | null = profileForm.nickname
+  const submittedFoodMapPayload = { ...foodMapPayload, foodTags: [...foodMapPayload.foodTags] }
+  const saveProfileAndContacts = vi.fn((
     _profile: UpdateMyProfilePayload,
     _contacts?: ContactDraftInput[],
-  ) => options.profileSaved === false
-    ? {
+  ) => options.profileSavePromise ?? Promise.resolve(
+    options.profileSaved === false
+      ? {
         ok: false as const,
         profilePersisted: options.profilePersisted ?? false,
         profile: options.persistedProfile,
       }
-    : { ok: true as const, profile: savedProfile })
-  const saveFoodMapProfile = vi.fn(async () => options.foodMapSaved ?? true)
+      : { ok: true as const, profile: savedProfile },
+  ))
+  const saveFoodMapProfile = vi.fn(async (_payload: UpdateFoodMapProfilePayload) => (
+    options.foodMapSaved ?? true
+  ))
   const replaceContactsWithSavedMasks = vi.fn((contacts: UserContact[]) => {
     pageContacts.splice(0, pageContacts.length, ...contacts.map((contact) => ({
       type: 'wechat' as const,
@@ -105,7 +128,9 @@ function createHarness(options: {
       saved: true,
     })))
   })
-  const syncProfileFields = vi.fn()
+  const syncProfileFields = vi.fn((profile: MyProfile) => {
+    liveNickname = profile.nickname
+  })
 
   return {
     pageContacts,
@@ -118,22 +143,39 @@ function createHarness(options: {
     get failureCount() {
       return failureCount
     },
+    get liveNickname() {
+      return liveNickname
+    },
+    successStates,
     saveProfileAndContacts,
     saveFoodMapProfile,
     replaceContactsWithSavedMasks,
     syncProfileFields,
+    foodMapPayload: submittedFoodMapPayload,
+    markSubmissionStale() {
+      submissionCurrent = false
+    },
+    replaceLivePlaintext(value: string) {
+      pageContacts[0]!.value = value
+    },
+    replaceLiveNickname(value: string) {
+      liveNickname = value
+    },
     run: () => executeProfilePageSave({
       profileForm,
       contactDrafts: pageContacts.map((contact) => ({ ...contact })),
       contactsChanged: options.contactsChanged ?? true,
       saveProfileAndContacts,
+      foodMapPayload: submittedFoodMapPayload,
       saveFoodMapProfile,
+      isSubmissionCurrent: () => submissionCurrent,
       syncProfileFields,
       replaceContactsWithSavedMasks,
       resetBaseline: () => {
         baselineVersion += 1
       },
-      showSuccess: () => {
+      showSuccess: (hasNewChanges: boolean) => {
+        successStates.push(hasNewChanges)
         successCount += 1
       },
       showFailure: () => {
@@ -154,7 +196,7 @@ describe('executeProfilePageSave', () => {
       [plaintextDraft],
     )
     expect(Object.keys(harness.saveProfileAndContacts.mock.calls[0][0])).toHaveLength(11)
-    expect(harness.saveFoodMapProfile).toHaveBeenCalledOnce()
+    expect(harness.saveFoodMapProfile).toHaveBeenCalledWith(foodMapPayload)
   })
 
   it('passes undefined contacts and does not replace them when the contact baseline is unchanged', async () => {
@@ -230,7 +272,68 @@ describe('executeProfilePageSave', () => {
     expect(harness.replaceContactsWithSavedMasks).toHaveBeenCalledWith(savedContacts)
     expect(harness.baselineVersion).toBe(1)
     expect(harness.successCount).toBe(1)
+    expect(harness.successStates).toEqual([false])
     expect(harness.failureCount).toBe(0)
+  })
+
+  it('preserves edits made while saving and reports that newer changes remain unsaved', async () => {
+    const profileSave = deferred<{ ok: true; profile: MyProfile }>()
+    const harness = createHarness({ profileSavePromise: profileSave.promise })
+
+    const pending = harness.run()
+    harness.replaceLivePlaintext('typed-while-saving')
+    harness.replaceLiveNickname('保存期间的新昵称')
+    harness.markSubmissionStale()
+    profileSave.resolve({ ok: true, profile: savedProfile })
+
+    await expect(pending).resolves.toBe(true)
+    expect(harness.pageContacts[0]?.value).toBe('typed-while-saving')
+    expect(harness.liveNickname).toBe('保存期间的新昵称')
+    expect(harness.replaceContactsWithSavedMasks).not.toHaveBeenCalled()
+    expect(harness.baselineVersion).toBe(0)
+    expect(harness.successCount).toBe(1)
+    expect(harness.successStates).toEqual([true])
+  })
+
+  it('does not sync a reloaded persisted profile over edits made while contacts are saving', async () => {
+    const profileSave = deferred<{
+      ok: false
+      profilePersisted: true
+      profile: MyProfile
+    }>()
+    const harness = createHarness({ profileSavePromise: profileSave.promise })
+
+    const pending = harness.run()
+    harness.replaceLiveNickname('保存期间的新昵称')
+    harness.markSubmissionStale()
+    profileSave.resolve({
+      ok: false,
+      profilePersisted: true,
+      profile: { ...savedProfile, nickname: '服务端重载昵称' },
+    })
+
+    await expect(pending).resolves.toBe(false)
+    expect(harness.syncProfileFields).not.toHaveBeenCalled()
+    expect(harness.liveNickname).toBe('保存期间的新昵称')
+    expect(harness.saveFoodMapProfile).not.toHaveBeenCalled()
+    expect(harness.baselineVersion).toBe(0)
+  })
+
+  it('sends the food-map snapshot captured before the profile request settles', async () => {
+    const profileSave = deferred<{ ok: true; profile: MyProfile }>()
+    const harness = createHarness({ profileSavePromise: profileSave.promise })
+    const expectedPayload = {
+      ...harness.foodMapPayload,
+      foodTags: [...harness.foodMapPayload.foodTags],
+    }
+
+    const pending = harness.run()
+    harness.foodMapPayload.message = '保存期间的新留言'
+    harness.foodMapPayload.foodTags.push('HOT_POT')
+    profileSave.resolve({ ok: true, profile: savedProfile })
+
+    await pending
+    expect(harness.saveFoodMapProfile).toHaveBeenCalledWith(expectedPayload)
   })
 })
 
