@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/api', () => ({
   ApiError: class ApiError extends Error {
@@ -26,16 +26,32 @@ import { AdminValidationError, useAdmin } from './use-admin'
 
 const UUID = '11111111-1111-4111-8111-111111111111'
 const emptyPage = { items: [], page: 1, pageSize: 20, total: 0 }
+const createdInvite = {
+  id: UUID,
+  plaintext: 'one-time-only',
+  maxUses: 1,
+  expiresAt: null,
+  createdAt: '2026-07-15T00:00:00Z',
+}
 
 describe('useAdmin', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-15T00:00:00Z'))
     vi.mocked(adminApi.listUsers).mockResolvedValue(emptyPage)
     vi.mocked(adminApi.listInviteCodes).mockResolvedValue(emptyPage)
     vi.mocked(adminApi.listFoodMapProfiles).mockResolvedValue(emptyPage)
     vi.mocked(adminApi.listMediaAssets).mockResolvedValue(emptyPage)
     vi.mocked(adminApi.listAuditLogs).mockResolvedValue(emptyPage)
+    vi.mocked(adminApi.patchUser).mockResolvedValue(null)
+    vi.mocked(adminApi.disableInviteCode).mockResolvedValue(null)
+    vi.mocked(adminApi.patchFoodMapProfile).mockResolvedValue(null)
+    vi.mocked(adminApi.patchMediaAsset).mockResolvedValue(null)
+    vi.mocked(adminApi.createInviteCode).mockResolvedValue(createdInvite)
   })
+
+  afterEach(() => vi.useRealTimers())
 
   it('keeps filters, pagination, loading, error, and data independent per tab', async () => {
     const admin = useAdmin()
@@ -92,6 +108,32 @@ describe('useAdmin', () => {
     expect(admin.tabs.users.error).toBeTruthy()
   })
 
+  it.each([
+    ['users', 'loadUsers', 'listUsers'],
+    ['invite-codes', 'loadInviteCodes', 'listInviteCodes'],
+    ['food-map', 'loadFoodMapProfiles', 'listFoodMapProfiles'],
+    ['media', 'loadMediaAssets', 'listMediaAssets'],
+    ['audit-logs', 'loadAuditLogs', 'listAuditLogs'],
+  ] as const)('does not start page 2 while a %s reset is pending', async (key, loadMethod, apiMethod) => {
+    let finishReset!: (value: typeof emptyPage) => void
+    const listMock = adminApi[apiMethod] as unknown as ReturnType<typeof vi.fn>
+    listMock.mockImplementationOnce(() => new Promise((resolve) => { finishReset = resolve }))
+    const admin = useAdmin()
+    const state = admin.tabs[key] as { items: unknown[]; total: number; page: number }
+    state.items = [{ id: 'old-item' }]
+    state.total = 2
+
+    const reset = (admin[loadMethod] as () => Promise<void>)()
+    const loadMore = admin.loadMore(key)
+
+    expect(listMock).toHaveBeenCalledTimes(1)
+    expect(listMock).toHaveBeenCalledWith(expect.objectContaining({ page: 1 }))
+    finishReset({ items: [], page: 1, pageSize: 20, total: 0 })
+    await Promise.all([reset, loadMore])
+    expect(state.page).toBe(1)
+    expect(state.items).toEqual([])
+  })
+
   it('retains a loaded list, filters, and page when a refresh fails', async () => {
     const admin = useAdmin()
     admin.tabs.users.items = [{ userId: UUID } as never]
@@ -129,24 +171,26 @@ describe('useAdmin', () => {
     expect(admin.mutation.loading).toBe(false)
   })
 
-  it.each([
-    ['REJECT', 'reviewUser'],
-    ['DISABLE', 'reviewUser'],
-    ['DISABLE', 'disableInviteCode'],
-    ['HIDE', 'governFoodMapProfile'],
-    ['DELETE', 'deleteMediaAsset'],
-  ] as const)('requires a non-blank reason for %s', async (action, method) => {
+  it('requires a non-blank reason only when rejecting a user', async () => {
     const admin = useAdmin()
-    const invoke = method === 'reviewUser'
-      ? () => admin.reviewUser(UUID, action as 'REJECT' | 'DISABLE', '   ')
-      : method === 'disableInviteCode'
-        ? () => admin.disableInviteCode(UUID, '   ')
-        : method === 'governFoodMapProfile'
-          ? () => admin.governFoodMapProfile(UUID, 'HIDE', '   ')
-          : () => admin.deleteMediaAsset(UUID, '   ')
-
-    await expect(invoke()).rejects.toBeInstanceOf(AdminValidationError)
+    await expect(admin.reviewUser(UUID, 'REJECT', '   ')).rejects.toBeInstanceOf(AdminValidationError)
     expect(admin.mutation.error).toBe('请填写操作原因')
+  })
+
+  it('omits blank optional reasons for disable, map governance, and media delete', async () => {
+    const admin = useAdmin()
+
+    await admin.reviewUser(UUID, 'DISABLE', '   ')
+    await admin.disableInviteCode(UUID, '   ')
+    await admin.governFoodMapProfile(UUID, 'HIDE', '   ')
+    await admin.governFoodMapProfile(UUID, 'RESTORE', '   ')
+    await admin.deleteMediaAsset(UUID, '   ')
+
+    expect(adminApi.patchUser).toHaveBeenCalledWith(UUID, { action: 'DISABLE' })
+    expect(adminApi.disableInviteCode).toHaveBeenCalledWith(UUID, { action: 'DISABLE' })
+    expect(adminApi.patchFoodMapProfile).toHaveBeenNthCalledWith(1, UUID, { action: 'HIDE' })
+    expect(adminApi.patchFoodMapProfile).toHaveBeenNthCalledWith(2, UUID, { action: 'RESTORE' })
+    expect(adminApi.patchMediaAsset).toHaveBeenCalledWith(UUID, { action: 'DELETE' })
   })
 
   it('rejects reasons over the backend 200-character limit but permits reasonless restore actions', async () => {
@@ -184,17 +228,101 @@ describe('useAdmin', () => {
     const first = admin.createInviteCode(payload)
     const second = admin.createInviteCode(payload)
     expect(adminApi.createInviteCode).toHaveBeenCalledTimes(1)
-    finish({
-      id: UUID,
-      plaintext: 'one-time-only',
-      maxUses: 1,
-      expiresAt: null,
-      createdAt: '2026-07-15T00:00:00Z',
-    } as never)
+    finish(createdInvite as never)
     await Promise.all([first, second])
 
     expect(admin.lastCreatedInviteCode.value).toBe('one-time-only')
     admin.clearLastCreatedInviteCode()
+    expect(admin.lastCreatedInviteCode.value).toBe('')
+  })
+
+  it.each([1, 1000])('normalizes and accepts maxUses boundary %s', async (maxUses) => {
+    const admin = useAdmin()
+    await admin.createInviteCode({ maxUses, expiresAt: null, note: '  校友活动  ' })
+    expect(adminApi.createInviteCode).toHaveBeenCalledWith({
+      maxUses,
+      expiresAt: null,
+      note: '校友活动',
+    })
+  })
+
+  it.each([undefined, null])('defaults maxUses %s to one and normalizes a blank note', async (maxUses) => {
+    const admin = useAdmin()
+    await admin.createInviteCode({ maxUses, note: '   ' })
+    expect(adminApi.createInviteCode).toHaveBeenCalledWith({
+      maxUses: 1,
+      expiresAt: null,
+      note: null,
+    })
+  })
+
+  it.each([0, 1001, 1.5])('rejects invalid maxUses %s before calling the API', async (maxUses) => {
+    const admin = useAdmin()
+    await expect(admin.createInviteCode({ maxUses })).rejects.toBeInstanceOf(AdminValidationError)
+    expect(adminApi.createInviteCode).not.toHaveBeenCalled()
+    expect(admin.mutation.error).toContain('使用次数')
+  })
+
+  it.each([
+    'not-a-date',
+    '2026-07-15',
+    '2026-02-30T00:00:00Z',
+    '2026-07-14T23:59:59Z',
+    '2026-07-15T00:00:00Z',
+  ])('rejects an invalid or non-future expiry %s', async (expiresAt) => {
+    const admin = useAdmin()
+    await expect(admin.createInviteCode({ expiresAt })).rejects.toBeInstanceOf(AdminValidationError)
+    expect(adminApi.createInviteCode).not.toHaveBeenCalled()
+    expect(admin.mutation.error).toContain('过期时间')
+  })
+
+  it('accepts a valid future ISO expiry and a 128-character trimmed note', async () => {
+    const admin = useAdmin()
+    const note = ` ${'x'.repeat(128)} `
+    await admin.createInviteCode({ expiresAt: '2026-07-15T00:00:01+00:00', note })
+    expect(adminApi.createInviteCode).toHaveBeenCalledWith({
+      maxUses: 1,
+      expiresAt: '2026-07-15T00:00:01+00:00',
+      note: 'x'.repeat(128),
+    })
+  })
+
+  it('rejects a trimmed note over 128 characters', async () => {
+    const admin = useAdmin()
+    await expect(admin.createInviteCode({ note: ` ${'x'.repeat(129)} ` }))
+      .rejects.toBeInstanceOf(AdminValidationError)
+    expect(adminApi.createInviteCode).not.toHaveBeenCalled()
+    expect(admin.mutation.error).toContain('128')
+  })
+
+  it('clears an old plaintext before a real create, keeps it empty on failure, and does not clear on duplicate', async () => {
+    let finishCreate!: (value: typeof createdInvite) => void
+    let finishRefresh!: (value: typeof emptyPage) => void
+    vi.mocked(adminApi.createInviteCode).mockImplementationOnce(
+      () => new Promise((resolve) => { finishCreate = resolve }),
+    )
+    vi.mocked(adminApi.listInviteCodes).mockImplementationOnce(
+      () => new Promise((resolve) => { finishRefresh = resolve }),
+    )
+    const admin = useAdmin()
+    admin.lastCreatedInviteCode.value = 'old-code'
+
+    const first = admin.createInviteCode({ maxUses: 1 })
+    expect(admin.lastCreatedInviteCode.value).toBe('')
+    finishCreate(createdInvite)
+    await Promise.resolve()
+    expect(admin.lastCreatedInviteCode.value).toBe('one-time-only')
+
+    const duplicate = admin.createInviteCode({ maxUses: 999 })
+    expect(adminApi.createInviteCode).toHaveBeenCalledTimes(1)
+    expect(admin.lastCreatedInviteCode.value).toBe('one-time-only')
+    finishRefresh(emptyPage)
+    await Promise.all([first, duplicate])
+
+    vi.mocked(adminApi.createInviteCode).mockRejectedValueOnce(new Error('network'))
+    const failed = admin.createInviteCode({ maxUses: 1 })
+    expect(admin.lastCreatedInviteCode.value).toBe('')
+    await expect(failed).resolves.toBe(false)
     expect(admin.lastCreatedInviteCode.value).toBe('')
   })
 

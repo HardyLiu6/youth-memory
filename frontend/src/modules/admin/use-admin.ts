@@ -21,6 +21,9 @@ import type { AdminTabKey } from './config'
 
 const DEFAULT_PAGE_SIZE = 20
 const MAX_REASON_LENGTH = 200
+const MAX_INVITE_USES = 1000
+const MAX_INVITE_NOTE_LENGTH = 128
+const ISO_OFFSET_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
 
 type UserFilters = { status: AccountStatus | '' }
 type InviteCodeFilters = { disabled: boolean | '' }
@@ -83,6 +86,30 @@ function normalizeReason(reason: string | undefined, required: boolean): string 
     throw new AdminValidationError(`操作原因不能超过 ${MAX_REASON_LENGTH} 个字符`)
   }
   return normalized || undefined
+}
+
+function normalizeInviteCreatePayload(
+  payload: AdminInviteCodeCreatePayload,
+  now = Date.now(),
+): Required<AdminInviteCodeCreatePayload> {
+  const maxUses = payload.maxUses ?? 1
+  if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > MAX_INVITE_USES) {
+    throw new AdminValidationError(`最大使用次数必须是 1 到 ${MAX_INVITE_USES} 的整数`)
+  }
+
+  const expiresAt = payload.expiresAt ?? null
+  if (expiresAt !== null) {
+    const expiresAtMillis = Date.parse(expiresAt)
+    if (!ISO_OFFSET_DATE_TIME.test(expiresAt) || !Number.isFinite(expiresAtMillis) || expiresAtMillis <= now) {
+      throw new AdminValidationError('过期时间必须是有效且晚于当前时间的 ISO 时间')
+    }
+  }
+
+  const note = payload.note?.trim() || null
+  if (note && note.length > MAX_INVITE_NOTE_LENGTH) {
+    throw new AdminValidationError(`备注不能超过 ${MAX_INVITE_NOTE_LENGTH} 个字符`)
+  }
+  return { maxUses, expiresAt, note }
 }
 
 /** 后台治理状态：每个标签拥有互不影响的查询、分页和竞态控制。 */
@@ -215,6 +242,7 @@ export function useAdmin() {
     if (state.items.length >= state.total) return Promise.resolve()
     const existing = loadMoreRequests.get(key)
     if (existing) return existing
+    if (state.loading) return Promise.resolve()
     const operation = appendPage(key).finally(() => {
       if (loadMoreRequests.get(key) === operation) loadMoreRequests.delete(key)
     })
@@ -274,7 +302,7 @@ export function useAdmin() {
   }
 
   async function reviewUser(userId: string, action: AdminUserAction, reason?: string) {
-    const normalizedReason = mutationReason(reason, action === 'REJECT' || action === 'DISABLE')
+    const normalizedReason = mutationReason(reason, action === 'REJECT')
     return runMutation(
       `user:${userId}:${action}`,
       () => adminApi.patchUser(userId, {
@@ -286,16 +314,19 @@ export function useAdmin() {
   }
 
   async function disableInviteCode(inviteId: string, reason?: string) {
-    const normalizedReason = mutationReason(reason, true)
+    const normalizedReason = mutationReason(reason, false)
     return runMutation(
       `invite:${inviteId}:DISABLE`,
-      () => adminApi.disableInviteCode(inviteId, { action: 'DISABLE', reason: normalizedReason }),
+      () => adminApi.disableInviteCode(inviteId, {
+        action: 'DISABLE',
+        ...(normalizedReason ? { reason: normalizedReason } : {}),
+      }),
       loadInviteCodes,
     )
   }
 
   async function governFoodMapProfile(profileId: string, action: AdminFoodMapAction, reason?: string) {
-    const normalizedReason = mutationReason(reason, action === 'HIDE')
+    const normalizedReason = mutationReason(reason, false)
     return runMutation(
       `food-map:${profileId}:${action}`,
       () => adminApi.patchFoodMapProfile(profileId, {
@@ -307,23 +338,34 @@ export function useAdmin() {
   }
 
   async function deleteMediaAsset(assetId: string, reason?: string) {
-    const normalizedReason = mutationReason(reason, true)
+    const normalizedReason = mutationReason(reason, false)
     return runMutation(
       `media:${assetId}:DELETE`,
-      () => adminApi.patchMediaAsset(assetId, { action: 'DELETE', reason: normalizedReason }),
+      () => adminApi.patchMediaAsset(assetId, {
+        action: 'DELETE',
+        ...(normalizedReason ? { reason: normalizedReason } : {}),
+      }),
       loadMediaAssets,
     )
   }
 
-  function createInviteCode(payload: AdminInviteCodeCreatePayload) {
+  async function createInviteCode(payload: AdminInviteCodeCreatePayload) {
     const duplicate = mutationRequests.get('invite:create')
     if (duplicate) return duplicate
-    const expectedLifecycle = lifecycleGeneration
     mutation.error = ''
+    let normalizedPayload: Required<AdminInviteCodeCreatePayload>
+    try {
+      normalizedPayload = normalizeInviteCreatePayload(payload)
+    } catch (error) {
+      mutation.error = error instanceof AdminValidationError ? error.message : '邀请码参数不符合要求'
+      throw error
+    }
+    clearLastCreatedInviteCode()
+    const expectedLifecycle = lifecycleGeneration
     mutationCount += 1
     mutation.loading = true
     let request: Promise<boolean>
-    request = adminApi.createInviteCode(payload)
+    request = adminApi.createInviteCode(normalizedPayload)
       .then(async (created) => {
         if (disposed || expectedLifecycle !== lifecycleGeneration) return false
         lastCreatedInviteCode.value = created.plaintext
