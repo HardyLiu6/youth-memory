@@ -2,7 +2,6 @@
   <view
     v-if="accessState === 'active' && actions.authorization.value === 'allowed'"
     class="admin-page"
-    @keydown="a11y.onButtonKeydown"
   >
     <YmNavbar title="管理后台" show-back />
 
@@ -33,6 +32,8 @@
           :disabled="admin.mutation.loading"
           :aria-disabled="admin.mutation.loading"
           @click="actions.selectTab(tab.key)"
+          @keydown.enter.prevent.stop="activateAdminControl($event, () => actions.selectTab(tab.key), admin.mutation.loading)"
+          @keydown.space.prevent.stop="activateAdminControl($event, () => actions.selectTab(tab.key), admin.mutation.loading)"
           @keydown="onTabKeydown($event, index)"
         >
           <span class="tab-index">{{ String(index + 1).padStart(2, '0') }}</span>
@@ -59,6 +60,8 @@
             v-bind="adminButtonA11y(actions.currentState.value.loading)"
             aria-label="刷新当前治理列表"
             @click="actions.refresh"
+            @keydown.enter.prevent.stop="activateAdminControl($event, actions.refresh, actions.currentState.value.loading)"
+            @keydown.space.prevent.stop="activateAdminControl($event, actions.refresh, actions.currentState.value.loading)"
           >
             刷新台账
           </button>
@@ -88,6 +91,8 @@
                 :class="{ selected: admin.tabs['invite-codes'].filters.disabled === item.value }"
                 :aria-pressed="admin.tabs['invite-codes'].filters.disabled === item.value"
                 @click="setInviteFilter(item.value)"
+                @keydown.enter.prevent.stop="activateAdminControl($event, () => setInviteFilter(item.value), admin.mutation.loading || actions.currentState.value.loading)"
+                @keydown.space.prevent.stop="activateAdminControl($event, () => setInviteFilter(item.value), admin.mutation.loading || actions.currentState.value.loading)"
               >
                 {{ item.label }}
               </button>
@@ -147,10 +152,13 @@
           </template>
 
           <button
-            type="submit"
+            type="button"
             class="primary-button"
             :disabled="actions.currentState.value.loading || admin.mutation.loading"
             v-bind="adminButtonA11y(actions.currentState.value.loading || admin.mutation.loading)"
+            @click="actions.applyFilters"
+            @keydown.enter.prevent.stop="activateAdminControl($event, actions.applyFilters, actions.currentState.value.loading || admin.mutation.loading)"
+            @keydown.space.prevent.stop="activateAdminControl($event, actions.applyFilters, actions.currentState.value.loading || admin.mutation.loading)"
           >
             应用筛选
           </button>
@@ -160,6 +168,8 @@
             :disabled="actions.currentState.value.loading || admin.mutation.loading"
             v-bind="adminButtonA11y(actions.currentState.value.loading || admin.mutation.loading)"
             @click="actions.resetFilters"
+            @keydown.enter.prevent.stop="activateAdminControl($event, actions.resetFilters, actions.currentState.value.loading || admin.mutation.loading)"
+            @keydown.space.prevent.stop="activateAdminControl($event, actions.resetFilters, actions.currentState.value.loading || admin.mutation.loading)"
           >
             重置筛选
           </button>
@@ -195,6 +205,8 @@
               :disabled="admin.mutation.loading"
               v-bind="adminButtonA11y(admin.mutation.loading)"
               @click="submitInvite($event)"
+              @keydown.enter.prevent.stop="activateAdminControl($event, () => submitInvite($event), admin.mutation.loading)"
+              @keydown.space.prevent.stop="activateAdminControl($event, () => submitInvite($event), admin.mutation.loading)"
             >创建并查看一次</button>
           </form>
         </section>
@@ -216,7 +228,7 @@
           <text class="state-stamp">读取中断</text>
           <strong>暂时无法打开这本台账</strong>
           <text>{{ actions.currentState.value.error }}</text>
-          <button class="primary-button" v-bind="adminButtonA11y(false)" @click="actions.retry">重新读取</button>
+          <button class="primary-button" v-bind="adminButtonA11y(false)" @click="actions.retry" @keydown.enter.prevent.stop="activateAdminControl($event, actions.retry, false)" @keydown.space.prevent.stop="activateAdminControl($event, actions.retry, false)">重新读取</button>
         </view>
 
         <view v-else-if="actions.isCurrentEmpty.value" class="state-card">
@@ -244,10 +256,10 @@
             </dl>
             <view v-if="user.rejectionReason" class="record-note">上次拒绝原因：{{ user.rejectionReason }}</view>
             <footer class="record-actions">
-              <button v-if="getAdminUserActions(user.accountStatus).includes('APPROVE')" class="action-button positive" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'APPROVE')">通过</button>
-              <button v-if="getAdminUserActions(user.accountStatus).includes('REJECT')" class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'REJECT')">拒绝</button>
-              <button v-if="getAdminUserActions(user.accountStatus).includes('DISABLE')" class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'DISABLE')">停用</button>
-              <button v-if="getAdminUserActions(user.accountStatus).includes('ENABLE')" class="action-button positive" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'ENABLE')">启用</button>
+              <button v-if="getAdminUserActions(user.accountStatus).includes('APPROVE')" class="action-button positive" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'APPROVE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'APPROVE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'APPROVE'), admin.mutation.loading)">通过</button>
+              <button v-if="getAdminUserActions(user.accountStatus).includes('REJECT')" class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'REJECT')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'REJECT'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'REJECT'), admin.mutation.loading)">拒绝</button>
+              <button v-if="getAdminUserActions(user.accountStatus).includes('DISABLE')" class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'DISABLE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'DISABLE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'DISABLE'), admin.mutation.loading)">停用</button>
+              <button v-if="getAdminUserActions(user.accountStatus).includes('ENABLE')" class="action-button positive" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'ENABLE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'ENABLE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'ENABLE'), admin.mutation.loading)">启用</button>
             </footer>
           </article>
 
@@ -262,7 +274,7 @@
               <view><dt>创建时间</dt><dd>{{ formatDate(code.createdAt) }}</dd></view>
             </dl>
             <footer v-if="!code.disabled" class="record-actions">
-              <button class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'invite', code.id, 'DISABLE')">停用邀请码</button>
+              <button class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'invite', code.id, 'DISABLE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'invite', code.id, 'DISABLE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'invite', code.id, 'DISABLE'), admin.mutation.loading)">停用邀请码</button>
             </footer>
           </article>
 
@@ -279,8 +291,8 @@
             </dl>
             <view v-if="profile.message" class="record-note">留言：{{ profile.message }}</view>
             <footer class="record-actions">
-              <button v-if="profile.moderationStatus === 'NORMAL'" class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'food-map', profile.profileId, 'HIDE')">治理隐藏</button>
-              <button v-else class="action-button positive" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'food-map', profile.profileId, 'RESTORE')">恢复治理状态</button>
+              <button v-if="profile.moderationStatus === 'NORMAL'" class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'food-map', profile.profileId, 'HIDE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'food-map', profile.profileId, 'HIDE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'food-map', profile.profileId, 'HIDE'), admin.mutation.loading)">治理隐藏</button>
+              <button v-else class="action-button positive" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'food-map', profile.profileId, 'RESTORE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'food-map', profile.profileId, 'RESTORE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'food-map', profile.profileId, 'RESTORE'), admin.mutation.loading)">恢复治理状态</button>
             </footer>
           </article>
 
@@ -296,7 +308,7 @@
               <view><dt>上传时间</dt><dd>{{ formatDate(asset.createdAt) }}</dd></view>
             </dl>
             <footer v-if="canDeleteAdminMedia(asset.status)" class="record-actions">
-              <button class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'media', asset.id, 'DELETE')">删除媒体</button>
+              <button class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'media', asset.id, 'DELETE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'media', asset.id, 'DELETE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'media', asset.id, 'DELETE'), admin.mutation.loading)">删除媒体</button>
             </footer>
           </article>
 
@@ -316,7 +328,7 @@
 
           <footer v-if="actions.currentState.value.loaded" class="pagination-footer">
             <text>已显示 {{ actions.currentState.value.items.length }} / {{ actions.currentState.value.total }}</text>
-            <button v-if="actions.currentState.value.hasMore" class="line-button" :disabled="actions.currentState.value.loading" v-bind="adminButtonA11y(actions.currentState.value.loading)" @click="actions.loadMore">
+            <button v-if="actions.currentState.value.hasMore" class="line-button" :disabled="actions.currentState.value.loading" v-bind="adminButtonA11y(actions.currentState.value.loading)" @click="actions.loadMore" @keydown.enter.prevent.stop="activateAdminControl($event, actions.loadMore, actions.currentState.value.loading)" @keydown.space.prevent.stop="activateAdminControl($event, actions.loadMore, actions.currentState.value.loading)">
               {{ actions.currentState.value.loading ? '正在加载' : '加载更多' }}
             </button>
             <text v-else class="ledger-end">台账已到底</text>
@@ -329,9 +341,10 @@
       </view>
     </main>
 
-    <view v-if="actions.dialog.open" class="dialog-backdrop" @click.self="closeGovernanceDialog">
+    <view v-if="actions.dialog.open" class="dialog-backdrop" @click="onGovernanceOverlayClick">
       <section
         id="governance-dialog"
+        data-dialog-panel
         class="governance-dialog"
         role="dialog"
         aria-modal="true"
@@ -355,17 +368,18 @@
         />
         <text class="reason-count">{{ actions.dialog.reason.length }} / 200</text>
         <view class="dialog-actions">
-          <button id="governance-cancel" class="line-button" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="closeGovernanceDialog">取消</button>
-          <button id="governance-confirm" class="primary-button" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="confirmGovernanceDialog">
+          <button id="governance-cancel" class="line-button" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="closeGovernanceDialog" @keydown.enter.prevent.stop="activateAdminControl($event, closeGovernanceDialog, admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, closeGovernanceDialog, admin.mutation.loading)">取消</button>
+          <button id="governance-confirm" class="primary-button" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="confirmGovernanceDialog" @keydown.enter.prevent.stop="activateAdminControl($event, confirmGovernanceDialog, admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, confirmGovernanceDialog, admin.mutation.loading)">
             {{ admin.mutation.loading ? '正在提交' : '确认操作' }}
           </button>
         </view>
       </section>
     </view>
 
-    <view v-if="actions.inviteCodeDialogOpen.value" class="dialog-backdrop" @click.self="closeInviteDialog">
+    <view v-if="actions.inviteCodeDialogOpen.value" class="dialog-backdrop" @click="onInviteOverlayClick">
       <section
         id="invite-dialog"
+        data-dialog-panel
         class="governance-dialog invite-dialog"
         role="dialog"
         aria-modal="true"
@@ -377,8 +391,8 @@
         <text class="dialog-copy">关闭后将无法再次查看明文，请现在复制并妥善交付。</text>
         <text class="invite-code" aria-label="新创建的邀请码">{{ admin.lastCreatedInviteCode.value }}</text>
         <view class="dialog-actions">
-          <button id="invite-close" class="line-button" v-bind="adminButtonA11y(false)" @click="closeInviteDialog">我已保存，关闭</button>
-          <button id="invite-copy" class="primary-button" v-bind="adminButtonA11y(false)" @click="actions.copyCreatedInviteCode">复制邀请码</button>
+          <button id="invite-close" class="line-button" v-bind="adminButtonA11y(false)" @click="closeInviteDialog" @keydown.enter.prevent.stop="activateAdminControl($event, closeInviteDialog, false)" @keydown.space.prevent.stop="activateAdminControl($event, closeInviteDialog, false)">我已保存，关闭</button>
+          <button id="invite-copy" class="primary-button" v-bind="adminButtonA11y(false)" @click="actions.copyCreatedInviteCode" @keydown.enter.prevent.stop="activateAdminControl($event, actions.copyCreatedInviteCode, false)" @keydown.space.prevent.stop="activateAdminControl($event, actions.copyCreatedInviteCode, false)">复制邀请码</button>
         </view>
       </section>
     </view>
@@ -420,8 +434,10 @@ import {
   type GovernanceKind,
 } from './admin-page-actions'
 import {
+  activateAdminControl,
   adminButtonA11y,
   createAdminPageAccessibility,
+  shouldCloseAdminDialogFromOverlay,
 } from './admin-page-accessibility'
 
 const USER_STATUS_OPTIONS: Array<{ value: AccountStatus; label: string }> = [
@@ -499,7 +515,7 @@ async function submitInvite(event: Event) {
     note: inviteForm.note || null,
   })
   if (actions.inviteCodeDialogOpen.value) {
-    await a11y.focusDialog('invite-dialog', 'invite-copy')
+    await a11y.focusDialog('invite-dialog', '#invite-copy')
   } else {
     a11y.clearTrigger()
   }
@@ -507,11 +523,6 @@ async function submitInvite(event: Event) {
 
 function onTabKeydown(event: KeyboardEvent, index: number) {
   if (admin.mutation.loading) return
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault()
-    void actions.selectTab(ADMIN_TABS[index].key)
-    return
-  }
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
   event.preventDefault()
   const last = ADMIN_TABS.length - 1
@@ -537,7 +548,7 @@ async function openGovernanceDialog(
   }
   await a11y.focusDialog(
     'governance-dialog',
-    action === 'REJECT' ? 'governance-reason' : 'governance-confirm',
+    action === 'REJECT' ? '#governance-reason textarea' : '#governance-confirm',
   )
 }
 
@@ -554,12 +565,20 @@ function onGovernanceDialogKeydown(event: KeyboardEvent) {
   void a11y.onDialogKeydown(event, 'governance-dialog', actions.closeGovernanceDialog)
 }
 
+function onGovernanceOverlayClick(event: MouseEvent) {
+  if (shouldCloseAdminDialogFromOverlay(event)) closeGovernanceDialog()
+}
+
 function closeInviteDialog() {
   void a11y.closeDialog(actions.closeCreatedInviteCode)
 }
 
 function onInviteDialogKeydown(event: KeyboardEvent) {
   void a11y.onDialogKeydown(event, 'invite-dialog', actions.closeCreatedInviteCode)
+}
+
+function onInviteOverlayClick(event: MouseEvent) {
+  if (shouldCloseAdminDialogFromOverlay(event)) closeInviteDialog()
 }
 
 function shortId(value: string) { return value.slice(0, 8) }

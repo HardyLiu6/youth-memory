@@ -478,17 +478,23 @@ describe('admin production page structure', () => {
 
   it('uses the production accessibility controller for every rendered button and dialog', () => {
     expect(source).toContain("from './admin-page-accessibility'")
-    expect(source).toContain('@keydown="a11y.onButtonKeydown"')
-    const buttons = source.match(/<button[\s\S]*?>/g) || []
+    expect(source).not.toContain('@keydown="a11y.onButtonKeydown"')
+    const buttons = source.match(/<button(?:[^\">]|\"[^\"]*\")*>/g) || []
     expect(buttons.length).toBeGreaterThan(10)
-    buttons.filter((button) => !button.includes('role="tab"')).forEach((button) => {
-      expect(button).toContain('v-bind="adminButtonA11y(')
+    buttons.forEach((button) => {
+      if (!button.includes('role="tab"')) expect(button).toContain('v-bind="adminButtonA11y(')
+      expect(button).toContain('@keydown.enter.prevent.stop="activateAdminControl(')
+      expect(button).toContain('@keydown.space.prevent.stop="activateAdminControl(')
     })
     expect(source).toContain('id="governance-dialog"')
+    expect(source).toContain('data-dialog-panel')
     expect(source).toContain('id="governance-confirm"')
     expect(source).toContain('id="invite-dialog"')
     expect(source).toContain('@keydown="onGovernanceDialogKeydown"')
     expect(source).toContain('@keydown="onInviteDialogKeydown"')
+    expect(source).toContain("'#governance-reason textarea'")
+    expect(source).toContain('@click="onGovernanceOverlayClick"')
+    expect(source).toContain('@click="onInviteOverlayClick"')
   })
 
   it('renders only state-valid user and media actions and provides a reset in every active tab', () => {

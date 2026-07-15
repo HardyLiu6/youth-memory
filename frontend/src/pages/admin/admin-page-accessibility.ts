@@ -23,6 +23,26 @@ export function adminButtonA11y(disabled: boolean): Record<string, string> {
   }
 }
 
+/** 供控件自身的 Enter / Space 监听调用，避免页面级代理和浏览器默认行为重复执行。 */
+export function activateAdminControl(
+  event: KeyboardEvent,
+  action: () => void,
+  disabled: boolean,
+) {
+  if (disabled || event.repeat) return
+  action()
+}
+
+/** 仅当点击路径完全位于稳定 dialog panel 外部时关闭遮罩。 */
+export function shouldCloseAdminDialogFromOverlay(event: MouseEvent): boolean {
+  const path = typeof event.composedPath === 'function' ? event.composedPath() : []
+  if (path.some((item) => (
+    item instanceof Element && item.hasAttribute('data-dialog-panel')
+  ))) return false
+  return !(event.target instanceof Element
+    && event.target.closest('[data-dialog-panel]'))
+}
+
 /** 管理页键盘激活、弹窗焦点约束与触发点恢复。 */
 export function createAdminPageAccessibility(
   dependencies: AdminPageAccessibilityDependencies = {},
@@ -54,13 +74,19 @@ export function createAdminPageAccessibility(
     ))
   }
 
-  async function focusDialog(dialogId: string, preferredId?: string) {
+  async function focusDialog(dialogId: string, preferredSelector?: string) {
     await waitForRender()
     const doc = getDocument()
-    const preferred = preferredId ? doc?.getElementById(preferredId) : null
-    const target = preferred instanceof HTMLElement
-      && preferred.getAttribute('aria-disabled') !== 'true'
+    const dialog = doc?.getElementById(dialogId)
+    const preferred = preferredSelector && dialog
+      ? dialog.querySelector<HTMLElement>(preferredSelector)
+      : null
+    const preferredFocusable = preferred?.matches(FOCUSABLE_SELECTOR)
       ? preferred
+      : preferred?.querySelector<HTMLElement>('textarea, input, select, [tabindex]:not([tabindex="-1"])')
+    const target = preferredFocusable
+      && preferredFocusable.getAttribute('aria-disabled') !== 'true'
+      ? preferredFocusable
       : focusableElements(dialogId)[0]
     target?.focus()
   }
@@ -105,17 +131,6 @@ export function createAdminPageAccessibility(
     }
   }
 
-  function onButtonKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Enter' && event.key !== ' ') return
-    const source = event.target
-    const button = source instanceof Element
-      ? source.closest<HTMLElement>('[role="button"]')
-      : null
-    if (!button || button.getAttribute('aria-disabled') === 'true') return
-    event.preventDefault()
-    button.click()
-  }
-
   return {
     captureTrigger,
     clearTrigger,
@@ -123,6 +138,5 @@ export function createAdminPageAccessibility(
     restoreFocus,
     closeDialog,
     onDialogKeydown,
-    onButtonKeydown,
   }
 }

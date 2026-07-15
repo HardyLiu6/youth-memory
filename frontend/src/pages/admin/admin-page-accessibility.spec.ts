@@ -1,8 +1,10 @@
 import { nextTick } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  activateAdminControl,
   adminButtonA11y,
   createAdminPageAccessibility,
+  shouldCloseAdminDialogFromOverlay,
 } from './admin-page-accessibility'
 
 describe('admin page accessibility', () => {
@@ -15,53 +17,54 @@ describe('admin page accessibility', () => {
     })
   })
 
-  it.each(['Enter', ' '])('activates an enabled role button with %s', (key) => {
-    document.body.innerHTML = '<div role="button" tabindex="0">操作</div>'
-    const button = document.querySelector<HTMLElement>('[role="button"]')!
-    const click = vi.fn()
-    button.addEventListener('click', click)
-    const preventDefault = vi.fn()
-    const a11y = createAdminPageAccessibility({ nextTick, getDocument: () => document })
+  it('runs a directly-bound keyboard action exactly once and guards disabled controls', () => {
+    const action = vi.fn()
+    activateAdminControl({ repeat: false } as KeyboardEvent, action, false)
+    activateAdminControl({ repeat: false } as KeyboardEvent, action, true)
+    activateAdminControl({ repeat: true } as KeyboardEvent, action, false)
 
-    a11y.onButtonKeydown({ key, target: button, preventDefault } as unknown as KeyboardEvent)
-
-    expect(preventDefault).toHaveBeenCalledOnce()
-    expect(click).toHaveBeenCalledOnce()
+    expect(action).toHaveBeenCalledOnce()
   })
 
-  it('does not activate an aria-disabled role button', () => {
-    document.body.innerHTML = '<div role="button" tabindex="-1" aria-disabled="true">操作</div>'
-    const button = document.querySelector<HTMLElement>('[role="button"]')!
-    const click = vi.fn()
-    button.addEventListener('click', click)
-    const a11y = createAdminPageAccessibility({ nextTick, getDocument: () => document })
+  it('distinguishes overlay clicks from custom-element paths inside the stable panel', () => {
+    document.body.innerHTML = `
+      <div id="overlay">
+        <section data-dialog-panel><uni-button id="inside"><span>确认</span></uni-button></section>
+      </div>
+    `
+    const overlay = document.getElementById('overlay')!
+    const panel = document.querySelector('[data-dialog-panel]')!
+    const inside = document.querySelector('#inside span')!
 
-    a11y.onButtonKeydown({
-      key: 'Enter', target: button, preventDefault: vi.fn(),
-    } as unknown as KeyboardEvent)
-
-    expect(click).not.toHaveBeenCalled()
+    expect(shouldCloseAdminDialogFromOverlay({
+      target: inside,
+      composedPath: () => [inside, panel, overlay, document.body, document],
+    } as unknown as MouseEvent)).toBe(false)
+    expect(shouldCloseAdminDialogFromOverlay({
+      target: overlay,
+      composedPath: () => [overlay, document.body, document],
+    } as unknown as MouseEvent)).toBe(true)
   })
 
   it('focuses the preferred control, traps Tab in the dialog, and restores the trigger on Escape', async () => {
     document.body.innerHTML = `
       <button id="trigger">打开</button>
-      <section id="governance-dialog">
-        <button id="first">取消</button>
-        <textarea id="governance-reason"></textarea>
-        <button id="last">确认</button>
+      <section id="governance-dialog" data-dialog-panel>
+        <uni-button id="first" role="button" tabindex="0">取消</uni-button>
+        <uni-textarea id="governance-reason"><textarea></textarea></uni-textarea>
+        <uni-button id="last" role="button" tabindex="0">确认</uni-button>
       </section>
     `
     const trigger = document.getElementById('trigger') as HTMLButtonElement
     const first = document.getElementById('first') as HTMLButtonElement
     const last = document.getElementById('last') as HTMLButtonElement
-    const reason = document.getElementById('governance-reason') as HTMLTextAreaElement
+    const reason = document.querySelector('#governance-reason textarea') as HTMLTextAreaElement
     const close = vi.fn(() => document.getElementById('governance-dialog')?.remove())
     const a11y = createAdminPageAccessibility({ nextTick, getDocument: () => document })
     trigger.focus()
     a11y.captureTrigger(trigger)
 
-    await a11y.focusDialog('governance-dialog', 'governance-reason')
+    await a11y.focusDialog('governance-dialog', '#governance-reason textarea')
     expect(document.activeElement).toBe(reason)
 
     last.focus()
