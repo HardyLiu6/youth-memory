@@ -133,6 +133,7 @@ function normalizeInviteCreatePayload(
 /** 后台治理状态：每个标签拥有互不影响的查询、分页和竞态控制。 */
 export function useAdmin() {
   const activeTab = ref<AdminTabKey>('users')
+  const accessDenied = ref(false)
   const tabs = reactive<AdminTabs>({
     users: listState<AdminUser, UserFilters>({ status: '' }),
     'invite-codes': listState<AdminInviteCode, InviteCodeFilters>({ disabled: '' }),
@@ -161,6 +162,35 @@ export function useAdmin() {
   let lifecycleGeneration = 0
   let disposed = false
 
+  function isAccessDeniedError(error: unknown): boolean {
+    return error instanceof ApiError && error.statusCode === 403
+  }
+
+  function denyAccess() {
+    if (disposed || accessDenied.value) return
+    accessDenied.value = true
+    lifecycleGeneration += 1
+    ;(Object.keys(generations) as AdminTabKey[]).forEach((key) => {
+      generations[key] += 1
+      const state = tabs[key]
+      state.items = []
+      state.page = 1
+      state.total = 0
+      state.loading = false
+      state.error = ''
+      state.loaded = false
+      state.hasMore = false
+      delete loadingIdentities[key]
+      delete appliedQueryKeys[key]
+    })
+    loadMoreRequests.clear()
+    mutationRequests.clear()
+    mutationCount = 0
+    mutation.loading = false
+    mutation.error = ''
+    clearLastCreatedInviteCode()
+  }
+
   function startLoading(key: AdminTabKey, identity: object) {
     loadingIdentities[key] = identity
     tabs[key].loading = true
@@ -180,6 +210,7 @@ export function useAdmin() {
     queryKey: string,
     idOf: (item: T) => string,
   ): Promise<void> {
+    if (disposed || accessDenied.value) return
     const generation = append ? generations[key] : ++generations[key]
     const queryChanged = appliedQueryKeys[key] !== queryKey
     if (!append) {
@@ -206,6 +237,10 @@ export function useAdmin() {
       state.hasMore = result.items.length > 0 && result.page * result.pageSize < result.total
       appliedQueryKeys[key] = queryKey
     } catch (error) {
+      if (isAccessDeniedError(error)) {
+        denyAccess()
+        return
+      }
       if (disposed || generation !== generations[key]) return
       state.error = message(error, append ? '加载更多失败，请稍后重试' : '加载失败，请稍后重试')
       if (!queryChanged) state.loaded = true
@@ -322,6 +357,7 @@ export function useAdmin() {
   }
 
   function loadMore(key: AdminTabKey): Promise<void> {
+    if (disposed || accessDenied.value) return Promise.resolve()
     const state = tabs[key]
     if (appliedQueryKeys[key] !== currentQueryKey(key)) return Promise.resolve()
     if (!state.hasMore) return Promise.resolve()
@@ -362,6 +398,7 @@ export function useAdmin() {
     prepare: () => () => Promise<unknown>,
     refresh: () => Promise<void>,
   ) {
+    if (disposed || accessDenied.value) return Promise.resolve(false)
     const duplicate = mutationRequests.get(key)
     if (duplicate) return duplicate
     let operation: () => Promise<unknown>
@@ -380,9 +417,14 @@ export function useAdmin() {
       .then(async () => {
         if (disposed || expectedLifecycle !== lifecycleGeneration) return false
         await refresh()
+        if (accessDenied.value) return false
         return true
       })
       .catch((error) => {
+        if (isAccessDeniedError(error)) {
+          denyAccess()
+          return false
+        }
         if (!disposed && expectedLifecycle === lifecycleGeneration && owner === latestMutationOwner) {
           mutation.error = message(error, '操作失败，请稍后重试')
         }
@@ -456,6 +498,7 @@ export function useAdmin() {
   }
 
   async function createInviteCode(payload: AdminInviteCodeCreatePayload) {
+    if (disposed || accessDenied.value) return false
     const duplicate = mutationRequests.get('invite:create')
     if (duplicate) return duplicate
     clearLastCreatedInviteCode()
@@ -476,9 +519,13 @@ export function useAdmin() {
         if (disposed || expectedLifecycle !== lifecycleGeneration) return false
         const plaintext = created.plaintext
         lastCreatedInviteCode.value = plaintext
-        return loadInviteCodes().then(() => true)
+        return loadInviteCodes().then(() => !accessDenied.value)
       })
       .catch((error) => {
+        if (isAccessDeniedError(error)) {
+          denyAccess()
+          return false
+        }
         if (!disposed && expectedLifecycle === lifecycleGeneration && owner === latestMutationOwner) {
           mutation.error = message(error, '邀请码创建失败，请稍后重试')
         }
@@ -520,6 +567,7 @@ export function useAdmin() {
 
   return {
     activeTab,
+    accessDenied,
     tabs,
     mutation,
     lastCreatedInviteCode,

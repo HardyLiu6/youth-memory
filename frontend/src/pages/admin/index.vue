@@ -1,5 +1,9 @@
 <template>
-  <view v-if="accessState === 'active' && actions.authorization.value === 'allowed'" class="admin-page">
+  <view
+    v-if="accessState === 'active' && actions.authorization.value === 'allowed'"
+    class="admin-page"
+    @keydown="a11y.onButtonKeydown"
+  >
     <YmNavbar title="管理后台" show-back />
 
     <main class="admin-shell">
@@ -27,6 +31,7 @@
           :aria-controls="`admin-panel-${tab.key}`"
           :tabindex="admin.activeTab.value === tab.key ? 0 : -1"
           :disabled="admin.mutation.loading"
+          :aria-disabled="admin.mutation.loading"
           @click="actions.selectTab(tab.key)"
           @keydown="onTabKeydown($event, index)"
         >
@@ -51,6 +56,7 @@
           <button
             class="line-button"
             :disabled="actions.currentState.value.loading"
+            v-bind="adminButtonA11y(actions.currentState.value.loading)"
             aria-label="刷新当前治理列表"
             @click="actions.refresh"
           >
@@ -77,6 +83,8 @@
                 :key="item.label"
                 type="button"
                 class="filter-chip"
+                :disabled="admin.mutation.loading || actions.currentState.value.loading"
+                v-bind="adminButtonA11y(admin.mutation.loading || actions.currentState.value.loading)"
                 :class="{ selected: admin.tabs['invite-codes'].filters.disabled === item.value }"
                 :aria-pressed="admin.tabs['invite-codes'].filters.disabled === item.value"
                 @click="setInviteFilter(item.value)"
@@ -126,6 +134,7 @@
               class="field-control field-wide"
               maxlength="36"
               autocomplete="off"
+              aria-label="审计目标 ID"
               placeholder="输入完整目标 ID"
             />
             <label class="field-label" for="audit-action">操作</label>
@@ -137,8 +146,22 @@
             </select>
           </template>
 
-          <button type="submit" class="primary-button" :disabled="actions.currentState.value.loading">
+          <button
+            type="submit"
+            class="primary-button"
+            :disabled="actions.currentState.value.loading || admin.mutation.loading"
+            v-bind="adminButtonA11y(actions.currentState.value.loading || admin.mutation.loading)"
+          >
             应用筛选
+          </button>
+          <button
+            type="button"
+            class="line-button"
+            :disabled="actions.currentState.value.loading || admin.mutation.loading"
+            v-bind="adminButtonA11y(actions.currentState.value.loading || admin.mutation.loading)"
+            @click="actions.resetFilters"
+          >
+            重置筛选
           </button>
         </form>
 
@@ -148,7 +171,7 @@
             <h3 id="invite-create-title">创建邀请码</h3>
             <text>明文仅在创建成功后显示一次，请立即妥善交付。</text>
           </view>
-          <form class="create-form" @submit.prevent="submitInvite">
+          <form class="create-form" @submit.prevent="submitInvite($event)">
             <label class="field-label" for="invite-max-uses">最大使用次数</label>
             <input
               id="invite-max-uses"
@@ -158,13 +181,21 @@
               inputmode="numeric"
               min="1"
               max="1000"
+              aria-label="邀请码最大使用次数"
               required
             />
             <label class="field-label" for="invite-expires-at">过期时间（可选）</label>
-            <input id="invite-expires-at" v-model="inviteForm.expiresAt" class="field-control" type="datetime-local" />
+            <input id="invite-expires-at" v-model="inviteForm.expiresAt" class="field-control" type="datetime-local" aria-label="邀请码过期时间" />
             <label class="field-label" for="invite-note">备注（可选）</label>
-            <input id="invite-note" v-model="inviteForm.note" class="field-control field-wide" maxlength="128" />
-            <button type="submit" class="primary-button" :disabled="admin.mutation.loading">创建并查看一次</button>
+            <input id="invite-note" v-model="inviteForm.note" class="field-control field-wide" maxlength="128" aria-label="邀请码备注" />
+            <button
+              id="invite-create"
+              type="button"
+              class="primary-button"
+              :disabled="admin.mutation.loading"
+              v-bind="adminButtonA11y(admin.mutation.loading)"
+              @click="submitInvite($event)"
+            >创建并查看一次</button>
           </form>
         </section>
 
@@ -185,7 +216,7 @@
           <text class="state-stamp">读取中断</text>
           <strong>暂时无法打开这本台账</strong>
           <text>{{ actions.currentState.value.error }}</text>
-          <button class="primary-button" @click="actions.retry">重新读取</button>
+          <button class="primary-button" v-bind="adminButtonA11y(false)" @click="actions.retry">重新读取</button>
         </view>
 
         <view v-else-if="actions.isCurrentEmpty.value" class="state-card">
@@ -213,10 +244,10 @@
             </dl>
             <view v-if="user.rejectionReason" class="record-note">上次拒绝原因：{{ user.rejectionReason }}</view>
             <footer class="record-actions">
-              <button v-if="user.accountStatus === 'PENDING' || user.accountStatus === 'REJECTED'" class="action-button positive" :disabled="admin.mutation.loading" @click="actions.openGovernanceDialog('user', user.userId, 'APPROVE')">通过</button>
-              <button v-if="user.accountStatus === 'PENDING'" class="action-button danger" :disabled="admin.mutation.loading" @click="actions.openGovernanceDialog('user', user.userId, 'REJECT')">拒绝</button>
-              <button v-if="user.accountStatus === 'ACTIVE'" class="action-button danger" :disabled="admin.mutation.loading" @click="actions.openGovernanceDialog('user', user.userId, 'DISABLE')">停用</button>
-              <button v-if="user.accountStatus === 'DISABLED'" class="action-button positive" :disabled="admin.mutation.loading" @click="actions.openGovernanceDialog('user', user.userId, 'ENABLE')">启用</button>
+              <button v-if="getAdminUserActions(user.accountStatus).includes('APPROVE')" class="action-button positive" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'APPROVE')">通过</button>
+              <button v-if="getAdminUserActions(user.accountStatus).includes('REJECT')" class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'REJECT')">拒绝</button>
+              <button v-if="getAdminUserActions(user.accountStatus).includes('DISABLE')" class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'DISABLE')">停用</button>
+              <button v-if="getAdminUserActions(user.accountStatus).includes('ENABLE')" class="action-button positive" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'ENABLE')">启用</button>
             </footer>
           </article>
 
@@ -231,7 +262,7 @@
               <view><dt>创建时间</dt><dd>{{ formatDate(code.createdAt) }}</dd></view>
             </dl>
             <footer v-if="!code.disabled" class="record-actions">
-              <button class="action-button danger" :disabled="admin.mutation.loading" @click="actions.openGovernanceDialog('invite', code.id, 'DISABLE')">停用邀请码</button>
+              <button class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'invite', code.id, 'DISABLE')">停用邀请码</button>
             </footer>
           </article>
 
@@ -248,8 +279,8 @@
             </dl>
             <view v-if="profile.message" class="record-note">留言：{{ profile.message }}</view>
             <footer class="record-actions">
-              <button v-if="profile.moderationStatus === 'NORMAL'" class="action-button danger" :disabled="admin.mutation.loading" @click="actions.openGovernanceDialog('food-map', profile.profileId, 'HIDE')">治理隐藏</button>
-              <button v-else class="action-button positive" :disabled="admin.mutation.loading" @click="actions.openGovernanceDialog('food-map', profile.profileId, 'RESTORE')">恢复治理状态</button>
+              <button v-if="profile.moderationStatus === 'NORMAL'" class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'food-map', profile.profileId, 'HIDE')">治理隐藏</button>
+              <button v-else class="action-button positive" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'food-map', profile.profileId, 'RESTORE')">恢复治理状态</button>
             </footer>
           </article>
 
@@ -264,8 +295,8 @@
               <view><dt>图像尺寸</dt><dd>{{ asset.width && asset.height ? `${asset.width} × ${asset.height}` : '未记录' }}</dd></view>
               <view><dt>上传时间</dt><dd>{{ formatDate(asset.createdAt) }}</dd></view>
             </dl>
-            <footer v-if="asset.status !== 'DELETED'" class="record-actions">
-              <button class="action-button danger" :disabled="admin.mutation.loading" @click="actions.openGovernanceDialog('media', asset.id, 'DELETE')">删除媒体</button>
+            <footer v-if="canDeleteAdminMedia(asset.status)" class="record-actions">
+              <button class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'media', asset.id, 'DELETE')">删除媒体</button>
             </footer>
           </article>
 
@@ -285,7 +316,7 @@
 
           <footer v-if="actions.currentState.value.loaded" class="pagination-footer">
             <text>已显示 {{ actions.currentState.value.items.length }} / {{ actions.currentState.value.total }}</text>
-            <button v-if="actions.currentState.value.hasMore" class="line-button" :disabled="actions.currentState.value.loading" @click="actions.loadMore">
+            <button v-if="actions.currentState.value.hasMore" class="line-button" :disabled="actions.currentState.value.loading" v-bind="adminButtonA11y(actions.currentState.value.loading)" @click="actions.loadMore">
               {{ actions.currentState.value.loading ? '正在加载' : '加载更多' }}
             </button>
             <text v-else class="ledger-end">台账已到底</text>
@@ -298,8 +329,15 @@
       </view>
     </main>
 
-    <view v-if="actions.dialog.open" class="dialog-backdrop" @click.self="actions.closeGovernanceDialog">
-      <section class="governance-dialog" role="dialog" aria-modal="true" aria-labelledby="governance-dialog-title">
+    <view v-if="actions.dialog.open" class="dialog-backdrop" @click.self="closeGovernanceDialog">
+      <section
+        id="governance-dialog"
+        class="governance-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="governance-dialog-title"
+        @keydown="onGovernanceDialogKeydown"
+      >
         <text class="dialog-stamp">请核对</text>
         <h2 id="governance-dialog-title">{{ actions.dialog.title }}</h2>
         <text class="dialog-copy">{{ actions.dialog.content }}</text>
@@ -312,27 +350,35 @@
           class="reason-control"
           maxlength="200"
           :required="actions.reasonRequired.value"
+          aria-label="治理操作原因"
           placeholder="最多 200 个字符"
         />
         <text class="reason-count">{{ actions.dialog.reason.length }} / 200</text>
         <view class="dialog-actions">
-          <button class="line-button" :disabled="admin.mutation.loading" @click="actions.closeGovernanceDialog">取消</button>
-          <button class="primary-button" :disabled="admin.mutation.loading" @click="actions.confirmGovernance">
+          <button id="governance-cancel" class="line-button" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="closeGovernanceDialog">取消</button>
+          <button id="governance-confirm" class="primary-button" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="confirmGovernanceDialog">
             {{ admin.mutation.loading ? '正在提交' : '确认操作' }}
           </button>
         </view>
       </section>
     </view>
 
-    <view v-if="actions.inviteCodeDialogOpen.value" class="dialog-backdrop">
-      <section class="governance-dialog invite-dialog" role="dialog" aria-modal="true" aria-labelledby="invite-code-title">
+    <view v-if="actions.inviteCodeDialogOpen.value" class="dialog-backdrop" @click.self="closeInviteDialog">
+      <section
+        id="invite-dialog"
+        class="governance-dialog invite-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="invite-code-title"
+        @keydown="onInviteDialogKeydown"
+      >
         <text class="dialog-stamp positive">仅显示一次</text>
         <h2 id="invite-code-title">邀请码已创建</h2>
         <text class="dialog-copy">关闭后将无法再次查看明文，请现在复制并妥善交付。</text>
         <text class="invite-code" aria-label="新创建的邀请码">{{ admin.lastCreatedInviteCode.value }}</text>
         <view class="dialog-actions">
-          <button class="line-button" @click="actions.closeCreatedInviteCode">我已保存，关闭</button>
-          <button class="primary-button" @click="actions.copyCreatedInviteCode">复制邀请码</button>
+          <button id="invite-close" class="line-button" v-bind="adminButtonA11y(false)" @click="closeInviteDialog">我已保存，关闭</button>
+          <button id="invite-copy" class="primary-button" v-bind="adminButtonA11y(false)" @click="actions.copyCreatedInviteCode">复制邀请码</button>
         </view>
       </section>
     </view>
@@ -366,7 +412,17 @@ import type {
   MediaAssetStatus,
   MediaPurpose,
 } from '@/types'
-import { useAdminPageActions } from './admin-page-actions'
+import {
+  canDeleteAdminMedia,
+  getAdminUserActions,
+  useAdminPageActions,
+  type GovernanceAction,
+  type GovernanceKind,
+} from './admin-page-actions'
+import {
+  adminButtonA11y,
+  createAdminPageAccessibility,
+} from './admin-page-accessibility'
 
 const USER_STATUS_OPTIONS: Array<{ value: AccountStatus; label: string }> = [
   { value: 'PENDING', label: '待审核' },
@@ -408,6 +464,7 @@ const TAB_COPY: Record<AdminTabKey, { serial: string; title: string; description
 
 const authStore = useAuthStore()
 const admin = useAdmin()
+const a11y = createAdminPageAccessibility()
 const inviteForm = reactive({ maxUses: '1', expiresAt: '', note: '' })
 const { accessState, initialize: initializePageAccess, retry: retryPageAccess } = useActivePageAccess(authStore, {
   reLaunch: uni.reLaunch,
@@ -431,18 +488,30 @@ function setInviteFilter(value: boolean | '') {
   void actions.applyFilters()
 }
 
-function submitInvite() {
+async function submitInvite(event: Event) {
+  a11y.captureTrigger((event as SubmitEvent).submitter)
   const expiresAt = inviteForm.expiresAt
     ? new Date(inviteForm.expiresAt).toISOString()
     : null
-  void actions.createInvite({
+  await actions.createInvite({
     maxUses: Number(inviteForm.maxUses),
     expiresAt,
     note: inviteForm.note || null,
   })
+  if (actions.inviteCodeDialogOpen.value) {
+    await a11y.focusDialog('invite-dialog', 'invite-copy')
+  } else {
+    a11y.clearTrigger()
+  }
 }
 
 function onTabKeydown(event: KeyboardEvent, index: number) {
+  if (admin.mutation.loading) return
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    void actions.selectTab(ADMIN_TABS[index].key)
+    return
+  }
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
   event.preventDefault()
   const last = ADMIN_TABS.length - 1
@@ -452,6 +521,45 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
         : (index - 1 + ADMIN_TABS.length) % ADMIN_TABS.length
   void actions.selectTab(ADMIN_TABS[next].key)
   if (typeof document !== 'undefined') document.getElementById(`admin-tab-${ADMIN_TABS[next].key}`)?.focus()
+}
+
+async function openGovernanceDialog(
+  event: Event,
+  kind: GovernanceKind,
+  targetId: string,
+  action: GovernanceAction,
+) {
+  a11y.captureTrigger(event.currentTarget)
+  actions.openGovernanceDialog(kind, targetId, action)
+  if (!actions.dialog.open) {
+    a11y.clearTrigger()
+    return
+  }
+  await a11y.focusDialog(
+    'governance-dialog',
+    action === 'REJECT' ? 'governance-reason' : 'governance-confirm',
+  )
+}
+
+function closeGovernanceDialog() {
+  void a11y.closeDialog(actions.closeGovernanceDialog)
+}
+
+async function confirmGovernanceDialog() {
+  await actions.confirmGovernance()
+  if (!actions.dialog.open) await a11y.restoreFocus()
+}
+
+function onGovernanceDialogKeydown(event: KeyboardEvent) {
+  void a11y.onDialogKeydown(event, 'governance-dialog', actions.closeGovernanceDialog)
+}
+
+function closeInviteDialog() {
+  void a11y.closeDialog(actions.closeCreatedInviteCode)
+}
+
+function onInviteDialogKeydown(event: KeyboardEvent) {
+  void a11y.onDialogKeydown(event, 'invite-dialog', actions.closeCreatedInviteCode)
 }
 
 function shortId(value: string) { return value.slice(0, 8) }

@@ -667,4 +667,73 @@ describe('useAdmin', () => {
     expect(admin.tabs['invite-codes'].items).toEqual([])
   })
 
+  it('enters an authoritative denied state on a 403 list and blocks every later admin request', async () => {
+    vi.mocked(adminApi.listUsers).mockRejectedValueOnce(new ApiError(40300, '无权限', 403))
+    const admin = useAdmin()
+    admin.lastCreatedInviteCode.value = 'secret'
+    admin.mutation.error = 'old error'
+    admin.tabs.users.items = [{ userId: UUID } as never]
+
+    await admin.loadUsers()
+    await admin.loadInviteCodes()
+    await admin.reviewUser(UUID, 'APPROVE')
+    await admin.createInviteCode({ maxUses: 1 })
+
+    expect(admin.accessDenied.value).toBe(true)
+    expect(admin.lastCreatedInviteCode.value).toBe('')
+    expect(admin.mutation).toMatchObject({ loading: false, error: '' })
+    expect(admin.tabs.users.items).toEqual([])
+    expect(adminApi.listInviteCodes).not.toHaveBeenCalled()
+    expect(adminApi.patchUser).not.toHaveBeenCalled()
+    expect(adminApi.createInviteCode).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['mutation', (admin: ReturnType<typeof useAdmin>) => {
+      vi.mocked(adminApi.patchUser).mockRejectedValueOnce(new ApiError(40300, '无权限', 403))
+      return admin.reviewUser(UUID, 'APPROVE')
+    }],
+    ['invite create', (admin: ReturnType<typeof useAdmin>) => {
+      vi.mocked(adminApi.createInviteCode).mockRejectedValueOnce(new ApiError(40300, '无权限', 403))
+      return admin.createInviteCode({ maxUses: 1 })
+    }],
+  ] as const)('enters denied state when a %s receives 403', async (_label, operation) => {
+    const admin = useAdmin()
+    admin.lastCreatedInviteCode.value = 'secret'
+
+    await operation(admin)
+
+    expect(admin.accessDenied.value).toBe(true)
+    expect(admin.lastCreatedInviteCode.value).toBe('')
+    expect(admin.mutation).toMatchObject({ loading: false, error: '' })
+  })
+
+  it('does not treat an ordinary 500 as an authorization denial', async () => {
+    vi.mocked(adminApi.listUsers).mockRejectedValueOnce(new ApiError(50000, '服务异常', 500))
+    const admin = useAdmin()
+
+    await admin.loadUsers()
+
+    expect(admin.accessDenied.value).toBe(false)
+    expect(admin.tabs.users.error).toBe('服务异常')
+  })
+
+  it('invalidates older in-flight responses after any request receives 403', async () => {
+    let finishOlder!: (value: typeof emptyPage) => void
+    vi.mocked(adminApi.listUsers).mockImplementationOnce(
+      () => new Promise((resolve) => { finishOlder = resolve }),
+    )
+    vi.mocked(adminApi.listInviteCodes).mockRejectedValueOnce(new ApiError(40300, '无权限', 403))
+    const admin = useAdmin()
+    const older = admin.loadUsers()
+
+    await admin.loadInviteCodes()
+    finishOlder({ items: [{ userId: UUID } as never], page: 1, pageSize: 20, total: 1 })
+    await older
+
+    expect(admin.accessDenied.value).toBe(true)
+    expect(admin.tabs.users.items).toEqual([])
+    expect(admin.tabs.users.loading).toBe(false)
+  })
+
 })

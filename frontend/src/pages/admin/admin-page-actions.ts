@@ -1,15 +1,17 @@
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import type {
+  AccountStatus,
   AdminFoodMapAction,
   AdminInviteCodeCreatePayload,
   AdminUserAction,
+  MediaAssetStatus,
 } from '@/types'
 import type { AdminTabKey } from '@/modules/admin/config'
 import type { useAdmin } from '@/modules/admin/use-admin'
 
 type AdminState = ReturnType<typeof useAdmin>
-type GovernanceKind = 'user' | 'invite' | 'food-map' | 'media'
-type GovernanceAction = AdminUserAction | AdminFoodMapAction | 'DELETE'
+export type GovernanceKind = 'user' | 'invite' | 'food-map' | 'media'
+export type GovernanceAction = AdminUserAction | AdminFoodMapAction | 'DELETE'
 type AuthorizationState = 'checking' | 'allowed' | 'forbidden'
 
 interface AdminPageActionsDependencies {
@@ -28,6 +30,21 @@ const DIALOG_COPY: Record<GovernanceAction, { title: string; content: string }> 
   HIDE: { title: '确认隐藏地图资料', content: '隐藏后，该资料不再出现在城市聚合与成员列表。' },
   RESTORE: { title: '确认恢复地图资料', content: '恢复治理状态不会替用户开启个人展示。' },
   DELETE: { title: '确认删除媒体', content: '删除后，媒体文件将不可继续使用。' },
+}
+
+/** 后台用户状态唯一允许的治理动作。 */
+export function getAdminUserActions(status: AccountStatus): AdminUserAction[] {
+  switch (status) {
+    case 'PENDING': return ['APPROVE', 'REJECT']
+    case 'ACTIVE': return ['DISABLE']
+    case 'DISABLED': return ['ENABLE']
+    default: return []
+  }
+}
+
+/** 仅使用中的媒体允许执行最终删除。 */
+export function canDeleteAdminMedia(status: MediaAssetStatus): boolean {
+  return status === 'ACTIVE'
 }
 
 /** 管理页真实生命周期与交互接线；业务查询和写操作仍由 useAdmin 统一处理。 */
@@ -57,6 +74,20 @@ export function useAdminPageActions(dependencies: AdminPageActionsDependencies) 
     return !disposed && generation === expected
   }
 
+  function enterForbidden() {
+    if (disposed) return
+    generation += 1
+    authorization.value = 'forbidden'
+    closeGovernanceDialog()
+    closeCreatedInviteCode()
+  }
+
+  watch(
+    () => dependencies.admin.accessDenied.value,
+    (denied) => { if (denied) enterForbidden() },
+    { flush: 'sync' },
+  )
+
   async function initialize() {
     const expected = generation
     await dependencies.initializePageAccess(async () => {
@@ -67,6 +98,7 @@ export function useAdminPageActions(dependencies: AdminPageActionsDependencies) 
       }
       authorization.value = 'allowed'
       await dependencies.admin.loadTab('users')
+      if (dependencies.admin.accessDenied.value) enterForbidden()
     })
   }
 
@@ -107,7 +139,32 @@ export function useAdminPageActions(dependencies: AdminPageActionsDependencies) 
   }
 
   function applyFilters() {
-    if (disposed || authorization.value !== 'allowed') return Promise.resolve()
+    if (disposed || authorization.value !== 'allowed' || dependencies.admin.mutation.loading) {
+      return Promise.resolve()
+    }
+    return dependencies.admin.loadTab()
+  }
+
+  function resetFilters() {
+    if (disposed || authorization.value !== 'allowed' || dependencies.admin.mutation.loading) {
+      return Promise.resolve()
+    }
+    switch (dependencies.admin.activeTab.value) {
+      case 'users': Object.assign(dependencies.admin.tabs.users.filters, { status: '' }); break
+      case 'invite-codes':
+        closeCreatedInviteCode()
+        Object.assign(dependencies.admin.tabs['invite-codes'].filters, { disabled: '' })
+        break
+      case 'food-map':
+        Object.assign(dependencies.admin.tabs['food-map'].filters, { moderationStatus: '' })
+        break
+      case 'media': Object.assign(dependencies.admin.tabs.media.filters, { status: '', purpose: '' }); break
+      case 'audit-logs':
+        Object.assign(dependencies.admin.tabs['audit-logs'].filters, {
+          targetType: '', targetId: '', action: '',
+        })
+        break
+    }
     return dependencies.admin.loadTab()
   }
 
@@ -131,7 +188,12 @@ export function useAdminPageActions(dependencies: AdminPageActionsDependencies) 
     targetId: string,
     action: GovernanceAction,
   ) {
-    if (disposed || dependencies.admin.mutation.loading) return
+    if (
+      disposed
+      || authorization.value !== 'allowed'
+      || dependencies.admin.accessDenied.value
+      || dependencies.admin.mutation.loading
+    ) return
     const copy = DIALOG_COPY[action]
     dialog.open = true
     dialog.kind = kind
@@ -221,6 +283,7 @@ export function useAdminPageActions(dependencies: AdminPageActionsDependencies) 
     initialize,
     selectTab,
     applyFilters,
+    resetFilters,
     retry,
     refresh,
     loadMore,

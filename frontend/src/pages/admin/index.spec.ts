@@ -13,7 +13,11 @@ import type {
   AdminUser,
   PageData,
 } from '@/types'
-import { useAdminPageActions } from './admin-page-actions'
+import {
+  canDeleteAdminMedia,
+  getAdminUserActions,
+  useAdminPageActions,
+} from './admin-page-actions'
 
 const UUID = '11111111-1111-4111-8111-111111111111'
 const UUID_2 = '22222222-2222-4222-8222-222222222222'
@@ -176,6 +180,19 @@ describe('admin mounted page actions', () => {
     expect(mounted.state.tabs.users.items).toEqual([pendingUser])
   })
 
+  it('treats an initial authoritative users 403 as forbidden and blocks every later action', async () => {
+    vi.mocked(adminApi.listUsers).mockRejectedValueOnce(new ApiError(40300, '无权限', 403))
+    const mounted = mountAdminActions()
+    await flushPromises()
+
+    expect(mounted.actions.authorization.value).toBe('forbidden')
+    await mounted.actions.selectTab('invite-codes')
+    mounted.actions.openGovernanceDialog('user', UUID, 'APPROVE')
+
+    expect(adminApi.listInviteCodes).not.toHaveBeenCalled()
+    expect(mounted.actions.dialog.open).toBe(false)
+  })
+
   it('loads each tab lazily and does not reload an already loaded tab', async () => {
     const mounted = mountAdminActions()
     await flushPromises()
@@ -211,6 +228,33 @@ describe('admin mounted page actions', () => {
     expect(mounted.state.tabs.users.error).toBe('')
     await mounted.actions.loadMore()
     expect(mounted.state.tabs.users.items).toHaveLength(2)
+  })
+
+  it.each([
+    ['users', { status: '' }],
+    ['invite-codes', { disabled: '' }],
+    ['food-map', { moderationStatus: '' }],
+    ['media', { status: '', purpose: '' }],
+    ['audit-logs', { targetType: '', targetId: '', action: '' }],
+  ] as const)('resets only %s filters to defaults and reloads page one', async (key, expected) => {
+    const mounted = mountAdminActions()
+    await flushPromises()
+    await mounted.actions.selectTab(key)
+    mounted.state.tabs.users.filters.status = 'ACTIVE'
+    mounted.state.tabs['invite-codes'].filters.disabled = true
+    mounted.state.tabs['food-map'].filters.moderationStatus = 'HIDDEN'
+    mounted.state.tabs.media.filters.status = 'DELETED'
+    mounted.state.tabs.media.filters.purpose = 'AVATAR'
+    mounted.state.tabs['audit-logs'].filters.targetType = 'USER'
+    mounted.state.tabs['audit-logs'].filters.targetId = UUID
+    mounted.state.tabs['audit-logs'].filters.action = 'APPROVE'
+
+    const otherUsersFilter = key === 'users' ? null : mounted.state.tabs.users.filters.status
+    await mounted.actions.resetFilters()
+
+    expect(mounted.state.tabs[key].filters).toEqual(expected)
+    expect(mounted.state.tabs[key].page).toBe(1)
+    if (key !== 'users') expect(mounted.state.tabs.users.filters.status).toBe(otherUsersFilter)
   })
 
   it('confirms approval and validates the required rejection reason', async () => {
@@ -348,6 +392,43 @@ describe('admin mounted page actions', () => {
     pending.resolve(null)
     await operation
   })
+
+  it('clears transient dialogs and forbids the page when a mutation receives 403', async () => {
+    vi.mocked(adminApi.patchUser).mockRejectedValueOnce(new ApiError(40300, '无权限', 403))
+    const mounted = mountAdminActions()
+    await flushPromises()
+    mounted.state.lastCreatedInviteCode.value = 'SECRET'
+    mounted.actions.openGovernanceDialog('user', UUID, 'APPROVE')
+
+    await mounted.actions.confirmGovernance()
+    await nextTick()
+
+    expect(mounted.actions.authorization.value).toBe('forbidden')
+    expect(mounted.actions.dialog.open).toBe(false)
+    expect(mounted.actions.inviteCodeDialogOpen.value).toBe(false)
+    expect(mounted.state.lastCreatedInviteCode.value).toBe('')
+  })
+})
+
+describe('admin governance action state rules', () => {
+  it.each([
+    ['PENDING', ['APPROVE', 'REJECT']],
+    ['ACTIVE', ['DISABLE']],
+    ['REJECTED', []],
+    ['DISABLED', ['ENABLE']],
+    ['DELETED', []],
+  ] as const)('allows only valid user actions for %s', (status, expected) => {
+    expect(getAdminUserActions(status)).toEqual(expected)
+  })
+
+  it.each([
+    ['TEMPORARY', false],
+    ['ACTIVE', true],
+    ['PENDING_DELETE', false],
+    ['DELETED', false],
+  ] as const)('allows media DELETE only for %s', (status, expected) => {
+    expect(canDeleteAdminMedia(status)).toBe(expected)
+  })
 })
 
 describe('admin production page structure', () => {
@@ -393,5 +474,29 @@ describe('admin production page structure', () => {
     })
     const tabTrigger = source.match(/class="admin-tab"[\s\S]*?>/)?.[0] || ''
     expect(tabTrigger).toContain(':disabled="admin.mutation.loading"')
+  })
+
+  it('uses the production accessibility controller for every rendered button and dialog', () => {
+    expect(source).toContain("from './admin-page-accessibility'")
+    expect(source).toContain('@keydown="a11y.onButtonKeydown"')
+    const buttons = source.match(/<button[\s\S]*?>/g) || []
+    expect(buttons.length).toBeGreaterThan(10)
+    buttons.filter((button) => !button.includes('role="tab"')).forEach((button) => {
+      expect(button).toContain('v-bind="adminButtonA11y(')
+    })
+    expect(source).toContain('id="governance-dialog"')
+    expect(source).toContain('id="governance-confirm"')
+    expect(source).toContain('id="invite-dialog"')
+    expect(source).toContain('@keydown="onGovernanceDialogKeydown"')
+    expect(source).toContain('@keydown="onInviteDialogKeydown"')
+  })
+
+  it('renders only state-valid user and media actions and provides a reset in every active tab', () => {
+    expect(source).toContain('getAdminUserActions(user.accountStatus).includes(\'APPROVE\')')
+    expect(source).toContain('getAdminUserActions(user.accountStatus).includes(\'REJECT\')')
+    expect(source).toContain('canDeleteAdminMedia(asset.status)')
+    expect(source).not.toContain("user.accountStatus === 'REJECTED'")
+    expect(source).toContain('@click="actions.resetFilters"')
+    expect(source).toContain('重置筛选')
   })
 })
