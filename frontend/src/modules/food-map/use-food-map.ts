@@ -99,9 +99,17 @@ export function useFoodMap() {
       })
       if (generation !== citiesGeneration) return
       cities.value = result.map(withCityAdcodes)
+      if (selectedCity.value) {
+        const refreshedSelection = cities.value.find(
+          (city) => city.cityCode === selectedCity.value?.cityCode,
+        )
+        if (refreshedSelection) selectedCity.value = refreshedSelection
+        else clearSelectedCity()
+      }
     } catch (error) {
       if (generation !== citiesGeneration) return
       cities.value = []
+      clearSelectedCity()
       citiesError.value = errorMessage(error, '暂时无法加载城市，请稍后重试')
     } finally {
       if (generation === citiesGeneration) citiesLoading.value = false

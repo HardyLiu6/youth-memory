@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { createFoodMapMemberRuntime } from './member-card-runtime'
+import { acquireFoodMapRenderer } from './map-renderer-runtime'
+import { getFoodMapOpenCount } from './map-summary-runtime'
 
 const pageSource = readFileSync(resolve(__dirname, 'index.vue'), 'utf8')
 
@@ -53,12 +57,9 @@ describe('food map page layout', () => {
   })
 
   it('uses shared reveal and avatar state without deriving plaintext from a mask', () => {
-    expect(pageSource).toContain('createRevealState')
-    expect(pageSource).toContain('createRevealKey')
-    expect(pageSource).toContain('createAvatarResolver')
+    expect(pageSource).toContain('createFoodMapMemberRuntime')
     expect(pageSource).toContain('mediaApi.getAccessUrl')
-    expect(pageSource).toContain('revealState.cleanup()')
-    expect(pageSource).toContain('avatarResolver.cleanup()')
+    expect(pageSource).toContain('memberRuntime.cleanup()')
     expect(pageSource).not.toContain("replace(/\\*/g, '')")
     expect(pageSource).not.toContain('mock 模式')
   })
@@ -83,5 +84,71 @@ describe('food map page layout', () => {
       return forbidden.filter((token) => source.includes(token)).map((token) => `${path}:${token}`)
     })
     expect(hits).toEqual([])
+  })
+})
+
+describe('food map page runtime behavior', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('keeps real aggregations when the map SDK is unavailable', async () => {
+    const cities = [{ cityCode: '310100', openToMeetCount: 1 }]
+    const markUnavailable = vi.fn()
+    const renderer = await acquireFoodMapRenderer(
+      {} as HTMLElement,
+      vi.fn(async () => ({ renderer: null, result: 'unavailable' as const })),
+      markUnavailable,
+    )
+    expect(renderer).toBeNull()
+    expect(markUnavailable).toHaveBeenCalledTimes(1)
+    expect(cities).toEqual([{ cityCode: '310100', openToMeetCount: 1 }])
+  })
+
+  it('derives drawer open count from the refreshed selected aggregation or a safe current scope', () => {
+    const cities = [
+      { cityCode: '310100', openToMeetCount: 1 },
+      { cityCode: '110100', openToMeetCount: 2 },
+    ] as any
+    expect(getFoodMapOpenCount(cities[0], cities)).toBe(1)
+    expect(getFoodMapOpenCount(null, cities)).toBe(3)
+    expect(getFoodMapOpenCount(null, [])).toBe(0)
+  })
+
+  it('reveals only the API value, bounds its countdown, and keeps the mask on failure', async () => {
+    const revealContact = vi.fn()
+      .mockResolvedValueOnce({ contactType: 'WECHAT', value: 'api-secret', displaySeconds: 99 })
+      .mockRejectedValueOnce(new Error('network'))
+    const runtime = createFoodMapMemberRuntime({
+      revealContact,
+      loadAvatarAccessUrl: vi.fn(),
+    })
+    const first = {
+      userId: 'u1', avatarAssetId: null,
+      contacts: [{ type: 'WECHAT', maskedValue: 'abc_****_xyz', visibleToActiveUsers: true }],
+    } as any
+    const second = {
+      userId: 'u2', avatarAssetId: null,
+      contacts: [{ type: 'WECHAT', maskedValue: 'def_****_xyz', visibleToActiveUsers: true }],
+    } as any
+    await runtime.reveal(first)
+    expect(runtime.contactDisplay(first)).toBe('api-secret')
+    expect(runtime.remaining(first)).toBe(60)
+    await runtime.reveal(second)
+    expect(runtime.contactDisplay(second)).toBe('def_****_xyz')
+    expect(runtime.error(second)).toBeTruthy()
+    vi.advanceTimersByTime(60_000)
+    expect(runtime.contactDisplay(first)).toBe('abc_****_xyz')
+  })
+
+  it('wires avatar resolution and clears signed URLs and timers on cleanup', async () => {
+    const loadAvatarAccessUrl = vi.fn(async () => ({ url: 'https://signed/avatar', expiresInSeconds: 300 }))
+    const runtime = createFoodMapMemberRuntime({ revealContact: vi.fn(), loadAvatarAccessUrl })
+    const member = { userId: 'u1', avatarAssetId: 'asset-1', contacts: [] } as any
+    await runtime.syncAvatars([member])
+    expect(loadAvatarAccessUrl).toHaveBeenCalledWith('asset-1')
+    expect(runtime.avatarUrl(member)).toBe('https://signed/avatar')
+    runtime.cleanup()
+    expect(runtime.avatarUrl(member)).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

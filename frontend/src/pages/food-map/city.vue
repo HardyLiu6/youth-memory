@@ -61,17 +61,17 @@
             <text>{{ fm.optionsError.value }}</text>
             <text class="state-action" @tap="fm.loadOptions()">重试</text>
           </view>
-          <view v-if="invalidCity" class="loading-tip error-tip">城市不在可用目录中，请返回地图重新选择</view>
-          <view v-else-if="catalogError" class="loading-tip error-tip">
+          <view v-if="memberState === 'invalid-city'" class="loading-tip error-tip">城市不在可用目录中，请返回地图重新选择</view>
+          <view v-else-if="memberState === 'catalog-error'" class="loading-tip error-tip">
             <text>{{ catalogError }}</text>
             <text class="state-action" @tap="initializeCity">重试</text>
           </view>
-          <view v-else-if="fm.membersLoading.value && displayMembers.length === 0" class="loading-tip">加载中...</view>
-          <view v-else-if="fm.membersError.value && displayMembers.length === 0" class="loading-tip error-tip">
+          <view v-else-if="memberState === 'loading'" class="loading-tip">加载中...</view>
+          <view v-else-if="memberState === 'error'" class="loading-tip error-tip">
             <text>{{ fm.membersError.value }}</text>
-            <text class="state-action" @tap="loadCityMembers">重试</text>
+            <text class="state-action" @tap="retryMembers">重试</text>
           </view>
-          <view v-else-if="displayMembers.length === 0" class="loading-tip">这个筛选范围暂时还没有同学加入地图。你可以先完善自己的蹭饭资料。</view>
+          <view v-else-if="memberState === 'empty'" class="loading-tip">这个筛选范围暂时还没有同学加入地图。你可以先完善自己的蹭饭资料。</view>
           <view class="cm-grid">
             <view v-for="m in displayMembers" :key="m.userId" class="card member hover">
               <view class="member-top">
@@ -123,7 +123,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, watch } from 'vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
@@ -131,9 +131,9 @@ import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
-import { createRevealKey, createRevealState } from '@/modules/profile/reveal-state'
-import { createAvatarResolver } from '@/modules/profile/avatar-resolver'
 import { foodMapApi, mediaApi, userApi } from '@/api'
+import { createFoodMapCityRuntime } from './city-page-runtime'
+import { createFoodMapMemberRuntime } from './member-card-runtime'
 import { isStale } from '@/utils'
 import type { FoodMapMember, AvailabilityStatus, FoodTag, UserContact } from '@/types'
 
@@ -148,17 +148,23 @@ const {
   showToast: uni.showToast,
 })
 
-const cityCode = ref('')
-const cityName = ref('城市')
-const keyword = ref('')
-const invalidCity = ref(false)
-const catalogError = ref('')
 const hasMore = computed(() => fm.hasMoreMembers.value)
-const localStatus = ref<AvailabilityStatus | ''>('')
-const localTag = ref<FoodTag | ''>('')
-const revealState = createRevealState()
-const avatarResolver = createAvatarResolver(mediaApi.getAccessUrl)
-const revealActivity = ref(0)
+const cityRuntime = createFoodMapCityRuntime(fm, foodMapApi.listCities)
+const {
+  cityName,
+  keyword,
+  catalogError,
+  localStatus,
+  localTag,
+  totalCount,
+  memberState,
+  applyFilters,
+  retryMembers,
+} = cityRuntime
+const memberRuntime = createFoodMapMemberRuntime({
+  revealContact: userApi.revealContact,
+  loadAvatarAccessUrl: mediaApi.getAccessUrl,
+})
 
 const statusOptions = computed(() => [
   { value: '' as AvailabilityStatus | '', label: '全部', dot: 'var(--ym-text-sub)' },
@@ -177,7 +183,6 @@ const tagOptions = computed<Array<{ value: FoodTag | ''; label: string }>>(() =>
 ])
 
 const displayMembers = computed(() => fm.members.value)
-const totalCount = computed(() => fm.memberTotal.value)
 
 function statusLabel(s: AvailabilityStatus) {
   return AVAILABILITY_STATUS_CONFIG[s]?.label || s
@@ -202,60 +207,35 @@ function contactLabel(contact: UserContact) {
   return `${getContactTypeLabel(contact.type)}（已公开）`
 }
 function contactLabelForMember(m: FoodMapMember) {
-  const contact = visibleContact(m)
+  const contact = memberRuntime.visibleContact(m)
   return contact ? contactLabel(contact) : '联系方式'
 }
 function hasVisibleContact(m: FoodMapMember) {
-  return (m.contacts || []).some((c) => c.visibleToActiveUsers)
-}
-function visibleContact(m: FoodMapMember) {
-  return (m.contacts || []).find((contact) => contact.visibleToActiveUsers)
-}
-function contactKey(m: FoodMapMember) {
-  const contact = visibleContact(m)
-  return contact ? createRevealKey(m.userId, contact.type) : null
-}
-function contactRevealedValue(m: FoodMapMember) {
-  const key = contactKey(m)
-  return key ? revealState.value(key) : undefined
+  return Boolean(memberRuntime.visibleContact(m))
 }
 function hasContactReveal(m: FoodMapMember) {
-  return contactRevealedValue(m) !== undefined
+  return memberRuntime.hasValue(m)
 }
 function contactDisplay(m: FoodMapMember) {
-  const c = visibleContact(m)
-  if (!c) return '对方未公开'
-  const revealedValue = contactRevealedValue(m)
-  if (revealedValue !== undefined) return revealedValue
-  return c.maskedValue || '点击查看'
+  return memberRuntime.contactDisplay(m)
 }
 function contactRemaining(m: FoodMapMember) {
-  const key = contactKey(m)
-  return key ? revealState.remaining(key) : 0
+  return memberRuntime.remaining(m)
 }
 function contactLoading(m: FoodMapMember) {
-  revealActivity.value
-  const key = contactKey(m)
-  return key ? revealState.loading(key) : false
+  return memberRuntime.loading(m)
 }
 function contactError(m: FoodMapMember) {
-  const key = contactKey(m)
-  return key ? revealState.error(key) : ''
+  return memberRuntime.error(m)
 }
 function avatarUrl(m: FoodMapMember) {
-  return avatarResolver.url(m.userId)
+  return memberRuntime.avatarUrl(m)
 }
 function handleAvatarError(m: FoodMapMember) {
-  void avatarResolver.resolve(m.userId, null)
+  memberRuntime.clearAvatar(m)
 }
 async function revealContact(m: FoodMapMember) {
-  const contact = visibleContact(m)
-  if (!contact) return
-  const key = createRevealKey(m.userId, contact.type)
-  const request = revealState.reveal(key, contact.type, () => userApi.revealContact(m.userId, contact.type))
-  revealActivity.value += 1
-  await request
-  revealActivity.value += 1
+  await memberRuntime.reveal(m)
 }
 
 async function setLocalStatus(v: AvailabilityStatus | '') {
@@ -266,13 +246,6 @@ async function setLocalTag(v: FoodTag | '') {
   localTag.value = v
   await applyFilters()
 }
-async function applyFilters() {
-  fm.keywordFilter.value = keyword.value.trim()
-  fm.statusFilter.value = localStatus.value
-  fm.tagFilter.value = localTag.value
-  await loadCityMembers()
-}
-
 function goFoodMap() {
   uni.switchTab({ url: '/pages/food-map/index', fail: () => uni.reLaunch({ url: '/pages/food-map/index' }) })
 }
@@ -280,39 +253,16 @@ function loadMore() {
   fm.loadMoreMembers()
 }
 
-async function loadCityMembers() {
-  if (!cityCode.value || invalidCity.value) return
-  await fm.loadMembers(cityCode.value, true)
-}
-
 async function initializeCity() {
-  catalogError.value = ''
-  invalidCity.value = false
   const pages = getCurrentPages()
   const cur = pages[pages.length - 1] as any
   const routeCityCode = typeof cur?.options?.cityCode === 'string' ? cur.options.cityCode.trim() : ''
-  cityCode.value = routeCityCode
-  if (!routeCityCode) {
-    invalidCity.value = true
-    return
-  }
-  try {
-    const catalog = await foodMapApi.listCities()
-    const city = catalog.find((city) => city.cityCode === routeCityCode)
-    if (!city) {
-      invalidCity.value = true
-      return
-    }
-    cityName.value = city.cityName
-    await Promise.all([fm.loadOptions(), loadCityMembers()])
-  } catch {
-    catalogError.value = '暂时无法加载城市信息，请稍后重试'
-  }
+  await cityRuntime.initialize(routeCityCode)
 }
 
 watch(displayMembers, (currentMembers) => {
   currentMembers.forEach((member) => {
-    void avatarResolver.resolve(member.userId, member.avatarAssetId)
+    void memberRuntime.syncAvatars([member])
   })
 }, { immediate: true })
 
@@ -321,8 +271,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  revealState.cleanup()
-  avatarResolver.cleanup()
+  memberRuntime.cleanup()
 })
 </script>
 

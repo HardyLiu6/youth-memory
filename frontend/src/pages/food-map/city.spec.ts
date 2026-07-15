@@ -1,38 +1,81 @@
-import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import { createFoodMapCityRuntime } from './city-page-runtime'
 
-const pageSource = readFileSync(resolve(__dirname, 'city.vue'), 'utf8')
+const shanghai = {
+  cityCode: '310100',
+  cityName: '上海',
+  provinceName: '上海市',
+  longitude: 121.47,
+  latitude: 31.23,
+}
 
-describe('food map city page real-data contract', () => {
-  it('validates the route city against the API catalog without a Shanghai default', () => {
-    expect(pageSource).toContain('foodMapApi.listCities')
-    expect(pageSource).toContain('city.cityCode === routeCityCode')
-    expect(pageSource).not.toContain("|| 'shanghai'")
-    expect(pageSource).not.toContain("|| '上海'")
-    expect(pageSource).not.toContain('const mockMembers')
+function createMapModel() {
+  return {
+    members: ref<any[]>([]),
+    membersLoading: ref(false),
+    membersError: ref(''),
+    memberTotal: ref(0),
+    hasMoreMembers: ref(false),
+    options: ref<any>(null),
+    optionsError: ref(''),
+    keywordFilter: ref(''),
+    statusFilter: ref<any>(''),
+    tagFilter: ref<any>(''),
+    loadMembers: vi.fn(async () => {}),
+    loadMoreMembers: vi.fn(async () => {}),
+    loadOptions: vi.fn(async () => {}),
+  }
+}
+
+describe('food map city page runtime', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('does not request members for an unknown controlled city code', async () => {
+    const map = createMapModel()
+    const listCities = vi.fn(async () => [shanghai])
+    const runtime = createFoodMapCityRuntime(map, listCities)
+    await runtime.initialize('unknown')
+    expect(runtime.invalidCity.value).toBe(true)
+    expect(map.loadMembers).not.toHaveBeenCalled()
   })
 
-  it('sends status, tag and keyword filters through the API-backed module', () => {
-    expect(pageSource).toContain('fm.keywordFilter.value')
-    expect(pageSource).toContain('fm.statusFilter.value')
-    expect(pageSource).toContain('fm.tagFilter.value')
-    expect(pageSource).toContain("fm.loadMembers(cityCode.value, true)")
+  it('uses the API catalog city name and exposes real total and empty state', async () => {
+    const map = createMapModel()
+    map.memberTotal.value = 7
+    const runtime = createFoodMapCityRuntime(
+      map,
+      async () => [shanghai],
+    )
+    await runtime.initialize('310100')
+    expect(runtime.cityName.value).toBe('上海')
+    expect(runtime.totalCount.value).toBe(7)
+    expect(runtime.memberState.value).toBe('empty')
+    expect(map.loadMembers).toHaveBeenCalledWith('310100', true)
   })
 
-  it('uses shared reveal and avatar lifecycle state', () => {
-    expect(pageSource).toContain('createRevealState')
-    expect(pageSource).toContain('createAvatarResolver')
-    expect(pageSource).toContain('mediaApi.getAccessUrl')
-    expect(pageSource).toContain('revealState.cleanup()')
-    expect(pageSource).toContain('avatarResolver.cleanup()')
-    expect(pageSource).not.toContain("replace(/\\*/g, '')")
+  it('exposes a retryable member error and retries the failed reset', async () => {
+    const map = createMapModel()
+    const runtime = createFoodMapCityRuntime(map, async () => [shanghai])
+    await runtime.initialize('310100')
+    map.membersError.value = '暂时无法加载'
+    expect(runtime.memberState.value).toBe('error')
+    await runtime.retryMembers()
+    expect(map.loadMembers).toHaveBeenLastCalledWith('310100', true)
   })
 
-  it('renders explicit invalid-city, error, empty and retry states', () => {
-    expect(pageSource).toContain('invalidCity')
-    expect(pageSource).toContain('fm.membersError.value')
-    expect(pageSource).toContain('@tap="loadCityMembers"')
-    expect(pageSource).toContain('这个筛选范围暂时还没有同学加入地图')
+  it('sends keyword, status and tag filters through the backend member request', async () => {
+    const map = createMapModel()
+    const runtime = createFoodMapCityRuntime(map, async () => [shanghai])
+    await runtime.initialize('310100')
+    runtime.keyword.value = '  林同学  '
+    runtime.localStatus.value = 'OPEN_TO_MEET'
+    runtime.localTag.value = 'COFFEE'
+    await runtime.applyFilters()
+    expect(map.keywordFilter.value).toBe('林同学')
+    expect(map.statusFilter.value).toBe('OPEN_TO_MEET')
+    expect(map.tagFilter.value).toBe('COFFEE')
+    expect(map.loadMembers).toHaveBeenLastCalledWith('310100', true)
   })
 })

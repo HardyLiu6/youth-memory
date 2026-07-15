@@ -299,8 +299,9 @@ import {
 } from '@/modules/food-map/config'
 import { getCityAdcode, getProvinceAdcode } from '@/modules/food-map/adcodes'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
-import { createRevealKey, createRevealState } from '@/modules/profile/reveal-state'
-import { createAvatarResolver } from '@/modules/profile/avatar-resolver'
+import { createFoodMapMemberRuntime } from './member-card-runtime'
+import { acquireFoodMapRenderer } from './map-renderer-runtime'
+import { getFoodMapOpenCount } from './map-summary-runtime'
 import {
   buildProvinceAggregations,
   getProvinceMarkerKey,
@@ -335,9 +336,10 @@ const mapOk = ref(true)
 let mapObserver: IntersectionObserver | null = null
 let mapInitStarted = false
 
-const revealState = createRevealState()
-const avatarResolver = createAvatarResolver(mediaApi.getAccessUrl)
-const revealActivity = ref(0)
+const memberRuntime = createFoodMapMemberRuntime({
+  revealContact: userApi.revealContact,
+  loadAvatarAccessUrl: mediaApi.getAccessUrl,
+})
 const selectedCityName = ref('')
 const selectedProvinceName = ref('')
 const mapSearchKeyword = ref('')
@@ -412,11 +414,7 @@ const membersTotal = computed(() =>
     ? fm.memberTotal.value || displayMembers.value.length
     : drawerCities.value.reduce((sum, city) => sum + city.visibleMemberCount, 0),
 )
-const openCount = computed(() =>
-  fm.selectedCity.value
-    ? fm.selectedCity.value.openToMeetCount
-    : drawerCities.value.reduce((sum, city) => sum + city.openToMeetCount, 0),
-)
+const openCount = computed(() => getFoodMapOpenCount(fm.selectedCity.value, drawerCities.value))
 const provinceOptions = computed(() => {
   return provinceAggregations.value
     .map((province) => ({
@@ -563,51 +561,32 @@ function contactLabel(contact: UserContact) {
   return getContactTypeLabel(contact.type)
 }
 function contactLabelForMember(m: FoodMapMember) {
-  const contact = visibleContact(m)
+  const contact = memberRuntime.visibleContact(m)
   return contact ? contactLabel(contact) : '联系方式'
 }
 function hasVisibleContact(m: FoodMapMember) {
-  return (m.contacts || []).some((c) => c.visibleToActiveUsers)
-}
-function visibleContact(m: FoodMapMember) {
-  return (m.contacts || []).find((contact) => contact.visibleToActiveUsers)
-}
-function contactKey(m: FoodMapMember) {
-  const contact = visibleContact(m)
-  return contact ? createRevealKey(m.userId, contact.type) : null
-}
-function contactRevealedValue(m: FoodMapMember) {
-  const key = contactKey(m)
-  return key ? revealState.value(key) : undefined
+  return Boolean(memberRuntime.visibleContact(m))
 }
 function hasContactReveal(m: FoodMapMember) {
-  return contactRevealedValue(m) !== undefined
+  return memberRuntime.hasValue(m)
 }
 function contactDisplay(m: FoodMapMember) {
-  const c = visibleContact(m)
-  if (!c) return '对方未公开'
-  const revealedValue = contactRevealedValue(m)
-  if (revealedValue !== undefined) return revealedValue
-  return c.maskedValue || '点击查看'
+  return memberRuntime.contactDisplay(m)
 }
 function contactRemaining(m: FoodMapMember) {
-  const key = contactKey(m)
-  return key ? revealState.remaining(key) : 0
+  return memberRuntime.remaining(m)
 }
 function contactLoading(m: FoodMapMember) {
-  revealActivity.value
-  const key = contactKey(m)
-  return key ? revealState.loading(key) : false
+  return memberRuntime.loading(m)
 }
 function contactError(m: FoodMapMember) {
-  const key = contactKey(m)
-  return key ? revealState.error(key) : ''
+  return memberRuntime.error(m)
 }
 function avatarUrl(m: FoodMapMember) {
-  return avatarResolver.url(m.userId)
+  return memberRuntime.avatarUrl(m)
 }
 function handleAvatarError(m: FoodMapMember) {
-  void avatarResolver.resolve(m.userId, null)
+  memberRuntime.clearAvatar(m)
 }
 
 function clampTagPageStart(start: number) {
@@ -627,13 +606,7 @@ function ensureTagVisible(tagValue: FoodTag | '') {
 }
 
 async function revealContact(m: FoodMapMember) {
-  const contact = visibleContact(m)
-  if (!contact) return
-  const key = createRevealKey(m.userId, contact.type)
-  const request = revealState.reveal(key, contact.type, () => userApi.revealContact(m.userId, contact.type))
-  revealActivity.value += 1
-  await request
-  revealActivity.value += 1
+  await memberRuntime.reveal(m)
 }
 
 async function ensureMapContainer(): Promise<HTMLElement | null> {
@@ -972,20 +945,15 @@ async function initMapRenderer() {
     return
   }
 
-  try {
-    const { renderer: r, result } = await createAmapRenderer(el)
-    if (r && result === 'ok') {
-      renderer = r
-      r.onCitySelect(onMapMarkerSelect)
-      renderMarkers(true)
-      mapOk.value = true
-      return
-    }
+  const acquired = await acquireFoodMapRenderer(el, createAmapRenderer, () => {
     mapOk.value = false
     fm.setMapUnavailable()
-  } catch {
-    mapOk.value = false
-    fm.setMapUnavailable()
+  })
+  if (acquired) {
+    renderer = acquired
+    acquired.onCitySelect(onMapMarkerSelect)
+    renderMarkers(true)
+    mapOk.value = true
   }
 }
 
@@ -1033,7 +1001,7 @@ watch(() => fm.tagFilter.value, (tagValue) => {
 })
 watch(displayMembers, (currentMembers) => {
   currentMembers.forEach((member) => {
-    void avatarResolver.resolve(member.userId, member.avatarAssetId)
+    void memberRuntime.syncAvatars([member])
   })
 }, { immediate: true })
 
@@ -1052,8 +1020,7 @@ onUnmounted(() => {
   mapObserver?.disconnect()
   mapObserver = null
   renderer?.destroy()
-  revealState.cleanup()
-  avatarResolver.cleanup()
+  memberRuntime.cleanup()
 })
 </script>
 

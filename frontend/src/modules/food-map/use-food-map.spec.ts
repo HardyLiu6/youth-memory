@@ -394,7 +394,8 @@ describe('useFoodMap composable', () => {
 
   describe('setStatusFilter', () => {
     it('should set status, reload cities and members', async () => {
-      vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue([] as never)
+      const city = { cityCode: 'BJ', cityName: '北京' } as never
+      vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue([city] as never)
       vi.mocked(foodMapApi.listMembers).mockResolvedValue({
         items: [],
         total: 0,
@@ -403,11 +404,10 @@ describe('useFoodMap composable', () => {
       })
 
       const { setStatusFilter, statusFilter, selectCity } = useFoodMap()
-      const city = { cityCode: 'BJ', cityName: '北京' } as never
       await selectCity(city)
 
       vi.clearAllMocks()
-      vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue([] as never)
+      vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue([city] as never)
       vi.mocked(foodMapApi.listMembers).mockResolvedValue({
         items: [],
         total: 0,
@@ -425,7 +425,8 @@ describe('useFoodMap composable', () => {
 
   describe('setTagFilter', () => {
     it('should set tag, reload cities and members', async () => {
-      vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue([] as never)
+      const city = { cityCode: 'BJ', cityName: '北京' } as never
+      vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue([city] as never)
       vi.mocked(foodMapApi.listMembers).mockResolvedValue({
         items: [],
         total: 0,
@@ -434,11 +435,10 @@ describe('useFoodMap composable', () => {
       })
 
       const { setTagFilter, tagFilter, selectCity } = useFoodMap()
-      const city = { cityCode: 'BJ', cityName: '北京' } as never
       await selectCity(city)
 
       vi.clearAllMocks()
-      vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue([] as never)
+      vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue([city] as never)
       vi.mocked(foodMapApi.listMembers).mockResolvedValue({
         items: [],
         total: 0,
@@ -591,6 +591,70 @@ describe('useFoodMap composable', () => {
     finishOld([{ cityCode: 'old', cityName: '旧结果' }] as never)
     await old
     expect(map.cities.value.map((city) => city.cityCode)).toEqual(['new'])
+  })
+
+  it('rebinds the selected city to refreshed aggregation counts', async () => {
+    const oldCity = { cityCode: '310100', cityName: '上海', visibleMemberCount: 8, openToMeetCount: 5 } as never
+    const refreshedCity = { cityCode: '310100', cityName: '上海', visibleMemberCount: 3, openToMeetCount: 1 } as never
+    vi.mocked(foodMapApi.listMembers).mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 })
+    vi.mocked(foodMapApi.listCityAggregations)
+      .mockResolvedValueOnce([oldCity])
+      .mockResolvedValueOnce([refreshedCity])
+    const map = useFoodMap()
+    await map.loadCities()
+    await map.selectCity(map.cities.value[0])
+    await map.setStatusFilter('OPEN_TO_MEET')
+    expect(map.selectedCity.value).toBe(map.cities.value[0])
+    expect(map.selectedCity.value?.openToMeetCount).toBe(1)
+  })
+
+  it('never rebinds a selected city from an older aggregation response', async () => {
+    const initial: any = { cityCode: '310100', cityName: '上海', visibleMemberCount: 8, openToMeetCount: 5 }
+    let finishOld!: (value: any) => void
+    vi.mocked(foodMapApi.listMembers).mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 })
+    vi.mocked(foodMapApi.listCityAggregations)
+      .mockResolvedValueOnce([initial])
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve }))
+      .mockResolvedValueOnce([{ ...initial, openToMeetCount: 1 }] as never)
+    const map = useFoodMap()
+    await map.loadCities()
+    await map.selectCity(map.cities.value[0])
+    const old = map.loadCities()
+    await map.loadCities()
+    finishOld([{ ...initial, openToMeetCount: 4 }])
+    await old
+    expect(map.selectedCity.value).toBe(map.cities.value[0])
+    expect(map.selectedCity.value?.openToMeetCount).toBe(1)
+  })
+
+  it('clears a selected city and its members when refreshed aggregations omit it', async () => {
+    const city = { cityCode: '310100', cityName: '上海', visibleMemberCount: 1, openToMeetCount: 1 } as never
+    vi.mocked(foodMapApi.listCityAggregations).mockResolvedValueOnce([city]).mockResolvedValueOnce([])
+    vi.mocked(foodMapApi.listMembers).mockResolvedValue({
+      items: [{ userId: 'u1' } as never], total: 1, page: 1, pageSize: 20,
+    })
+    const map = useFoodMap()
+    await map.loadCities()
+    await map.selectCity(map.cities.value[0])
+    await map.setTagFilter('COFFEE')
+    expect(map.selectedCity.value).toBeNull()
+    expect(map.members.value).toEqual([])
+    expect(map.memberTotal.value).toBe(0)
+  })
+
+  it('clears stale selected-member state when aggregation refresh fails', async () => {
+    const city = { cityCode: '310100', cityName: '上海', visibleMemberCount: 1, openToMeetCount: 1 } as never
+    vi.mocked(foodMapApi.listCityAggregations).mockResolvedValueOnce([city]).mockRejectedValueOnce(new Error('network'))
+    vi.mocked(foodMapApi.listMembers).mockResolvedValue({
+      items: [{ userId: 'u1' } as never], total: 1, page: 1, pageSize: 20,
+    })
+    const map = useFoodMap()
+    await map.loadCities()
+    await map.selectCity(map.cities.value[0])
+    await map.loadCities()
+    expect(map.selectedCity.value).toBeNull()
+    expect(map.members.value).toEqual([])
+    expect(map.citiesError.value).toBeTruthy()
   })
 
   it('does not advance a page after load-more fails and deduplicates members by userId', async () => {
