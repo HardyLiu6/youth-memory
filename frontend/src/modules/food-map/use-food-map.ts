@@ -13,6 +13,7 @@ import type {
 } from '@/types'
 import { withCityAdcodes } from './adcodes'
 import { parseCityCatalogResponse } from './city-catalog'
+import { hasValidFoodMapOptions } from './options'
 
 export interface FoodMapMemberRegion {
   key: string
@@ -358,6 +359,11 @@ export function useFoodMap() {
         cityCatalogError.value = '城市目录数据无效，请稍后重试'
         return
       }
+      if (validated.length === 0) {
+        cityCatalog.value = []
+        cityCatalogError.value = '暂未开放城市'
+        return
+      }
       cityCatalog.value = validated
       cityCatalogLoaded.value = true
     } catch (error) {
@@ -375,7 +381,13 @@ export function useFoodMap() {
     optionsError.value = ''
     try {
       const result = await foodMapApi.getOptions()
-      if (generation === optionsGeneration) options.value = result
+      if (generation !== optionsGeneration) return
+      if (!hasValidFoodMapOptions(result)) {
+        options.value = null
+        optionsError.value = '地图选项数据无效，请稍后重试'
+        return
+      }
+      options.value = result
     } catch (error) {
       if (generation !== optionsGeneration) return
       options.value = null

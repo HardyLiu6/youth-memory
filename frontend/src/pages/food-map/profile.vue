@@ -7,7 +7,9 @@
     </template>
     <template v-else-if="!profileDependenciesReady">
       <view class="fmp-state-card">
-        <view class="fmp-state-title">暂时无法加载蹭饭资料</view>
+        <view class="fmp-state-title">
+          {{ dependencyError === '暂未开放城市' ? '暂未开放城市' : '暂时无法加载蹭饭资料' }}
+        </view>
         <view class="fmp-state-desc">{{ dependencyError || '请检查网络后重试' }}</view>
         <wd-button type="primary" size="small" @click="loadProfileDependencies">重新加载</wd-button>
       </view>
@@ -19,7 +21,7 @@
       </view>
 
       <view class="fmp-section-title">所在城市</view>
-      <view class="fmp-city-card" @tap="openCityPicker">
+      <button type="button" class="fmp-city-card fmp-control-button" aria-label="选择所在城市" @tap="openCityPicker">
         <view class="fmp-city-icon">
           <wd-icon name="location" size="20px" />
         </view>
@@ -28,16 +30,18 @@
           <view class="fmp-city-desc">城市来自平台受控目录</view>
         </view>
         <view class="fmp-city-action">更换</view>
-      </view>
+      </button>
 
       <view class="fmp-section">
         <view class="fmp-section-title">约饭状态</view>
       </view>
-      <view class="fmp-opt-list">
-        <view
+      <view class="fmp-opt-list" role="radiogroup" aria-label="约饭状态">
+        <button
           v-for="status in statusOptions"
           :key="status"
+          type="button"
           :class="['fmp-opt', { on: form.availabilityStatus === status }]"
+          v-bind="getSelectableControlA11yState('radio', form.availabilityStatus === status, getAvailabilityLabel(status))"
           @tap="form.availabilityStatus = status"
         >
           <view class="fmp-opt-icon" :style="{ background: getStatusColor(status) }">
@@ -48,21 +52,23 @@
             <view class="fmp-opt-desc">{{ getStatusDesc(status) }}</view>
           </view>
           <view class="fmp-opt-check" />
-        </view>
+        </button>
       </view>
 
       <view class="fmp-section">
         <view class="fmp-section-title">标签（最多 5 个）</view>
       </view>
       <view class="fmp-taggrid">
-        <view
+        <button
           v-for="tag in tagOptions"
           :key="tag"
+          type="button"
           :class="['fmp-chip', { active: form.foodTags.includes(tag) }]"
+          v-bind="getSelectableControlA11yState('toggle', form.foodTags.includes(tag), getTagLabel(tag))"
           @tap="toggleTag(tag)"
         >
           {{ getTagLabel(tag) }}
-        </view>
+        </button>
       </view>
 
       <view class="fmp-section">
@@ -82,15 +88,17 @@
       <view class="fmp-section">
         <view class="fmp-section-title">位置精度</view>
       </view>
-      <view class="fmp-precision-list">
-        <view
+      <view class="fmp-precision-list" role="radiogroup" aria-label="位置精度">
+        <button
           v-for="precision in precisionOptions"
           :key="precision"
+          type="button"
           :class="['fmp-chip', { active: form.locationPrecision === precision }]"
+          v-bind="getSelectableControlA11yState('radio', form.locationPrecision === precision, precisionLabel(precision))"
           @tap="changePrecision(precision)"
         >
           {{ precisionLabel(precision) }}
-        </view>
+        </button>
       </view>
       <view v-if="form.locationPrecision !== 'CITY'" class="fmp-location-card">
         <view class="fmp-visible-info">
@@ -145,13 +153,15 @@
         <view v-if="form.locationPrecision !== 'CITY'" class="fmp-privacy-precision">
           {{ PRECISE_LOCATION_DISCLOSURE }}
         </view>
-        <view
+        <button
+          type="button"
           :class="['fmp-consent', { on: consentChecked }]"
+          v-bind="getSelectableControlA11yState('checkbox', consentChecked, consentCopy)"
           @tap="consentChecked = !consentChecked"
         >
           <view class="fmp-consent-box" />
           <text>{{ consentCopy }}</text>
-        </view>
+        </button>
       </view>
 
       <view class="fmp-actions">
@@ -177,21 +187,24 @@
       </view>
     </template>
 
-    <wd-popup v-model="showCityPicker" position="bottom" custom-class="fmp-city-popup">
+    <wd-popup v-model="showCityPicker" position="bottom" custom-class="fmp-city-popup" role="dialog" aria-modal="true" aria-label="选择城市">
       <view class="fmp-city-popup-head">
         <view class="fmp-city-popup-title">选择城市</view>
-        <view class="fmp-city-popup-close" @tap="showCityPicker = false">✕</view>
+        <button type="button" class="fmp-city-popup-close fmp-control-button" aria-label="关闭城市选择" @tap="showCityPicker = false">✕</button>
       </view>
       <scroll-view scroll-y class="fmp-city-popup-list ym-scroll-y">
-        <view
+        <button
           v-for="city in cityCatalog"
           :key="city.cityCode"
+          type="button"
           :class="['fmp-city-popup-item', { active: form.cityCode === city.cityCode }]"
+          :aria-pressed="form.cityCode === city.cityCode"
+          :aria-label="`选择${city.cityName}`"
           @tap="selectCity(city)"
         >
           <view class="fmp-city-popup-name">{{ city.cityName }}</view>
           <view class="fmp-city-popup-province">{{ city.provinceName }}</view>
-        </view>
+        </button>
       </scroll-view>
     </wd-popup>
   </view>
@@ -224,7 +237,10 @@ import {
   PRECISE_LOCATION_CONSENT,
   PRECISE_LOCATION_DISCLOSURE,
 } from './profile-controller'
-import { useFoodMapProfilePageActions } from './profile-page-actions'
+import {
+  getSelectableControlA11yState,
+  useFoodMapProfilePageActions,
+} from './profile-page-actions'
 import type { AvailabilityStatus, FoodTag, CityCatalogItem, LocationPrecision } from '@/types'
 
 const profileController = createFoodMapProfileController({
@@ -363,6 +379,32 @@ function precisionLabel(precision: LocationPrecision): string {
   padding: 0 36rpx 48rpx;
 }
 
+.fmp-control-button,
+button.fmp-opt,
+button.fmp-chip,
+button.fmp-consent,
+button.fmp-city-popup-item {
+  margin: 0;
+  padding-block: 0;
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  appearance: none;
+}
+
+.fmp-control-button::after,
+button.fmp-opt::after,
+button.fmp-chip::after,
+button.fmp-consent::after,
+button.fmp-city-popup-item::after {
+  border: 0;
+}
+
+.fmp-page button:focus-visible {
+  outline: 4rpx solid var(--ym-campus-blue);
+  outline-offset: 4rpx;
+}
+
 .fmp-loading {
   padding: 120rpx 0;
   text-align: center;
@@ -454,6 +496,7 @@ function precisionLabel(precision: LocationPrecision): string {
   background: var(--ym-paper);
   border: 1rpx solid var(--ym-border-light);
   border-radius: 24rpx;
+  width: 100%;
 }
 
 .fmp-city-icon {
@@ -506,6 +549,7 @@ function precisionLabel(precision: LocationPrecision): string {
   border: 3rpx solid var(--ym-border-light);
   border-radius: 24rpx;
   background: var(--ym-paper);
+  width: 100%;
 }
 
 .fmp-opt.on {
@@ -683,6 +727,10 @@ function precisionLabel(precision: LocationPrecision): string {
   margin-top: 22rpx;
   font-size: 24rpx;
   color: var(--ym-text-main);
+  width: 100%;
+  padding-inline: 0;
+  background: transparent;
+  border: 0;
 }
 
 .fmp-consent-box {
@@ -749,8 +797,11 @@ function precisionLabel(precision: LocationPrecision): string {
 }
 
 .fmp-city-popup-close {
+  padding: 0;
   font-size: 32rpx;
   color: var(--ym-text-sub);
+  background: transparent;
+  border: 0;
 }
 
 .fmp-city-popup-list {
@@ -763,6 +814,7 @@ function precisionLabel(precision: LocationPrecision): string {
   justify-content: space-between;
   padding: 28rpx 32rpx;
   border-bottom: 1rpx solid var(--ym-border-light);
+  width: 100%;
 }
 
 .fmp-city-popup-item.active {

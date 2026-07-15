@@ -494,8 +494,11 @@ describe('useFoodMap composable', () => {
   describe('loadOptions', () => {
     it('should load options successfully', async () => {
       const mockOptions = {
-        availabilityStatuses: ['OPEN_TO_MEET'],
-        foodTags: ['COFFEE'],
+        availabilityStatuses: ['OPEN_TO_MEET', 'LIMITED_AVAILABILITY', 'PASSING_BY'],
+        foodTags: [
+          'COFFEE', 'MILK_TEA', 'HOT_POT', 'BBQ',
+          'CANTEEN_MEMORY', 'CITY_WALK', 'WEEKEND_MEAL', 'OTHER',
+        ],
         privacyPolicyVersion: 'v1',
         privacyPolicyText: 'text',
       } as never
@@ -516,6 +519,23 @@ describe('useFoodMap composable', () => {
       expect(options.value).toBeNull()
       expect(optionsLoading.value).toBe(false)
       expect(optionsError.value).toBe('暂时无法加载地图选项，请稍后重试')
+    })
+
+    it.each([
+      null,
+      { availabilityStatuses: [], foodTags: [], privacyPolicyVersion: 'v1', privacyPolicyText: 'text' },
+      {
+        availabilityStatuses: ['OPEN_TO_MEET', 'OPEN_TO_MEET', 'PASSING_BY'],
+        foodTags: ['COFFEE'], privacyPolicyVersion: 'v1', privacyPolicyText: 'text',
+      },
+    ])('gates malformed backend options %j during load', async (response) => {
+      vi.mocked(foodMapApi.getOptions).mockResolvedValue(response as never)
+      const map = useFoodMap()
+
+      await map.loadOptions()
+
+      expect(map.options.value).toBeNull()
+      expect(map.optionsError.value).toBe('地图选项数据无效，请稍后重试')
     })
   })
 
@@ -540,6 +560,17 @@ describe('useFoodMap composable', () => {
         cityCode: '310100', cityName: '上海市', provinceName: '上海市',
       })])
       expect(map.cityCatalogError.value).toBe('')
+    })
+
+    it('keeps an empty controlled catalog gated as not yet available', async () => {
+      vi.mocked(foodMapApi.listCities).mockResolvedValue([])
+      const map = useFoodMap()
+
+      await map.loadCityCatalog()
+
+      expect(map.cityCatalogLoaded.value).toBe(false)
+      expect(map.cityCatalog.value).toEqual([])
+      expect(map.cityCatalogError.value).toBe('暂未开放城市')
     })
 
     it.each([

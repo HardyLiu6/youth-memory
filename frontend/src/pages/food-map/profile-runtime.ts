@@ -53,15 +53,7 @@ const PRECISION_RANK: Record<LocationPrecision, number> = {
   PRECISE: 2,
 }
 
-export function hasValidFoodMapOptions(options: FoodMapOptions | null): options is FoodMapOptions {
-  return Boolean(options
-    && Array.isArray(options.availabilityStatuses)
-    && Array.isArray(options.foodTags)
-    && typeof options.privacyPolicyVersion === 'string'
-    && options.privacyPolicyVersion.trim()
-    && typeof options.privacyPolicyText === 'string'
-    && options.privacyPolicyText.trim())
-}
+export { hasValidFoodMapOptions } from '@/modules/food-map/options'
 
 /** 将定位地址映射回后端受控目录，兼容直辖市行政编码层级差异。 */
 export function resolveLocatedCityCode(

@@ -1,4 +1,4 @@
-import { onMounted, ref, type Ref } from 'vue'
+import { onMounted, onUnmounted, ref, type Ref } from 'vue'
 import type { CityCatalogItem } from '@/types'
 import type { LocatedAddress } from '@/platform/location'
 import {
@@ -30,22 +30,58 @@ interface FoodMapProfilePageActionsDependencies {
   }) => void
 }
 
+type SelectableControlKind = 'radio' | 'checkbox' | 'toggle'
+
+/** 统一生产页选择控件的辅助技术状态。 */
+export function getSelectableControlA11yState(
+  kind: SelectableControlKind,
+  selected: boolean,
+  label: string,
+): Record<string, string> {
+  if (kind === 'toggle') {
+    return { 'aria-pressed': String(selected), 'aria-label': label }
+  }
+  return {
+    role: kind,
+    'aria-checked': String(selected),
+    'aria-label': label,
+  }
+}
+
 /** 承载蹭饭资料页真实生命周期与用户操作接线，业务校验仍由 controller/runtime 裁决。 */
 export function useFoodMapProfilePageActions(
   dependencies: FoodMapProfilePageActionsDependencies,
 ) {
   const locating = ref(false)
+  let activityGeneration = 0
+  let disposed = false
+
+  function isActive(generation: number): boolean {
+    return !disposed && generation === activityGeneration
+  }
 
   async function loadProfileDependencies() {
+    const generation = activityGeneration
+    if (!isActive(generation)) return
     const loaded = await dependencies.controller.load(dependencies.form)
-    if (loaded) dependencies.consentChecked.value = false
+    if (loaded && isActive(generation)) dependencies.consentChecked.value = false
   }
 
   onMounted(async () => {
-    await dependencies.initializePageAccess(loadProfileDependencies)
+    await dependencies.initializePageAccess(async () => {
+      if (!disposed) await loadProfileDependencies()
+    })
+  })
+
+  onUnmounted(() => {
+    disposed = true
+    activityGeneration++
+    dependencies.controller.dispose()
   })
 
   async function locateOnce() {
+    const generation = activityGeneration
+    if (!isActive(generation)) return
     if (!dependencies.form.cityCode) {
       dependencies.showToast({ title: '请先选择所在城市', icon: 'none' })
       return
@@ -53,6 +89,7 @@ export function useFoodMapProfilePageActions(
     locating.value = true
     try {
       const located = await dependencies.locateCurrentAddress()
+      if (!isActive(generation)) return
       const controlledCityCode = resolveLocatedCityCode(
         located.address,
         dependencies.cityCatalog.value,
@@ -73,9 +110,11 @@ export function useFoodMapProfilePageActions(
         })
       }
     } catch (error) {
-      dependencies.showToast({ title: dependencies.formatLocationError(error), icon: 'none' })
+      if (isActive(generation)) {
+        dependencies.showToast({ title: dependencies.formatLocationError(error), icon: 'none' })
+      }
     } finally {
-      locating.value = false
+      if (isActive(generation)) locating.value = false
     }
   }
 
@@ -86,11 +125,14 @@ export function useFoodMapProfilePageActions(
   }
 
   async function onSave() {
+    const generation = activityGeneration
+    if (!isActive(generation)) return
     if (!dependencies.canSave.value) return
     const result = await dependencies.controller.save(
       dependencies.form,
       dependencies.consentChecked.value,
     )
+    if (!isActive(generation)) return
     if (!result.ok) {
       if (result.stale) return
       dependencies.showToast({ title: result.error, icon: 'none' })
@@ -105,12 +147,14 @@ export function useFoodMapProfilePageActions(
   }
 
   function onExit() {
+    const generation = activityGeneration
+    if (!isActive(generation)) return
     dependencies.showModal({
       title: '退出蹭饭地图',
       content: '退出后你将不再出现在城市聚合和成员列表中。资料会保留，可随时重新开启。',
       confirmText: '确认退出',
       success: async (result) => {
-        if (!result.confirm) return
+        if (!result.confirm || !isActive(generation)) return
         dependencies.form.visible = false
         await onSave()
       },

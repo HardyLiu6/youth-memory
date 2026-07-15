@@ -7,18 +7,23 @@ import {
   PRECISE_LOCATION_DISCLOSURE,
   createFoodMapProfileController,
 } from './profile-controller'
-import { useFoodMapProfilePageActions } from './profile-page-actions'
+import {
+  getSelectableControlA11yState,
+  useFoodMapProfilePageActions,
+} from './profile-page-actions'
 import {
   applyLocatedPosition,
   buildFoodMapProfilePayload,
   confirmLocatedPosition,
   createFoodMapProfileDraft,
+  hasValidFoodMapOptions,
   locationTextForPrecision,
   needsPrivacyConfirmation,
   resolveLocatedCityCode,
   setLocationPrecision,
 } from './profile-runtime'
 import type { CityCatalogItem, FoodMapOptions, MyFoodMapProfile } from '@/types'
+import type { LocatedAddress } from '@/platform/location'
 
 const city: CityCatalogItem = {
   cityCode: '310100',
@@ -30,8 +35,11 @@ const city: CityCatalogItem = {
   latitude: 31.23,
 }
 const options: FoodMapOptions = {
-  availabilityStatuses: ['OPEN_TO_MEET', 'PASSING_BY'],
-  foodTags: ['COFFEE', 'CITY_WALK'],
+  availabilityStatuses: ['OPEN_TO_MEET', 'LIMITED_AVAILABILITY', 'PASSING_BY'],
+  foodTags: [
+    'COFFEE', 'MILK_TEA', 'HOT_POT', 'BBQ',
+    'CANTEEN_MEMORY', 'CITY_WALK', 'WEEKEND_MEAL', 'OTHER',
+  ],
   privacyPolicyVersion: 'map-v2',
   privacyPolicyText: '当前地图隐私说明',
 }
@@ -166,6 +174,22 @@ describe('food-map profile payload privacy', () => {
 })
 
 describe('food-map privacy confirmation rules', () => {
+  it('accepts only complete unique backend option enums and nonblank privacy copy', () => {
+    expect(hasValidFoodMapOptions(options)).toBe(true)
+    for (const invalid of [
+      { ...options, availabilityStatuses: [] },
+      { ...options, availabilityStatuses: ['OPEN_TO_MEET', 'OPEN_TO_MEET'] },
+      { ...options, availabilityStatuses: ['OPEN_TO_MEET', 'UNKNOWN'] },
+      { ...options, foodTags: [] },
+      { ...options, foodTags: ['COFFEE', 'COFFEE'] },
+      { ...options, foodTags: ['COFFEE', 'UNKNOWN'] },
+      { ...options, privacyPolicyVersion: '   ' },
+      { ...options, privacyPolicyText: '' },
+    ]) {
+      expect(hasValidFoodMapOptions(invalid as never)).toBe(false)
+    }
+  })
+
   it('requires current consent for first creation, false-to-true, version drift and precision upgrade', () => {
     const first = createFoodMapProfileDraft(null)
     first.cityCode = '310100'
@@ -195,13 +219,13 @@ describe('food-map privacy confirmation rules', () => {
   it('accepts only controlled cities and backend-provided statuses and tags', () => {
     const draft = createFoodMapProfileDraft(profile)
     setLocationPrecision(draft, 'CITY')
-    draft.availabilityStatus = 'LIMITED_AVAILABILITY'
+    draft.availabilityStatus = 'UNKNOWN' as never
     expect(buildFoodMapProfilePayload(draft, profile, options, [city], true)).toEqual({
       ok: false,
       error: '请选择有效的约饭状态',
     })
     draft.availabilityStatus = 'OPEN_TO_MEET'
-    draft.foodTags = ['HOT_POT']
+    draft.foodTags = ['UNKNOWN' as never]
     expect(buildFoodMapProfilePayload(draft, profile, options, [city], true)).toEqual({
       ok: false,
       error: '请选择有效的地图标签',
@@ -251,6 +275,18 @@ describe('food-map profile page states', () => {
     expect(accepted).toBe(false)
     expect(draft.visible).toBe(false)
   })
+
+  it('provides reusable accessible states for the production selectable controls', () => {
+    expect(getSelectableControlA11yState('radio', true, '欢迎约饭')).toEqual({
+      role: 'radio', 'aria-checked': 'true', 'aria-label': '欢迎约饭',
+    })
+    expect(getSelectableControlA11yState('checkbox', false, CITY_LOCATION_CONSENT)).toEqual({
+      role: 'checkbox', 'aria-checked': 'false', 'aria-label': CITY_LOCATION_CONSENT,
+    })
+    expect(getSelectableControlA11yState('toggle', true, '咖啡')).toEqual({
+      'aria-pressed': 'true', 'aria-label': '咖啡',
+    })
+  })
 })
 
 function deferred<T>() {
@@ -293,6 +329,24 @@ describe('food-map profile production controller', () => {
     expect(draft.cityCode).toBe('310100')
   })
 
+  it('keeps an empty controlled city catalog gated with an explicit retryable error', async () => {
+    const dependencies = controllerDependencies({
+      listCities: vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([city]),
+    })
+    const controller = createFoodMapProfileController(dependencies)
+    const draft = createFoodMapProfileDraft(null)
+
+    await expect(controller.load(draft)).resolves.toBe(false)
+
+    expect(controller.ready.value).toBe(false)
+    expect(controller.cities.value).toEqual([])
+    expect(controller.error.value).toBe('暂未开放城市')
+
+    await expect(controller.load(draft)).resolves.toBe(true)
+    expect(controller.ready.value).toBe(true)
+    expect(controller.error.value).toBe('')
+  })
+
   it('ignores a first batch that finishes after retry and never overwrites the newer edit', async () => {
     const oldProfile = deferred<MyFoodMapProfile>()
     const oldOptions = deferred<FoodMapOptions>()
@@ -317,6 +371,32 @@ describe('food-map profile production controller', () => {
     expect(draft.message).toBe('用户在新批次后的编辑')
   })
 
+  it('invalidates a pending load on dispose without writing controller refs or draft', async () => {
+    const pendingProfile = deferred<MyFoodMapProfile>()
+    const pendingOptions = deferred<FoodMapOptions>()
+    const pendingCities = deferred<CityCatalogItem[]>()
+    const dependencies = controllerDependencies({
+      getProfile: vi.fn(() => pendingProfile.promise),
+      getOptions: vi.fn(() => pendingOptions.promise),
+      listCities: vi.fn(() => pendingCities.promise),
+    })
+    const controller = createFoodMapProfileController(dependencies)
+    const draft = createFoodMapProfileDraft(null)
+    const loading = controller.load(draft)
+
+    controller.dispose()
+    pendingProfile.resolve(profile)
+    pendingOptions.resolve(options)
+    pendingCities.resolve([city])
+    await loading
+
+    expect(controller.profile.value).toBeNull()
+    expect(controller.options.value).toBeNull()
+    expect(controller.cities.value).toEqual([])
+    expect(controller.error.value).toBe('')
+    expect(draft).toEqual(createFoodMapProfileDraft(null))
+  })
+
   it('does not send PUT when current privacy confirmation is required but absent', async () => {
     const dependencies = controllerDependencies({
       getProfile: vi.fn(async () => ({ ...profile, visible: false, locationPrecision: 'CITY' })),
@@ -335,7 +415,10 @@ describe('food-map profile production controller', () => {
 
   it('closes through visibility PATCH and keeps stored precision, position and moderation response', async () => {
     const hidden = { ...profile, visible: false, moderationStatus: 'HIDDEN' as const }
-    const dependencies = controllerDependencies({ updateVisibility: vi.fn(async () => hidden) })
+    const dependencies = controllerDependencies({
+      getProfile: vi.fn().mockResolvedValueOnce(profile).mockResolvedValueOnce(hidden),
+      updateVisibility: vi.fn(async () => hidden),
+    })
     const controller = createFoodMapProfileController(dependencies)
     const draft = createFoodMapProfileDraft(null)
     await controller.load(draft)
@@ -357,7 +440,11 @@ describe('food-map profile production controller', () => {
   })
 
   it('keeps other draft edits unsaved when visibility PATCH only closes the stored profile', async () => {
-    const dependencies = controllerDependencies()
+    const dependencies = controllerDependencies({
+      getProfile: vi.fn()
+        .mockResolvedValueOnce(profile)
+        .mockResolvedValueOnce({ ...profile, visible: false }),
+    })
     const controller = createFoodMapProfileController(dependencies)
     const draft = createFoodMapProfileDraft(null)
     await controller.load(draft)
@@ -372,11 +459,13 @@ describe('food-map profile production controller', () => {
     expect(draft.message).toBe('关闭后仍待保存的新留言')
   })
 
-  it('uses the PUT response as baseline without overwriting edits made during the request', async () => {
+  it('uses the authoritative refresh as baseline without overwriting edits made during the request', async () => {
     const pending = deferred<MyFoodMapProfile>()
     const cityProfile = { ...profile, locationPrecision: 'CITY' as const, locationLat: null, locationLng: null }
     const dependencies = controllerDependencies({
-      getProfile: vi.fn(async () => cityProfile),
+      getProfile: vi.fn()
+        .mockResolvedValueOnce(cityProfile)
+        .mockResolvedValueOnce({ ...cityProfile, message: '提交快照' }),
       updateProfile: vi.fn(() => pending.promise),
     })
     const controller = createFoodMapProfileController(dependencies)
@@ -414,93 +503,72 @@ describe('food-map profile production controller', () => {
     expect(controller.profile.value?.message).toBe('周末可约')
   })
 
-  it('ignores an old save resolution after a newer load succeeds', async () => {
-    const pendingSave = deferred<MyFoodMapProfile>()
+  it('serializes a pending mutation through load and reconciles success authoritatively', async () => {
+    const pendingMutation = deferred<MyFoodMapProfile>()
     const cityProfile = {
       ...profile, locationPrecision: 'CITY' as const, locationLat: null, locationLng: null,
     }
-    const newerProfile = { ...cityProfile, message: '新加载基线', visible: false }
+    const reconciled = { ...cityProfile, message: '服务端权威结果' }
     const dependencies = controllerDependencies({
       getProfile: vi.fn()
         .mockResolvedValueOnce(cityProfile)
-        .mockResolvedValueOnce(newerProfile),
-      updateProfile: vi.fn(() => pendingSave.promise),
+        .mockResolvedValueOnce(reconciled),
+      updateProfile: vi.fn(() => pendingMutation.promise),
     })
     const controller = createFoodMapProfileController(dependencies)
     const draft = createFoodMapProfileDraft(null)
     await controller.load(draft)
-    draft.message = '旧保存快照'
-    const oldSave = controller.save(draft, true)
+    draft.message = '保存 A'
+    const saveA = controller.save(draft, true)
 
-    await controller.load(draft)
-    const loadedDraft = { ...draft, foodTags: [...draft.foodTags] }
-    pendingSave.resolve({ ...profile, message: '迟到保存结果' })
-    await expect(oldSave).resolves.toEqual({
-      ok: false, error: '蹭饭资料已重新加载', stale: true,
+    await expect(controller.load(draft)).resolves.toBe(false)
+    draft.message = '请求期间用户新编辑'
+    await expect(controller.save(draft, true)).resolves.toEqual({
+      ok: false, error: '正在保存，请稍候',
     })
-
-    expect(controller.profile.value).toEqual(newerProfile)
-    expect(draft).toEqual(loadedDraft)
-    expect(controller.error.value).toBe('')
-    expect(controller.saving.value).toBe(false)
-  })
-
-  it('ignores an old save rejection after a newer load succeeds', async () => {
-    const pendingSave = deferred<MyFoodMapProfile>()
-    const cityProfile = {
-      ...profile, locationPrecision: 'CITY' as const, locationLat: null, locationLng: null,
-    }
-    const newerProfile = { ...cityProfile, message: '新加载基线', visible: false }
-    const dependencies = controllerDependencies({
-      getProfile: vi.fn()
-        .mockResolvedValueOnce(cityProfile)
-        .mockResolvedValueOnce(newerProfile),
-      updateProfile: vi.fn(() => pendingSave.promise),
-    })
-    const controller = createFoodMapProfileController(dependencies)
-    const draft = createFoodMapProfileDraft(null)
-    await controller.load(draft)
-    draft.message = '旧保存快照'
-    const oldSave = controller.save(draft, true)
-
-    await controller.load(draft)
-    const loadedDraft = { ...draft, foodTags: [...draft.foodTags] }
-    pendingSave.reject(new Error('old request failed'))
-    await expect(oldSave).resolves.toEqual({
-      ok: false, error: '蹭饭资料已重新加载', stale: true,
-    })
-
-    expect(controller.profile.value).toEqual(newerProfile)
-    expect(draft).toEqual(loadedDraft)
-    expect(controller.error.value).toBe('')
-    expect(controller.saving.value).toBe(false)
-  })
-
-  it('does not let an invalidated save release saving ownership from a newer save', async () => {
-    const oldSaveResponse = deferred<MyFoodMapProfile>()
-    const newSaveResponse = deferred<MyFoodMapProfile>()
-    const cityProfile = {
-      ...profile, locationPrecision: 'CITY' as const, locationLat: null, locationLng: null,
-    }
-    const dependencies = controllerDependencies({
-      getProfile: vi.fn().mockResolvedValue(cityProfile),
-      updateProfile: vi.fn()
-        .mockReturnValueOnce(oldSaveResponse.promise)
-        .mockReturnValueOnce(newSaveResponse.promise),
-    })
-    const controller = createFoodMapProfileController(dependencies)
-    const draft = createFoodMapProfileDraft(null)
-    await controller.load(draft)
-    const oldSave = controller.save(draft, true)
-    await controller.load(draft)
-    const newSave = controller.save(draft, true)
-
-    oldSaveResponse.resolve(cityProfile)
-    await oldSave
+    expect(dependencies.updateProfile).toHaveBeenCalledTimes(1)
+    expect(dependencies.getProfile).toHaveBeenCalledTimes(1)
     expect(controller.saving.value).toBe(true)
 
-    newSaveResponse.resolve(cityProfile)
-    await newSave
+    pendingMutation.resolve({ ...cityProfile, message: '非权威 mutation response' })
+    await expect(saveA).resolves.toEqual({ ok: true, dirty: true })
+
+    expect(dependencies.getProfile).toHaveBeenCalledTimes(2)
+    expect(controller.profile.value).toEqual(reconciled)
+    expect(draft.message).toBe('请求期间用户新编辑')
+    expect(controller.saving.value).toBe(false)
+  })
+
+  it('reconciles a rejected mutation without allowing a second PUT or overwriting edits', async () => {
+    const pendingMutation = deferred<MyFoodMapProfile>()
+    const cityProfile = {
+      ...profile, locationPrecision: 'CITY' as const, locationLat: null, locationLng: null,
+    }
+    const reconciled = { ...cityProfile, message: '服务端可能已写入 A' }
+    const dependencies = controllerDependencies({
+      getProfile: vi.fn()
+        .mockResolvedValueOnce(cityProfile)
+        .mockResolvedValueOnce(reconciled),
+      updateProfile: vi.fn(() => pendingMutation.promise),
+    })
+    const controller = createFoodMapProfileController(dependencies)
+    const draft = createFoodMapProfileDraft(null)
+    await controller.load(draft)
+    draft.message = '保存 A'
+    const saveA = controller.save(draft, true)
+
+    await expect(controller.load(draft)).resolves.toBe(false)
+    draft.message = '未保存的 B'
+    await expect(controller.save(draft, true)).resolves.toEqual({
+      ok: false, error: '正在保存，请稍候',
+    })
+    pendingMutation.reject(new Error('network outcome unknown'))
+    await expect(saveA).resolves.toEqual({ ok: false, error: '保存资料失败，请稍后重试' })
+
+    expect(dependencies.updateProfile).toHaveBeenCalledTimes(1)
+    expect(dependencies.getProfile).toHaveBeenCalledTimes(2)
+    expect(controller.profile.value).toEqual(reconciled)
+    expect(draft.message).toBe('未保存的 B')
     expect(controller.saving.value).toBe(false)
   })
 
@@ -517,15 +585,19 @@ function mountProfilePageActions({
   locate = vi.fn(async () => { throw new Error('location denied') }),
   confirmExit = true,
   updateProfile,
+  profileRequest,
+  deferModal = false,
 }: {
   active?: boolean
   loadedProfile?: MyFoodMapProfile
-  locate?: () => Promise<never>
+  locate?: () => Promise<LocatedAddress>
   confirmExit?: boolean
   updateProfile?: () => Promise<MyFoodMapProfile>
+  profileRequest?: Promise<MyFoodMapProfile>
+  deferModal?: boolean
 } = {}) {
   const dependencies = controllerDependencies({
-    getProfile: vi.fn(async () => loadedProfile),
+    getProfile: vi.fn(async () => profileRequest ? await profileRequest : loadedProfile),
     ...(updateProfile ? { updateProfile: vi.fn(updateProfile) } : {}),
     updateVisibility: vi.fn(async () => ({ ...loadedProfile, visible: false })),
   })
@@ -541,13 +613,19 @@ function mountProfilePageActions({
     return true
   })
   const showToast = vi.fn()
+  let modalSuccess: ((result: { confirm: boolean }) => void | Promise<void>) | null = null
   const showModal = vi.fn((modal: { success: (result: { confirm: boolean }) => void | Promise<void> }) => {
+    if (deferModal) {
+      modalSuccess = modal.success
+      return
+    }
     void modal.success({ confirm: confirmExit })
   })
 
+  let actions!: ReturnType<typeof useFoodMapProfilePageActions>
   const wrapper = mount(defineComponent({
     setup() {
-      const actions = useFoodMapProfilePageActions({
+      actions = useFoodMapProfilePageActions({
         controller,
         form,
         consentChecked,
@@ -563,6 +641,12 @@ function mountProfilePageActions({
         h('button', { 'data-action': 'locate', onClick: actions.locateOnce }, '定位'),
         h('button', { 'data-action': 'save', onClick: actions.onSave }, '保存'),
         h('button', { 'data-action': 'exit', onClick: actions.onExit }, '退出'),
+        h('button', {
+          'data-action': 'consent',
+          ...getSelectableControlA11yState(
+            'checkbox', consentChecked.value, CITY_LOCATION_CONSENT,
+          ),
+        }, CITY_LOCATION_CONSENT),
       ])
     },
   }))
@@ -575,6 +659,10 @@ function mountProfilePageActions({
     consentChecked,
     initializePageAccess,
     showToast,
+    actions,
+    confirmDeferredModal: async () => {
+      await modalSuccess?.({ confirm: true })
+    },
   }
 }
 
@@ -587,6 +675,19 @@ describe('food-map profile mounted page glue', () => {
     expect(page.dependencies.getProfile).not.toHaveBeenCalled()
     expect(page.dependencies.getOptions).not.toHaveBeenCalled()
     expect(page.dependencies.listCities).not.toHaveBeenCalled()
+  })
+
+  it('mounts the same checkbox accessibility contract used by the production page', async () => {
+    const page = mountProfilePageActions()
+    await flushPromises()
+
+    const consent = page.wrapper.get('[data-action="consent"]')
+    expect(consent.element.tagName).toBe('BUTTON')
+    expect(consent.attributes()).toMatchObject({
+      role: 'checkbox',
+      'aria-checked': 'false',
+      'aria-label': CITY_LOCATION_CONSENT,
+    })
   })
 
   it('keeps visibility and confirmation unchanged when one-time location fails', async () => {
@@ -642,25 +743,135 @@ describe('food-map profile mounted page glue', () => {
     })
   })
 
-  it('does not show a stale save result after the page establishes a newer load baseline', async () => {
+  it('does not write page state when a pending initial load resolves after unmount', async () => {
+    const pending = deferred<MyFoodMapProfile>()
+    const page = mountProfilePageActions({ profileRequest: pending.promise })
+    const initialDraft = { ...page.form, foodTags: [...page.form.foodTags] }
+
+    page.wrapper.unmount()
+    pending.resolve(profile)
+    await flushPromises()
+
+    expect(page.form).toEqual(initialDraft)
+    expect(page.consentChecked.value).toBe(false)
+    expect(page.showToast).not.toHaveBeenCalled()
+    expect(page.controller.profile.value).toBeNull()
+  })
+
+  it('does not report a pending initial load rejection after unmount', async () => {
+    const pending = deferred<MyFoodMapProfile>()
+    const page = mountProfilePageActions({ profileRequest: pending.promise })
+
+    page.wrapper.unmount()
+    pending.reject(new Error('network'))
+    await flushPromises()
+
+    expect(page.controller.error.value).toBe('')
+    expect(page.showToast).not.toHaveBeenCalled()
+    expect(page.form).toEqual(createFoodMapProfileDraft(null))
+  })
+
+  it('does not apply or finish a pending location after unmount', async () => {
+    const pending = deferred<LocatedAddress>()
+    const page = mountProfilePageActions({
+      locate: () => pending.promise,
+      loadedProfile: { ...profile, visible: false },
+    })
+    await flushPromises()
+    page.form.locationPrecision = 'PRECISE'
+    await page.wrapper.get('[data-action="locate"]').trigger('click')
+    expect(page.actions.locating.value).toBe(true)
+
+    page.wrapper.unmount()
+    pending.resolve({
+      source: 'amap',
+      longitude: 121.5,
+      latitude: 31.2,
+      formattedAddress: '上海市浦东新区',
+      address: {
+        province: '上海市', provinceCode: '310000', city: '上海市',
+        cityCode: '310100', cityAdcode: '310100', district: '浦东新区', districtCode: '310115',
+      },
+    })
+    await flushPromises()
+
+    expect(page.form.locationText).toBeUndefined()
+    expect(page.form.locationConfirmed).toBe(false)
+    expect(page.form.visible).toBe(false)
+    expect(page.actions.locating.value).toBe(true)
+    expect(page.showToast).not.toHaveBeenCalled()
+  })
+
+  it('does not toast or release locating when a pending location rejects after unmount', async () => {
+    const pending = deferred<LocatedAddress>()
+    const page = mountProfilePageActions({ locate: () => pending.promise })
+    await flushPromises()
+    page.form.locationPrecision = 'PRECISE'
+    await page.wrapper.get('[data-action="locate"]').trigger('click')
+
+    page.wrapper.unmount()
+    pending.reject(new Error('permission denied'))
+    await flushPromises()
+
+    expect(page.actions.locating.value).toBe(true)
+    expect(page.showToast).not.toHaveBeenCalled()
+  })
+
+  it('does not toast or rewrite consent when a pending save settles after unmount', async () => {
     const pending = deferred<MyFoodMapProfile>()
     const cityProfile = {
-      ...profile,
-      locationPrecision: 'CITY' as const,
-      locationLat: null,
-      locationLng: null,
+      ...profile, locationPrecision: 'CITY' as const, locationLat: null, locationLng: null,
     }
     const page = mountProfilePageActions({
       loadedProfile: cityProfile,
       updateProfile: () => pending.promise,
     })
     await flushPromises()
-
+    page.consentChecked.value = true
     await page.wrapper.get('[data-action="save"]').trigger('click')
-    await page.controller.load(page.form)
-    pending.resolve(cityProfile)
+
+    page.wrapper.unmount()
+    pending.resolve({ ...cityProfile, message: '已写服务端' })
+    await flushPromises()
+
+    expect(page.consentChecked.value).toBe(true)
+    expect(page.showToast).not.toHaveBeenCalled()
+    expect(page.controller.profile.value).toEqual(cityProfile)
+    expect(page.dependencies.getProfile).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not reconcile or report a pending save rejection after unmount', async () => {
+    const pending = deferred<MyFoodMapProfile>()
+    const cityProfile = {
+      ...profile, locationPrecision: 'CITY' as const, locationLat: null, locationLng: null,
+    }
+    const page = mountProfilePageActions({
+      loadedProfile: cityProfile,
+      updateProfile: () => pending.promise,
+    })
+    await flushPromises()
+    await page.wrapper.get('[data-action="save"]').trigger('click')
+
+    page.wrapper.unmount()
+    pending.reject(new Error('network'))
     await flushPromises()
 
     expect(page.showToast).not.toHaveBeenCalled()
+    expect(page.controller.error.value).toBe('')
+    expect(page.dependencies.getProfile).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a deferred exit modal callback after unmount', async () => {
+    const page = mountProfilePageActions({ deferModal: true })
+    await flushPromises()
+    await page.wrapper.get('[data-action="exit"]').trigger('click')
+
+    page.wrapper.unmount()
+    await page.confirmDeferredModal()
+    await flushPromises()
+
+    expect(page.form.visible).toBe(true)
+    expect(page.dependencies.updateVisibility).not.toHaveBeenCalled()
+    expect(page.dependencies.updateProfile).not.toHaveBeenCalled()
   })
 })
