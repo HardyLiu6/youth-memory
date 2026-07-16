@@ -7,13 +7,6 @@ import {
 const authorization = { Authorization: 'Bearer visual-session' }
 
 test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', async ({ page }) => {
-  await page.route('https://fixture-external.invalid/**', async (route) => {
-    await route.fulfill({
-      status: 418,
-      contentType: 'application/json',
-      body: JSON.stringify({ source: 'external-fallback' }),
-    })
-  })
   await installVisualApiRoutes(page)
   await page.goto('/')
 
@@ -25,6 +18,14 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
     const authenticatedGet = (path: string) => fetchJson(path, {
       headers: { Authorization: authorizationHeader },
     })
+    const authenticatedMutation = (path: string, method: string, body = {}) => fetchJson(path, {
+      method,
+      headers: { Authorization: authorizationHeader, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const uploadForm = new FormData()
+    uploadForm.set('purpose', 'SITE_IMAGE')
+    uploadForm.set('file', new Blob(['visual'], { type: 'image/webp' }), 'visual.webp')
 
     const [
       account,
@@ -47,7 +48,20 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       missingAuthorization,
       wrongAuthorization,
       publicAuthEntry,
-      external,
+      login,
+      updateProfile,
+      updateContacts,
+      uploadAvatar,
+      requestDeletion,
+      revealContact,
+      updateFoodMap,
+      hideFoodMap,
+      uploadMedia,
+      patchAdminUser,
+      createInvite,
+      patchInvite,
+      patchAdminFoodMap,
+      patchAdminMedia,
     ] = await Promise.all([
       authenticatedGet('/api/v1/auth/me'),
       authenticatedGet(`/api/v1/users/${memberId}`),
@@ -69,8 +83,35 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       fetchJson('/api/v1/cities'),
       fetchJson('/api/v1/cities', { headers: { Authorization: 'Bearer wrong-session' } }),
       fetchJson('/api/v1/auth/login', { method: 'POST' }),
-      fetchJson('https://fixture-external.invalid/api/v1/cities'),
+      fetchJson('/api/v1/auth/login', { method: 'POST' }),
+      authenticatedMutation('/api/v1/users/me', 'PUT', { realName: '林同学' }),
+      authenticatedMutation('/api/v1/users/me/contacts', 'PUT', { contacts: [] }),
+      authenticatedMutation('/api/v1/users/me/avatar', 'POST'),
+      authenticatedMutation('/api/v1/users/me/deletion-request', 'POST'),
+      authenticatedMutation(`/api/v1/users/${memberId}/contacts/reveal`, 'POST', { contactType: 'WECHAT' }),
+      authenticatedMutation('/api/v1/food-map/me', 'PUT', { cityCode: '110100' }),
+      authenticatedMutation('/api/v1/food-map/me/visibility', 'PATCH', { visible: false }),
+      fetchJson('/api/v1/media', {
+        method: 'POST',
+        headers: { Authorization: authorizationHeader },
+        body: uploadForm,
+      }),
+      authenticatedMutation(`/api/v1/admin/users/${memberId}`, 'PATCH', { action: 'APPROVE' }),
+      authenticatedMutation('/api/v1/admin/invite-codes', 'POST', { maxUses: 3 }),
+      authenticatedMutation(`/api/v1/admin/invite-codes/55555555-5555-4555-8555-555555555555`, 'PATCH', { action: 'DISABLE' }),
+      authenticatedMutation(`/api/v1/admin/food-map-profiles/44444444-4444-4444-8444-444444444444`, 'PATCH', { action: 'HIDE' }),
+      authenticatedMutation(`/api/v1/admin/media-assets/66666666-6666-4666-8666-666666666666`, 'PATCH', { action: 'DELETE' }),
     ])
+    const patchedAdminUser = await authenticatedGet(`/api/v1/admin/users/${memberId}`)
+
+    let externalBlocked = false
+    try {
+      await fetch('https://fixture-external.invalid/api/v1/cities', {
+        headers: { Authorization: authorizationHeader },
+      })
+    } catch {
+      externalBlocked = true
+    }
 
     return {
       account,
@@ -93,7 +134,22 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       missingAuthorization,
       wrongAuthorization,
       publicAuthEntry,
-      external,
+      login,
+      updateProfile,
+      updateContacts,
+      uploadAvatar,
+      requestDeletion,
+      revealContact,
+      updateFoodMap,
+      hideFoodMap,
+      uploadMedia,
+      patchAdminUser,
+      patchedAdminUser,
+      createInvite,
+      patchInvite,
+      patchAdminFoodMap,
+      patchAdminMedia,
+      externalBlocked,
     }
   }, { memberId: VISUAL_MEMBER_ID, authorizationHeader: authorization.Authorization })
 
@@ -128,8 +184,23 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
   expect(result.nearPath).toMatchObject({ status: 501, body: { code: 50000, data: null } })
   expect(result.missingAuthorization).toMatchObject({ status: 401, body: { code: 40100, data: null } })
   expect(result.wrongAuthorization).toMatchObject({ status: 401, body: { code: 40100, data: null } })
-  expect(result.publicAuthEntry).toMatchObject({ status: 501, body: { code: 50000, data: null } })
-  expect(result.external).toEqual({ status: 418, body: { source: 'external-fallback' } })
+  expect(result.publicAuthEntry).toMatchObject({ status: 200, body: { code: 0 } })
+  expect(result.login).toMatchObject({ status: 200, body: { code: 0, data: { expiresAt: '2099-01-01T00:00:00Z' } } })
+  expect(result.updateProfile).toMatchObject({ status: 200, body: { code: 0, data: { realName: '林同学' } } })
+  expect(result.updateContacts).toMatchObject({ status: 200, body: { code: 0, data: expect.any(Array) } })
+  expect(result.uploadAvatar).toMatchObject({ status: 200, body: { code: 0, data: { id: expect.any(String) } } })
+  expect(result.requestDeletion).toMatchObject({ status: 200, body: { code: 0, data: null } })
+  expect(result.revealContact).toMatchObject({ status: 200, body: { code: 0, data: { displaySeconds: 60 } } })
+  expect(result.updateFoodMap).toMatchObject({ status: 200, body: { code: 0, data: { cityCode: '110100' } } })
+  expect(result.hideFoodMap).toMatchObject({ status: 200, body: { code: 0, data: { visible: false } } })
+  expect(result.uploadMedia).toMatchObject({ status: 200, body: { code: 0, data: { purpose: 'SITE_IMAGE' } } })
+  expect(result.patchAdminUser).toMatchObject({ status: 200, body: { code: 0, data: null } })
+  expect(result.patchedAdminUser).toMatchObject({ status: 200, body: { code: 0, data: { accountStatus: 'ACTIVE' } } })
+  expect(result.createInvite).toMatchObject({ status: 200, body: { code: 0, data: { id: expect.any(String) } } })
+  expect(result.patchInvite).toMatchObject({ status: 200, body: { code: 0, data: null } })
+  expect(result.patchAdminFoodMap).toMatchObject({ status: 200, body: { code: 0, data: null } })
+  expect(result.patchAdminMedia).toMatchObject({ status: 200, body: { code: 0, data: null } })
+  expect(result.externalBlocked).toBe(true)
 
   expect(result.account.body.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/)
   expect(JSON.stringify(result)).not.toContain('visual-session')

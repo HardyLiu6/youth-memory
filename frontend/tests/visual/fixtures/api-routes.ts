@@ -3,16 +3,20 @@ import type {
   AdminAuditLog,
   AdminFoodMapProfile,
   AdminInviteCode,
+  AdminInviteCodeCreateResult,
   AdminMediaAsset,
   AdminUser,
   ApiResponse,
   CityAggregation,
   CityCatalogItem,
   CurrentAccount,
+  ContactRevealResponse,
   DirectoryUser,
   FoodMapMember,
   FoodMapOptions,
+  LoginResult,
   MediaAccessUrlResponse,
+  MediaUploadResponse,
   MyFoodMapProfile,
   MyProfile,
   PageData,
@@ -192,7 +196,9 @@ const adminAudit: AdminAuditLog = {
   createdAt: FIXTURE_TIMESTAMP,
 }
 
-function response<T>(data: T): ApiResponse<T> {
+function response(data: null): ApiResponse<void>
+function response<T>(data: T): ApiResponse<T>
+function response(data: unknown): ApiResponse<unknown> {
   return { code: 0, message: 'success', data, timestamp: FIXTURE_TIMESTAMP }
 }
 
@@ -210,24 +216,53 @@ const PUBLIC_AUTH_ENTRIES = new Set([
   'POST /api/v1/auth/register',
   'POST /api/v1/auth/send-verify-code',
 ])
-const GET_ENDPOINTS = new Set([
-  '/api/v1/auth/me',
-  '/api/v1/users/me',
-  '/api/v1/users',
-  '/api/v1/cities',
-  '/api/v1/food-map/me',
-  '/api/v1/food-map/cities',
-  '/api/v1/food-map/members',
-  '/api/v1/food-map/options',
-  '/api/v1/admin/users',
-  '/api/v1/admin/invite-codes',
-  '/api/v1/admin/food-map-profiles',
-  '/api/v1/admin/media-assets',
-  '/api/v1/admin/audit-logs',
-])
 const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
-const USER_DETAIL_PATTERN = new RegExp(`^/api/v1/(?:admin/)?users/${UUID_PATTERN}$`, 'i')
+const USER_DETAIL_PATTERN = new RegExp(`^/api/v1/users/${UUID_PATTERN}$`, 'i')
+const CONTACT_REVEAL_PATTERN = new RegExp(`^/api/v1/users/${UUID_PATTERN}/contacts/reveal$`, 'i')
 const MEDIA_ACCESS_PATTERN = new RegExp(`^/api/v1/media/${UUID_PATTERN}/access-url$`, 'i')
+const ADMIN_USER_PATTERN = new RegExp(`^/api/v1/admin/users/${UUID_PATTERN}$`, 'i')
+const ADMIN_INVITE_PATTERN = new RegExp(`^/api/v1/admin/invite-codes/${UUID_PATTERN}$`, 'i')
+const ADMIN_FOOD_MAP_PATTERN = new RegExp(`^/api/v1/admin/food-map-profiles/${UUID_PATTERN}$`, 'i')
+const ADMIN_MEDIA_PATTERN = new RegExp(`^/api/v1/admin/media-assets/${UUID_PATTERN}$`, 'i')
+
+type VisualHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH'
+interface VisualRouteDefinition {
+  methods: readonly VisualHttpMethod[]
+  path: string | RegExp
+}
+
+/** 与前端 API 客户端及后端 Controller 对齐的显式 method + path 契约。 */
+export const VISUAL_ROUTE_MATRIX: readonly VisualRouteDefinition[] = [
+  { methods: ['POST'], path: '/api/v1/auth/send-verify-code' },
+  { methods: ['POST'], path: '/api/v1/auth/register' },
+  { methods: ['POST'], path: '/api/v1/auth/reapply' },
+  { methods: ['POST'], path: '/api/v1/auth/login' },
+  { methods: ['GET'], path: '/api/v1/auth/me' },
+  { methods: ['GET', 'PUT'], path: '/api/v1/users/me' },
+  { methods: ['PUT'], path: '/api/v1/users/me/contacts' },
+  { methods: ['POST'], path: '/api/v1/users/me/avatar' },
+  { methods: ['POST'], path: '/api/v1/users/me/deletion-request' },
+  { methods: ['GET'], path: '/api/v1/users' },
+  { methods: ['GET'], path: USER_DETAIL_PATTERN },
+  { methods: ['POST'], path: CONTACT_REVEAL_PATTERN },
+  { methods: ['GET'], path: '/api/v1/cities' },
+  { methods: ['GET'], path: '/api/v1/food-map/cities' },
+  { methods: ['GET'], path: '/api/v1/food-map/members' },
+  { methods: ['GET'], path: '/api/v1/food-map/options' },
+  { methods: ['GET', 'PUT'], path: '/api/v1/food-map/me' },
+  { methods: ['PATCH'], path: '/api/v1/food-map/me/visibility' },
+  { methods: ['POST'], path: '/api/v1/media' },
+  { methods: ['GET'], path: MEDIA_ACCESS_PATTERN },
+  { methods: ['GET', 'PATCH'], path: '/api/v1/admin/users' },
+  { methods: ['GET', 'PATCH'], path: ADMIN_USER_PATTERN },
+  { methods: ['GET', 'POST', 'PATCH'], path: '/api/v1/admin/invite-codes' },
+  { methods: ['PATCH'], path: ADMIN_INVITE_PATTERN },
+  { methods: ['GET', 'PATCH'], path: '/api/v1/admin/food-map-profiles' },
+  { methods: ['PATCH'], path: ADMIN_FOOD_MAP_PATTERN },
+  { methods: ['GET', 'PATCH'], path: '/api/v1/admin/media-assets' },
+  { methods: ['PATCH'], path: ADMIN_MEDIA_PATTERN },
+  { methods: ['GET'], path: '/api/v1/admin/audit-logs' },
+]
 
 function parseHttpOrigin(value: string | undefined): string | null {
   if (!value) return null
@@ -239,11 +274,16 @@ function parseHttpOrigin(value: string | undefined): string | null {
   }
 }
 
-function isKnownEndpoint(path: string): boolean {
-  return GET_ENDPOINTS.has(path)
-    || USER_DETAIL_PATTERN.test(path)
-    || MEDIA_ACCESS_PATTERN.test(path)
-    || [...PUBLIC_AUTH_ENTRIES].some((entry) => entry.endsWith(` ${path}`))
+function matchesPath(pattern: string | RegExp, path: string): boolean {
+  return typeof pattern === 'string' ? pattern === path : pattern.test(path)
+}
+
+function findRouteDefinition(path: string): VisualRouteDefinition | undefined {
+  return VISUAL_ROUTE_MATRIX.find((definition) => matchesPath(definition.path, path))
+}
+
+function supportsMethod(definition: VisualRouteDefinition, method: string): boolean {
+  return definition.methods.some((allowedMethod) => allowedMethod === method)
 }
 
 async function fulfillError(route: Route, status: number, code: number, message: string) {
@@ -262,6 +302,8 @@ export async function installVisualApiRoutes(page: Page): Promise<void> {
   })
 
   let appOrigin = parseHttpOrigin(page.url())
+  let currentAdminUser: AdminUser = { ...adminUser }
+  let currentFoodMapProfile: MyFoodMapProfile = { ...foodMapProfile, foodTags: [...foodMapProfile.foodTags] }
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -271,7 +313,7 @@ export async function installVisualApiRoutes(page: Page): Promise<void> {
     appOrigin ??= parseHttpOrigin(request.frame().url())
       ?? parseHttpOrigin(await request.headerValue('referer') ?? undefined)
     if (!appOrigin || url.origin !== appOrigin) {
-      await route.fallback()
+      await route.abort('blockedbyclient')
       return
     }
 
@@ -283,28 +325,105 @@ export async function installVisualApiRoutes(page: Page): Promise<void> {
       }
     }
 
-    if (isKnownEndpoint(path) && method !== 'GET' && !PUBLIC_AUTH_ENTRIES.has(endpointKey)) {
+    const definition = findRouteDefinition(path)
+    if (definition && !supportsMethod(definition, method)) {
       return fulfillError(route, 405, 40500, '请求方法不支持')
+    }
+    if (!definition) return fulfillError(route, 501, 50000, '视觉测试未声明此接口')
+
+    if (method === 'POST' && path === '/api/v1/auth/send-verify-code') return fulfill(route, null)
+    if (method === 'POST' && path === '/api/v1/auth/register') return fulfill(route, null)
+    if (method === 'POST' && path === '/api/v1/auth/reapply') return fulfill(route, null)
+    if (method === 'POST' && path === '/api/v1/auth/login') {
+      const loginResult: LoginResult = {
+        accessToken: 'fixture-access-token',
+        expiresAt: '2099-01-01T00:00:00Z',
+      }
+      return fulfill(route, loginResult)
     }
 
     if (method === 'GET' && path === '/api/v1/auth/me') return fulfill(route, account)
     if (method === 'GET' && path === '/api/v1/users/me') return fulfill(route, myProfile)
-    if (method === 'GET' && path === `/api/v1/users/${VISUAL_MEMBER_ID}`) return fulfill(route, publicProfile)
+    if (method === 'PUT' && path === '/api/v1/users/me') return fulfill(route, myProfile)
+    if (method === 'PUT' && path === '/api/v1/users/me/contacts') return fulfill(route, myProfile.contacts)
+    if (method === 'POST' && path === '/api/v1/users/me/avatar') {
+      const uploadedAvatar: MediaUploadResponse = {
+        id: MEDIA_ID,
+        purpose: 'AVATAR',
+        contentType: 'image/webp',
+        sizeBytes: 32_768,
+        width: 512,
+        height: 512,
+      }
+      return fulfill(route, uploadedAvatar)
+    }
+    if (method === 'POST' && path === '/api/v1/users/me/deletion-request') return fulfill(route, null)
+    if (method === 'GET' && USER_DETAIL_PATTERN.test(path)) return fulfill(route, publicProfile)
     if (method === 'GET' && path === '/api/v1/users') return fulfill(route, pageData([publicProfile]))
+    if (method === 'POST' && CONTACT_REVEAL_PATTERN.test(path)) {
+      const revealedContact: ContactRevealResponse = {
+        contactType: 'WECHAT',
+        value: 'visual-fixture-only',
+        displaySeconds: 60,
+      }
+      return fulfill(route, revealedContact)
+    }
     if (method === 'GET' && path === '/api/v1/cities') return fulfill(route, cities)
-    if (method === 'GET' && path === '/api/v1/food-map/me') return fulfill(route, foodMapProfile)
+    if (method === 'GET' && path === '/api/v1/food-map/me') return fulfill(route, currentFoodMapProfile)
+    if (method === 'PUT' && path === '/api/v1/food-map/me') {
+      currentFoodMapProfile = { ...currentFoodMapProfile, visible: true, updatedAt: FIXTURE_TIMESTAMP }
+      return fulfill(route, currentFoodMapProfile)
+    }
+    if (method === 'PATCH' && path === '/api/v1/food-map/me/visibility') {
+      currentFoodMapProfile = { ...currentFoodMapProfile, visible: false, updatedAt: FIXTURE_TIMESTAMP }
+      return fulfill(route, currentFoodMapProfile)
+    }
     if (method === 'GET' && path === '/api/v1/food-map/cities') return fulfill(route, cityAggregations)
     if (method === 'GET' && path === '/api/v1/food-map/members') return fulfill(route, pageData([foodMapMember]))
     if (method === 'GET' && path === '/api/v1/food-map/options') return fulfill(route, foodMapOptions)
+    if (method === 'POST' && path === '/api/v1/media') {
+      const uploadedMedia: MediaUploadResponse = {
+        id: MEDIA_ID,
+        purpose: 'SITE_IMAGE',
+        contentType: 'image/webp',
+        sizeBytes: 32_768,
+        width: 512,
+        height: 512,
+      }
+      return fulfill(route, uploadedMedia)
+    }
     if (method === 'GET' && MEDIA_ACCESS_PATTERN.test(path)) {
       const noExternalAsset: MediaAccessUrlResponse = { url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', expiresInSeconds: 300 }
       return fulfill(route, noExternalAsset)
     }
-    if (method === 'GET' && path === '/api/v1/admin/users') return fulfill(route, pageData([adminUser]))
-    if (method === 'GET' && path === `/api/v1/admin/users/${VISUAL_MEMBER_ID}`) return fulfill(route, adminUser)
+    if (method === 'GET' && path === '/api/v1/admin/users') return fulfill(route, pageData([currentAdminUser]))
+    if (method === 'GET' && ADMIN_USER_PATTERN.test(path)) return fulfill(route, currentAdminUser)
+    if (method === 'PATCH' && (path === '/api/v1/admin/users' || ADMIN_USER_PATTERN.test(path))) {
+      currentAdminUser = { ...currentAdminUser, accountStatus: 'ACTIVE', updatedAt: FIXTURE_TIMESTAMP }
+      return fulfill(route, null)
+    }
     if (method === 'GET' && path === '/api/v1/admin/invite-codes') return fulfill(route, pageData([adminInvite]))
+    if (method === 'POST' && path === '/api/v1/admin/invite-codes') {
+      const createdInvite: AdminInviteCodeCreateResult = {
+        id: INVITE_ID,
+        plaintext: 'VISUAL-ONLY-CODE',
+        maxUses: 3,
+        expiresAt: null,
+        createdAt: FIXTURE_TIMESTAMP,
+      }
+      return fulfill(route, createdInvite)
+    }
+    if (method === 'PATCH' && (path === '/api/v1/admin/invite-codes' || ADMIN_INVITE_PATTERN.test(path))) {
+      return fulfill(route, null)
+    }
     if (method === 'GET' && path === '/api/v1/admin/food-map-profiles') return fulfill(route, pageData([adminFoodProfile]))
+    if (method === 'PATCH' && (path === '/api/v1/admin/food-map-profiles' || ADMIN_FOOD_MAP_PATTERN.test(path))) {
+      return fulfill(route, null)
+    }
     if (method === 'GET' && path === '/api/v1/admin/media-assets') return fulfill(route, pageData([adminMedia]))
+    if (method === 'PATCH' && (path === '/api/v1/admin/media-assets' || ADMIN_MEDIA_PATTERN.test(path))) {
+      return fulfill(route, null)
+    }
     if (method === 'GET' && path === '/api/v1/admin/audit-logs') return fulfill(route, pageData([adminAudit]))
 
     await fulfillError(route, 501, 50000, '视觉测试未声明此接口')
