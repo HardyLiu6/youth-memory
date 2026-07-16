@@ -9,7 +9,7 @@
       <header class="ledger-header">
         <view>
           <text class="ledger-kicker">YOUTH MEMORY · GOVERNANCE</text>
-          <h1>档案治理台账</h1>
+          <h1 id="admin-page-heading" tabindex="-1">档案治理台账</h1>
           <text class="ledger-intro">审核成员准入，维护档案馆的可信与秩序。</text>
         </view>
         <view class="ledger-seal" aria-label="管理员权限已验证">
@@ -238,7 +238,7 @@
         </view>
 
         <view v-else class="records">
-          <article v-for="user in admin.activeTab.value === 'users' ? admin.tabs.users.items : []" :key="user.userId" class="record-card">
+          <article v-for="user in admin.activeTab.value === 'users' ? admin.tabs.users.items : []" :id="adminResourceCardId('user', user.userId)" :key="user.userId" class="record-card" tabindex="-1">
             <header class="record-head">
               <view>
                 <text class="record-id">USER · {{ shortId(user.userId) }}</text>
@@ -256,14 +256,14 @@
             </dl>
             <view v-if="user.rejectionReason" class="record-note">上次拒绝原因：{{ user.rejectionReason }}</view>
             <footer class="record-actions">
-              <button v-if="getAdminUserActions(user.accountStatus).includes('APPROVE')" class="action-button positive" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'APPROVE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'APPROVE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'APPROVE'), admin.mutation.loading)">通过</button>
-              <button v-if="getAdminUserActions(user.accountStatus).includes('REJECT')" class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'REJECT')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'REJECT'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'REJECT'), admin.mutation.loading)">拒绝</button>
-              <button v-if="getAdminUserActions(user.accountStatus).includes('DISABLE')" class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'DISABLE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'DISABLE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'DISABLE'), admin.mutation.loading)">停用</button>
-              <button v-if="getAdminUserActions(user.accountStatus).includes('ENABLE')" class="action-button positive" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'ENABLE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'ENABLE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'ENABLE'), admin.mutation.loading)">启用</button>
+              <button v-if="getAdminUserActions(user.accountStatus).includes('APPROVE')" :id="adminActionTriggerId('user', user.userId, 'APPROVE')" class="action-button positive" :data-focus-trigger="adminActionTriggerSelectorValue('user', user.userId, 'APPROVE')" :data-focus-fallback-card="adminResourceCardId('user', user.userId)" :data-focus-fallback-panel="`admin-panel-${admin.activeTab.value}`" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'APPROVE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'APPROVE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'APPROVE'), admin.mutation.loading)">通过</button>
+              <button v-if="getAdminUserActions(user.accountStatus).includes('REJECT')" :id="adminActionTriggerId('user', user.userId, 'REJECT')" class="action-button danger" :data-focus-trigger="adminActionTriggerSelectorValue('user', user.userId, 'REJECT')" :data-focus-fallback-card="adminResourceCardId('user', user.userId)" :data-focus-fallback-panel="`admin-panel-${admin.activeTab.value}`" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'REJECT')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'REJECT'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'REJECT'), admin.mutation.loading)">拒绝</button>
+              <button v-if="getAdminUserActions(user.accountStatus).includes('DISABLE')" :id="adminActionTriggerId('user', user.userId, 'DISABLE')" class="action-button danger" :data-focus-trigger="adminActionTriggerSelectorValue('user', user.userId, 'DISABLE')" :data-focus-fallback-card="adminResourceCardId('user', user.userId)" :data-focus-fallback-panel="`admin-panel-${admin.activeTab.value}`" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'DISABLE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'DISABLE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'DISABLE'), admin.mutation.loading)">停用</button>
+              <button v-if="getAdminUserActions(user.accountStatus).includes('ENABLE')" :id="adminActionTriggerId('user', user.userId, 'ENABLE')" class="action-button positive" :data-focus-trigger="adminActionTriggerSelectorValue('user', user.userId, 'ENABLE')" :data-focus-fallback-card="adminResourceCardId('user', user.userId)" :data-focus-fallback-panel="`admin-panel-${admin.activeTab.value}`" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'user', user.userId, 'ENABLE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'ENABLE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'user', user.userId, 'ENABLE'), admin.mutation.loading)">启用</button>
             </footer>
           </article>
 
-          <article v-for="code in admin.activeTab.value === 'invite-codes' ? admin.tabs['invite-codes'].items : []" :key="code.id" class="record-card">
+          <article v-for="code in admin.activeTab.value === 'invite-codes' ? admin.tabs['invite-codes'].items : []" :id="adminResourceCardId('invite', code.id)" :key="code.id" class="record-card" tabindex="-1">
             <header class="record-head">
               <view><text class="record-id">INVITE · {{ shortId(code.id) }}</text><h3>{{ code.note || '通用邀请' }}</h3></view>
               <text class="status-stamp" :class="code.disabled ? 'danger' : 'positive'">{{ code.disabled ? '已停用' : '可使用' }}</text>
@@ -274,11 +274,11 @@
               <view><dt>创建时间</dt><dd>{{ formatDate(code.createdAt) }}</dd></view>
             </dl>
             <footer v-if="!code.disabled" class="record-actions">
-              <button class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'invite', code.id, 'DISABLE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'invite', code.id, 'DISABLE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'invite', code.id, 'DISABLE'), admin.mutation.loading)">停用邀请码</button>
+              <button :id="adminActionTriggerId('invite', code.id, 'DISABLE')" class="action-button danger" :data-focus-trigger="adminActionTriggerSelectorValue('invite', code.id, 'DISABLE')" :data-focus-fallback-card="adminResourceCardId('invite', code.id)" :data-focus-fallback-panel="`admin-panel-${admin.activeTab.value}`" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'invite', code.id, 'DISABLE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'invite', code.id, 'DISABLE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'invite', code.id, 'DISABLE'), admin.mutation.loading)">停用邀请码</button>
             </footer>
           </article>
 
-          <article v-for="profile in admin.activeTab.value === 'food-map' ? admin.tabs['food-map'].items : []" :key="profile.profileId" class="record-card">
+          <article v-for="profile in admin.activeTab.value === 'food-map' ? admin.tabs['food-map'].items : []" :id="adminResourceCardId('food-map', profile.profileId)" :key="profile.profileId" class="record-card" tabindex="-1">
             <header class="record-head">
               <view><text class="record-id">MAP · {{ shortId(profile.profileId) }}</text><h3>{{ profile.nickname || '未设置昵称' }} · {{ profile.cityName }}</h3></view>
               <text class="status-stamp" :class="profile.moderationStatus === 'HIDDEN' ? 'danger' : 'positive'">{{ profile.moderationStatus === 'HIDDEN' ? '治理隐藏' : '治理正常' }}</text>
@@ -291,12 +291,12 @@
             </dl>
             <view v-if="profile.message" class="record-note">留言：{{ profile.message }}</view>
             <footer class="record-actions">
-              <button v-if="profile.moderationStatus === 'NORMAL'" class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'food-map', profile.profileId, 'HIDE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'food-map', profile.profileId, 'HIDE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'food-map', profile.profileId, 'HIDE'), admin.mutation.loading)">治理隐藏</button>
-              <button v-else class="action-button positive" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'food-map', profile.profileId, 'RESTORE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'food-map', profile.profileId, 'RESTORE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'food-map', profile.profileId, 'RESTORE'), admin.mutation.loading)">恢复治理状态</button>
+              <button v-if="profile.moderationStatus === 'NORMAL'" :id="adminActionTriggerId('food-map', profile.profileId, 'HIDE')" class="action-button danger" :data-focus-trigger="adminActionTriggerSelectorValue('food-map', profile.profileId, 'HIDE')" :data-focus-fallback-card="adminResourceCardId('food-map', profile.profileId)" :data-focus-fallback-panel="`admin-panel-${admin.activeTab.value}`" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'food-map', profile.profileId, 'HIDE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'food-map', profile.profileId, 'HIDE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'food-map', profile.profileId, 'HIDE'), admin.mutation.loading)">治理隐藏</button>
+              <button v-else :id="adminActionTriggerId('food-map', profile.profileId, 'RESTORE')" class="action-button positive" :data-focus-trigger="adminActionTriggerSelectorValue('food-map', profile.profileId, 'RESTORE')" :data-focus-fallback-card="adminResourceCardId('food-map', profile.profileId)" :data-focus-fallback-panel="`admin-panel-${admin.activeTab.value}`" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'food-map', profile.profileId, 'RESTORE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'food-map', profile.profileId, 'RESTORE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'food-map', profile.profileId, 'RESTORE'), admin.mutation.loading)">恢复治理状态</button>
             </footer>
           </article>
 
-          <article v-for="asset in admin.activeTab.value === 'media' ? admin.tabs.media.items : []" :key="asset.id" class="record-card">
+          <article v-for="asset in admin.activeTab.value === 'media' ? admin.tabs.media.items : []" :id="adminResourceCardId('media', asset.id)" :key="asset.id" class="record-card" tabindex="-1">
             <header class="record-head">
               <view><text class="record-id">MEDIA · {{ shortId(asset.id) }}</text><h3>{{ mediaPurposeLabel(asset.purpose) }}</h3></view>
               <text class="status-stamp" :class="asset.status === 'DELETED' ? 'neutral' : asset.status === 'PENDING_DELETE' ? 'warning' : 'positive'">{{ mediaStatusLabel(asset.status) }}</text>
@@ -308,11 +308,11 @@
               <view><dt>上传时间</dt><dd>{{ formatDate(asset.createdAt) }}</dd></view>
             </dl>
             <footer v-if="canDeleteAdminMedia(asset.status)" class="record-actions">
-              <button class="action-button danger" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'media', asset.id, 'DELETE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'media', asset.id, 'DELETE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'media', asset.id, 'DELETE'), admin.mutation.loading)">删除媒体</button>
+              <button :id="adminActionTriggerId('media', asset.id, 'DELETE')" class="action-button danger" :data-focus-trigger="adminActionTriggerSelectorValue('media', asset.id, 'DELETE')" :data-focus-fallback-card="adminResourceCardId('media', asset.id)" :data-focus-fallback-panel="`admin-panel-${admin.activeTab.value}`" :disabled="admin.mutation.loading" v-bind="adminButtonA11y(admin.mutation.loading)" @click="openGovernanceDialog($event, 'media', asset.id, 'DELETE')" @keydown.enter.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'media', asset.id, 'DELETE'), admin.mutation.loading)" @keydown.space.prevent.stop="activateAdminControl($event, () => openGovernanceDialog($event, 'media', asset.id, 'DELETE'), admin.mutation.loading)">删除媒体</button>
             </footer>
           </article>
 
-          <article v-for="log in admin.activeTab.value === 'audit-logs' ? admin.tabs['audit-logs'].items : []" :key="log.id" class="record-card audit-card">
+          <article v-for="log in admin.activeTab.value === 'audit-logs' ? admin.tabs['audit-logs'].items : []" :id="adminResourceCardId('audit', log.id)" :key="log.id" class="record-card audit-card" tabindex="-1">
             <header class="record-head">
               <view><text class="record-id">AUDIT · {{ shortId(log.id) }}</text><h3>{{ auditActionLabel(log.action) }}</h3></view>
               <text class="status-stamp neutral">{{ auditTargetLabel(log.targetType) }}</text>
@@ -499,6 +499,30 @@ const actions = useAdminPageActions({
 
 const currentTabCopy = computed(() => TAB_COPY[admin.activeTab.value])
 
+function encodeAdminDomIdPart(value: string): string {
+  return Array.from(value, (character) => character.codePointAt(0)!.toString(36)).join('_')
+}
+
+function adminResourceCardId(kind: GovernanceKind | 'audit', targetId: string): string {
+  return `admin-card-${encodeAdminDomIdPart(kind)}-${encodeAdminDomIdPart(targetId)}`
+}
+
+function adminActionTriggerSelectorValue(
+  kind: GovernanceKind,
+  targetId: string,
+  action: GovernanceAction,
+): string {
+  return [kind, targetId, action].map(encodeAdminDomIdPart).join('--')
+}
+
+function adminActionTriggerId(
+  kind: GovernanceKind,
+  targetId: string,
+  action: GovernanceAction,
+): string {
+  return `admin-action-${adminActionTriggerSelectorValue(kind, targetId, action)}`
+}
+
 function setInviteFilter(value: boolean | '') {
   admin.tabs['invite-codes'].filters.disabled = value
   void actions.applyFilters()
@@ -637,6 +661,8 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
+[id='admin-page-heading']:focus-visible,
+.record-card:focus-visible,
 [role='tabpanel']:focus-visible {
   outline: 3px solid rgba(49, 105, 125, 0.45);
   outline-offset: 3px;

@@ -463,7 +463,8 @@ describe('admin production page structure', () => {
   it('respects reduced motion and does not expose sensitive object or engineering copy', () => {
     expect(source).toContain('@media (prefers-reduced-motion: reduce)')
     expect(source).not.toMatch(/objectUrl|coordinates|longitude|latitude|metadata/)
-    expect(source).not.toMatch(/待实现|mock|fallback|后端未就绪|后端接通后|调试/)
+    const userFacingSource = source.replace(/data-focus-fallback-(?:card|panel)/g, '')
+    expect(userFacingSource).not.toMatch(/待实现|mock|fallback|后端未就绪|后端接通后|调试/)
   })
 
   it('disables every governance trigger while a mutation is in flight', () => {
@@ -495,6 +496,24 @@ describe('admin production page structure', () => {
     expect(source).toContain("'#governance-reason textarea'")
     expect(source).toContain('@click="onGovernanceOverlayClick"')
     expect(source).toContain('@click="onInviteOverlayClick"')
+  })
+
+  it('provides stable focus targets when a successful governance refresh replaces records', () => {
+    expect(source).toContain('id="admin-page-heading"')
+    expect(source).toContain(':id="adminResourceCardId(')
+    expect(source).toContain(':id="adminActionTriggerId(')
+    expect(source).toContain(':data-focus-trigger="adminActionTriggerSelectorValue(')
+    expect(source).toContain(':data-focus-fallback-card="adminResourceCardId(')
+    expect(source).toContain(':data-focus-fallback-panel="`admin-panel-${admin.activeTab.value}`"')
+    expect(source).toContain('tabindex="-1"')
+    const actionTriggers = source.match(/<button(?:[^\">]|\"[^\"]*\")*class=\"action-button[^\"]*\"(?:[^\">]|\"[^\"]*\")*>/g) || []
+    expect(actionTriggers).toHaveLength(8)
+    actionTriggers.forEach((trigger) => {
+      expect(trigger).toContain(':id="adminActionTriggerId(')
+      expect(trigger).toContain(':data-focus-trigger="adminActionTriggerSelectorValue(')
+      expect(trigger).toContain(':data-focus-fallback-card="adminResourceCardId(')
+      expect(trigger).toContain(':data-focus-fallback-panel="`admin-panel-${admin.activeTab.value}`"')
+    })
   })
 
   it('renders only state-valid user and media actions and provides a reset in every active tab', () => {

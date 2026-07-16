@@ -84,4 +84,146 @@ describe('admin page accessibility', () => {
     expect(close).toHaveBeenCalledOnce()
     expect(document.activeElement).toBe(trigger)
   })
+
+  it('restores a replaced trigger from its stable id or selector after a refreshed render', async () => {
+    document.body.innerHTML = `
+      <button id="old-trigger" data-focus-trigger="user-review">拒绝</button>
+      <section id="admin-panel-users" tabindex="-1"></section>
+    `
+    const oldTrigger = document.getElementById('old-trigger') as HTMLButtonElement
+    const a11y = createAdminPageAccessibility({ nextTick, getDocument: () => document })
+    a11y.captureTrigger(oldTrigger, {
+      triggerId: 'replacement-trigger',
+      triggerSelector: '[data-focus-trigger="user-review"]',
+      fallbackIds: ['admin-card-user', 'admin-panel-users'],
+    })
+    oldTrigger.remove()
+    const replacement = document.createElement('button')
+    replacement.id = 'replacement-trigger'
+    replacement.dataset.focusTrigger = 'user-review'
+    document.body.append(replacement)
+
+    await a11y.restoreFocus()
+
+    expect(document.activeElement).toBe(replacement)
+  })
+
+  it('falls back from a removed action to its refreshed card, then the current tabpanel', async () => {
+    document.body.innerHTML = `
+      <button id="trigger">拒绝</button>
+      <article id="admin-card-user" tabindex="-1"></article>
+      <section id="admin-panel-users" tabindex="-1"></section>
+      <h1 id="admin-page-heading" tabindex="-1">档案治理台账</h1>
+    `
+    const a11y = createAdminPageAccessibility({ nextTick, getDocument: () => document })
+    const trigger = document.getElementById('trigger') as HTMLButtonElement
+    a11y.captureTrigger(trigger, {
+      triggerId: 'trigger',
+      fallbackIds: ['admin-card-user', 'admin-panel-users', 'admin-page-heading'],
+    })
+    trigger.remove()
+
+    await a11y.restoreFocus()
+    expect(document.activeElement).toBe(document.getElementById('admin-card-user'))
+
+    const secondTrigger = document.createElement('button')
+    document.body.append(secondTrigger)
+    a11y.captureTrigger(secondTrigger, {
+      fallbackIds: ['admin-card-user', 'admin-panel-users', 'admin-page-heading'],
+    })
+    secondTrigger.remove()
+    document.getElementById('admin-card-user')?.remove()
+
+    await a11y.restoreFocus()
+    expect(document.activeElement).toBe(document.getElementById('admin-panel-users'))
+  })
+
+  it('waits for a staged refreshed render before choosing the surviving fallback', async () => {
+    document.body.innerHTML = `
+      <button id="trigger">拒绝</button>
+      <article id="admin-card-user" tabindex="-1"></article>
+      <section id="admin-panel-users" tabindex="-1"></section>
+    `
+    const trigger = document.getElementById('trigger') as HTMLButtonElement
+    const card = document.getElementById('admin-card-user') as HTMLElement
+    let renderTicks = 0
+    const a11y = createAdminPageAccessibility({
+      nextTick: async () => {
+        renderTicks += 1
+        if (renderTicks === 2) {
+          trigger.remove()
+          card.remove()
+        }
+      },
+      getDocument: () => document,
+    })
+    a11y.captureTrigger(trigger, {
+      fallbackIds: ['admin-card-user', 'admin-panel-users'],
+    })
+
+    await a11y.restoreFocus()
+
+    expect(renderTicks).toBe(3)
+    expect(document.activeElement).toBe(document.getElementById('admin-panel-users'))
+  })
+
+  it('re-resolves fallback ids after the browser paint boundary removes stale records', async () => {
+    document.body.innerHTML = `
+      <button id="trigger">拒绝</button>
+      <article id="admin-card-user" tabindex="-1"></article>
+      <section id="admin-panel-users" tabindex="-1"></section>
+    `
+    const trigger = document.getElementById('trigger') as HTMLButtonElement
+    const card = document.getElementById('admin-card-user') as HTMLElement
+    let paintBoundaries = 0
+    const dependencies = {
+      nextTick,
+      getDocument: () => document,
+      waitForPaint: async () => {
+        paintBoundaries += 1
+        trigger.remove()
+        card.remove()
+      },
+    } as Parameters<typeof createAdminPageAccessibility>[0]
+    const a11y = createAdminPageAccessibility(dependencies)
+    a11y.captureTrigger(trigger, {
+      fallbackIds: ['admin-card-user', 'admin-panel-users'],
+    })
+
+    await a11y.restoreFocus()
+
+    expect(paintBoundaries).toBe(2)
+    expect(document.activeElement).toBe(document.getElementById('admin-panel-users'))
+  })
+
+  it('revalidates a focused record when a later paint replaces it', async () => {
+    document.body.innerHTML = `
+      <button id="trigger">拒绝</button>
+      <article id="admin-card-user" tabindex="-1"></article>
+      <section id="admin-panel-users" tabindex="-1"></section>
+    `
+    const trigger = document.getElementById('trigger') as HTMLButtonElement
+    const card = document.getElementById('admin-card-user') as HTMLElement
+    let paintBoundaries = 0
+    const dependencies = {
+      nextTick,
+      getDocument: () => document,
+      waitForPaint: async () => {
+        paintBoundaries += 1
+        if (paintBoundaries === 2) {
+          trigger.remove()
+          card.remove()
+        }
+      },
+    } as Parameters<typeof createAdminPageAccessibility>[0]
+    const a11y = createAdminPageAccessibility(dependencies)
+    a11y.captureTrigger(trigger, {
+      fallbackIds: ['admin-card-user', 'admin-panel-users'],
+    })
+
+    await a11y.restoreFocus()
+
+    expect(paintBoundaries).toBe(2)
+    expect(document.activeElement).toBe(document.getElementById('admin-panel-users'))
+  })
 })

@@ -3,6 +3,13 @@ import { nextTick as vueNextTick } from 'vue'
 interface AdminPageAccessibilityDependencies {
   nextTick?: () => Promise<void>
   getDocument?: () => Document | undefined
+  waitForPaint?: () => Promise<void>
+}
+
+interface AdminTriggerFocusContext {
+  triggerId?: string
+  triggerSelector?: string
+  fallbackIds?: string[]
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -51,18 +58,45 @@ export function createAdminPageAccessibility(
   const getDocument = dependencies.getDocument || (() => (
     typeof document === 'undefined' ? undefined : document
   ))
+  const waitForPaint = dependencies.waitForPaint || (() => new Promise<void>((resolve) => {
+    const view = getDocument()?.defaultView
+    if (!view?.requestAnimationFrame) {
+      resolve()
+      return
+    }
+    view.requestAnimationFrame(() => resolve())
+  }))
   let trigger: HTMLElement | null = null
+  let triggerId = ''
+  let triggerSelector = ''
+  let fallbackIds: string[] = []
 
-  function captureTrigger(target?: EventTarget | null) {
+  function captureTrigger(
+    target?: EventTarget | null,
+    context: AdminTriggerFocusContext = {},
+  ) {
     const doc = getDocument()
     const candidate = target instanceof HTMLElement
       ? target
       : doc?.activeElement instanceof HTMLElement ? doc.activeElement : null
-    if (candidate) trigger = candidate
+    if (!candidate) return
+    trigger = candidate
+    triggerId = context.triggerId || candidate.id
+    const selectorValue = candidate.dataset.focusTrigger
+    triggerSelector = context.triggerSelector
+      || (selectorValue ? `[data-focus-trigger="${selectorValue}"]` : '')
+    fallbackIds = context.fallbackIds || [
+      candidate.dataset.focusFallbackCard,
+      candidate.dataset.focusFallbackPanel,
+      'admin-page-heading',
+    ].filter((value): value is string => Boolean(value))
   }
 
   function clearTrigger() {
     trigger = null
+    triggerId = ''
+    triggerSelector = ''
+    fallbackIds = []
   }
 
   function focusableElements(dialogId: string): HTMLElement[] {
@@ -93,9 +127,52 @@ export function createAdminPageAccessibility(
 
   async function restoreFocus() {
     await waitForRender()
-    const target = trigger
-    trigger = null
-    if (target?.isConnected && target.getAttribute('aria-disabled') !== 'true') target.focus()
+    // uni-app H5 may commit a refreshed v-for at the following browser paint.
+    // Wait for that boundary, then let Vue finish any resulting reactive render.
+    await waitForPaint()
+    await waitForRender()
+    const doc = getDocument()
+    const oldTrigger = trigger
+    const savedTriggerId = triggerId
+    const savedTriggerSelector = triggerSelector
+    const savedFallbackIds = [...fallbackIds]
+    clearTrigger()
+    function resolveTarget(): HTMLElement | undefined {
+      let selectorMatch: HTMLElement | null = null
+      if (savedTriggerSelector) {
+        try {
+          selectorMatch = doc?.querySelector<HTMLElement>(savedTriggerSelector) || null
+        } catch {
+          selectorMatch = null
+        }
+      }
+      return [
+        oldTrigger,
+        savedTriggerId ? doc?.getElementById(savedTriggerId) : null,
+        selectorMatch,
+        ...savedFallbackIds.map((id) => doc?.getElementById(id)),
+      ].find((candidate): candidate is HTMLElement => (
+        candidate instanceof HTMLElement
+        && candidate.isConnected
+        && candidate.getAttribute('aria-disabled') !== 'true'
+        && candidate.getAttribute('aria-hidden') !== 'true'
+      ))
+    }
+    const target = resolveTarget()
+    target?.focus()
+
+    // A uni-app custom element can replace the focused record one paint later.
+    // Revalidate the live node and resolve the same stable fallback chain again.
+    await waitForPaint()
+    await waitForRender()
+    if (target?.isConnected && doc?.activeElement === target) return
+    const activeElement = doc?.activeElement
+    if (
+      activeElement instanceof HTMLElement
+      && activeElement !== doc?.body
+      && activeElement !== doc?.documentElement
+    ) return
+    resolveTarget()?.focus()
   }
 
   async function closeDialog(close: () => void) {
