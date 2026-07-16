@@ -70,6 +70,16 @@ export function createAdminPageAccessibility(
   let triggerId = ''
   let triggerSelector = ''
   let fallbackIds: string[] = []
+  let focusGeneration = 0
+  let triggerGeneration = 0
+
+  function resetTriggerContext() {
+    trigger = null
+    triggerId = ''
+    triggerSelector = ''
+    fallbackIds = []
+    triggerGeneration = 0
+  }
 
   function captureTrigger(
     target?: EventTarget | null,
@@ -80,6 +90,8 @@ export function createAdminPageAccessibility(
       ? target
       : doc?.activeElement instanceof HTMLElement ? doc.activeElement : null
     if (!candidate) return
+    focusGeneration += 1
+    triggerGeneration = focusGeneration
     trigger = candidate
     triggerId = context.triggerId || candidate.id
     const selectorValue = candidate.dataset.focusTrigger
@@ -93,10 +105,8 @@ export function createAdminPageAccessibility(
   }
 
   function clearTrigger() {
-    trigger = null
-    triggerId = ''
-    triggerSelector = ''
-    fallbackIds = []
+    focusGeneration += 1
+    resetTriggerContext()
   }
 
   function focusableElements(dialogId: string): HTMLElement[] {
@@ -109,6 +119,10 @@ export function createAdminPageAccessibility(
   }
 
   async function focusDialog(dialogId: string, preferredSelector?: string) {
+    // Opening another dialog invalidates any restore already waiting at a render
+    // or paint boundary, while retaining the latest trigger for this dialog.
+    focusGeneration += 1
+    if (triggerGeneration) triggerGeneration = focusGeneration
     await waitForRender()
     const doc = getDocument()
     const dialog = doc?.getElementById(dialogId)
@@ -126,17 +140,22 @@ export function createAdminPageAccessibility(
   }
 
   async function restoreFocus() {
+    const restoreGeneration = triggerGeneration
+    const oldTrigger = trigger
+    const savedTriggerId = triggerId
+    const savedTriggerSelector = triggerSelector
+    const savedFallbackIds = [...fallbackIds]
+    if (!restoreGeneration) return
+    // Detach only this restore's snapshot before yielding. A later capture owns a
+    // fresh context and must never be cleared by this asynchronous operation.
+    resetTriggerContext()
     await waitForRender()
     // uni-app H5 may commit a refreshed v-for at the following browser paint.
     // Wait for that boundary, then let Vue finish any resulting reactive render.
     await waitForPaint()
     await waitForRender()
+    if (focusGeneration !== restoreGeneration) return
     const doc = getDocument()
-    const oldTrigger = trigger
-    const savedTriggerId = triggerId
-    const savedTriggerSelector = triggerSelector
-    const savedFallbackIds = [...fallbackIds]
-    clearTrigger()
     function resolveTarget(): HTMLElement | undefined {
       let selectorMatch: HTMLElement | null = null
       if (savedTriggerSelector) {
@@ -165,6 +184,7 @@ export function createAdminPageAccessibility(
     // Revalidate the live node and resolve the same stable fallback chain again.
     await waitForPaint()
     await waitForRender()
+    if (focusGeneration !== restoreGeneration) return
     if (target?.isConnected && doc?.activeElement === target) return
     const activeElement = doc?.activeElement
     if (

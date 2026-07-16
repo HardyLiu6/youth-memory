@@ -226,4 +226,47 @@ describe('admin page accessibility', () => {
     expect(paintBoundaries).toBe(2)
     expect(document.activeElement).toBe(document.getElementById('admin-panel-users'))
   })
+
+  it('does not let an older restore steal focus or clear a newly opened dialog context', async () => {
+    document.body.innerHTML = `
+      <button id="trigger-a">打开弹窗 A</button>
+      <button id="trigger-b">打开弹窗 B</button>
+      <section id="dialog-b" data-dialog-panel>
+        <input id="dialog-b-input" />
+      </section>
+    `
+    let releaseFirstPaint!: () => void
+    const firstPaint = new Promise<void>((resolve) => {
+      releaseFirstPaint = resolve
+    })
+    let paintBoundaries = 0
+    const a11y = createAdminPageAccessibility({
+      nextTick,
+      getDocument: () => document,
+      waitForPaint: async () => {
+        paintBoundaries += 1
+        if (paintBoundaries === 1) await firstPaint
+      },
+    })
+    const triggerA = document.getElementById('trigger-a') as HTMLButtonElement
+    const triggerB = document.getElementById('trigger-b') as HTMLButtonElement
+    const dialogBInput = document.getElementById('dialog-b-input') as HTMLInputElement
+
+    a11y.captureTrigger(triggerA)
+    const restoreA = a11y.restoreFocus()
+    await nextTick()
+
+    a11y.captureTrigger(triggerB)
+    await a11y.focusDialog('dialog-b', '#dialog-b-input')
+    expect(document.activeElement).toBe(dialogBInput)
+
+    releaseFirstPaint()
+    await restoreA
+
+    expect(document.activeElement).toBe(dialogBInput)
+
+    document.getElementById('dialog-b')?.remove()
+    await a11y.restoreFocus()
+    expect(document.activeElement).toBe(triggerB)
+  })
 })
