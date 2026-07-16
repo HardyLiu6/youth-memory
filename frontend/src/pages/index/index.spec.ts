@@ -6,9 +6,51 @@ const pageSource = readFileSync(resolve(__dirname, 'index.vue'), 'utf8')
 const visualSpecSource = readFileSync(resolve(__dirname, '../../../tests/visual/home.visual.spec.ts'), 'utf8')
 const gallerySource = pageSource.match(/const polaroids = \[([\s\S]*?)\n\]/u)?.[1] ?? ''
 
+function hexToRgb(hex: string) {
+  const value = Number.parseInt(hex.slice(1), 16)
+
+  return {
+    red: (value >> 16) & 0xff,
+    green: (value >> 8) & 0xff,
+    blue: value & 0xff,
+  }
+}
+
+function relativeLuminance(hex: string) {
+  const { red, green, blue } = hexToRgb(hex)
+  const channels = [red, green, blue].map((channel) => {
+    const normalized = channel / 255
+    return normalized <= 0.04045
+      ? normalized / 12.92
+      : ((normalized + 0.055) / 1.055) ** 2.4
+  })
+
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+}
+
+function contrastRatio(foreground: string, background: string) {
+  const lighter = Math.max(relativeLuminance(foreground), relativeLuminance(background))
+  const darker = Math.min(relativeLuminance(foreground), relativeLuminance(background))
+
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+function colorToken(name: string) {
+  return pageSource.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'iu'))?.[1] ?? ''
+}
+
 describe('public home page data boundary', () => {
   it('labels the static city distribution so it cannot be mistaken for live member data', () => {
     expect(pageSource).toContain('城市分布示意 · 非实时成员数据')
+  })
+
+  it('keeps the non-live data notice readable across the map gradient', () => {
+    const noteRule = pageSource.match(/\.map-example-note\s*\{([\s\S]*?)\n\}/u)?.[1] ?? ''
+    const noticeColor = colorToken('text-mute')
+
+    expect(noteRule).toContain('color: var(--text-mute)')
+    expect(contrastRatio(noticeColor, colorToken('ink'))).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(noticeColor, colorToken('chestnut'))).toBeGreaterThanOrEqual(4.5)
   })
 
   it('renders eight controlled local paths and assets inside the public gallery', () => {

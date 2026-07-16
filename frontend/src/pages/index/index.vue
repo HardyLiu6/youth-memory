@@ -1633,7 +1633,7 @@ html {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--text-dim);
+  color: var(--text-mute);
   font-family: var(--serif-cn);
   font-size: 12px;
   letter-spacing: 0.08em;
