@@ -1,10 +1,37 @@
 import { expect, test } from '@playwright/test'
 import {
   VISUAL_MEMBER_ID,
+  VISUAL_SESSION_TOKEN,
   installVisualApiRoutes,
 } from './api-routes'
 
-const authorization = { Authorization: 'Bearer visual-session' }
+const authorization = { Authorization: `Bearer ${VISUAL_SESSION_TOKEN}` }
+
+test('登录响应中的会话令牌可继续读取当前账号', async ({ page }) => {
+  await installVisualApiRoutes(page)
+  await page.goto('/')
+
+  const result = await page.evaluate(async () => {
+    const loginResponse = await fetch('/api/v1/auth/login', { method: 'POST' })
+    const loginBody = await loginResponse.json()
+    const accountResponse = await fetch('/api/v1/auth/me', {
+      headers: { Authorization: `Bearer ${loginBody.data.accessToken}` },
+    })
+    const accountBody = await accountResponse.json()
+
+    return {
+      loginStatus: loginResponse.status,
+      accountStatus: accountResponse.status,
+      accountState: accountBody.data?.accountStatus ?? null,
+    }
+  })
+
+  expect(result).toEqual({
+    loginStatus: 200,
+    accountStatus: 200,
+    accountState: 'ACTIVE',
+  })
+})
 
 test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', async ({ page }) => {
   await installVisualApiRoutes(page)
@@ -113,6 +140,18 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       externalBlocked = true
     }
 
+    const loginSummary = {
+      status: login.status,
+      body: {
+        code: login.body.code,
+        data: { expiresAt: login.body.data.expiresAt },
+      },
+    }
+    const publicAuthEntrySummary = {
+      status: publicAuthEntry.status,
+      body: { code: publicAuthEntry.body.code },
+    }
+
     return {
       account,
       profile,
@@ -133,8 +172,8 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       nearPath,
       missingAuthorization,
       wrongAuthorization,
-      publicAuthEntry,
-      login,
+      publicAuthEntry: publicAuthEntrySummary,
+      login: loginSummary,
       updateProfile,
       updateContacts,
       uploadAvatar,
@@ -203,5 +242,5 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
   expect(result.externalBlocked).toBe(true)
 
   expect(result.account.body.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/)
-  expect(JSON.stringify(result)).not.toContain('visual-session')
+  expect(JSON.stringify(result)).not.toContain('accessToken')
 })

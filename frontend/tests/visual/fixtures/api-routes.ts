@@ -23,6 +23,7 @@ import type {
 } from '../../../src/types'
 
 export const VISUAL_MEMBER_ID = '22222222-2222-4222-8222-222222222222'
+export const VISUAL_SESSION_TOKEN = 'visual-session'
 
 const CURRENT_USER_ID = '11111111-1111-4111-8111-111111111111'
 const ADMIN_USER_ID = '33333333-3333-4333-8333-333333333333'
@@ -210,7 +211,7 @@ async function fulfill(route: Route, data: unknown, status = 200) {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(response(data)) })
 }
 
-const VISUAL_AUTHORIZATION = 'Bearer visual-session'
+const VISUAL_AUTHORIZATION = `Bearer ${VISUAL_SESSION_TOKEN}`
 const PUBLIC_AUTH_ENTRIES = new Set([
   'POST /api/v1/auth/login',
   'POST /api/v1/auth/register',
@@ -296,10 +297,10 @@ async function fulfillError(route: Route, status: number, code: number, message:
 
 /** 为视觉测试注入可审计、无真实敏感信息的 API 响应和短期测试会话。 */
 export async function installVisualApiRoutes(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    localStorage.setItem('ym_access_token', 'enc:dmlzdWFsLXNlc3Npb24=')
+  await page.addInitScript((sessionToken) => {
+    localStorage.setItem('ym_access_token', `enc:${btoa(sessionToken)}`)
     localStorage.setItem('ym_token_expires_at', '2099-01-01T00:00:00Z')
-  })
+  }, VISUAL_SESSION_TOKEN)
 
   let appOrigin = parseHttpOrigin(page.url())
   let currentAdminUser: AdminUser = { ...adminUser }
@@ -336,7 +337,7 @@ export async function installVisualApiRoutes(page: Page): Promise<void> {
     if (method === 'POST' && path === '/api/v1/auth/reapply') return fulfill(route, null)
     if (method === 'POST' && path === '/api/v1/auth/login') {
       const loginResult: LoginResult = {
-        accessToken: 'fixture-access-token',
+        accessToken: VISUAL_SESSION_TOKEN,
         expiresAt: '2099-01-01T00:00:00Z',
       }
       return fulfill(route, loginResult)
