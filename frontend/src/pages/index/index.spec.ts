@@ -3,22 +3,42 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const pageSource = readFileSync(resolve(__dirname, 'index.vue'), 'utf8')
+const gallerySource = pageSource.match(/const polaroids = \[([\s\S]*?)\n\]/u)?.[1] ?? ''
 
 describe('public home page data boundary', () => {
   it('labels the static city distribution so it cannot be mistaken for live member data', () => {
     expect(pageSource).toContain('城市分布示意 · 非实时成员数据')
   })
 
-  it('uses only the controlled local image for the public gallery', () => {
+  it('renders eight unique controlled local images inside the public gallery', () => {
     expect(pageSource).not.toMatch(/(?:\bsrc\s*=|\bimg\s*:)[^\n]*https?:\/\//)
     expect(pageSource).not.toContain('images.unsplash.com')
-    expect(pageSource).toContain("img: '/static/images/hero-bg.jpg'")
-    expect(pageSource).toContain(':style="{ backgroundImage: `url(${p.img})`, backgroundPosition: p.position }"')
+    const imagePaths = [...gallerySource.matchAll(/img:\s*'([^']+)'/gu)].map(match => match[1])
+
+    expect(imagePaths).toHaveLength(8)
+    expect(new Set(imagePaths).size).toBe(8)
+    expect(imagePaths.every(path => path.startsWith('/static/images/'))).toBe(true)
+    expect(imagePaths.filter(path => path === '/static/images/hero-bg.jpg')).toHaveLength(1)
+    expect(imagePaths.filter(path => path.startsWith('/static/images/home-gallery/'))).toHaveLength(7)
   })
 
-  it('does not describe crops of the graduation group photo as unrelated places or events', () => {
-    expect(pageSource).not.toMatch(/cap:\s*['"](?:军训日子|图书馆|社团活动|宿舍夜谈|食堂记忆|操场晚风|毕业典礼)['"]/u)
-    expect(pageSource).not.toMatch(/date:\s*['"](?:Sep 2022|2023 · 秋|2024 · 春|无数个夜晚|四年味道|2025 · 夏)['"]/u)
+  it('gives every gallery image a factual caption and accessible description', () => {
+    const captions = [...gallerySource.matchAll(/cap:\s*'([^']+)'/gu)].map(match => match[1])
+    const altTexts = [...gallerySource.matchAll(/alt:\s*'([^']+)'/gu)].map(match => match[1])
+
+    expect(captions).toEqual([
+      '同窗时光',
+      '毕业抛帽',
+      '图书馆',
+      '小组共创',
+      '青春居所',
+      '校园日常',
+      '校园一角',
+      '毕业合影',
+    ])
+    expect(altTexts).toHaveLength(8)
+    expect(gallerySource).not.toMatch(/笑脸|夜谈|看向镜头/u)
+    expect(pageSource).toContain(':aria-label="p.alt"')
   })
 })
 

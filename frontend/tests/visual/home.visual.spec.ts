@@ -1,27 +1,53 @@
 import { expect, test, type Page } from '@playwright/test'
 
 const homePath = '/#/pages/index/index'
+const galleryImagePaths = [
+  '/static/images/home-gallery/classmates-bench.jpg',
+  '/static/images/home-gallery/graduation-hats.jpg',
+  '/static/images/home-gallery/library-building.jpg',
+  '/static/images/home-gallery/group-collaboration.jpg',
+  '/static/images/home-gallery/youth-living-space.jpg',
+  '/static/images/home-gallery/campus-daily-study.jpg',
+  '/static/images/home-gallery/campus-building.jpg',
+  '/static/images/hero-bg.jpg',
+]
 
-async function openStableHome(page: Page) {
+function collectImageRequests(page: Page) {
   const imageRequests: string[] = []
   page.on('request', (request) => {
     if (request.resourceType() === 'image') imageRequests.push(request.url())
   })
 
-  const localHeroResponse = page.waitForResponse(response => (
-    new URL(response.url()).pathname === '/static/images/hero-bg.jpg'
+  return () => {
+    const appOrigin = new URL(page.url()).origin
+    const externalImageRequests = imageRequests.filter(url => new URL(url).origin !== appOrigin)
+    expect(externalImageRequests).toEqual([])
+  }
+}
+
+async function openStableHome(page: Page) {
+  const assertNoExternalImageRequests = collectImageRequests(page)
+  const localImageResponses = galleryImagePaths.map(path => page.waitForResponse(response => (
+    new URL(response.url()).pathname === path
     && response.status() >= 200
     && response.status() < 300
-  ))
+  )))
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(homePath)
   await page.waitForLoadState('domcontentloaded')
   await expect(page.locator('.immersive')).toBeVisible()
   await expect(page.getByText('城市分布示意 · 非实时成员数据')).toBeVisible()
-  const heroResponse = await localHeroResponse
-  expect(heroResponse.ok()).toBe(true)
+  const imageResponses = await Promise.all(localImageResponses)
+  expect(imageResponses.every(response => response.ok())).toBe(true)
   await page.waitForFunction(() => Array.from(document.images).every(image => image.complete && image.naturalWidth > 0))
+  const imageDimensions = await page.evaluate(async paths => Promise.all(paths.map(path => new Promise<number>((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image.naturalWidth)
+    image.onerror = () => reject(new Error(`图片加载失败：${path}`))
+    image.src = path
+  }))), galleryImagePaths)
+  expect(imageDimensions.every(width => width > 0)).toBe(true)
   await page.addStyleTag({
     content: `
       *, *::before, *::after {
@@ -60,11 +86,7 @@ async function openStableHome(page: Page) {
   await page.evaluate(() => document.fonts?.ready)
 
   return {
-    assertNoExternalImageRequests() {
-      const appOrigin = new URL(page.url()).origin
-      const externalImageRequests = imageRequests.filter(url => new URL(url).origin !== appOrigin)
-      expect(externalImageRequests).toEqual([])
-    },
+    assertNoExternalImageRequests,
   }
 }
 
@@ -84,6 +106,12 @@ for (const viewport of [
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
     const home = await openStableHome(page)
     await expectNoHorizontalPageOverflow(page)
+    await expect(page.locator('.polaroid-wall .polaroid')).toHaveCount(8)
+    const renderedImages = await page.locator('.polaroid-img').evaluateAll(elements => elements.map(element => getComputedStyle(element).backgroundImage))
+    expect(new Set(renderedImages).size).toBe(8)
+    const expectedColumns = viewport.name === 'desktop' ? 4 : 2
+    const galleryColumns = await page.locator('.polaroid-wall').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)
+    expect(galleryColumns).toBe(expectedColumns)
 
     await expect(page.locator('.nav')).toBeHidden()
     await expect(page.locator('.act-gallery')).toHaveScreenshot(`home-gallery-${viewport.name}.png`)
@@ -94,6 +122,7 @@ for (const viewport of [
 }
 
 test('公开首页自定义控件支持键盘导航与操作', async ({ page }) => {
+  const assertNoExternalImageRequests = collectImageRequests(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(homePath)
@@ -123,4 +152,5 @@ test('公开首页自定义控件支持键盘导航与操作', async ({ page }) 
   await loginLink.focus()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#\/pages\/auth\/index$/u)
+  assertNoExternalImageRequests()
 })

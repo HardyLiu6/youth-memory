@@ -171,19 +171,21 @@
             那些被时间<text class="act-title-em">温柔挽留</text>的瞬间。
           </view>
           <view class="gallery-intro-text reveal d2">
-            一张毕业合影，也能收住许多并肩而立的笑脸与青春片段。在这里，珍贵影像不会沉入相册深处，而是被<text class="gallery-em">妥善存档</text>，等你随时回来翻看。
+            从同窗相聚、毕业抛帽到熟悉的校园与生活空间，每一帧都留住一段青春。在这里，这些影像会被<text class="gallery-em">妥善存档</text>，等你随时回来翻看。
           </view>
         </view>
         <view class="polaroid-wall">
           <view
             v-for="(p, i) in polaroids"
-            :key="'polaroid-' + i"
+            :key="p.img"
             :class="['polaroid', 'reveal', 'd' + ((i % 4) + 1)]"
           >
             <view class="polaroid-tape" />
             <view :class="['polaroid-ph', `tone-${p.tone}`]">
               <view
                 class="polaroid-img"
+                role="img"
+                :aria-label="p.alt"
                 :style="{ backgroundImage: `url(${p.img})`, backgroundPosition: p.position }"
               />
             </view>
@@ -342,14 +344,46 @@ const displayNums = reactive<string[]>(dataCells.map(() => '0'))
 const numLit = reactive<boolean[]>(dataCells.map(() => false))
 
 const polaroids = [
-  { img: '/static/images/hero-bg.jpg', position: '18% center', tone: 'amber', cap: '毕业合影', date: 'June 2026' },
-  { img: '/static/images/hero-bg.jpg', position: '38% center', tone: 'film', cap: '并肩的我们', date: '毕业季 · 画面 02' },
-  { img: '/static/images/hero-bg.jpg', position: '58% center', tone: 'paper', cap: '青春定格', date: '毕业季 · 画面 03' },
-  { img: '/static/images/hero-bg.jpg', position: '78% center', tone: 'sunset', cap: '镜头里的笑意', date: '毕业季 · 画面 04' },
-  { img: '/static/images/hero-bg.jpg', position: '28% 72%', tone: 'film', cap: '同窗一页', date: '毕业季 · 画面 05' },
-  { img: '/static/images/hero-bg.jpg', position: '48% 68%', tone: 'sunset', cap: '一起看向镜头', date: '毕业季 · 画面 06' },
-  { img: '/static/images/hero-bg.jpg', position: '68% 64%', tone: 'paper', cap: '四年同行', date: '毕业季 · 画面 07' },
-  { img: '/static/images/hero-bg.jpg', position: '88% center', tone: 'amber', cap: '合影留念', date: '毕业季 · 画面 08' },
+  {
+    img: '/static/images/home-gallery/classmates-bench.jpg',
+    position: 'center', tone: 'amber', cap: '同窗时光', date: '相聚 · 户外',
+    alt: '五位年轻人并肩坐在户外长椅上',
+  },
+  {
+    img: '/static/images/home-gallery/graduation-hats.jpg',
+    position: 'center', tone: 'film', cap: '毕业抛帽', date: '毕业季 · 抛帽瞬间',
+    alt: '毕业生背对镜头将学士帽抛向天空',
+  },
+  {
+    img: '/static/images/home-gallery/library-building.jpg',
+    position: 'center', tone: 'paper', cap: '图书馆', date: '校园建筑 · 草坪前',
+    alt: '草坪前方的红砖校园建筑',
+  },
+  {
+    img: '/static/images/home-gallery/group-collaboration.jpg',
+    position: 'center', tone: 'sunset', cap: '小组共创', date: '围桌 · 笔记本电脑',
+    alt: '几位同学围在桌边查看笔记本电脑',
+  },
+  {
+    img: '/static/images/home-gallery/youth-living-space.jpg',
+    position: 'center', tone: 'film', cap: '青春居所', date: '室内 · 生活空间',
+    alt: '摆有沙发与绿植的明亮室内空间',
+  },
+  {
+    img: '/static/images/home-gallery/campus-daily-study.jpg',
+    position: 'center', tone: 'sunset', cap: '校园日常', date: '教室 · 学习时刻',
+    alt: '学生在教室座位上阅读和书写',
+  },
+  {
+    img: '/static/images/home-gallery/campus-building.jpg',
+    position: 'center', tone: 'paper', cap: '校园一角', date: '校园建筑 · 蓝天',
+    alt: '蓝天下草坪旁的红砖校园建筑',
+  },
+  {
+    img: '/static/images/hero-bg.jpg',
+    position: 'center', tone: 'amber', cap: '毕业合影', date: '毕业季 · 并肩的背影',
+    alt: '毕业生背对镜头并肩站立，将学士帽抛向天空',
+  },
 ]
 
 const mapCities = [
