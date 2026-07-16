@@ -96,6 +96,7 @@ youth-memory/
 │   │   ├── pages.json
 │   │   └── uni.scss                  # 全局 SCSS 变量与 uni-app 样式入口
 │   ├── package.json
+│   ├── tests/visual/                 # Playwright 视觉用例与测试专用 API 路由夹具
 │   ├── vite.config.ts
 │   ├── tsconfig.json
 │   └── Dockerfile                  # H5 构建与 Nginx 镜像定义
@@ -159,6 +160,7 @@ youth-memory/
 | `types/` | API DTO、领域枚举和跨模块公共类型 |
 | `utils/` | 日期、格式化、存储等无业务语义工具；业务规则留在模块内 |
 | `uni.scss` | 全局 SCSS 变量、主题覆写与跨页面基础样式；具体页面样式仍就近写在 `lang="scss"` 样式块中 |
+| `tests/visual/` | Playwright 视觉回归与确定性 API 路由夹具；不属于生产数据源，不得被 `src/` 导入 |
 
 前端依赖方向为：`pages → modules/components → api/platform/stores/types/utils`。模块之间不直接导入彼此内部组件；确有复用需求时，先抽取为 `components/`、`types/` 或明确的公共 API。
 
@@ -205,11 +207,12 @@ youth-memory/
 2. 前端请求失败由 `api/` 统一映射为可展示的错误类型。页面只决定提示位置；`food-map` 在地图 SDK 异常时切换城市列表，不把第三方错误原样暴露给用户。
 3. 后端测试目录镜像 `main/java/com/youthmemory` 的模块结构：业务规则归模块单元测试，鉴权、迁移、MinIO 与 HTTP 契约归集成测试。
 4. 前端测试在选定测试工具后与模块代码同置，使用 `*.spec.ts` 或 `*.spec.vue`；不单独创建一个与实现脱节的根级测试目录。
+   Playwright 视觉回归例外放在 `frontend/tests/visual/`，其 API 路由夹具只服务浏览器测试，不进入生产依赖图，也不作为真实后端联调证据。
 5. 新增模块的最小提交应同时包含实现、对应测试和必要的 API/架构文档更新，不能只建立空目录后长期搁置。
 
 ## 11. 当前实现状态
 
-本节记录当前实现边界。后端 P0 模块完成不代表整个 H5 MVP 已完成；前端真实 API 联调和端到端验收仍是交付前置条件。
+本节记录当前实现边界。前后端契约接线完成不代表整个 H5 MVP 已完成；真实基础设施和端到端验收仍是交付前置条件。
 
 ### 11.1 目录骨架
 
@@ -235,7 +238,8 @@ Git 不记录空目录。创建目录骨架时会为无内容的叶目录放置 
 
 ### 11.3 业务实现进度
 
-- `frontend/`：已有认证、地图、同学录、个人资料、系统设置和后台入口等可交互页面；认证仍为 mock，其他页面虽按 API 形态编排，仍需与后端完成真实联调。
+- `frontend/`：认证、地图、同学录、个人资料、媒体访问、系统设置中的服务端操作和五类后台治理均调用 `src/api/` 的真实 `/api/v1` 契约；生产请求失败进入明确错误/重试状态，不使用演示业务数据兜底。
+- `frontend/tests/visual/fixtures/api-routes.ts` 为视觉回归提供类型化、确定性的响应；该测试夹具与 `src/` 隔离，不随 H5 生产代码交付，也不能证明 Spring Boot、PostgreSQL、MinIO 或邮件服务可用。
 - `backend/`：P0 业务模块已实现，包括邀请码与邮箱验证码注册、登录/重审、成员审核和启停、个人资料与联系方式审计、同学录、城市目录与蹭饭地图、媒体上传与短时授权、邀请码、地图和媒体后台治理、共享审计。
 - `media` 使用 `TEMPORARY -> ACTIVE/PENDING_DELETE/DELETED` 生命周期管理临时对象，并由定时任务按保留期和批次清理；MinIO 对象保持私有。
-- `backend`/`frontend` 的 Dockerfile 与 Compose `app` profile 已存在；应用级交付仍需关闭 mock 后完成端到端验收。
+- `backend`/`frontend` 的 Dockerfile 与 Compose `app` profile 已存在；应用级交付仍需在 Docker 可用环境完成空库迁移、真实浏览器到后端/数据库/对象存储/邮件的联调、13 项 P0 场景、性能与恢复验证。

@@ -24,25 +24,25 @@
 
 `frontend/` 已具备 H5 应用骨架和一批可交互页面：
 
-- 已有页面：公开首页、登录/注册/审核中、仪表盘、蹭饭地图、城市成员、我的蹭饭资料、同学录、我的资料、编辑资料、系统设置、后台入口。
-- 已有能力：API 客户端、Pinia 认证状态、类型系统、`ym-*` 业务组件、顶部导航/自定义 TabBar、地图适配层、一次性定位辅助、系统设置本地草稿、主题样式、Vitest 单测。
-- 认证模块 `frontend/src/modules/auth/use-auth.ts` 当前为 mock 实现。
-- 蹭饭地图模块支持 `VITE_USE_MOCK=true` 或 API 失败时回退 mock 数据，可配合高德底图演示。
-- 同学录、个人资料等页面已经按真实 API 形态编排，但后端业务接口未落地时会出现请求失败状态。
+- 已有页面：公开首页、登录/注册/审核中、仪表盘、蹭饭地图、城市成员、我的蹭饭资料、同学录、我的资料、编辑资料、系统设置，以及用户、邀请码、地图、媒体、审计五类后台治理页面。
+- 认证、资料与联系方式、同学录、蹭饭地图、媒体访问和后台治理均通过 `frontend/src/api/` 调用真实 `/api/v1` 契约；认证状态与路由准入由 Pinia 和页面守卫协作处理。
+- 蹭饭地图 API 失败时展示错误/重试状态；只有高德 SDK 加载失败时按产品要求保留城市列表正式视图，不以演示数据代替业务响应。
+- 生产 `src` 不包含 `VITE_USE_MOCK` 或业务数据 fallback。Playwright 视觉数据仅位于 `frontend/tests/visual/fixtures/api-routes.ts`，由测试路由拦截注入，不进入生产构建。
+- 已有类型检查、Vitest 单测与覆盖率门禁、Playwright 视觉回归和 H5 构建；这些自动化门禁不等于真实浏览器到后端与基础设施的端到端验收。
 
 ### 2.2 后端
 
 `backend/` 当前是 Spring Boot 3.5 + Java 21 基础服务：
 
-- 已有应用入口、Maven 构建、SecurityConfig、统一 API/错误响应、JWT 登录与 `/api/v1/auth/me`、Actuator 健康检查集成测试。
-- 已配置 PostgreSQL、MyBatis-Plus、Flyway，并已有 `user` 模块的 Entity / Mapper / Repository 与账号查询服务初始化模板。
-- `V1__init_schema.sql` 已包含用户、城市目录、蹭饭地图、媒体、邀请码、审计、联系方式查看日志等基础表结构草案，并预留了 `memories` 表。
-- 除 auth 登录/当前账号外，业务 Controller / Service / Repository 尚未按模块落地；不应假设其他后端业务 API 已可用。
+- 已有应用入口、Maven 构建、SecurityConfig、统一 API/错误响应、JWT 与账号状态校验、Actuator 健康检查及模块测试。
+- `auth`、`invite`、`user`、`foodmap`、`media`、`admin` 已按 Controller → Service → Repository 落地 P0 API，覆盖准入、资料与联系方式、同学录、地图、私有媒体和后台治理。
+- 已配置 PostgreSQL、MyBatis-Plus、Flyway 与 MinIO；迁移覆盖用户、城市、地图资料、媒体、邀请码、审计和联系方式查看日志等 P0 数据结构，并预留 P1 `memories` 表。
+- 代码和非容器自动化通过不代表真实 PostgreSQL、MinIO、SMTP 或 Compose 环境已完成联调，仍须以候选环境证据为准。
 
 ### 2.3 部署与运行
 
 - 根目录 Compose 默认启动 PostgreSQL + MinIO。
-- `--profile app` 会构建并启动 backend/frontend 镜像，适合验证容器编排和静态 H5，但业务闭环仍受后端实现进度限制。
+- `--profile app` 会构建并启动 backend/frontend 镜像；是否可交付必须由实际执行的 Compose 健康检查、空库迁移和真实业务链路证明，不能只根据配置文件存在推断。
 - `.env.example` 只含占位符；本机可用 `deploy/scripts/prepare-local-env.sh` 生成真实 `.env`，真实 `.env` 不得提交。
 - `backend/Dockerfile` 与 `frontend/Dockerfile` 已存在。
 - `.cnb.yml` 已定义 CNB 开发环境和前后端 CI 检查。
