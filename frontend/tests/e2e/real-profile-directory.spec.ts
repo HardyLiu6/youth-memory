@@ -195,19 +195,26 @@ test('真实后端完成默认隐藏、资料联系方式、同学录查看与�
       /^\/api\/v1\/users\/[^/]+\/contacts\/reveal$/,
       'POST',
     )
+    const revealStartedAt = performance.now()
     await wechatRow.locator('.reveal-btn').click({ timeout: 10_000 })
     const revealResponse = await revealResponsePromise
     expect(revealResponse.status()).toBe(200)
     await expect(wechatRow.locator('.reveal-btn')).toHaveText(/^(59|60)s$/)
     expect((await wechatRow.locator('.contact-value').innerText()).includes('*')).toBe(false)
 
+    let recoveryElapsedMs = 0
     await expect.poll(
-      async () => ({
-        masked: (await wechatRow.locator('.contact-value').innerText()).includes('*'),
-        canReveal: (await wechatRow.locator('.reveal-btn').innerText()) === '查看明文',
-      }),
+      async () => {
+        const recovered = (await wechatRow.locator('.contact-value').innerText()).includes('*')
+          && (await wechatRow.locator('.reveal-btn').innerText()) === '查看明文'
+        if (recovered) recoveryElapsedMs = performance.now() - revealStartedAt
+        return recovered
+      },
       { timeout: 65_000, intervals: [1_000] },
-    ).toEqual({ masked: true, canReveal: true })
+    ).toBe(true)
+    // 允许点击、响应和 1 秒计时器边界带来的约 2 秒调度误差，同时拒绝明显提前恢复。
+    expect(recoveryElapsedMs).toBeGreaterThanOrEqual(58_000)
+    expect(recoveryElapsedMs).toBeLessThanOrEqual(65_000)
 
     await setDirectoryVisibility(memberPage, false)
     directoryEnabled = false
