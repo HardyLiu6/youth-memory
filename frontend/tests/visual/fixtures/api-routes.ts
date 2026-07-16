@@ -204,6 +204,56 @@ async function fulfill(route: Route, data: unknown, status = 200) {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(response(data)) })
 }
 
+const VISUAL_AUTHORIZATION = 'Bearer visual-session'
+const PUBLIC_AUTH_ENTRIES = new Set([
+  'POST /api/v1/auth/login',
+  'POST /api/v1/auth/register',
+  'POST /api/v1/auth/send-verify-code',
+])
+const GET_ENDPOINTS = new Set([
+  '/api/v1/auth/me',
+  '/api/v1/users/me',
+  '/api/v1/users',
+  '/api/v1/cities',
+  '/api/v1/food-map/me',
+  '/api/v1/food-map/cities',
+  '/api/v1/food-map/members',
+  '/api/v1/food-map/options',
+  '/api/v1/admin/users',
+  '/api/v1/admin/invite-codes',
+  '/api/v1/admin/food-map-profiles',
+  '/api/v1/admin/media-assets',
+  '/api/v1/admin/audit-logs',
+])
+const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
+const USER_DETAIL_PATTERN = new RegExp(`^/api/v1/(?:admin/)?users/${UUID_PATTERN}$`, 'i')
+const MEDIA_ACCESS_PATTERN = new RegExp(`^/api/v1/media/${UUID_PATTERN}/access-url$`, 'i')
+
+function parseHttpOrigin(value: string | undefined): string | null {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : null
+  } catch {
+    return null
+  }
+}
+
+function isKnownEndpoint(path: string): boolean {
+  return GET_ENDPOINTS.has(path)
+    || USER_DETAIL_PATTERN.test(path)
+    || MEDIA_ACCESS_PATTERN.test(path)
+    || [...PUBLIC_AUTH_ENTRIES].some((entry) => entry.endsWith(` ${path}`))
+}
+
+async function fulfillError(route: Route, status: number, code: number, message: string) {
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    body: JSON.stringify({ code, message, data: null, timestamp: FIXTURE_TIMESTAMP }),
+  })
+}
+
 /** 为视觉测试注入可审计、无真实敏感信息的 API 响应和短期测试会话。 */
 export async function installVisualApiRoutes(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -211,11 +261,31 @@ export async function installVisualApiRoutes(page: Page): Promise<void> {
     localStorage.setItem('ym_token_expires_at', '2099-01-01T00:00:00Z')
   })
 
+  let appOrigin = parseHttpOrigin(page.url())
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const url = new URL(request.url())
     const path = url.pathname
     const method = request.method()
+
+    appOrigin ??= parseHttpOrigin(request.frame().url())
+      ?? parseHttpOrigin(await request.headerValue('referer') ?? undefined)
+    if (!appOrigin || url.origin !== appOrigin) {
+      await route.fallback()
+      return
+    }
+
+    const endpointKey = `${method} ${path}`
+    if (!PUBLIC_AUTH_ENTRIES.has(endpointKey)) {
+      const authorization = await request.headerValue('authorization')
+      if (authorization !== VISUAL_AUTHORIZATION) {
+        return fulfillError(route, 401, 40100, '未登录或令牌无效')
+      }
+    }
+
+    if (isKnownEndpoint(path) && method !== 'GET' && !PUBLIC_AUTH_ENTRIES.has(endpointKey)) {
+      return fulfillError(route, 405, 40500, '请求方法不支持')
+    }
 
     if (method === 'GET' && path === '/api/v1/auth/me') return fulfill(route, account)
     if (method === 'GET' && path === '/api/v1/users/me') return fulfill(route, myProfile)
@@ -226,7 +296,7 @@ export async function installVisualApiRoutes(page: Page): Promise<void> {
     if (method === 'GET' && path === '/api/v1/food-map/cities') return fulfill(route, cityAggregations)
     if (method === 'GET' && path === '/api/v1/food-map/members') return fulfill(route, pageData([foodMapMember]))
     if (method === 'GET' && path === '/api/v1/food-map/options') return fulfill(route, foodMapOptions)
-    if (method === 'GET' && /^\/api\/v1\/media\/[0-9a-f-]+\/access-url$/.test(path)) {
+    if (method === 'GET' && MEDIA_ACCESS_PATTERN.test(path)) {
       const noExternalAsset: MediaAccessUrlResponse = { url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', expiresInSeconds: 300 }
       return fulfill(route, noExternalAsset)
     }
@@ -237,15 +307,6 @@ export async function installVisualApiRoutes(page: Page): Promise<void> {
     if (method === 'GET' && path === '/api/v1/admin/media-assets') return fulfill(route, pageData([adminMedia]))
     if (method === 'GET' && path === '/api/v1/admin/audit-logs') return fulfill(route, pageData([adminAudit]))
 
-    await route.fulfill({
-      status: 501,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        code: 50000,
-        message: '视觉测试未声明此接口',
-        data: null,
-        timestamp: FIXTURE_TIMESTAMP,
-      }),
-    })
+    await fulfillError(route, 501, 50000, '视觉测试未声明此接口')
   })
 }
