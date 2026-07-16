@@ -52,7 +52,11 @@ async function searchDirectory(
   return directoryResult(response, nickname, loginEmailAbsentFromValue)
 }
 
-async function setDirectoryVisibility(page: Page, enabled: boolean) {
+async function setDirectoryVisibility(
+  page: Page,
+  enabled: boolean,
+  onServerUpdated?: () => void,
+) {
   const initialProfileResponse = apiResponse(page, '/api/v1/users/me', 'GET')
   if (page.url().includes(SETTINGS_VISIBILITY_PATH.slice(1))) {
     await page.reload()
@@ -65,6 +69,7 @@ async function setDirectoryVisibility(page: Page, enabled: boolean) {
   const updateResponse = apiResponse(page, '/api/v1/users/me', 'PUT')
   await directorySwitch.click({ timeout: 10_000 })
   expect((await updateResponse).status()).toBe(200)
+  onServerUpdated?.()
   await expect(directorySwitch).toHaveAttribute('aria-checked', String(enabled))
   const reloadResponse = apiResponse(page, '/api/v1/users/me', 'GET')
   await page.reload()
@@ -159,8 +164,9 @@ test('真实后端完成默认隐藏、资料联系方式、同学录查看与�
     await expect(memberPage.locator('[data-pane="info"] .fg-textarea textarea')).toHaveValue(`近况${uniqueSuffix}`)
     await expect(memberPage.locator('[data-pane="info"] .fg-with-switch .switch')).toHaveClass(/\bon\b/)
 
-    await setDirectoryVisibility(memberPage, true)
-    directoryEnabled = true
+    await setDirectoryVisibility(memberPage, true, () => {
+      directoryEnabled = true
+    })
 
     await viewerPage.goto(DIRECTORY_PATH)
     const visibleResult = await searchDirectory(
@@ -195,29 +201,34 @@ test('真实后端完成默认隐藏、资料联系方式、同学录查看与�
       /^\/api\/v1\/users\/[^/]+\/contacts\/reveal$/,
       'POST',
     )
-    const revealStartedAt = performance.now()
     await wechatRow.locator('.reveal-btn').click({ timeout: 10_000 })
     const revealResponse = await revealResponsePromise
     expect(revealResponse.status()).toBe(200)
+    const revealRequestBody = record(revealResponse.request().postDataJSON())
+    expect(revealRequestBody?.contactType === 'WECHAT').toBe(true)
     await expect(wechatRow.locator('.reveal-btn')).toHaveText(/^(59|60)s$/)
-    expect((await wechatRow.locator('.contact-value').innerText()).includes('*')).toBe(false)
+    const revealedWechat = await wechatRow.locator('.contact-value').innerText()
+    expect(revealedWechat.includes('*')).toBe(false)
+    expect(revealedWechat === contactValues[0]).toBe(true)
+    const revealDisplayedAt = performance.now()
 
     let recoveryElapsedMs = 0
     await expect.poll(
       async () => {
         const recovered = (await wechatRow.locator('.contact-value').innerText()).includes('*')
           && (await wechatRow.locator('.reveal-btn').innerText()) === '查看明文'
-        if (recovered) recoveryElapsedMs = performance.now() - revealStartedAt
+        if (recovered) recoveryElapsedMs = performance.now() - revealDisplayedAt
         return recovered
       },
       { timeout: 65_000, intervals: [1_000] },
     ).toBe(true)
-    // 允许点击、响应和 1 秒计时器边界带来的约 2 秒调度误差，同时拒绝明显提前恢复。
+    // 从确认明文已渲染后计时，允许观察动作和 1 秒计时器边界约 2 秒误差，同时拒绝明显提前恢复。
     expect(recoveryElapsedMs).toBeGreaterThanOrEqual(58_000)
     expect(recoveryElapsedMs).toBeLessThanOrEqual(65_000)
 
-    await setDirectoryVisibility(memberPage, false)
-    directoryEnabled = false
+    await setDirectoryVisibility(memberPage, false, () => {
+      directoryEnabled = false
+    })
     await viewerPage.goto(DIRECTORY_PATH)
     const removedResult = await searchDirectory(
       viewerPage,
