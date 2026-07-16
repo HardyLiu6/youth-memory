@@ -8,12 +8,20 @@ async function openStableHome(page: Page) {
     if (request.resourceType() === 'image') imageRequests.push(request.url())
   })
 
+  const localHeroResponse = page.waitForResponse(response => (
+    new URL(response.url()).pathname === '/static/images/hero-bg.jpg'
+    && response.status() >= 200
+    && response.status() < 300
+  ))
+
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(homePath)
   await page.waitForLoadState('domcontentloaded')
   await expect(page.locator('.immersive')).toBeVisible()
   await expect(page.getByText('城市分布示意 · 非实时成员数据')).toBeVisible()
-  await page.waitForFunction(() => Array.from(document.images).every(image => image.complete))
+  const heroResponse = await localHeroResponse
+  expect(heroResponse.ok()).toBe(true)
+  await page.waitForFunction(() => Array.from(document.images).every(image => image.complete && image.naturalWidth > 0))
   await page.addStyleTag({
     content: `
       *, *::before, *::after {
@@ -51,9 +59,13 @@ async function openStableHome(page: Page) {
   await page.locator('.nav').evaluate(element => element.remove())
   await page.evaluate(() => document.fonts?.ready)
 
-  const appOrigin = new URL(page.url()).origin
-  const externalImageRequests = imageRequests.filter(url => new URL(url).origin !== appOrigin)
-  expect(externalImageRequests).toEqual([])
+  return {
+    assertNoExternalImageRequests() {
+      const appOrigin = new URL(page.url()).origin
+      const externalImageRequests = imageRequests.filter(url => new URL(url).origin !== appOrigin)
+      expect(externalImageRequests).toEqual([])
+    },
+  }
 }
 
 async function expectNoHorizontalPageOverflow(page: Page) {
@@ -70,12 +82,45 @@ for (const viewport of [
 ] as const) {
   test(`公开首页${viewport.name === 'desktop' ? '桌面端' : '移动端'}明确示例边界并使用本地图片`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
-    await openStableHome(page)
+    const home = await openStableHome(page)
     await expectNoHorizontalPageOverflow(page)
 
     await expect(page.locator('.nav')).toBeHidden()
     await expect(page.locator('.act-gallery')).toHaveScreenshot(`home-gallery-${viewport.name}.png`)
     await expect(page.locator('.nav')).toBeHidden()
     await expect(page.locator('.act-map')).toHaveScreenshot(`home-map-${viewport.name}.png`)
+    home.assertNoExternalImageRequests()
   })
 }
+
+test('公开首页自定义控件支持键盘导航与操作', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(homePath)
+  await expect(page.locator('.immersive')).toBeVisible()
+
+  await page.keyboard.press('Tab')
+  const brandLink = page.getByRole('link', { name: '返回首页开场' })
+  await expect(brandLink).toBeFocused()
+  await expect(brandLink).toHaveCSS('outline-width', '3px')
+
+  const galleryLink = page.getByRole('link', { name: '时光', exact: true })
+  await galleryLink.focus()
+  await page.keyboard.press('Enter')
+  await expect(galleryLink).toHaveAttribute('aria-current', 'location')
+
+  const mapLink = page.getByRole('link', { name: '地图', exact: true })
+  await mapLink.focus()
+  await page.keyboard.press('Space')
+  await expect(mapLink).toHaveAttribute('aria-current', 'location')
+
+  const secondPin = page.getByRole('button', { name: '选择城市示意点：广州 · 12' })
+  await secondPin.focus()
+  await page.keyboard.press('Space')
+  await expect(secondPin).toHaveAttribute('aria-pressed', 'true')
+
+  const loginLink = page.getByRole('link', { name: '登录档案馆' }).first()
+  await loginLink.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/#\/pages\/auth\/index$/u)
+})

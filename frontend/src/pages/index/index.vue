@@ -5,7 +5,15 @@
 
     <!-- 顶部导航 -->
     <view :class="['nav', { scrolled: navScrolled }]">
-      <view class="nav-brand" @tap="scrollToAnchor('hero')">
+      <view
+        class="nav-brand"
+        role="link"
+        tabindex="0"
+        aria-label="返回首页开场"
+        @tap="scrollToAnchor('hero')"
+        @keydown.enter.prevent="scrollToAnchor('hero')"
+        @keydown.space.prevent="scrollToAnchor('hero')"
+      >
         <view class="nav-brand-mk">青</view>
         <view class="nav-brand-text">
           <text class="nav-brand-title">青春档案馆</text>
@@ -17,13 +25,25 @@
           v-for="link in navLinkList"
           :key="link.anchor"
           :class="['nav-link', { active: activeAnchor === link.anchor }]"
+          role="link"
+          tabindex="0"
+          :aria-current="activeAnchor === link.anchor ? 'location' : undefined"
           @tap="scrollToAnchor(link.anchor)"
+          @keydown.enter.prevent="scrollToAnchor(link.anchor)"
+          @keydown.space.prevent="scrollToAnchor(link.anchor)"
         >
           <text class="nav-link-dot" />
           {{ link.label }}
         </view>
       </view>
-      <view class="nav-cta" @tap="goLogin">快速开始</view>
+      <view
+        class="nav-cta"
+        role="link"
+        tabindex="0"
+        @tap="goLogin"
+        @keydown.enter.prevent="goLogin"
+        @keydown.space.prevent="goLogin"
+      >快速开始</view>
     </view>
 
     <!-- 幕1：Hero 开场 — 使用 image 组件（拍立得已验证可靠） -->
@@ -49,8 +69,8 @@
           保存毕业合影、班级回忆和城市近况。让可信同学在未来仍能温和地找到彼此——成员可信，城市级展示，隐私默认保护。
         </view>
         <view class="hero-actions">
-          <view class="btn-hero primary" @tap="goLogin">登录档案馆</view>
-          <view class="btn-hero ghost" @tap="goRegister">注册（需邀请码）</view>
+          <view class="btn-hero primary" role="link" tabindex="0" @tap="goLogin" @keydown.enter.prevent="goLogin" @keydown.space.prevent="goLogin">登录档案馆</view>
+          <view class="btn-hero ghost" role="link" tabindex="0" @tap="goRegister" @keydown.enter.prevent="goRegister" @keydown.space.prevent="goRegister">注册（需邀请码）</view>
         </view>
       </view>
       <view class="scroll-hint">
@@ -151,7 +171,7 @@
             那些被时间<text class="act-title-em">温柔挽留</text>的瞬间。
           </view>
           <view class="gallery-intro-text reveal d2">
-            军训的汗水、社团的灯火、宿舍夜谈的笑声、毕业典礼上的拥抱……每一张照片都是一段<text class="gallery-em">不愿被遗忘</text>的青春。在这里，它们不会沉入相册深处，而是被妥善存档，等你随时回来翻看。
+            一张毕业合影，也能收住许多并肩而立的笑脸与青春片段。在这里，珍贵影像不会沉入相册深处，而是被<text class="gallery-em">妥善存档</text>，等你随时回来翻看。
           </view>
         </view>
         <view class="polaroid-wall">
@@ -194,7 +214,7 @@
               {{ city.name }} <text class="map-city-num">{{ city.count }}</text>
             </view>
           </view>
-          <view class="btn-hero primary reveal d4" @tap="goFoodMap">打开蹭饭地图</view>
+          <view class="btn-hero primary reveal d4" role="link" tabindex="0" @tap="goFoodMap" @keydown.enter.prevent="goFoodMap" @keydown.space.prevent="goFoodMap">打开蹭饭地图</view>
         </view>
         <view class="map-visual reveal d2">
           <!-- preserveAspectRatio 改为合法值 "none"（原 "xnone" 会报错） -->
@@ -216,7 +236,13 @@
             :key="'mp-' + i"
             :class="['map-pin', { sel: selectedPin === i }]"
             :style="{ left: pin.left, top: pin.top }"
+            role="button"
+            tabindex="0"
+            :aria-pressed="selectedPin === i"
+            :aria-label="`选择城市示意点：${pin.label}`"
             @tap="selectedPin = i"
+            @keydown.enter.prevent="selectedPin = i"
+            @keydown.space.prevent="selectedPin = i"
           >
             <view class="map-pin-b">{{ pin.label }}</view>
             <view class="map-pin-d" />
@@ -240,8 +266,8 @@
           把那些来不及说完的话、那些没来得及赴的约，都存进档案馆。下一个城市，下一顿饭，下一段路——老同学，一直在。
         </view>
         <view class="cta-actions reveal d3">
-          <view class="btn-hero primary" @tap="goLogin">登录档案馆</view>
-          <view class="btn-hero ghost" @tap="goRegister">注册（需邀请码）</view>
+          <view class="btn-hero primary" role="link" tabindex="0" @tap="goLogin" @keydown.enter.prevent="goLogin" @keydown.space.prevent="goLogin">登录档案馆</view>
+          <view class="btn-hero ghost" role="link" tabindex="0" @tap="goRegister" @keydown.enter.prevent="goRegister" @keydown.space.prevent="goRegister">注册（需邀请码）</view>
         </view>
       </view>
     </section>
@@ -317,13 +343,13 @@ const numLit = reactive<boolean[]>(dataCells.map(() => false))
 
 const polaroids = [
   { img: '/static/images/hero-bg.jpg', position: '18% center', tone: 'amber', cap: '毕业合影', date: 'June 2026' },
-  { img: '/static/images/hero-bg.jpg', position: '38% center', tone: 'film', cap: '军训日子', date: 'Sep 2022' },
-  { img: '/static/images/hero-bg.jpg', position: '58% center', tone: 'paper', cap: '图书馆', date: '2023 · 秋' },
-  { img: '/static/images/hero-bg.jpg', position: '78% center', tone: 'sunset', cap: '社团活动', date: '2024 · 春' },
-  { img: '/static/images/hero-bg.jpg', position: '28% 72%', tone: 'film', cap: '宿舍夜谈', date: '无数个夜晚' },
-  { img: '/static/images/hero-bg.jpg', position: '48% 68%', tone: 'sunset', cap: '食堂记忆', date: '四年味道' },
-  { img: '/static/images/hero-bg.jpg', position: '68% 64%', tone: 'paper', cap: '操场晚风', date: '2025 · 夏' },
-  { img: '/static/images/hero-bg.jpg', position: '88% center', tone: 'amber', cap: '毕业典礼', date: 'June 2026' },
+  { img: '/static/images/hero-bg.jpg', position: '38% center', tone: 'film', cap: '并肩的我们', date: '毕业季 · 画面 02' },
+  { img: '/static/images/hero-bg.jpg', position: '58% center', tone: 'paper', cap: '青春定格', date: '毕业季 · 画面 03' },
+  { img: '/static/images/hero-bg.jpg', position: '78% center', tone: 'sunset', cap: '镜头里的笑意', date: '毕业季 · 画面 04' },
+  { img: '/static/images/hero-bg.jpg', position: '28% 72%', tone: 'film', cap: '同窗一页', date: '毕业季 · 画面 05' },
+  { img: '/static/images/hero-bg.jpg', position: '48% 68%', tone: 'sunset', cap: '一起看向镜头', date: '毕业季 · 画面 06' },
+  { img: '/static/images/hero-bg.jpg', position: '68% 64%', tone: 'paper', cap: '四年同行', date: '毕业季 · 画面 07' },
+  { img: '/static/images/hero-bg.jpg', position: '88% center', tone: 'amber', cap: '合影留念', date: '毕业季 · 画面 08' },
 ]
 
 const mapCities = [
@@ -728,6 +754,7 @@ html {
   --text: #f2ece2;
   --text-mute: #a89c8c;
   --text-dim: #6f655a;
+  --focus-ring: #ffe1b9;
   --serif-en: 'Cormorant Garamond', Georgia, serif;
   --serif-cn: 'Noto Serif SC', 'Songti SC', 'STSong', serif;
   --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
@@ -740,6 +767,12 @@ html {
   /* overflow: clip 裁剪横向溢出但不创建滚动容器，避免破坏 GSAP pin 的 fixed 定位 */
   overflow-x: clip;
   min-height: 100vh;
+}
+
+[role='link']:focus-visible,
+[role='button']:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 4px;
 }
 
 /* ========== 滚动进度条 ========== */
