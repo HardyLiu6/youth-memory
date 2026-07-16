@@ -8,7 +8,7 @@ function firstConfiguredValue(...values: Array<string | undefined>): string | un
   return values.map(value => value?.trim()).find(Boolean);
 }
 
-/** 解析仅供开发服务器使用的 API 代理目标，并保持 shell 配置优先。 */
+/** 解析仅供开发服务器使用的 API 代理目标：新变量优先，再兼容旧变量。 */
 export function resolveApiProxyTarget(
   mode: string,
   cwd: string,

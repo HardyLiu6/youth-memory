@@ -52,3 +52,24 @@ describe('resolveApiProxyTarget', () => {
       .toBe('http://127.0.0.1:8080')
   })
 })
+
+describe('E2E web server environment', () => {
+  it('removes Playwright control secrets while inheriting the API proxy target', async () => {
+    const configModule = await import('./playwright.e2e.config') as Record<string, unknown>
+    const command = configModule.E2E_WEB_SERVER_COMMAND
+
+    expect(command).toBeTypeOf('string')
+    if (typeof command !== 'string') return
+
+    for (const name of [
+      'E2E_ADMIN_EMAIL',
+      'E2E_ADMIN_PASSWORD',
+      'E2E_MAILPIT_URL',
+      'E2E_BASE_URL',
+    ]) {
+      expect(command).toContain(`-u ${name}`)
+    }
+    expect(command).not.toContain('API_PROXY_TARGET')
+    expect(command).toContain('pnpm exec uni')
+  })
+})
