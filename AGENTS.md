@@ -27,7 +27,7 @@
 - 已有页面：公开首页、登录/注册/审核中、仪表盘、蹭饭地图、城市成员、我的蹭饭资料、同学录、我的资料、编辑资料、系统设置，以及用户、邀请码、地图、媒体、审计五类后台治理页面。
 - 认证、资料与联系方式、同学录、蹭饭地图、媒体访问和后台治理均通过 `frontend/src/api/` 调用真实 `/api/v1` 契约；认证状态与路由准入由 Pinia 和页面守卫协作处理。
 - 蹭饭地图 API 失败时展示错误/重试状态；只有高德 SDK 加载失败时按产品要求保留城市列表正式视图，不以演示数据代替业务响应。
-- 生产 `src` 不包含 `VITE_USE_MOCK` 或业务数据 fallback。Playwright 视觉数据仅位于 `frontend/tests/visual/fixtures/api-routes.ts`，由测试路由拦截注入，不进入生产构建。
+- 生产业务 API 不使用 `VITE_USE_MOCK`、演示响应或业务数据 fallback。公开首页是静态产品说明和示例展示，其中统计标注为“示例数据”，城市与地图点也是静态示意，不读取成员数据；Playwright 视觉数据仅位于 `frontend/tests/visual/fixtures/api-routes.ts`，由测试路由拦截注入，不进入生产业务依赖或 H5 构建。
 - 已有类型检查、Vitest 单测与覆盖率门禁、Playwright 视觉回归和 H5 构建；这些自动化门禁不等于真实浏览器到后端与基础设施的端到端验收。
 
 ### 2.2 后端
@@ -36,7 +36,7 @@
 
 - 已有应用入口、Maven 构建、SecurityConfig、统一 API/错误响应、JWT 与账号状态校验、Actuator 健康检查及模块测试。
 - `auth`、`invite`、`user`、`foodmap`、`media`、`admin` 已按 Controller → Service → Repository 落地 P0 API，覆盖准入、资料与联系方式、同学录、地图、私有媒体和后台治理。
-- 已配置 PostgreSQL、MyBatis-Plus、Flyway 与 MinIO；迁移覆盖用户、城市、地图资料、媒体、邀请码、审计和联系方式查看日志等 P0 数据结构，并预留 P1 `memories` 表。
+- 已配置 PostgreSQL、MyBatis-Plus、Flyway 与 MinIO；迁移覆盖用户、城市、地图资料、媒体、邀请码、审计和联系方式查看日志等 P0 数据结构。当前不存在 `memories` 表；P1 回忆墙启动时应通过新增 Flyway 迁移建表，并保持独立 `memory` / `memories` 模块边界。
 - 代码和非容器自动化通过不代表真实 PostgreSQL、MinIO、SMTP 或 Compose 环境已完成联调，仍须以候选环境证据为准。
 
 ### 2.3 部署与运行
