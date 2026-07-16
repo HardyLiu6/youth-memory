@@ -106,7 +106,7 @@ pnpm test:visual
 
 默认会自动启动 H5 开发服务。若要复用已启动的服务，可先运行 `pnpm dev:h5`，再通过 `PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 pnpm test:visual` 指定地址。
 
-## 真实成员准入 E2E
+## 真实成员 E2E
 
 真实 E2E 使用独立配置和 Chromium，不加载视觉测试的路由夹具，也不自行读取或解析仓库 `.env`。仅在可信本地生成的 `.env` 上执行普通 `source`，再用单次命令前缀把 E2E 所需变量传给子进程；未导出的其他数据库、存储和密钥变量不会被 Playwright 或 Vite 继承。
 
@@ -119,7 +119,7 @@ API_PROXY_TARGET=http://127.0.0.1:8080 \
 pnpm --dir frontend test:e2e
 ```
 
-运行前须已有真实 PostgreSQL、MinIO、Mailpit 和 backend，并且只应在可重置的本地或 acceptance 隔离环境运行。该测试通过浏览器完成管理员登录、一次性邀请码创建、邮箱验证注册、待审核权限隔离、管理员审核与 ACTIVE 仪表盘跳转；只有 Mailpit 邮件查询属于测试控制面。失败时不会保留 screenshot、video、trace 或页面可访问性快照，测试也不会输出令牌、密码、邀请码、验证码或完整测试邮箱。
+运行前须已有真实 PostgreSQL、MinIO、Mailpit 和 backend，并且只应在可重置的本地或 acceptance 隔离环境运行。当前两条测试各自创建唯一合成成员且不依赖执行顺序：一条通过浏览器完成管理员登录、一次性邀请码创建、邮箱验证注册、待审核权限隔离、管理员审核与 ACTIVE 仪表盘跳转；另一条从相同真实准入流程开始，验证资料与八类联系方式保存、同学录默认隐藏与主动展示、公开主页脱敏、受控明文查看及服务端时限到期恢复、关闭展示后立即消失。只有 Mailpit 邮件查询属于测试控制面。失败时不会保留 screenshot、video、trace 或页面可访问性快照，测试也不会输出令牌、密码、邀请码、验证码、完整测试邮箱或联系方式明文。
 
 ## 约定
 
