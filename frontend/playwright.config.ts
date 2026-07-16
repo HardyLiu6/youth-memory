@@ -26,7 +26,7 @@ export default defineConfig({
     video: 'retain-on-failure',
   },
   webServer: {
-    command: 'VITE_USE_MOCK=true pnpm dev:h5',
+    command: 'CI=1 pnpm dev:h5',
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
