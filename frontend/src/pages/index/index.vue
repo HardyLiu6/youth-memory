@@ -161,8 +161,11 @@
             :class="['polaroid', 'reveal', 'd' + ((i % 4) + 1)]"
           >
             <view class="polaroid-tape" />
-            <view class="polaroid-ph">
-              <image :src="p.img" mode="aspectFill" class="polaroid-img" />
+            <view :class="['polaroid-ph', `tone-${p.tone}`]">
+              <view
+                class="polaroid-img"
+                :style="{ backgroundImage: `url(${p.img})`, backgroundPosition: p.position }"
+              />
             </view>
             <view class="polaroid-cap">
               {{ p.cap }}
@@ -185,6 +188,7 @@
           <view class="map-text-p reveal d2">
             毕业后散落各城，但城市级的<text class="gallery-em">约饭地图</text>让重逢变得简单。看看哪座城市有愿意联系的同学，一杯咖啡、一顿火锅，老同学的温度从未走远。
           </view>
+          <view class="map-example-note reveal d3">城市分布示意 · 非实时成员数据</view>
           <view class="map-cities reveal d3">
             <view v-for="city in mapCities" :key="city.name" class="map-city">
               {{ city.name }} <text class="map-city-num">{{ city.count }}</text>
@@ -312,14 +316,14 @@ const displayNums = reactive<string[]>(dataCells.map(() => '0'))
 const numLit = reactive<boolean[]>(dataCells.map(() => false))
 
 const polaroids = [
-  { img: 'https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?w=400&q=80', cap: '毕业合影', date: 'June 2026' },
-  { img: 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=400&q=80', cap: '军训日子', date: 'Sep 2022' },
-  { img: 'https://images.unsplash.com/photo-1562774053-701939374585?w=400&q=80', cap: '图书馆', date: '2023 · 秋' },
-  { img: 'https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=400&q=80', cap: '社团活动', date: '2024 · 春' },
-  { img: 'https://images.unsplash.com/photo-1554995207-c18c203602cb?w=400&q=80', cap: '宿舍夜谈', date: '无数个夜晚' },
-  { img: 'https://images.unsplash.com/photo-1571260899304-425eee4c7efc?w=400&q=80', cap: '食堂记忆', date: '四年味道' },
-  { img: 'https://images.unsplash.com/photo-1607237138185-eedd9c632b0b?w=400&q=80', cap: '操场晚风', date: '2025 · 夏' },
-  { img: 'https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?w=400&q=80', cap: '毕业典礼', date: 'June 2026' },
+  { img: '/static/images/hero-bg.jpg', position: '18% center', tone: 'amber', cap: '毕业合影', date: 'June 2026' },
+  { img: '/static/images/hero-bg.jpg', position: '38% center', tone: 'film', cap: '军训日子', date: 'Sep 2022' },
+  { img: '/static/images/hero-bg.jpg', position: '58% center', tone: 'paper', cap: '图书馆', date: '2023 · 秋' },
+  { img: '/static/images/hero-bg.jpg', position: '78% center', tone: 'sunset', cap: '社团活动', date: '2024 · 春' },
+  { img: '/static/images/hero-bg.jpg', position: '28% 72%', tone: 'film', cap: '宿舍夜谈', date: '无数个夜晚' },
+  { img: '/static/images/hero-bg.jpg', position: '48% 68%', tone: 'sunset', cap: '食堂记忆', date: '四年味道' },
+  { img: '/static/images/hero-bg.jpg', position: '68% 64%', tone: 'paper', cap: '操场晚风', date: '2025 · 夏' },
+  { img: '/static/images/hero-bg.jpg', position: '88% center', tone: 'amber', cap: '毕业典礼', date: 'June 2026' },
 ]
 
 const mapCities = [
@@ -1452,21 +1456,36 @@ html {
 }
 
 .polaroid-ph {
+  position: relative;
   width: 100%;
   aspect-ratio: 4 / 5;
   overflow: hidden;
   background: var(--chestnut);
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    mix-blend-mode: soft-light;
+  }
+
+  &.tone-amber::after { background: rgba(212, 165, 116, 0.32); }
+  &.tone-film::after { background: rgba(104, 48, 31, 0.28); }
+  &.tone-paper::after { background: rgba(244, 232, 216, 0.22); }
+  &.tone-sunset::after { background: linear-gradient(145deg, rgba(196, 111, 63, 0.35), rgba(26, 20, 16, 0.12)); }
 }
 
-:deep(.polaroid-img) {
+.polaroid-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  background-size: cover;
+  background-repeat: no-repeat;
   filter: sepia(0.15) saturate(0.95) contrast(1.02);
   transition: 0.8s var(--ease);
 }
 
-.polaroid:hover :deep(.polaroid-img) {
+.polaroid:hover .polaroid-img {
   filter: sepia(0) saturate(1.05);
   transform: scale(1.06);
 }
@@ -1541,6 +1560,23 @@ html {
   line-height: 2;
   color: var(--text-mute);
   margin-bottom: 20px;
+}
+
+.map-example-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-dim);
+  font-family: var(--serif-cn);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+
+  &::before {
+    content: '';
+    width: 18px;
+    height: 1px;
+    background: var(--film);
+  }
 }
 
 .map-cities {
