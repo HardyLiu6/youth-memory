@@ -47,7 +47,7 @@ src/
 | 变量 | 说明 |
 |---|---|
 | `VITE_API_BASE_URL` | API 基础地址，默认 `/api/v1` |
-| `VITE_API_PROXY_TARGET` | H5 开发服务器的 `/api/v1` 代理目标，默认 `http://127.0.0.1:8080`，仅开发服务使用 |
+| `API_PROXY_TARGET` | H5 开发服务器的 `/api/v1` 代理目标，默认 `http://127.0.0.1:8080`，仅服务端配置读取，不进入客户端 `import.meta.env` |
 | `VITE_AMAP_WEB_KEY` | 高德地图 H5 Web Key，需配置域名/Referer 限制 |
 | `VITE_AMAP_SECURITY_CODE` | 高德 JS API 安全密钥，开发环境使用；2021-12-02 后申请的 key 必填 |
 | `VITE_AMAP_SERVICE_HOST` | 生产环境高德代理服务地址，用于避免在前端暴露安全密钥 |
@@ -108,20 +108,18 @@ pnpm test:visual
 
 ## 真实成员准入 E2E
 
-真实 E2E 使用独立配置和 Chromium，不加载视觉测试的路由夹具，也不读取或解析仓库 `.env`。先在仓库根目录把本地环境显式映射为 E2E 变量，再运行：
+真实 E2E 使用独立配置和 Chromium，不加载视觉测试的路由夹具，也不自行读取或解析仓库 `.env`。仅在可信本地生成的 `.env` 上执行普通 `source`，再用单次命令前缀把 E2E 所需变量传给子进程；未导出的其他数据库、存储和密钥变量不会被 Playwright 或 Vite 继承。
 
 ```bash
-set -a
 source .env
-set +a
-export E2E_ADMIN_EMAIL="$ADMIN_BOOTSTRAP_EMAIL"
-export E2E_ADMIN_PASSWORD="$ADMIN_BOOTSTRAP_PASSWORD"
-export E2E_MAILPIT_URL=http://127.0.0.1:18025
-export VITE_API_PROXY_TARGET=http://127.0.0.1:8080
+E2E_ADMIN_EMAIL="$ADMIN_BOOTSTRAP_EMAIL" \
+E2E_ADMIN_PASSWORD="$ADMIN_BOOTSTRAP_PASSWORD" \
+E2E_MAILPIT_URL=http://127.0.0.1:18025 \
+API_PROXY_TARGET=http://127.0.0.1:8080 \
 pnpm --dir frontend test:e2e
 ```
 
-运行前须已有真实 PostgreSQL、MinIO、Mailpit 和 backend。该测试通过浏览器完成管理员登录、一次性邀请码创建、邮箱验证注册、待审核权限隔离、管理员审核与 ACTIVE 仪表盘跳转；只有 Mailpit 邮件查询属于测试控制面。失败时不会保留 screenshot、video、trace 或页面可访问性快照，测试也不会输出令牌、密码、邀请码、验证码或完整测试邮箱。
+运行前须已有真实 PostgreSQL、MinIO、Mailpit 和 backend，并且只应在可重置的本地或 acceptance 隔离环境运行。该测试通过浏览器完成管理员登录、一次性邀请码创建、邮箱验证注册、待审核权限隔离、管理员审核与 ACTIVE 仪表盘跳转；只有 Mailpit 邮件查询属于测试控制面。失败时不会保留 screenshot、video、trace 或页面可访问性快照，测试也不会输出令牌、密码、邀请码、验证码或完整测试邮箱。
 
 ## 约定
 

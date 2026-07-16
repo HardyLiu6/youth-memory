@@ -15,6 +15,7 @@
     "types": ["@playwright/test"]
   },
   "include": [
+    "playwright.e2e.config.ts",
     "tests/visual/**/*.ts",
     "tests/e2e/**/*.ts"
   ]

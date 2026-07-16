@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
+declare const process: { env: Record<string, string | undefined> }
+
 const baseURL = process.env.E2E_BASE_URL || 'http://127.0.0.1:5174'
 
 // Playwright 1.61 会在失败时额外生成页面可访问性快照；真实表单可能含测试秘密，必须关闭。

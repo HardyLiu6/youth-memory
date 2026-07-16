@@ -1,4 +1,27 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
+
+type ConfigEnvironment = Record<string, string | undefined>;
+
+const DEFAULT_API_PROXY_TARGET = 'http://127.0.0.1:8080';
+
+function firstConfiguredValue(...values: Array<string | undefined>): string | undefined {
+  return values.map(value => value?.trim()).find(Boolean);
+}
+
+/** 解析仅供开发服务器使用的 API 代理目标，并保持 shell 配置优先。 */
+export function resolveApiProxyTarget(
+  mode: string,
+  cwd: string,
+  shellEnvironment: ConfigEnvironment = process.env,
+): string {
+  const loadedEnvironment = loadEnv(mode, cwd, '');
+  return firstConfiguredValue(
+    shellEnvironment.API_PROXY_TARGET,
+    loadedEnvironment.API_PROXY_TARGET,
+    shellEnvironment.VITE_API_PROXY_TARGET,
+    loadedEnvironment.VITE_API_PROXY_TARGET,
+  ) || DEFAULT_API_PROXY_TARGET;
+}
 
 // https://vitejs.dev/config/
 export default defineConfig(async ({ mode }) => {
@@ -6,7 +29,7 @@ export default defineConfig(async ({ mode }) => {
   const uni = (uniPlugin as any).default ?? uniPlugin;
   const UnoCSS = (await import("unocss/vite")).default;
   const isTest = mode === 'test' || process.env.VITEST === 'true';
-  const apiProxyTarget = process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:8080';
+  const apiProxyTarget = resolveApiProxyTarget(mode, process.cwd());
 
   // 是否运行在 HTTPS 反向代理（如 Cloud Studio）之后
   // 通过环境变量显式开启，避免本地 http 开发受影响
