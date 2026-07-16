@@ -13,3 +13,4 @@
 | `youth-living-space.jpg` | Kara Eads | [Living room](https://unsplash.com/photos/living-room-L7EwHkq1B2s) |
 | `campus-daily-study.jpg` | Javier Trueba | [Students in a classroom](https://unsplash.com/photos/woman-carrying-white-and-green-textbook-iQPr1XkF5F0) |
 | `campus-building.jpg` | Porter Raab | [Brown concrete building under a blue sky](https://unsplash.com/photos/brown-concrete-building-under-blue-sky-during-daytime-gnj9vj--FRY) |
+| `/static/images/hero-bg.jpg` | Pang Yuhao | 与 `graduation-hats.jpg` 为同一画面，是仓库已有的高分辨率版本；来源为 [People throwing hats in the air](https://unsplash.com/photos/people-throwing-hats-on-air-_kd5cxwZOK4)，按 [Unsplash License](https://unsplash.com/license) 使用。 |

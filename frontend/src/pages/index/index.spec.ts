@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const pageSource = readFileSync(resolve(__dirname, 'index.vue'), 'utf8')
+const visualSpecSource = readFileSync(resolve(__dirname, '../../../tests/visual/home.visual.spec.ts'), 'utf8')
 const gallerySource = pageSource.match(/const polaroids = \[([\s\S]*?)\n\]/u)?.[1] ?? ''
 
 describe('public home page data boundary', () => {
@@ -10,7 +11,7 @@ describe('public home page data boundary', () => {
     expect(pageSource).toContain('城市分布示意 · 非实时成员数据')
   })
 
-  it('renders eight unique controlled local images inside the public gallery', () => {
+  it('renders eight controlled local paths and assets inside the public gallery', () => {
     expect(pageSource).not.toMatch(/(?:\bsrc\s*=|\bimg\s*:)[^\n]*https?:\/\//)
     expect(pageSource).not.toContain('images.unsplash.com')
     const imagePaths = [...gallerySource.matchAll(/img:\s*'([^']+)'/gu)].map(match => match[1])
@@ -43,6 +44,15 @@ describe('public home page data boundary', () => {
 })
 
 describe('public home page keyboard accessibility', () => {
+  it('reuses the stable home image guard before exercising keyboard controls', () => {
+    const keyboardScenario = visualSpecSource.match(/test\('公开首页自定义控件支持键盘导航与操作',[\s\S]*?\n\}\)/u)?.[0] ?? ''
+
+    expect(keyboardScenario).toContain('const home = await openStableHome(page)')
+    expect(keyboardScenario).not.toContain('collectImageRequests(page)')
+    expect(keyboardScenario).not.toContain('page.goto(homePath)')
+    expect(keyboardScenario).toContain('home.assertNoExternalImageRequests()')
+  })
+
   it('gives every tappable home control an accurate role, keyboard focus and activation', () => {
     const interactiveTags = pageSource.match(/<view\b[^>]*(?:@tap|v-on:tap)[^>]*>/gu) ?? []
 

@@ -41,13 +41,20 @@ async function openStableHome(page: Page) {
   const imageResponses = await Promise.all(localImageResponses)
   expect(imageResponses.every(response => response.ok())).toBe(true)
   await page.waitForFunction(() => Array.from(document.images).every(image => image.complete && image.naturalWidth > 0))
-  const imageDimensions = await page.evaluate(async paths => Promise.all(paths.map(path => new Promise<number>((resolve, reject) => {
+  const imageDimensions = await page.evaluate(async paths => Promise.all(paths.map(async (path) => {
     const image = new Image()
-    image.onload = () => resolve(image.naturalWidth)
-    image.onerror = () => reject(new Error(`图片加载失败：${path}`))
     image.src = path
-  }))), galleryImagePaths)
+    await image.decode()
+    return image.naturalWidth
+  })), galleryImagePaths)
   expect(imageDimensions.every(width => width > 0)).toBe(true)
+
+  return {
+    assertNoExternalImageRequests,
+  }
+}
+
+async function prepareStableHomeScreenshot(page: Page) {
   await page.addStyleTag({
     content: `
       *, *::before, *::after {
@@ -84,10 +91,6 @@ async function openStableHome(page: Page) {
   })
   await page.locator('.nav').evaluate(element => element.remove())
   await page.evaluate(() => document.fonts?.ready)
-
-  return {
-    assertNoExternalImageRequests,
-  }
 }
 
 async function expectNoHorizontalPageOverflow(page: Page) {
@@ -105,6 +108,7 @@ for (const viewport of [
   test(`公开首页${viewport.name === 'desktop' ? '桌面端' : '移动端'}明确示例边界并使用本地图片`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
     const home = await openStableHome(page)
+    await prepareStableHomeScreenshot(page)
     await expectNoHorizontalPageOverflow(page)
     await expect(page.locator('.polaroid-wall .polaroid')).toHaveCount(8)
     const renderedImages = await page.locator('.polaroid-img').evaluateAll(elements => elements.map(element => getComputedStyle(element).backgroundImage))
@@ -122,11 +126,8 @@ for (const viewport of [
 }
 
 test('公开首页自定义控件支持键盘导航与操作', async ({ page }) => {
-  const assertNoExternalImageRequests = collectImageRequests(page)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto(homePath)
-  await expect(page.locator('.immersive')).toBeVisible()
+  const home = await openStableHome(page)
 
   await page.keyboard.press('Tab')
   const brandLink = page.getByRole('link', { name: '返回首页开场' })
@@ -152,5 +153,5 @@ test('公开首页自定义控件支持键盘导航与操作', async ({ page }) 
   await loginLink.focus()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#\/pages\/auth\/index$/u)
-  assertNoExternalImageRequests()
+  home.assertNoExternalImageRequests()
 })
