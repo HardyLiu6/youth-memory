@@ -6,6 +6,7 @@ export default defineConfig(async ({ mode }) => {
   const uni = (uniPlugin as any).default ?? uniPlugin;
   const UnoCSS = (await import("unocss/vite")).default;
   const isTest = mode === 'test' || process.env.VITEST === 'true';
+  const apiProxyTarget = process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:8080';
 
   // 是否运行在 HTTPS 反向代理（如 Cloud Studio）之后
   // 通过环境变量显式开启，避免本地 http 开发受影响
@@ -39,6 +40,12 @@ export default defineConfig(async ({ mode }) => {
           : undefined,
       // uni-app 部分 ws 在测试环境关闭
       ws: isTest ? false : undefined,
+      proxy: {
+        '/api/v1': {
+          target: apiProxyTarget,
+          changeOrigin: true,
+        },
+      },
       headers: {
         // 防止 MIME 类型嗅探
         'X-Content-Type-Options': 'nosniff',

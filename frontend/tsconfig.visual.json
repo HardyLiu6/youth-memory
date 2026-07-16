@@ -14,5 +14,8 @@
     "lib": ["ESNext", "DOM"],
     "types": ["@playwright/test"]
   },
-  "include": ["tests/visual/**/*.ts"]
+  "include": [
+    "tests/visual/**/*.ts",
+    "tests/e2e/**/*.ts"
+  ]
 }
