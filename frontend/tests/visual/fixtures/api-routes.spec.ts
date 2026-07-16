@@ -37,6 +37,18 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
   await installVisualApiRoutes(page)
   await page.goto('/')
 
+  const initialFoodMapProfile = await page.evaluate(async (authorizationHeader) => {
+    const response = await fetch('/api/v1/food-map/me', {
+      headers: { Authorization: authorizationHeader },
+    })
+    return { status: response.status, body: await response.json() }
+  }, authorization.Authorization)
+
+  expect(initialFoodMapProfile).toMatchObject({
+    status: 200,
+    body: { code: 0, data: { cityCode: '110100', visible: true } },
+  })
+
   const result = await page.evaluate(async ({ memberId, authorizationHeader }) => {
     const fetchJson = async (path: string, init?: RequestInit) => {
       const response = await fetch(path, init)
@@ -58,7 +70,6 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       account,
       profile,
       cities,
-      foodMapProfile,
       foodMapCities,
       foodMapMembers,
       foodMapOptions,
@@ -81,8 +92,6 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       uploadAvatar,
       requestDeletion,
       revealContact,
-      updateFoodMap,
-      hideFoodMap,
       uploadMedia,
       patchAdminUser,
       createInvite,
@@ -93,7 +102,6 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       authenticatedGet('/api/v1/auth/me'),
       authenticatedGet(`/api/v1/users/${memberId}`),
       authenticatedGet('/api/v1/cities'),
-      authenticatedGet('/api/v1/food-map/me'),
       authenticatedGet('/api/v1/food-map/cities'),
       authenticatedGet('/api/v1/food-map/members'),
       authenticatedGet('/api/v1/food-map/options'),
@@ -116,8 +124,6 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       authenticatedMutation('/api/v1/users/me/avatar', 'POST'),
       authenticatedMutation('/api/v1/users/me/deletion-request', 'POST'),
       authenticatedMutation(`/api/v1/users/${memberId}/contacts/reveal`, 'POST', { contactType: 'WECHAT' }),
-      authenticatedMutation('/api/v1/food-map/me', 'PUT', { cityCode: '110100' }),
-      authenticatedMutation('/api/v1/food-map/me/visibility', 'PATCH', { visible: false }),
       fetchJson('/api/v1/media', {
         method: 'POST',
         headers: { Authorization: authorizationHeader },
@@ -129,6 +135,9 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       authenticatedMutation(`/api/v1/admin/food-map-profiles/44444444-4444-4444-8444-444444444444`, 'PATCH', { action: 'HIDE' }),
       authenticatedMutation(`/api/v1/admin/media-assets/66666666-6666-4666-8666-666666666666`, 'PATCH', { action: 'DELETE' }),
     ])
+    const updateFoodMap = await authenticatedMutation('/api/v1/food-map/me', 'PUT', { cityCode: '110100' })
+    const hideFoodMap = await authenticatedMutation('/api/v1/food-map/me/visibility', 'PATCH', { visible: false })
+    const finalFoodMapProfile = await authenticatedGet('/api/v1/food-map/me')
     const patchedAdminUser = await authenticatedGet(`/api/v1/admin/users/${memberId}`)
 
     let externalBlocked = false
@@ -156,7 +165,6 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       account,
       profile,
       cities,
-      foodMapProfile,
       foodMapCities,
       foodMapMembers,
       foodMapOptions,
@@ -181,6 +189,7 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       revealContact,
       updateFoodMap,
       hideFoodMap,
+      finalFoodMapProfile,
       uploadMedia,
       patchAdminUser,
       patchedAdminUser,
@@ -203,7 +212,6 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
   expect(result.cities.body.data).toEqual([
     expect.objectContaining({ cityCode: '110100', cityName: '北京市' }),
   ])
-  expect(result.foodMapProfile.body.data).toMatchObject({ cityCode: '110100', visible: true })
   expect(result.foodMapCities.body.data).toEqual([
     expect.objectContaining({ cityCode: '110100', visibleMemberCount: 1 }),
   ])
@@ -230,8 +238,15 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
   expect(result.uploadAvatar).toMatchObject({ status: 200, body: { code: 0, data: { id: expect.any(String) } } })
   expect(result.requestDeletion).toMatchObject({ status: 200, body: { code: 0, data: null } })
   expect(result.revealContact).toMatchObject({ status: 200, body: { code: 0, data: { displaySeconds: 60 } } })
-  expect(result.updateFoodMap).toMatchObject({ status: 200, body: { code: 0, data: { cityCode: '110100' } } })
+  expect(result.updateFoodMap).toMatchObject({
+    status: 200,
+    body: { code: 0, data: { cityCode: '110100', visible: true } },
+  })
   expect(result.hideFoodMap).toMatchObject({ status: 200, body: { code: 0, data: { visible: false } } })
+  expect(result.finalFoodMapProfile).toMatchObject({
+    status: 200,
+    body: { code: 0, data: { cityCode: '110100', visible: false } },
+  })
   expect(result.uploadMedia).toMatchObject({ status: 200, body: { code: 0, data: { purpose: 'SITE_IMAGE' } } })
   expect(result.patchAdminUser).toMatchObject({ status: 200, body: { code: 0, data: null } })
   expect(result.patchedAdminUser).toMatchObject({ status: 200, body: { code: 0, data: { accountStatus: 'ACTIVE' } } })
