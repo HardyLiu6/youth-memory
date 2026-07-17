@@ -142,10 +142,17 @@
                         </view>
                       </view>
                       <view class="bc-actions">
-                        <view class="bc-act-btn" title="上传头像" @tap="chooseAvatar">
+                        <button
+                          type="button"
+                          class="bc-act-btn avatar-upload-button"
+                          aria-label="上传或替换头像"
+                          :aria-busy="profileMod.avatarUploading.value"
+                          :disabled="profileMod.avatarUploading.value"
+                          @click="chooseAvatar"
+                        >
                           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" /><circle cx="12" cy="13" r="4" /></svg>
-                          <text class="tooltip">上传头像</text>
-                        </view>
+                          <text class="tooltip">上传或替换头像</text>
+                        </button>
                         <view class="bc-act-btn" title="上传背景" @tap="chooseBackground">
                           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
                           <text class="tooltip">上传背景</text>
@@ -248,6 +255,26 @@
                 <view class="fg-item fg-full">
                   <view class="fg-label">一句话介绍 <text class="vis-hint on">对外可见</text></view>
                   <textarea class="fg-textarea" :value="form.bio" maxlength="80" placeholder="用一句话介绍现在的自己..." @input="onTextInput($event, 'bio')" />
+                </view>
+                <view class="fg-item fg-full">
+                  <view class="vis-row avatar-visibility-row">
+                    <view class="vl">
+                      <view class="vi film"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.5" /><path d="M5 20c0-3.8 3.1-6.5 7-6.5s7 2.7 7 6.5" /></svg></view>
+                      <view>
+                        <text class="vt">对同学展示头像</text>
+                        <text class="vd">只有你主动开启后，其他已验证同学才可查看；关闭后立即隐藏</text>
+                      </view>
+                    </view>
+                    <button
+                      type="button"
+                      class="switch avatar-visibility-switch"
+                      :class="{ on: form.showAvatar }"
+                      role="switch"
+                      :aria-checked="form.showAvatar"
+                      aria-label="对同学展示头像"
+                      @click="toggleAvatarVisibility"
+                    />
+                  </view>
                 </view>
               </view>
               <text class="fg-help">基本资料编辑后会同步到公开主页与个人名片。个人名片上具体展示哪些字段，请在「个人名片」模块中开关。</text>
@@ -1012,6 +1039,11 @@ function toggleCardSwitch(key: CardSwitchKey) {
   markDirty()
 }
 
+function toggleAvatarVisibility() {
+  form.showAvatar = !form.showAvatar
+  markDirty()
+}
+
 function onTextInput(event: any, key: 'nickname' | 'realName' | 'className' | 'major' | 'bio') {
   form[key] = event?.detail?.value || ''
   markDirty()
@@ -1604,6 +1636,13 @@ button.tb-btn::after { border: 0; }
 .switch.on { background: var(--ym-primary); }
 .switch.green.on { background: var(--ym-campus-green); }
 .switch.on::after { left: 17.5px; }
+.avatar-visibility-switch { width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; background: transparent; }
+.avatar-visibility-switch::before { content: ''; position: absolute; left: 4px; top: 11.5px; width: 36px; height: 21px; border-radius: 999px; background: var(--ym-border-light); transition: 0.22s; }
+.avatar-visibility-switch::after { top: 14px; left: 6.5px; }
+.avatar-visibility-switch.on { background: transparent; }
+.avatar-visibility-switch.on::before { background: var(--ym-primary); }
+.avatar-visibility-switch.on::after { left: 21.5px; }
+.avatar-visibility-switch:focus-visible { outline: 3px solid rgba(139, 94, 60, 0.28); outline-offset: 1px; }
 .precision-row { margin-top: 10px; gap: 10px; flex-wrap: wrap; }
 .precision-seg { display: inline-flex; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); border-radius: 10px; padding: 3px; }
 .seg-btn { font-size: 11.5px; font-weight: 600; color: var(--ym-text-sub); padding: 7px 13px; border-radius: 7px; cursor: pointer; transition: 0.18s; }
@@ -1655,6 +1694,9 @@ button.tb-btn::after { border: 0; }
 .bc-chip.status, .chip.status { color: var(--ym-campus-green); background: rgba(111, 139, 104, 0.08); border-color: rgba(111, 139, 104, 0.18); }
 .bc-actions { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
 .bc-act-btn { width: 44px; height: 44px; border-radius: 14px; background: var(--ym-paper); border: 1.2px solid var(--ym-border-faint); color: var(--ym-text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.22s cubic-bezier(0.22, 0.61, 0.36, 1); position: relative; }
+.avatar-upload-button { min-width: 44px; min-height: 44px; margin: 0; padding: 0; line-height: 1; }
+.avatar-upload-button::after { border: 0; }
+.avatar-upload-button:focus-visible { outline: 3px solid rgba(139, 94, 60, 0.3); outline-offset: 3px; }
 .bc-act-btn:hover { color: var(--ym-primary); border-color: var(--ym-primary); transform: translateY(-3px) scale(1.05); box-shadow: 0 8px 20px -4px rgba(139, 94, 60, 0.25); }
 .bc-act-btn.primary { background: var(--ym-primary); color: #fff; border-color: var(--ym-primary); }
 .tooltip { position: absolute; right: calc(100% + 10px); top: 50%; transform: translateY(-50%); font-size: 10.5px; font-weight: 600; color: var(--ym-text-main); background: var(--ym-paper); border: 1px solid var(--ym-border-faint); padding: 5px 10px; border-radius: 8px; white-space: nowrap; opacity: 0; pointer-events: none; transition: 0.2s; box-shadow: 0 4px 14px -4px rgba(55, 42, 28, 0.15); }

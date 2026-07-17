@@ -119,6 +119,46 @@ class MediaServiceTest {
         order.verify(repository).activateTemporary(asset.getValue().getId());
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("mismatchedExtensions")
+    void rejectsFilenameExtensionThatDoesNotMatchProcessedImage(
+            String scenario, String filename, String detectedExtension, String detectedContentType) {
+        byte[] original = {1, 2};
+        when(processor.process(original, "image/png", MediaPurpose.AVATAR))
+                .thenReturn(new MediaImageProcessor.ProcessedImage(
+                        new byte[] {3, 4}, detectedContentType, detectedExtension, 10, 20,
+                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+
+        assertThatThrownBy(() -> service.upload(
+                ownerId, MediaPurpose.AVATAR, original, filename, "image/png"))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST);
+                    assertThat(exception).hasMessage("图片文件扩展名与真实格式不一致");
+                    assertThat(exception).hasMessageNotContaining(filename);
+                });
+
+        verify(repository, never()).insert(any());
+        verify(storage, never()).put(any(), any(), any(), any());
+    }
+
+    @ParameterizedTest(name = "JPEG extension {0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"avatar.jpg", "avatar.jpeg", "AVATAR.JPEG"})
+    void acceptsBothJpegFilenameExtensions(String filename) {
+        byte[] original = {1, 2};
+        byte[] sanitized = {3, 4};
+        when(processor.process(original, "image/jpeg", MediaPurpose.AVATAR))
+                .thenReturn(new MediaImageProcessor.ProcessedImage(sanitized, "image/jpeg", "jpg", 10, 20,
+                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+        when(repository.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(repository.activateTemporary(any())).thenReturn(true);
+
+        var result = service.upload(ownerId, MediaPurpose.AVATAR, original, filename, "image/jpeg");
+
+        assertThat(result.contentType()).isEqualTo("image/jpeg");
+        verify(storage).put(any(), org.mockito.ArgumentMatchers.endsWith(".jpg"), any(),
+                org.mockito.ArgumentMatchers.eq("image/jpeg"));
+    }
+
     @Test
     void insertFailureDoesNotUploadObject() {
         byte[] original = {1, 2};
@@ -268,6 +308,13 @@ class MediaServiceTest {
                 Arguments.of("negative", Duration.ofSeconds(-1)),
                 Arguments.of("zero", Duration.ZERO),
                 Arguments.of("over five minutes", Duration.ofSeconds(301)));
+    }
+
+    private static Stream<Arguments> mismatchedExtensions() {
+        return Stream.of(
+                Arguments.of("PNG name with JPEG bytes", "avatar.png", "jpg", "image/jpeg"),
+                Arguments.of("JPEG name with PNG bytes", "avatar.jpeg", "png", "image/png"),
+                Arguments.of("WebP name with PNG bytes", "avatar.webp", "png", "image/png"));
     }
 
     private static MediaAssetEntity asset(UUID id, UUID ownerId, MediaPurpose purpose) {

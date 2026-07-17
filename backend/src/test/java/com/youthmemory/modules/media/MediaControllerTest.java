@@ -33,6 +33,8 @@ import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -73,10 +75,10 @@ class MediaControllerTest {
     }
 
     @Test
-    void uploadsAvatarUsingRealMagicTypeAndSanitizedDimensions() throws Exception {
+    void uploadsAvatarWhenBytesMimeAndExtensionMatch() throws Exception {
         byte[] png = image("png", 8, 6);
         MockMultipartFile file = new MockMultipartFile(
-                "file", "private-name.jpg", "image/jpeg", png);
+                "file", "private-name.png", "image/png", png);
 
         mockMvc.perform(multipart("/api/v1/media")
                         .file(file)
@@ -105,7 +107,7 @@ class MediaControllerTest {
     void uploadsSiteImageAndReturnsServerMeasuredSize() throws Exception {
         byte[] jpeg = image("jpg", 12, 7);
         MockMultipartFile file = new MockMultipartFile(
-                "file", "site.png", "application/octet-stream", jpeg);
+                "file", "site.jpg", "image/jpeg", jpeg);
 
         mockMvc.perform(multipart("/api/v1/media")
                         .file(file)
@@ -152,18 +154,116 @@ class MediaControllerTest {
         verify(storage, never()).put(any(), any(), any(), any());
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"avatar.jpg", "avatar.JPEG", "avatar.png", "avatar.webp"})
-    void acceptsSafeOriginalExtensionRegardlessOfDecodedImageFormat(String filename) throws Exception {
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({
+            "avatar.jpg,image/jpeg,jpg",
+            "avatar.JPEG,image/jpeg,jpg",
+            "avatar.png,image/png,png",
+            "avatar.webp,image/webp,webp"
+    })
+    void acceptsMatchingBytesMimeAndExtension(String filename, String contentType, String imageFormat)
+            throws Exception {
         MockMultipartFile file = new MockMultipartFile(
-                "file", filename, "application/octet-stream", image("png", 8, 6));
+                "file", filename, contentType, image(imageFormat, 8, 6));
 
         mockMvc.perform(multipart("/api/v1/media")
                         .file(file)
-                        .param("purpose", "AVATAR")
+                        .param("purpose", "SITE_IMAGE")
                         .with(jwt().jwt(token -> token.subject(OWNER_ID.toString()))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.contentType").value("image/png"));
+                .andExpect(jsonPath("$.data.contentType").value(contentType));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({
+            "private-name.jpg,image/png,png",
+            "private-name.png,image/jpeg,jpg",
+            "private-name.webp,image/png,png"
+    })
+    void rejectsExtensionMismatchWithoutLeakingOriginalFilename(
+            String filename, String contentType, String imageFormat) throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", filename, contentType, image(imageFormat, 8, 6));
+
+        mockMvc.perform(multipart("/api/v1/media")
+                        .file(file)
+                        .param("purpose", "SITE_IMAGE")
+                        .with(jwt().jwt(token -> token.subject(OWNER_ID.toString()))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40000))
+                .andExpect(jsonPath("$.message").value("图片文件扩展名与真实格式不一致"))
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .doesNotContain(filename)
+                        .doesNotContain("avatars-private")
+                        .doesNotContain("java."));
+
+        verify(repository, never()).insert(any());
+        verify(storage, never()).put(any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectsForgedMimeWithoutLeakingOriginalFilename() throws Exception {
+        String filename = "private-name.png";
+        MockMultipartFile file = new MockMultipartFile(
+                "file", filename, "image/jpeg", image("png", 8, 6));
+
+        mockMvc.perform(multipart("/api/v1/media")
+                        .file(file)
+                        .param("purpose", "SITE_IMAGE")
+                        .with(jwt().jwt(token -> token.subject(OWNER_ID.toString()))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40000))
+                .andExpect(jsonPath("$.message").value("图片声明类型与真实格式不一致"))
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .doesNotContain(filename)
+                        .doesNotContain("java."));
+
+        verify(repository, never()).insert(any());
+        verify(storage, never()).put(any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectsFakeImageWithoutLeakingOriginalFilenameOrInternals() throws Exception {
+        String filename = "private-name.png";
+        MockMultipartFile file = new MockMultipartFile(
+                "file", filename, "image/png", "not-an-image".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        mockMvc.perform(multipart("/api/v1/media")
+                        .file(file)
+                        .param("purpose", "SITE_IMAGE")
+                        .with(jwt().jwt(token -> token.subject(OWNER_ID.toString()))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40000))
+                .andExpect(jsonPath("$.message").value("仅支持 JPG、PNG 或 WebP 图片"))
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .doesNotContain(filename)
+                        .doesNotContain("java.")
+                        .doesNotContain("not-an-image"));
+
+        verify(repository, never()).insert(any());
+        verify(storage, never()).put(any(), any(), any(), any());
+    }
+
+    @ParameterizedTest(name = "declared MIME [{0}]")
+    @NullAndEmptySource
+    @ValueSource(strings = {"application/octet-stream", "image/jpg"})
+    void rejectsMissingUnsupportedOrNonCanonicalMime(String contentType) throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "private-name.jpg", contentType, image("jpg", 8, 6));
+
+        mockMvc.perform(multipart("/api/v1/media")
+                        .file(file)
+                        .param("purpose", "SITE_IMAGE")
+                        .with(jwt().jwt(token -> token.subject(OWNER_ID.toString()))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40000))
+                .andExpect(jsonPath("$.message").value("图片声明类型与真实格式不一致"))
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .doesNotContain("private-name.jpg")
+                        .doesNotContain("java."));
+
+        verify(repository, never()).insert(any());
+        verify(storage, never()).put(any(), any(), any(), any());
     }
 
     @Test

@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Locale;
 import javax.imageio.ImageIO;
 import org.springframework.stereotype.Component;
 
@@ -29,7 +30,7 @@ public class MediaImageProcessor {
      * 校验图片大小、魔数、解码结果和像素数，并输出无元数据的新图片。
      *
      * @param bytes 原始文件
-     * @param claimedContentType 客户端声明类型，仅用于审计边界，不作为判定依据
+     * @param claimedContentType 客户端声明类型，必须与服务端识别出的真实格式一致
      * @param purpose 媒体用途
      * @return 净化后的图片及服务端元数据
      * @author LJD
@@ -43,6 +44,9 @@ public class MediaImageProcessor {
         }
         ImageFormat format = ImageFormat.detect(bytes);
         if (format == null) throw bad("仅支持 JPG、PNG 或 WebP 图片");
+        if (!format.matchesClaimedContentType(claimedContentType)) {
+            throw bad("图片声明类型与真实格式不一致");
+        }
         try {
             BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(bytes));
             if (decoded == null) throw bad("图片内容无法解码");
@@ -109,6 +113,10 @@ public class MediaImageProcessor {
         private final String contentType; private final String extension; private final String writer;
         ImageFormat(String contentType, String extension, String writer) {
             this.contentType = contentType; this.extension = extension; this.writer = writer;
+        }
+        private boolean matchesClaimedContentType(String claimedContentType) {
+            return claimedContentType != null
+                    && contentType.equals(claimedContentType.trim().toLowerCase(Locale.ROOT));
         }
         private static ImageFormat detect(byte[] b) {
             if (b.length >= 3 && (b[0] & 255) == 0xff && (b[1] & 255) == 0xd8 && (b[2] & 255) == 0xff) return JPEG;

@@ -33,15 +33,38 @@ class MediaImageProcessorTest {
     private final MediaImageProcessor processor = new MediaImageProcessor(properties());
 
     @Test
-    void detectsImageFromBytesInsteadOfClaimedContentType() throws Exception {
+    void rejectsPngBytesClaimedAsJpeg() throws Exception {
         byte[] png = image("png", 8, 6);
 
-        var result = processor.process(png, "image/jpeg", MediaPurpose.AVATAR);
+        assertThatThrownBy(() -> processor.process(png, "image/jpeg", MediaPurpose.AVATAR))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST);
+                    assertThat(exception).hasMessage("图片声明类型与真实格式不一致");
+                });
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidClaimedContentTypes")
+    void rejectsEmptyUnsupportedOrNonCanonicalClaimedContentType(String scenario, String claimedContentType)
+            throws Exception {
+        byte[] jpeg = image("jpg", 8, 6);
+
+        assertThatThrownBy(() -> processor.process(jpeg, claimedContentType, MediaPurpose.SITE_IMAGE))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST);
+                    assertThat(exception).hasMessage("图片声明类型与真实格式不一致");
+                });
+    }
+
+    @Test
+    void acceptsCanonicalClaimedContentTypeCaseInsensitively() throws Exception {
+        byte[] png = image("png", 8, 6);
+
+        var result = processor.process(png, " IMAGE/PNG ", MediaPurpose.AVATAR);
 
         assertThat(result.contentType()).isEqualTo("image/png");
         assertThat(result.width()).isEqualTo(8);
         assertThat(result.height()).isEqualTo(6);
-        assertThat(result.bytes()).isNotEmpty();
     }
 
     @Test
@@ -112,7 +135,7 @@ class MediaImageProcessorTest {
         byte[] webp = Base64.getDecoder().decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAA==");
         webp = java.util.Arrays.copyOf(webp, 42);
 
-        var result = processor.process(webp, "application/octet-stream", MediaPurpose.SITE_IMAGE);
+        var result = processor.process(webp, "image/webp", MediaPurpose.SITE_IMAGE);
 
         assertThat(result.contentType()).isEqualTo("image/webp");
         assertThat(result.width()).isEqualTo(1);
@@ -205,6 +228,14 @@ class MediaImageProcessorTest {
 
     private static Stream<Arguments> emptyImages() {
         return Stream.of(Arguments.of("null bytes", null), Arguments.of("empty bytes", new byte[0]));
+    }
+
+    private static Stream<Arguments> invalidClaimedContentTypes() {
+        return Stream.of(
+                Arguments.of("null MIME", null),
+                Arguments.of("blank MIME", "  "),
+                Arguments.of("unsupported MIME", "application/octet-stream"),
+                Arguments.of("non-canonical JPEG MIME", "image/jpg"));
     }
 
     private static byte[] bytes(int... values) {

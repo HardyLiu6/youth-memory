@@ -59,7 +59,7 @@ public class MediaService {
      * @param purpose 媒体用途
      * @param bytes 原始文件内容
      * @param originalFilename 原文件名，仅作为不可信请求元数据接收，不参与对象 Key 生成
-     * @param claimedContentType 客户端声明的 MIME 类型，不作为真实类型依据
+     * @param claimedContentType 客户端声明的 MIME 类型，必须与真实图片格式一致
      * @return 安全的媒体上传响应
      * @author LJD
      */
@@ -105,7 +105,7 @@ public class MediaService {
         }
     }
 
-    private static void requireSafeOriginalFilename(String originalFilename) {
+    private static String requireSafeOriginalFilename(String originalFilename) {
         if (originalFilename == null || originalFilename.indexOf('/') >= 0 || originalFilename.indexOf('\\') >= 0
                 || originalFilename.chars().anyMatch(Character::isISOControl)) {
             throw unsupportedExtension();
@@ -114,6 +114,7 @@ public class MediaService {
         if (dot <= 0 || dot == originalFilename.length() - 1) throw unsupportedExtension();
         String extension = originalFilename.substring(dot + 1).toLowerCase(Locale.ROOT);
         if (!SAFE_EXTENSIONS.contains(extension)) throw unsupportedExtension();
+        return extension;
     }
 
     private static BusinessException unsupportedExtension() {
@@ -170,8 +171,11 @@ public class MediaService {
     private StagedMedia stage(UUID userId, MediaPurpose purpose, byte[] bytes,
             String originalFilename, String claimedContentType) {
         currentUsers.requireActive(userId);
-        requireSafeOriginalFilename(originalFilename);
+        String originalExtension = requireSafeOriginalFilename(originalFilename);
         MediaImageProcessor.ProcessedImage image = processor.process(bytes, claimedContentType, purpose);
+        if (!extensionMatches(originalExtension, image.extension())) {
+            throw new BusinessException(ApiResultCode.BAD_REQUEST, "图片文件扩展名与真实格式不一致");
+        }
         UUID id = UUID.randomUUID();
         String bucket = purpose == MediaPurpose.AVATAR ? properties.getAvatarBucket() : properties.getSiteImageBucket();
         String prefix = purpose == MediaPurpose.AVATAR ? "avatars/" : "site/";
@@ -183,6 +187,13 @@ public class MediaService {
                         image.width(), image.height()),
                 bucket,
                 objectKey);
+    }
+
+    private static boolean extensionMatches(String originalExtension, String detectedExtension) {
+        if ("jpg".equals(detectedExtension)) {
+            return "jpg".equals(originalExtension) || "jpeg".equals(originalExtension);
+        }
+        return detectedExtension.equals(originalExtension);
     }
 
     private record StagedMedia(MediaUploadResponse response, String bucket, String objectKey) {

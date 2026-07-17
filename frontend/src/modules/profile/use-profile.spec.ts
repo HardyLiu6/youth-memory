@@ -394,7 +394,10 @@ describe('useProfile composable', () => {
     it.each([
       ['文件格式不支持，只允许 JPG、PNG 或 WebP', '请选择 JPG、PNG 或 WebP 图片'],
       ['文件大小超过限制', '图片文件过大，请重新选择'],
+      ['头像图片不能超过 2097152 字节', '图片文件过大，请重新选择'],
+      ['图片声明类型与真实格式不一致 private-name.png', '请选择 JPG、PNG 或 WebP 图片'],
       ['图片像素超过限制', '图片尺寸过大，请重新选择'],
+      ['图片像素不能超过 20000000', '图片尺寸过大，请重新选择'],
       ['图片解码失败 /tmp/secret.jpg', '图片无法识别，请重新选择'],
     ])('maps backend upload errors to safe product copy', async (message, expected) => {
       vi.mocked(userApi.uploadAvatar).mockRejectedValue(new ApiError(40000, message, 400))

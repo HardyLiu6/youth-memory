@@ -282,8 +282,10 @@ function avatarErrorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return '头像上传失败，请稍后重试'
   const message = error.message.toLowerCase()
   if (/解码|识别|decode/.test(message)) return '图片无法识别，请重新选择'
+  if (/文件.*(?:大|超过)|图片不能超过\s*\d+\s*字节|大小|size|bytes?/.test(message)) {
+    return '图片文件过大，请重新选择'
+  }
   if (/格式|类型|content.?type|jpg|jpeg|png|webp/.test(message)) return '请选择 JPG、PNG 或 WebP 图片'
-  if (/文件.*大|大小|size/.test(message)) return '图片文件过大，请重新选择'
   if (/像素|尺寸|width|height|dimension/.test(message)) return '图片尺寸过大，请重新选择'
   if (/image/.test(message)) return '图片无法识别，请重新选择'
   return '头像上传失败，请稍后重试'
