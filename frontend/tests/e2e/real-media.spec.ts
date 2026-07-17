@@ -50,18 +50,21 @@ async function setFilesWithKeyboard(
   sample: UploadSample,
 ): Promise<Response> {
   const uploadButton = page.getByRole('button', { name: '上传或替换头像' })
-  const chooserPromise = page.waitForEvent('filechooser')
-  await uploadButton.press(key)
-  const chooser = await chooserPromise
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    uploadButton.press(key),
+  ])
   const responsePromise = apiResponse(page, '/api/v1/users/me/avatar', 'POST')
   const [, response] = await Promise.all([chooser.setFiles(sample), responsePromise])
   return response
 }
 
 async function setFilesByClick(page: Page, sample: UploadSample): Promise<Response> {
-  const chooserPromise = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: '上传或替换头像' }).click()
-  const chooser = await chooserPromise
+  const uploadButton = page.getByRole('button', { name: '上传或替换头像' })
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    uploadButton.click(),
+  ])
   const responsePromise = apiResponse(page, '/api/v1/users/me/avatar', 'POST')
   const [, response] = await Promise.all([chooser.setFiles(sample), responsePromise])
   return response

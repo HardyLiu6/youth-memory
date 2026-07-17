@@ -21,9 +21,12 @@ describe('real media E2E helper contract', () => {
   it.each([
     ['setFilesWithKeyboard', 'setFilesByClick'],
     ['setFilesByClick', 'accessEvidence'],
-  ])('%s registers upload response only after obtaining the file chooser', (name, nextName) => {
+  ])('%s owns the chooser waiter with the triggering action before registering the upload response', (name, nextName) => {
     const helper = body(name, nextName)
-    expect(helper.indexOf('await chooserPromise')).toBeLessThan(helper.indexOf("apiResponse(page, '/api/v1/users/me/avatar', 'POST')"))
+    expect(helper).not.toContain('chooserPromise')
+    expect(helper).toContain('const [chooser] = await Promise.all([')
+    expect(helper).toContain("page.waitForEvent('filechooser')")
+    expect(helper.indexOf('const [chooser] = await Promise.all([')).toBeLessThan(helper.indexOf("apiResponse(page, '/api/v1/users/me/avatar', 'POST')"))
     expect(helper).toContain('Promise.all([chooser.setFiles(sample), responsePromise])')
   })
 
