@@ -145,10 +145,14 @@
                         <button
                           type="button"
                           class="bc-act-btn avatar-upload-button"
+                          tabindex="0"
                           aria-label="上传或替换头像"
-                          :aria-busy="profileMod.avatarUploading.value"
-                          :disabled="profileMod.avatarUploading.value"
+                          :aria-disabled="avatarActionBusy"
+                          :aria-busy="avatarActionBusy"
+                          :disabled="avatarActionBusy"
                           @click="chooseAvatar"
+                          @keydown.enter.prevent.stop="chooseAvatar"
+                          @keydown.space.prevent.stop="chooseAvatar"
                         >
                           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" /><circle cx="12" cy="13" r="4" /></svg>
                           <text class="tooltip">上传或替换头像</text>
@@ -268,11 +272,14 @@
                     <button
                       type="button"
                       class="switch avatar-visibility-switch"
+                      tabindex="0"
                       :class="{ on: form.showAvatar }"
                       role="switch"
                       :aria-checked="form.showAvatar"
                       aria-label="对同学展示头像"
                       @click="toggleAvatarVisibility"
+                      @keydown.enter.prevent.stop="toggleAvatarVisibility"
+                      @keydown.space.prevent.stop="toggleAvatarVisibility"
                     />
                   </view>
                 </view>
@@ -622,6 +629,7 @@ const theme = ref<'light' | 'dark'>('light')
 const cardBackground = ref<CardBackground>('grain')
 const cardAccent = ref<CardAccent>('default')
 const avatarShape = ref<AvatarShape>('circle')
+const avatarSelectionActive = ref(false)
 const dirtyBaseline = ref<DirtySnapshot | null>(null)
 const contactBaseline = ref<DirtySnapshot | null>(null)
 const previewOpen = ref(false)
@@ -903,6 +911,7 @@ const graduationYearInput = computed(() => form.graduationYear?.toString() ?? ''
 const activeModule = computed(() => navItems.find((item) => item.key === activePane.value) || navItems[0])
 const displayName = computed(() => form.nickname || '同学')
 const avatarText = computed(() => displayName.value.charAt(0) || '同')
+const avatarActionBusy = computed(() => avatarSelectionActive.value || profileMod.avatarUploading.value)
 const maskedRealName = computed(() => maskName(form.realName))
 const currentCityName = computed(() => (
   form.currentCityCode
@@ -1254,19 +1263,24 @@ function confirmPickedPoint() {
 }
 
 async function chooseAvatar() {
-  if (profileMod.avatarUploading.value) return
-  const result = await chooseAndReplaceAvatar({
-    chooseImage: uni.chooseImage,
-    replaceAvatar: (filePath) => profileMod.replaceAvatar(filePath),
-  })
-  if (result === 'saved_without_preview') {
-    uni.showToast({ title: profileMod.error.value, icon: 'none' })
-  } else if (result === 'picker_failed') {
-    uni.showToast({ title: '无法选择图片，请检查相册权限后重试', icon: 'none' })
-  } else if (result === 'upload_failed') {
-    uni.showToast({ title: '头像上传失败，请稍后重试', icon: 'none' })
-  } else if (result === 'failed') {
-    uni.showToast({ title: profileMod.error.value, icon: 'none' })
+  if (avatarActionBusy.value) return
+  avatarSelectionActive.value = true
+  try {
+    const result = await chooseAndReplaceAvatar({
+      chooseImage: uni.chooseImage,
+      replaceAvatar: (filePath) => profileMod.replaceAvatar(filePath),
+    })
+    if (result === 'saved_without_preview') {
+      uni.showToast({ title: profileMod.error.value, icon: 'none' })
+    } else if (result === 'picker_failed') {
+      uni.showToast({ title: '无法选择图片，请检查相册权限后重试', icon: 'none' })
+    } else if (result === 'upload_failed') {
+      uni.showToast({ title: '头像上传失败，请稍后重试', icon: 'none' })
+    } else if (result === 'failed') {
+      uni.showToast({ title: profileMod.error.value, icon: 'none' })
+    }
+  } finally {
+    avatarSelectionActive.value = false
   }
 }
 
