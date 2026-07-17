@@ -17,6 +17,7 @@ export interface ActiveMemberSession {
   memberApi: ApiObservation[]
   memberName: string
   memberNickname: string
+  memberId: string
   uniqueSuffix: string
   loginEmailAbsentFrom: (page: Page) => Promise<boolean>
   loginEmailAbsentFromValue: (value: unknown) => boolean
@@ -142,7 +143,7 @@ async function mailpitJson(url: string): Promise<UnknownRecord> {
   return body
 }
 
-async function waitForVerificationCode(mailpitUrl: string, recipient: string): Promise<string> {
+export async function waitForVerificationCode(mailpitUrl: string, recipient: string): Promise<string> {
   const normalizedRecipient = recipient.toLowerCase()
   const deadline = Date.now() + 30_000
   while (Date.now() < deadline) {
@@ -194,7 +195,7 @@ export async function pendingMemberAccess(page: Page): Promise<{ status: number;
   })
 }
 
-async function fillVisibleAuthInputs(page: Page, values: readonly string[]): Promise<void> {
+export async function fillVisibleAuthInputs(page: Page, values: readonly string[]): Promise<void> {
   const inputs = page.locator('.auth-card:visible input')
   await expect(inputs).toHaveCount(values.length)
   for (const [index, value] of values.entries()) await inputs.nth(index).fill(value)
@@ -278,7 +279,10 @@ export async function createActiveMember(browser: Browser): Promise<ActiveMember
     const governanceDialog = adminPage.locator('#governance-dialog')
     await expect(governanceDialog).toBeVisible()
     await governanceDialog.locator('#governance-confirm').click()
-    expect((await approveResponse).status()).toBe(200)
+    const approval = await approveResponse
+    expect(approval.status()).toBe(200)
+    const memberId = new URL(approval.url()).pathname.split('/').at(-1) ?? ''
+    expect(memberId).toMatch(/^[0-9a-f-]{36}$/i)
     await expect(governanceDialog).toBeHidden()
     await expect(memberCard).toHaveCount(0)
 
@@ -297,6 +301,7 @@ export async function createActiveMember(browser: Browser): Promise<ActiveMember
       memberApi,
       memberName,
       memberNickname,
+      memberId,
       uniqueSuffix,
       loginEmailAbsentFrom: async (page: Page) => !(await page.locator('body').innerText()).includes(memberEmail),
       loginEmailAbsentFromValue: (value: unknown) => !JSON.stringify(value).includes(memberEmail),
