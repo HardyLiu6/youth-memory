@@ -14,6 +14,12 @@ const FOOD_MAP_PATH = '/#/pages/food-map/index'
 const FOOD_MAP_PROFILE_PATH = '/#/pages/food-map/profile'
 const ADMIN_PATH = '/#/pages/admin/index'
 
+interface AggregationCounts {
+  visibleMemberCount: number
+  openToMeetCount: number
+  coffeeCount: number
+}
+
 async function resetDocument(page: Page): Promise<void> {
   await page.goto('about:blank')
 }
@@ -45,15 +51,27 @@ async function currentPrivacyVersion(response: Response): Promise<string> {
   return version
 }
 
-async function aggregationCount(response: Response, cityCode: string): Promise<number> {
+async function aggregationCounts(response: Response, cityCode: string): Promise<AggregationCounts> {
   const data = await envelopeData(response)
   expect(Array.isArray(data)).toBe(true)
   const items = Array.isArray(data) ? data : []
   const city = items.map(record).find(item => item?.cityCode === cityCode)
-  if (!city) return 0
-  const count = city?.visibleMemberCount
-  expect(typeof count === 'number' && count >= 0).toBe(true)
-  return typeof count === 'number' ? count : -1
+  if (!city) return { visibleMemberCount: 0, openToMeetCount: 0, coffeeCount: 0 }
+  const counts = {
+    visibleMemberCount: city.visibleMemberCount,
+    openToMeetCount: city.openToMeetCount,
+    coffeeCount: city.coffeeCount,
+  }
+  expect(Object.values(counts).every(count => typeof count === 'number' && count >= 0)).toBe(true)
+  return counts as AggregationCounts
+}
+
+function incrementedAggregation(baseline: AggregationCounts): AggregationCounts {
+  return {
+    visibleMemberCount: baseline.visibleMemberCount + 1,
+    openToMeetCount: baseline.openToMeetCount + 1,
+    coffeeCount: baseline.coffeeCount + 1,
+  }
 }
 
 async function memberResult(
@@ -71,6 +89,8 @@ async function memberResult(
     methodIsGet: response.request().method() === 'GET',
     pageIsFirst: url.searchParams.get('page') === '1',
     pageSizeIsBounded: url.searchParams.get('pageSize') === '20',
+    statusFilter: url.searchParams.get('status'),
+    tagFilter: url.searchParams.get('tag'),
     totalCoversItems: typeof data?.total === 'number' && data.total >= items.length,
     targetCount: items.filter(item => record(item)?.nickname === nickname).length,
     loginEmailAbsent: loginEmailAbsentFromValue(envelope),
@@ -90,14 +110,43 @@ async function queryCityMembers(
   return memberResult(await initialMembers, nickname, loginEmailAbsentFromValue)
 }
 
-async function loadMapCount(page: Page, cityCode: string): Promise<number> {
+async function loadMapCounts(page: Page, cityCode: string): Promise<AggregationCounts> {
   await resetDocument(page)
   const citiesResponse = apiResponse(page, '/api/v1/food-map/cities', 'GET')
   await page.goto(FOOD_MAP_PATH)
   const response = await citiesResponse
   expect(response.status()).toBe(200)
   expect(response.request().method()).toBe('GET')
-  return aggregationCount(response, cityCode)
+  return aggregationCounts(response, cityCode)
+}
+
+async function applyMemberFilter(
+  page: Page,
+  section: 'status' | 'tag',
+  value: string,
+  expectedStatus: string | null,
+  expectedTag: string | null,
+  nickname: string,
+  expectedTargetCount: number,
+  loginEmailAbsentFromValue: (value: unknown) => boolean,
+): Promise<void> {
+  const responsePromise = apiResponse(page, '/api/v1/food-map/members', 'GET')
+  await page.locator(`[data-filter-section="${section}"] [data-filter-value="${value}"]`).click()
+  expect(await memberResult(
+    await responsePromise,
+    nickname,
+    loginEmailAbsentFromValue,
+  )).toEqual({
+    status: 200,
+    methodIsGet: true,
+    pageIsFirst: true,
+    pageSizeIsBounded: true,
+    statusFilter: expectedStatus,
+    tagFilter: expectedTag,
+    totalCoversItems: true,
+    targetCount: expectedTargetCount,
+    loginEmailAbsent: true,
+  })
 }
 
 async function saveVisibleCityProfile(
@@ -127,10 +176,12 @@ async function saveVisibleCityProfile(
   const updateResponsePromise = apiResponse(memberPage, '/api/v1/food-map/me', 'PUT')
   await memberPage.locator('.fmp-submit-btn').click({ timeout: 10_000 })
   const updateResponse = await updateResponsePromise
+  const updateStatus = updateResponse.status()
+  if (updateStatus === 200) onSaved()
   const body = record(updateResponse.request().postDataJSON())
   const exactPositionFields = ['locationLat', 'locationLng', 'locationText', 'longitude', 'latitude']
   const safeRequestContract = {
-    status: updateResponse.status(),
+    status: updateStatus,
     privacyVersionMatches: body?.privacyPolicyVersion === expectedPrivacyVersion,
     cityPrecision: body?.locationPrecision === 'CITY',
     visible: body?.visible === true,
@@ -147,7 +198,6 @@ async function saveVisibleCityProfile(
     includesTag: true,
     exactPositionAbsent: true,
   })
-  onSaved()
   await expect(visibility).toHaveAttribute('aria-checked', 'true')
 }
 
@@ -171,10 +221,11 @@ async function closeMapVisibility(page: Page, onClosed: () => void): Promise<voi
   await expect(modalConfirm).toHaveText('确认退出')
   await modalConfirm.click({ timeout: 10_000 })
   const closeResponse = await closeResponsePromise
-  expect(closeResponse.status()).toBe(200)
+  const closeStatus = closeResponse.status()
+  if (closeStatus === 200) onClosed()
+  expect(closeStatus).toBe(200)
   const safeBody = record(closeResponse.request().postDataJSON())
   expect(safeBody?.visible === false).toBe(true)
-  onClosed()
 }
 
 async function openProfilePage(session: ActiveMemberSession) {
@@ -195,7 +246,7 @@ async function governMapProfile(
   adminPage: Page,
   nickname: string,
   action: 'HIDE' | 'RESTORE',
-  onSuccess: () => void,
+  onSuccess: (hidden: boolean) => void,
 ): Promise<void> {
   await resetDocument(adminPage)
   await adminPage.goto(ADMIN_PATH)
@@ -235,12 +286,13 @@ async function governMapProfile(
   await expect(dialog).toBeVisible()
   await dialog.locator('#governance-confirm').click()
   const response = await mutationResponse
+  const mutationStatus = response.status()
+  if (mutationStatus === 200) onSuccess(action === 'HIDE')
   const safeContract = {
-    status: response.status(),
+    status: mutationStatus,
     actionMatches: record(response.request().postDataJSON())?.action === action,
   }
   expect(safeContract).toEqual({ status: 200, actionMatches: true })
-  onSuccess()
   await expect(dialog).toBeHidden()
 }
 
@@ -271,15 +323,17 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
       methodIsGet: true,
       pageIsFirst: true,
       pageSizeIsBounded: true,
+      statusFilter: null,
+      tagFilter: null,
       totalCoversItems: true,
       targetCount: 0,
       loginEmailAbsent: true,
     })
-    const baselineCount = await loadMapCount(viewer.memberPage, city.code)
+    const baselineCounts = await loadMapCounts(viewer.memberPage, city.code)
 
     await saveVisibleCityProfile(target, privacyVersion, () => { targetVisible = true })
 
-    expect(await loadMapCount(viewer.memberPage, city.code)).toBe(baselineCount + 1)
+    expect(await loadMapCounts(viewer.memberPage, city.code)).toEqual(incrementedAggregation(baselineCounts))
     const visibleMembers = await queryCityMembers(
       viewer.memberPage,
       city.code,
@@ -292,19 +346,34 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
       methodIsGet: true,
       pageIsFirst: true,
       pageSizeIsBounded: true,
+      statusFilter: null,
+      tagFilter: null,
       totalCoversItems: true,
       targetCount: 1,
       loginEmailAbsent: true,
     })
     expect(await target.loginEmailAbsentFrom(viewer.memberPage)).toBe(true)
 
-    const filteredResponse = apiResponse(viewer.memberPage, '/api/v1/food-map/members', 'GET')
-    await viewer.memberPage.locator('.cm-side .opts .opt').filter({ hasText: '欢迎约饭' }).click()
-    expect((await memberResult(
-      await filteredResponse,
-      target.memberNickname,
-      target.loginEmailAbsentFromValue,
-    )).targetCount).toBe(1)
+    await applyMemberFilter(
+      viewer.memberPage, 'status', 'OPEN_TO_MEET', 'OPEN_TO_MEET', null,
+      target.memberNickname, 1, target.loginEmailAbsentFromValue,
+    )
+    await applyMemberFilter(
+      viewer.memberPage, 'status', 'LIMITED_AVAILABILITY', 'LIMITED_AVAILABILITY', null,
+      target.memberNickname, 0, target.loginEmailAbsentFromValue,
+    )
+    await applyMemberFilter(
+      viewer.memberPage, 'status', 'OPEN_TO_MEET', 'OPEN_TO_MEET', null,
+      target.memberNickname, 1, target.loginEmailAbsentFromValue,
+    )
+    await applyMemberFilter(
+      viewer.memberPage, 'tag', 'COFFEE', 'OPEN_TO_MEET', 'COFFEE',
+      target.memberNickname, 1, target.loginEmailAbsentFromValue,
+    )
+    await applyMemberFilter(
+      viewer.memberPage, 'tag', 'MILK_TEA', 'OPEN_TO_MEET', 'MILK_TEA',
+      target.memberNickname, 0, target.loginEmailAbsentFromValue,
+    )
 
     let blockedExternalSdk = false
     await viewer.memberContext.route('https://webapi.amap.com/**', async (route) => {
@@ -315,7 +384,8 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
     const fallbackApi = observeApi(fallbackPage)
     const fallbackCitiesResponse = apiResponse(fallbackPage, '/api/v1/food-map/cities', 'GET')
     await fallbackPage.goto(FOOD_MAP_PATH)
-    expect(await aggregationCount(await fallbackCitiesResponse, city.code)).toBe(baselineCount + 1)
+    expect(await aggregationCounts(await fallbackCitiesResponse, city.code))
+      .toEqual(incrementedAggregation(baselineCounts))
     await expect(fallbackPage.locator('.map-unavailable-note')).toBeVisible({ timeout: 20_000 })
     expect(blockedExternalSdk).toBe(true)
     const provinceChips = fallbackPage.locator('.region-scroll:not(.city-scroll) .chip')
@@ -346,34 +416,34 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
     await viewer.memberContext.unroute('https://webapi.amap.com/**')
 
     await closeMapVisibility(target.memberPage, () => { targetVisible = false })
-    expect(await loadMapCount(viewer.memberPage, city.code)).toBe(baselineCount)
+    expect(await loadMapCounts(viewer.memberPage, city.code)).toEqual(baselineCounts)
     expect((await queryCityMembers(
       viewer.memberPage, city.code, city.name, target.memberNickname, target.loginEmailAbsentFromValue,
     )).targetCount).toBe(0)
 
     const reopened = await openProfilePage(target)
     await saveVisibleCityProfile(target, reopened.privacyVersion, () => { targetVisible = true })
-    await governMapProfile(target.adminPage, target.memberNickname, 'HIDE', () => {
-      governanceHidden = true
+    await governMapProfile(target.adminPage, target.memberNickname, 'HIDE', (hidden) => {
+      governanceHidden = hidden
     })
-    expect(await loadMapCount(viewer.memberPage, city.code)).toBe(baselineCount)
+    expect(await loadMapCounts(viewer.memberPage, city.code)).toEqual(baselineCounts)
     expect((await queryCityMembers(
       viewer.memberPage, city.code, city.name, target.memberNickname, target.loginEmailAbsentFromValue,
     )).targetCount).toBe(0)
 
-    await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', () => {
-      governanceHidden = false
+    await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', (hidden) => {
+      governanceHidden = hidden
     })
-    expect(await loadMapCount(viewer.memberPage, city.code)).toBe(baselineCount + 1)
+    expect(await loadMapCounts(viewer.memberPage, city.code)).toEqual(incrementedAggregation(baselineCounts))
 
     await closeMapVisibility(target.memberPage, () => { targetVisible = false })
-    await governMapProfile(target.adminPage, target.memberNickname, 'HIDE', () => {
-      governanceHidden = true
+    await governMapProfile(target.adminPage, target.memberNickname, 'HIDE', (hidden) => {
+      governanceHidden = hidden
     })
-    await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', () => {
-      governanceHidden = false
+    await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', (hidden) => {
+      governanceHidden = hidden
     })
-    expect(await loadMapCount(viewer.memberPage, city.code)).toBe(baselineCount)
+    expect(await loadMapCounts(viewer.memberPage, city.code)).toEqual(baselineCounts)
     expect((await queryCityMembers(
       viewer.memberPage, city.code, city.name, target.memberNickname, target.loginEmailAbsentFromValue,
     )).targetCount).toBe(0)
@@ -397,8 +467,8 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
     }
     if (target && governanceHidden && !target.adminPage.isClosed()) {
       try {
-        await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', () => {
-          governanceHidden = false
+        await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', (hidden) => {
+          governanceHidden = hidden
         })
       } catch {
         // 恢复治理失败不能覆盖原始结果；状态追踪只在 PATCH 200 后更新。

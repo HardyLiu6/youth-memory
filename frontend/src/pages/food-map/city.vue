@@ -24,7 +24,7 @@
             <text class="sg">关键词</text>
             <input v-model="keyword" class="keyword-input" placeholder="搜索昵称或留言" confirm-type="search" @confirm="applyFilters" />
           </view>
-          <view class="card sf">
+          <view class="card sf" data-filter-section="status">
             <text class="sg">状态</text>
             <view class="opts">
               <view
@@ -32,6 +32,7 @@
                 :key="s.value"
                 class="opt"
                 :class="{ on: localStatus === s.value }"
+                :data-filter-value="s.value || 'ALL'"
                 @tap="setLocalStatus(s.value)"
               >
                 <view v-if="s.value" class="d" :style="{ background: s.dot }" />
@@ -39,7 +40,7 @@
               </view>
             </view>
           </view>
-          <view class="card sf">
+          <view class="card sf" data-filter-section="tag">
             <text class="sg">标签</text>
             <view class="opts">
               <view
@@ -47,6 +48,7 @@
                 :key="t.value"
                 class="opt"
                 :class="{ on: localTag === t.value }"
+                :data-filter-value="t.value || 'ALL'"
                 @tap="setLocalTag(t.value)"
               >
                 <text>{{ t.label }}</text>
