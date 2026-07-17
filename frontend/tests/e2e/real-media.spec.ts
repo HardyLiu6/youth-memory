@@ -5,13 +5,24 @@ import {
   createActiveMember,
   type ActiveMemberSession,
 } from './support/real-admission'
-import { containsExifGps, gpsExifJpeg, pngAvatar, rejectedSamples, type UploadSample } from './support/media-samples'
+import { gpsExifJpeg, parseExifGps, pngAvatar, rejectedSamples, type UploadSample } from './support/media-samples'
 
 type UnknownRecord = Record<string, unknown>
 
+interface AccessEvidence {
+  status: number
+  code: number | null
+  ttl?: unknown
+  queryTtl?: number
+  signedStatus?: number
+  signedType?: string | null
+  unsignedStatus?: number
+  gps?: ReturnType<typeof parseExifGps>
+}
+
 const PROFILE_PATH = '/#/pages/profile/index?tab=info'
 const SETTINGS_VISIBILITY_PATH = '/#/pages/settings/index?section=visibility'
-const SAFE_FORBIDDEN = /objectKey|bucket|X-Amz|https?:\/\/|avatars|declared-wrong|extension-wrong|invalid\.jpg|unsupported\.gif|oversized\.jpg/i
+const SAFE_FORBIDDEN = /object(?:Key|[_-]key)|bucket(?:Name|[_-]name)?|access(?:Key|[_-]key)|secret(?:Key|[_-]key)|minio|x-amz|(?:access[_-]?)?url|https?:\/\/|avatars|declared-wrong|extension-wrong|invalid\.jpg|unsupported\.gif|oversized\.jpg/i
 
 function record(value: unknown): UnknownRecord | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as UnknownRecord : null
@@ -56,8 +67,8 @@ async function setFilesByClick(page: Page, sample: UploadSample): Promise<Respon
   return responsePromise
 }
 
-async function accessEvidence(page: Page, assetId: string, inspectObject: boolean) {
-  return page.evaluate(async ({ id, inspect }) => {
+async function accessEvidence(page: Page, assetId: string, inspectObject: boolean): Promise<AccessEvidence> {
+  if (!inspectObject) return page.evaluate(async (id) => {
     const storage = (window as typeof window & { uni?: { getStorageSync: (key: string) => unknown } }).uni
     const stored = storage?.getStorageSync('ym_access_token')
     if (typeof stored !== 'string' || !stored.startsWith('enc:')) return { status: 0, code: null }
@@ -69,28 +80,62 @@ async function accessEvidence(page: Page, assetId: string, inspectObject: boolea
     token = ''
     let body: { code?: unknown, data?: { url?: unknown, expiresInSeconds?: unknown } } = {}
     try { body = await response.json() } catch { /* 响应正文不离开浏览器上下文。 */ }
-    if (!response.ok || !inspect || typeof body.data?.url !== 'string') {
-      return { status: response.status, code: typeof body.code === 'number' ? body.code : null }
+    return { status: response.status, code: typeof body.code === 'number' ? body.code : null }
+  }, assetId)
+
+  const remote = await page.evaluateHandle(async (id) => {
+    const storage = (window as typeof window & { uni?: { getStorageSync: (key: string) => unknown } }).uni
+    const stored = storage?.getStorageSync('ym_access_token')
+    if (typeof stored !== 'string' || !stored.startsWith('enc:')) {
+      return { evidence: { status: 0, code: null }, bytes: new Uint8Array() }
+    }
+    let token = ''
+    try { token = decodeURIComponent(escape(atob(stored.slice(4)))) } catch {
+      return { evidence: { status: 0, code: null }, bytes: new Uint8Array() }
+    }
+    const response = await fetch(`/api/v1/media/${encodeURIComponent(id)}/access-url`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    token = ''
+    let body: { code?: unknown, data?: { url?: unknown, expiresInSeconds?: unknown } } = {}
+    try { body = await response.json() } catch { /* 响应正文不离开浏览器上下文。 */ }
+    if (!response.ok || typeof body.data?.url !== 'string') {
+      return {
+        evidence: { status: response.status, code: typeof body.code === 'number' ? body.code : null },
+        bytes: new Uint8Array(),
+      }
     }
     const signedUrl = body.data.url
     const parsed = new URL(signedUrl)
     const queryTtl = Number(parsed.searchParams.get('X-Amz-Expires'))
     const signed = await fetch(signedUrl)
     const bytes = new Uint8Array(await signed.arrayBuffer())
-    const text = new TextDecoder('latin1').decode(bytes)
     parsed.search = ''
     const unsigned = await fetch(parsed.toString())
     return {
-      status: response.status,
-      code: typeof body.code === 'number' ? body.code : null,
-      ttl: body.data.expiresInSeconds,
-      queryTtl,
-      signedStatus: signed.status,
-      signedType: signed.headers.get('content-type'),
-      exifRemoved: !text.includes('Exif\0\0') && !text.includes(String.fromCharCode(0x88, 0x25)),
-      unsignedStatus: unsigned.status,
+      evidence: {
+        status: response.status,
+        code: typeof body.code === 'number' ? body.code : null,
+        ttl: body.data.expiresInSeconds,
+        queryTtl,
+        signedStatus: signed.status,
+        signedType: signed.headers.get('content-type'),
+        unsignedStatus: unsigned.status,
+      },
+      bytes,
     }
-  }, { id: assetId, inspect: inspectObject })
+  }, assetId)
+  try {
+    const evidence = await remote.evaluate(value => value.evidence)
+    const bytes = await remote.getProperty('bytes')
+    try {
+      return { ...evidence, gps: await page.evaluate(parseExifGps, bytes) }
+    } finally {
+      await bytes.dispose()
+    }
+  } finally {
+    await remote.dispose()
+  }
 }
 
 async function anonymousAccess(page: Page, assetId: string) {
@@ -123,8 +168,9 @@ async function currentAvatarEvidence(page: Page) {
 }
 
 async function setDirectoryVisible(page: Page, enabled: boolean): Promise<void> {
-  const profileResponse = apiResponse(page, '/api/v1/users/me', 'GET')
   await page.goto(SETTINGS_VISIBILITY_PATH)
+  const profileResponse = apiResponse(page, '/api/v1/users/me', 'GET')
+  await page.reload()
   expect((await profileResponse).status()).toBe(200)
   const toggle = page.getByRole('switch', { name: '出现在同学录' })
   if ((await toggle.getAttribute('aria-checked')) !== String(enabled)) {
@@ -165,6 +211,22 @@ async function saveAvatarVisibility(page: Page, enabled: boolean): Promise<void>
   await expect(page.getByRole('switch', { name: '对同学展示头像' })).toHaveAttribute('aria-checked', String(enabled))
 }
 
+async function cleanupOwnerPrivacy(owner: ActiveMemberSession | null): Promise<void> {
+  if (!owner || owner.memberPage.isClosed()) return
+  try {
+    await openProfile(owner.memberPage)
+    await saveAvatarVisibility(owner.memberPage, false)
+  } catch {
+    // 清理不能覆盖测试原始失败；目录关闭仍独立尝试。
+  }
+  if (owner.memberPage.isClosed()) return
+  try {
+    await setDirectoryVisible(owner.memberPage, false)
+  } catch {
+    // best-effort：候选环境会整体重置，且不得以清理错误覆盖原始失败。
+  }
+}
+
 async function findDirectoryUserId(viewer: Page, nickname: string): Promise<string> {
   return viewer.evaluate(async (target) => {
     const storage = (window as typeof window & { uni?: { getStorageSync: (key: string) => unknown } }).uni
@@ -186,7 +248,6 @@ test('真实媒体完成净化、私有授权、头像可见性、替换与拒�
   const contexts: BrowserContext[] = []
   let owner: ActiveMemberSession | null = null
   let viewer: ActiveMemberSession | null = null
-  let avatarVisible = false
 
   try {
     owner = await createActiveMember(browser)
@@ -208,7 +269,10 @@ test('真实媒体完成净化、私有授权、头像可见性、替换与拒�
     await expect(uploadButton).toBeFocused()
 
     const gpsJpeg = await gpsExifJpeg()
-    expect(containsExifGps(gpsJpeg.buffer)).toBe(true)
+    const sourceGps = parseExifGps(gpsJpeg.buffer)
+    expect(sourceGps).not.toBeNull()
+    expect(sourceGps?.latitude).toBeCloseTo(31.2304, 7)
+    expect(sourceGps?.longitude).toBeCloseTo(121.4737, 7)
     const first = await uploadResult(await setFilesWithKeyboard(ownerPage, 'Enter', gpsJpeg))
     expect(first).toMatchObject({ status: 200, code: 0, purpose: 'AVATAR', contentType: 'image/jpeg', sizePositive: true, dimensionsPositive: true, safe: true })
     expect(first.id).not.toBe('')
@@ -217,7 +281,7 @@ test('真实媒体完成净化、私有授权、头像可见性、替换与拒�
     expect(await accessEvidence(viewerPage, firstAssetId, false)).toEqual({ status: 404, code: 40400 })
     expect(await anonymousAccess(viewerPage, firstAssetId)).toEqual({ status: 401, code: 40100 })
     const ownerEvidence = await accessEvidence(ownerPage, firstAssetId, true)
-    expect(ownerEvidence).toMatchObject({ status: 200, code: 0, signedStatus: 200, signedType: 'image/jpeg', exifRemoved: true })
+    expect(ownerEvidence).toMatchObject({ status: 200, code: 0, signedStatus: 200, signedType: 'image/jpeg', gps: null })
     expect(Number(ownerEvidence.ttl)).toBeGreaterThan(0)
     expect(Number(ownerEvidence.ttl)).toBeLessThanOrEqual(300)
     expect(Number(ownerEvidence.queryTtl)).toBeGreaterThan(0)
@@ -227,7 +291,6 @@ test('真实媒体完成净化、私有授权、头像可见性、替换与拒�
     await setDirectoryVisible(ownerPage, true)
     await openProfile(ownerPage)
     await saveAvatarVisibility(ownerPage, true)
-    avatarVisible = true
     expect(await accessEvidence(viewerPage, firstAssetId, true)).toMatchObject({ status: 200, code: 0, signedStatus: 200 })
     const ownerUserId = await findDirectoryUserId(viewerPage, owner.memberNickname)
     expect(ownerUserId).not.toBe('')
@@ -238,7 +301,6 @@ test('真实媒体完成净化、私有授权、头像可见性、替换与拒�
 
     await openProfile(ownerPage)
     await saveAvatarVisibility(ownerPage, false)
-    avatarVisible = false
     expect(await accessEvidence(viewerPage, firstAssetId, false)).toEqual({ status: 404, code: 40400 })
     await viewerPage.reload()
     await expect(viewerPage.locator('.public-hero .avatar-img')).toHaveCount(0)
@@ -255,7 +317,6 @@ test('真实媒体完成净化、私有授权、头像可见性、替换与拒�
 
     // GET /users/me 在 showAvatar=false 时按隐私契约隐藏 avatarAssetId；重新发布 B 后再证明拒绝请求未改绑定。
     await saveAvatarVisibility(ownerPage, true)
-    avatarVisible = true
     await ownerPage.locator('[data-nav="card"]').first().click()
 
     const previewImage = ownerPage.locator('.business-card .image-avatar img')
@@ -272,10 +333,7 @@ test('真实媒体完成净化、私有授权、头像可见性、替换与拒�
       expect(await accessEvidence(ownerPage, secondAssetId, false)).toMatchObject({ status: 200, code: 0 })
     }
   } finally {
-    if (avatarVisible && owner) {
-      await openProfile(owner.memberPage).catch(() => undefined)
-      await saveAvatarVisibility(owner.memberPage, false).catch(() => undefined)
-    }
+    await cleanupOwnerPrivacy(owner)
     await closeContexts(contexts)
   }
 })
