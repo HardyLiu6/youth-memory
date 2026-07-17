@@ -179,6 +179,7 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('<button')
     expect(pageSource).toContain('class="bc-act-btn avatar-upload-button"')
     expect(pageSource).toContain('aria-label="上传或替换头像"')
+    expect(pageSource).toContain('role="button"')
     expect(pageSource.match(/type="button"/g)).toHaveLength(2)
     expect(pageSource.match(/tabindex="0"/g)).toHaveLength(2)
     expect(pageSource).toContain(':aria-disabled="avatarActionBusy"')

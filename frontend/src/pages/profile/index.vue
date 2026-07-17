@@ -146,6 +146,7 @@
                           type="button"
                           class="bc-act-btn avatar-upload-button"
                           tabindex="0"
+                          role="button"
                           aria-label="上传或替换头像"
                           :aria-disabled="avatarActionBusy"
                           :aria-busy="avatarActionBusy"
