@@ -145,6 +145,10 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('foodMapPayload: submissionSnapshot.foodMapPayload')
     expect(pageSource).toContain('isSubmissionCurrent: () => countDirtyFields(')
     expect(pageSource).toContain("'本次内容已保存，新的修改尚未保存'")
+    expect(pageSource).toContain('foodMapMod.loadCityCatalog()')
+    expect(pageSource).toContain('resolveLocatedCityCode(value, foodMapMod.cityCatalog.value)')
+    expect(pageSource).toContain('当前城市暂未开放，请重新选择')
+    expect(pageSource).toContain('cityCode: controlledFoodMapCityCode,')
   })
 
   it('uploads one compressed avatar without treating its temporary path as unsaved profile data', () => {

@@ -31,7 +31,7 @@ describe('current address location helper', () => {
       address: {
         province: '上海',
         city: '上海',
-        cityCode: 'shanghai',
+        cityCode: '310100',
         district: '浦东新区',
       },
     })
@@ -73,7 +73,7 @@ describe('current address location helper', () => {
     expect(located.address).toMatchObject({
       province: '广东',
       city: '深圳',
-      cityCode: 'shenzhen',
+      cityCode: '440300',
       district: '南山区',
     })
   })

@@ -13,7 +13,7 @@ describe('address cascade data', () => {
     expect(ADDRESS_CASCADE_OPTIONS.some((province) => province.label === '湖北')).toBe(true)
   })
 
-  it('keeps legacy city slugs while resolving official adcodes and districts', () => {
+  it('accepts legacy city slugs while returning backend-controlled canonical codes', () => {
     const xianBySlug = findAddressByCityCode('xian', '雁塔区')
     const xianByAdcode = findAddressByCityCode('610100', '雁塔区')
     const wuhan = findAddressByCityCode('420100', '武昌区')
@@ -21,16 +21,16 @@ describe('address cascade data', () => {
     expect(xianBySlug).toMatchObject({
       province: '陕西',
       city: '西安',
-      cityCode: 'xian',
+      cityCode: '610100',
       cityAdcode: '610100',
       district: '雁塔区',
       districtCode: '610113',
     })
-    expect(xianByAdcode.cityCode).toBe('xian')
+    expect(xianByAdcode.cityCode).toBe('610100')
     expect(wuhan).toMatchObject({
       province: '湖北',
       city: '武汉',
-      cityCode: 'wuhan',
+      cityCode: '420100',
       cityAdcode: '420100',
       district: '武昌区',
     })
@@ -38,29 +38,33 @@ describe('address cascade data', () => {
 
   it('normalizes municipality display names for the picker', () => {
     const shanghai = findAddressByCityCode('310000', '浦东新区')
+    const canonicalShanghai = findAddressByCityCode('310100', '浦东新区')
+    const legacyShanghai = findAddressByCityCode('shanghai', '浦东新区')
 
     expect(shanghai).toMatchObject({
       province: '上海',
       city: '上海',
-      cityCode: 'shanghai',
-      cityAdcode: '310000',
+      cityCode: '310100',
+      cityAdcode: '310100',
       district: '浦东新区',
     })
+    expect(canonicalShanghai.cityCode).toBe('310100')
+    expect(legacyShanghai.cityCode).toBe('310100')
   })
 
   it('resolves reverse-geocoding adcodes back to controlled cascade values', () => {
     expect(findAddressByAdcode('310115')).toMatchObject({
       province: '上海',
       city: '上海',
-      cityCode: 'shanghai',
-      cityAdcode: '310000',
+      cityCode: '310100',
+      cityAdcode: '310100',
       district: '浦东新区',
       districtCode: '310115',
     })
     expect(findAddressByAdcode('440300')).toMatchObject({
       province: '广东',
       city: '深圳',
-      cityCode: 'shenzhen',
+      cityCode: '440300',
       cityAdcode: '440300',
     })
   })
@@ -74,7 +78,7 @@ describe('address cascade data', () => {
     expect(findAddressByLabels('广东省', '深圳市', '南山区')).toMatchObject({
       province: '广东',
       city: '深圳',
-      cityCode: 'shenzhen',
+      cityCode: '440300',
       district: '南山区',
     })
   })

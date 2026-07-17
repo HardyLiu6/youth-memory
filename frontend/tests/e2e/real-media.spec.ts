@@ -51,20 +51,20 @@ async function setFilesWithKeyboard(
 ): Promise<Response> {
   const uploadButton = page.getByRole('button', { name: '上传或替换头像' })
   const chooserPromise = page.waitForEvent('filechooser')
-  const responsePromise = apiResponse(page, '/api/v1/users/me/avatar', 'POST')
   await uploadButton.press(key)
   const chooser = await chooserPromise
-  await chooser.setFiles(sample)
-  return responsePromise
+  const responsePromise = apiResponse(page, '/api/v1/users/me/avatar', 'POST')
+  const [, response] = await Promise.all([chooser.setFiles(sample), responsePromise])
+  return response
 }
 
 async function setFilesByClick(page: Page, sample: UploadSample): Promise<Response> {
   const chooserPromise = page.waitForEvent('filechooser')
-  const responsePromise = apiResponse(page, '/api/v1/users/me/avatar', 'POST')
   await page.getByRole('button', { name: '上传或替换头像' }).click()
   const chooser = await chooserPromise
-  await chooser.setFiles(sample)
-  return responsePromise
+  const responsePromise = apiResponse(page, '/api/v1/users/me/avatar', 'POST')
+  const [, response] = await Promise.all([chooser.setFiles(sample), responsePromise])
+  return response
 }
 
 async function accessEvidence(page: Page, assetId: string, inspectObject: boolean): Promise<AccessEvidence> {
@@ -167,6 +167,55 @@ async function currentAvatarEvidence(page: Page) {
   })
 }
 
+async function initializeHiddenFoodMapProfile(page: Page) {
+  return page.evaluate(async () => {
+    const storage = (window as typeof window & { uni?: { getStorageSync: (key: string) => unknown } }).uni
+    const stored = storage?.getStorageSync('ym_access_token')
+    if (typeof stored !== 'string' || !stored.startsWith('enc:')) return { status: 0, code: null }
+    let token = decodeURIComponent(escape(atob(stored.slice(4))))
+    const headers = { Authorization: `Bearer ${token}` }
+    const [citiesResponse, optionsResponse] = await Promise.all([
+      fetch('/api/v1/cities', { headers }),
+      fetch('/api/v1/food-map/options', { headers }),
+    ])
+    const citiesBody = await citiesResponse.json() as { data?: Array<{ cityCode?: unknown }> }
+    const optionsBody = await optionsResponse.json() as {
+      data?: { availabilityStatuses?: unknown, foodTags?: unknown, privacyPolicyVersion?: unknown }
+    }
+    const cityCode = citiesBody.data?.find(item => typeof item.cityCode === 'string')?.cityCode
+    const availabilityStatuses = optionsBody.data?.availabilityStatuses
+    const foodTags = optionsBody.data?.foodTags
+    const privacyPolicyVersion = optionsBody.data?.privacyPolicyVersion
+    if (!citiesResponse.ok || !optionsResponse.ok || typeof cityCode !== 'string'
+      || !Array.isArray(availabilityStatuses) || typeof availabilityStatuses[0] !== 'string'
+      || !Array.isArray(foodTags) || typeof foodTags[0] !== 'string'
+      || typeof privacyPolicyVersion !== 'string') {
+      token = ''
+      return { status: 0, code: null }
+    }
+    const response = await fetch('/api/v1/food-map/me', {
+      method: 'PUT',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cityCode,
+        locationPrecision: 'CITY',
+        availabilityStatus: availabilityStatuses[0],
+        foodTags: [foodTags[0]],
+        message: '',
+        visible: false,
+        privacyPolicyVersion,
+      }),
+    })
+    token = ''
+    let code: number | null = null
+    try {
+      const body = await response.json() as { code?: unknown }
+      if (typeof body.code === 'number') code = body.code
+    } catch { /* 只返回状态和业务码。 */ }
+    return { status: response.status, code }
+  })
+}
+
 async function setDirectoryVisible(page: Page, enabled: boolean): Promise<void> {
   await page.goto(SETTINGS_VISIBILITY_PATH)
   const profileResponse = apiResponse(page, '/api/v1/users/me', 'GET')
@@ -201,9 +250,15 @@ async function saveAvatarVisibility(page: Page, enabled: boolean): Promise<void>
     await toggle.press(key)
     await expect(toggle).toHaveAttribute('aria-checked', String(enabled))
   }
-  const update = apiResponse(page, '/api/v1/users/me', 'PUT')
-  await page.locator('.tb-btn.primary').click()
-  expect((await update).status()).toBe(200)
+  const saveButton = page.locator('.tb-btn.primary')
+  const profileUpdate = apiResponse(page, '/api/v1/users/me', 'PUT')
+  const foodMapUpdate = apiResponse(page, '/api/v1/food-map/me', 'PUT')
+  await saveButton.click()
+  const [profileResponse, foodMapResponse] = await Promise.all([profileUpdate, foodMapUpdate])
+  expect(profileResponse.status()).toBe(200)
+  expect(foodMapResponse.status()).toBe(200)
+  await expect(saveButton).toHaveAttribute('aria-busy', 'false')
+  await expect(saveButton).not.toBeDisabled()
   const reload = apiResponse(page, '/api/v1/users/me', 'GET')
   await page.reload()
   expect((await reload).status()).toBe(200)
@@ -212,19 +267,25 @@ async function saveAvatarVisibility(page: Page, enabled: boolean): Promise<void>
 }
 
 async function cleanupOwnerPrivacy(owner: ActiveMemberSession | null): Promise<void> {
-  if (!owner || owner.memberPage.isClosed()) return
+  if (!owner) return
+  const errors: unknown[] = []
+  if (owner.memberPage.isClosed()) throw new Error('成员页面已关闭，无法执行隐私清理')
   try {
     await openProfile(owner.memberPage)
     await saveAvatarVisibility(owner.memberPage, false)
-  } catch {
-    // 清理不能覆盖测试原始失败；目录关闭仍独立尝试。
+  } catch (error) {
+    errors.push(error)
   }
-  if (owner.memberPage.isClosed()) return
-  try {
-    await setDirectoryVisible(owner.memberPage, false)
-  } catch {
-    // best-effort：候选环境会整体重置，且不得以清理错误覆盖原始失败。
+  if (owner.memberPage.isClosed()) {
+    errors.push(new Error('头像清理后成员页面已关闭，无法关闭同学录展示'))
+  } else {
+    try {
+      await setDirectoryVisible(owner.memberPage, false)
+    } catch (error) {
+      errors.push(error)
+    }
   }
+  if (errors.length) throw new AggregateError(errors, '媒体 E2E 隐私清理失败')
 }
 
 async function findDirectoryUserId(viewer: Page, nickname: string): Promise<string> {
@@ -248,6 +309,7 @@ test('真实媒体完成净化、私有授权、头像可见性、替换与拒�
   const contexts: BrowserContext[] = []
   let owner: ActiveMemberSession | null = null
   let viewer: ActiveMemberSession | null = null
+  let primaryError: unknown = null
 
   try {
     owner = await createActiveMember(browser)
@@ -256,6 +318,7 @@ test('真实媒体完成净化、私有授权、头像可见性、替换与拒�
     contexts.push(viewer.adminContext, viewer.memberContext)
     const ownerPage = owner.memberPage
     const viewerPage = viewer.memberPage
+    expect(await initializeHiddenFoodMapProfile(ownerPage)).toEqual({ status: 200, code: 0 })
 
     const load = apiResponse(ownerPage, '/api/v1/users/me', 'GET')
     await ownerPage.goto(PROFILE_PATH)
@@ -332,8 +395,17 @@ test('真实媒体完成净化、私有授权、头像可见性、替换与拒�
       expect(await currentAvatarEvidence(ownerPage)).toEqual({ status: 200, code: 0, id: secondAssetId })
       expect(await accessEvidence(ownerPage, secondAssetId, false)).toMatchObject({ status: 200, code: 0 })
     }
+  } catch (error) {
+    primaryError = error
+    throw error
   } finally {
-    await cleanupOwnerPrivacy(owner)
+    let cleanupError: unknown = null
+    try {
+      await cleanupOwnerPrivacy(owner)
+    } catch (error) {
+      cleanupError = error
+    }
     await closeContexts(contexts)
+    if (primaryError === null && cleanupError) throw cleanupError
   }
 })

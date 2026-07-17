@@ -573,6 +573,7 @@ import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useProfile } from '@/modules/profile/use-profile'
 import { chooseAndReplaceAvatar } from '@/modules/profile/choose-avatar'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
+import { resolveLocatedCityCode } from '@/pages/food-map/profile-runtime'
 import { useAuthStore } from '@/stores/auth'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import { getStatusLabel } from '@/modules/classmates/config'
@@ -752,6 +753,12 @@ const contactTypes: Array<Pick<ContactDraft, 'type' | 'label' | 'color' | 'icon'
 const contacts = reactive<ContactDraft[]>([])
 
 const cityNameMap: Record<string, string> = {
+  '310100': '上海',
+  '110100': '北京',
+  '440300': '深圳',
+  '440100': '广州',
+  '330100': '杭州',
+  '510100': '成都',
   shanghai: '上海',
   beijing: '北京',
   shenzhen: '深圳',
@@ -1072,23 +1079,31 @@ function onStatusPick(event: any) {
 }
 
 function onAddressChange(value: AddressCascadeValue) {
-  applyAddress(value)
+  if (!applyAddress(value)) return
   locationAssistMessage.value = ''
+  locationAssistTone.value = 'idle'
   markDirty()
 }
 
-function applyAddress(value: AddressCascadeValue, syncProfileCity = true) {
+function applyAddress(value: AddressCascadeValue, syncProfileCity = true): boolean {
+  const controlledCityCode = resolveLocatedCityCode(value, foodMapMod.cityCatalog.value)
+  if (!controlledCityCode) {
+    locationAssistTone.value = 'error'
+    locationAssistMessage.value = '当前城市暂未开放，请重新选择'
+    return false
+  }
   foodForm.province = value.province
   foodForm.provinceCode = value.provinceCode
   foodForm.city = value.city
-  foodForm.cityCode = value.cityCode
+  foodForm.cityCode = controlledCityCode
   foodForm.cityAdcode = value.cityAdcode
   foodForm.district = value.district
   foodForm.districtCode = value.districtCode
-  if (syncProfileCity) form.currentCityCode = value.cityCode
+  if (syncProfileCity) form.currentCityCode = controlledCityCode
   if (foodForm.locationPrecision === 'DISTRICT') {
     foodForm.locationText = value.district
   }
+  return true
 }
 
 function setPrecision(value: LocationPrecision) {
@@ -1127,7 +1142,7 @@ async function useCurrentLocation() {
     const located = await locateCurrentAddress()
     if (!located.address) throw new Error('当前位置不在可选城市目录中')
 
-    applyAddress(located.address)
+    if (!applyAddress(located.address)) throw new Error('当前位置不在可选城市目录中')
     const lng = located.longitude.toFixed(6)
     const lat = located.latitude.toFixed(6)
     const nearbyLabel = `${located.address.city}${located.address.district ? ` · ${located.address.district}` : ''}附近`
@@ -1352,6 +1367,16 @@ function resetDirtyBaseline() {
 }
 
 async function executeSaveAll() {
+  const controlledFoodMapCityCode = resolveLocatedCityCode(
+    addressValue.value,
+    foodMapMod.cityCatalog.value,
+  )
+  if (!controlledFoodMapCityCode) {
+    locationAssistTone.value = 'error'
+    locationAssistMessage.value = '当前城市暂未开放，请重新选择'
+    uni.showToast({ title: locationAssistMessage.value, icon: 'none' })
+    return false
+  }
   const submissionSnapshot = {
     dirty: { ...currentDirtySnapshot.value },
     profileForm: { ...form },
@@ -1359,7 +1384,7 @@ async function executeSaveAll() {
     contactsChanged: contactsChanged.value,
     consent: foodForm.consent,
     foodMapPayload: {
-      cityCode: foodForm.cityCode,
+      cityCode: controlledFoodMapCityCode,
       locationPrecision: foodForm.locationPrecision,
       locationLng: foodForm.lng ? Number(foodForm.lng) : undefined,
       locationLat: foodForm.lat ? Number(foodForm.lat) : undefined,
@@ -1434,7 +1459,10 @@ async function loadProfilePage() {
     activePane.value = tab as PaneKey
   }
 
-  await profileMod.loadProfile()
+  await Promise.all([
+    profileMod.loadProfile(),
+    foodMapMod.loadCityCatalog(),
+  ])
   const profile = profileMod.profile.value
   if (profile) {
     applyProfileFields(profile)

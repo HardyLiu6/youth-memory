@@ -233,7 +233,7 @@ function goSettings(section: string) {
   navigateToSettings(section)
 }
 function goCityMembers() {
-  uni.reLaunch({ url: '/pages/food-map/city?cityCode=shanghai&cityName=上海' })
+  uni.reLaunch({ url: '/pages/food-map/city?cityCode=310100&cityName=上海' })
 }
 
 async function initializeDashboard() {

@@ -166,7 +166,7 @@ P0 只落以下 9 张业务表：`users`、`user_contacts`、`city_catalog`、`f
 
 P0 不落库：系统设置本地草稿、通知、TOTP、设备列表、动态首页 CMS、回忆墙 `memories` 表、回忆墙图片用途 `MEMORY_IMAGE`、回忆墙后台治理目标 `MEMORY`。这些能力如进入 P1/P2，必须通过新增 Flyway 迁移扩展表、CHECK 约束、前后端类型和测试，不能在 P0 V1 中提前创建。
 
-`city_code` 在 P0 是受控业务键，不是主键；后续建议统一为高德 `adcode`。当前前端 mock 和部分筛选仍使用 `shanghai`、`beijing` 等 legacy slug，这是联调遗留风险，真实城市目录种子和后端校验应以受控编码为准。
+`city_code` 在 P0 是受控业务键，不是主键，当前统一使用后端城市目录提供的六位编码。前端地址级联可以兼容读取 `shanghai`、`beijing` 等历史 slug 和旧直辖市省级 adcode，但只向业务 API 提交受控规范城市码；`province_adcode`、`city_adcode` 仍分别保存行政区划层级编码。
 
 ---
 

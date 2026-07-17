@@ -12,7 +12,7 @@ export interface AddressDistrictOption {
 }
 
 export interface AddressCityOption {
-  /** 项目内部 cityCode。已存在的城市继续使用 shanghai/beijing 这类 slug。 */
+  /** 后端受控的六位 cityCode；legacy slug 仅作为读取兼容输入。 */
   code: string
   /** 标准行政区划 adcode，便于后续和后端城市目录对齐。 */
   adcode: string
@@ -38,29 +38,32 @@ export interface AddressCascadeValue {
 
 const MUNICIPALITIES = new Set(['北京市', '上海市', '天津市', '重庆市'])
 
-const LEGACY_CITY_CODE_BY_ADCODE: Record<string, string> = {
-  '110000': 'beijing',
-  '310000': 'shanghai',
-  '440100': 'guangzhou',
-  '440300': 'shenzhen',
-  '330100': 'hangzhou',
-  '510100': 'chengdu',
-  '610100': 'xian',
-  '420100': 'wuhan',
-  '320100': 'nanjing',
-  '530100': 'kunming',
+const CANONICAL_CITY_CODE_BY_LEGACY_CODE: Record<string, string> = {
+  beijing: '110100',
+  shanghai: '310100',
+  guangzhou: '440100',
+  shenzhen: '440300',
+  hangzhou: '330100',
+  chengdu: '510100',
+  xian: '610100',
+  wuhan: '420100',
+  nanjing: '320100',
+  kunming: '530100',
 }
 
-const CITY_ADCODE_BY_LEGACY_CODE = Object.fromEntries(
-  Object.entries(LEGACY_CITY_CODE_BY_ADCODE).map(([adcode, code]) => [code, adcode]),
-) as Record<string, string>
+const MUNICIPALITY_CITY_CODE_BY_PROVINCE: Record<string, string> = {
+  '110000': '110100',
+  '120000': '120100',
+  '310000': '310100',
+  '500000': '500100',
+}
 
 export const DEFAULT_ADDRESS_VALUE: AddressCascadeValue = {
   province: '上海',
   provinceCode: '310000',
   city: '上海',
-  cityCode: 'shanghai',
-  cityAdcode: '310000',
+  cityCode: '310100',
+  cityAdcode: '310100',
   district: '浦东新区',
   districtCode: '310115',
 }
@@ -74,14 +77,16 @@ export const ADDRESS_CASCADE_OPTIONS: AddressProvinceOption[] = (pcaCode as RawA
     label: provinceLabel,
     code: provinceAdcode,
     cities: (province.children || []).map((city) => {
-      const cityAdcode = isMunicipality ? provinceAdcode : normalizeAdcode(city.code)
+      const cityAdcode = isMunicipality
+        ? MUNICIPALITY_CITY_CODE_BY_PROVINCE[provinceAdcode] || normalizeAdcode(city.code)
+        : normalizeAdcode(city.code)
       const cityLabel = isMunicipality && isDirectAdminChild(city.name)
         ? provinceLabel
         : normalizeCityLabel(city.name)
 
       return {
         label: cityLabel,
-        code: LEGACY_CITY_CODE_BY_ADCODE[cityAdcode] || cityAdcode,
+        code: cityAdcode,
         adcode: cityAdcode,
         districts: (city.children || []).map((district) => ({
           label: district.name,
@@ -93,7 +98,11 @@ export const ADDRESS_CASCADE_OPTIONS: AddressProvinceOption[] = (pcaCode as RawA
 })
 
 export function findAddressByCityCode(cityCode?: string, districtLabel?: string): AddressCascadeValue {
-  const resolvedAdcode = cityCode ? CITY_ADCODE_BY_LEGACY_CODE[cityCode] || cityCode : ''
+  const resolvedAdcode = cityCode
+    ? CANONICAL_CITY_CODE_BY_LEGACY_CODE[cityCode]
+      || MUNICIPALITY_CITY_CODE_BY_PROVINCE[cityCode]
+      || cityCode
+    : ''
 
   for (const province of ADDRESS_CASCADE_OPTIONS) {
     for (const city of province.cities) {
