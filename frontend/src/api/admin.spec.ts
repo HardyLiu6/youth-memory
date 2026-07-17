@@ -122,6 +122,48 @@ describe('adminApi', () => {
     })
   })
 
+  it('accepts an empty optional map message returned by the backend contract', async () => {
+    vi.mocked(http.get).mockResolvedValue(page([{
+      profileId: UUID,
+      userId: UUID_2,
+      nickname: '林同学',
+      cityCode: '110100',
+      cityName: '北京市',
+      availabilityStatus: 'OPEN_TO_MEET',
+      message: '',
+      visible: true,
+      moderationStatus: 'NORMAL',
+      hiddenAt: null,
+      updatedAt: '2026-07-15T00:00:00Z',
+    }]))
+
+    await expect(adminApi.listFoodMapProfiles({})).resolves.toMatchObject({
+      items: [{ message: '' }],
+    })
+  })
+
+  it('still rejects non-string optional text and empty required map text', async () => {
+    const validProfile = {
+      profileId: UUID,
+      userId: UUID_2,
+      nickname: '林同学',
+      cityCode: '110100',
+      cityName: '北京市',
+      availabilityStatus: 'OPEN_TO_MEET',
+      message: null,
+      visible: true,
+      moderationStatus: 'NORMAL',
+      hiddenAt: null,
+      updatedAt: '2026-07-15T00:00:00Z',
+    }
+    vi.mocked(http.get)
+      .mockResolvedValueOnce(page([{ ...validProfile, message: 42 }]))
+      .mockResolvedValueOnce(page([{ ...validProfile, cityName: '' }]))
+
+    await expect(adminApi.listFoodMapProfiles({})).rejects.toThrow('响应异常')
+    await expect(adminApi.listFoodMapProfiles({})).rejects.toThrow('响应异常')
+  })
+
   it('omits blank optional query filters and clamps pagination before transport', async () => {
     vi.mocked(http.get).mockResolvedValue(page([]))
 

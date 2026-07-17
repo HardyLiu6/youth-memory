@@ -42,7 +42,7 @@
     "test": "vitest",
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "test:e2e": "playwright test --config=playwright.e2e.config.ts",
+    "test:e2e": "node scripts/run-real-e2e.mjs",
     "test:visual": "playwright test",
     "test:visual:update": "playwright test --update-snapshots"
   },
@@ -82,7 +82,7 @@
     "@dcloudio/uni-stacktracey": "3.0.0-5000720260410001",
     "@dcloudio/vite-plugin-uni": "3.0.0-5000720260410001",
     "@oxc-parser/binding-linux-x64-gnu": "^0.131.0",
-    "@playwright/test": "^1.61.1",
+    "@playwright/test": "1.61.1",
     "@types/echarts": "^4.9.22",
     "@uni-helper/unocss-preset-uni": "^0.2.11",
     "@vitest/coverage-v8": "3.2.4",

@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveApiProxyTarget } from './vite.config'
@@ -71,5 +71,15 @@ describe('E2E web server environment', () => {
     }
     expect(command).not.toContain('API_PROXY_TARGET')
     expect(command).toContain('pnpm exec uni')
+  })
+
+  it('keeps the development mode free of the retired production mock switch', () => {
+    const developmentEnvironment = readFileSync(
+      join(import.meta.dirname, '.env.development'),
+      'utf8',
+    )
+
+    expect(developmentEnvironment).not.toContain('VITE_USE_MOCK')
+    expect(developmentEnvironment).not.toContain('mock 数据演示')
   })
 })

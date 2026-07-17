@@ -124,7 +124,7 @@ importers:
         specifier: ^0.131.0
         version: 0.131.0
       '@playwright/test':
-        specifier: ^1.61.1
+        specifier: 1.61.1
         version: 1.61.1
       '@types/echarts':
         specifier: ^4.9.22

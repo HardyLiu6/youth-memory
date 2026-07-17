@@ -65,7 +65,8 @@ function string(value: unknown): string {
 
 function nullableString(value: unknown): string | null {
   if (value === null) return null
-  return string(value)
+  if (typeof value !== 'string') invalidResponse()
+  return value
 }
 
 function offsetDateTime(value: unknown): string {

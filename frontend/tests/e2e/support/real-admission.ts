@@ -81,6 +81,8 @@ export async function login(page: Page, email: string, password: string): Promis
   await page.locator('.auth-card:visible .ym-btn.primary').click()
   expect((await loginResponse).status()).toBe(200)
   expect((await meResponse).status()).toBe(200)
+  await expect(page.getByText('快捷入口', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/#\/pages\/dashboard\/index$/)
 }
 
 function record(value: unknown): UnknownRecord | null {
