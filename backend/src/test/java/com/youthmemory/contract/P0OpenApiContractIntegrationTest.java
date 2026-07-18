@@ -39,6 +39,15 @@ class P0OpenApiContractIntegrationTest {
             new OperationKey("POST", "/api/v1/auth/login"),
             new OperationKey("POST", "/api/v1/auth/send-verify-code"),
             new OperationKey("POST", "/api/v1/auth/register"));
+    private static final Map<String, String> FAILURE_RESPONSE_REFS = Map.of(
+            "400", "#/components/responses/BadRequest",
+            "401", "#/components/responses/Unauthorized",
+            "403", "#/components/responses/Forbidden",
+            "404", "#/components/responses/NotFound",
+            "405", "#/components/responses/MethodNotAllowed",
+            "409", "#/components/responses/Conflict",
+            "429", "#/components/responses/TooManyRequests",
+            "500", "#/components/responses/InternalError");
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private static JsonNode manifest;
@@ -170,6 +179,31 @@ class P0OpenApiContractIntegrationTest {
         assertThat(coveredFailureStatuses)
                 .as("P0 public error status categories")
                 .containsExactly("400", "401", "403", "404", "405", "409", "429", "500");
+    }
+
+    /**
+     * 每个失败状态必须引用其专属响应组件，不能借用结构相同的其他状态组件。
+     *
+     * @throws Exception 无法读取 OpenAPI 时抛出
+     * @author LJD
+     */
+    @Test
+    void documentsStatusSpecificFailureResponseReferences() throws Exception {
+        JsonNode api = apiDocs();
+
+        assertThat(FAILURE_RESPONSE_REFS.keySet())
+                .containsExactlyInAnyOrder("400", "401", "403", "404", "405", "409", "429", "500");
+        for (JsonNode entry : manifestOperationEntries()) {
+            OperationKey operation = new OperationKey(entry.path("method").asText(), entry.path("path").asText());
+            JsonNode responses = api.at("/paths/" + pointer(operation.path()) + "/"
+                    + operation.method().toLowerCase(Locale.ROOT) + "/responses");
+
+            for (String statusCode : textValues(entry.path("failureResponses"))) {
+                assertThat(responses.path(statusCode).path("$ref").asText())
+                        .as("%s %s response %s component", operation.method(), operation.path(), statusCode)
+                        .isEqualTo(FAILURE_RESPONSE_REFS.get(statusCode));
+            }
+        }
     }
 
     /**

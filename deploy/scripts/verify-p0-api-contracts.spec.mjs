@@ -8,6 +8,16 @@ const root = path.resolve(import.meta.dirname, '..', '..')
 const script = path.join(import.meta.dirname, 'verify-p0-api-contracts.mjs')
 const manifestPath = path.join(root, 'config', 'p0-api-contracts.json')
 const module = await import(`${new URL(`file://${script}`)}?test-suite`)
+const failureResponseComponents = {
+  400: 'BadRequest',
+  401: 'Unauthorized',
+  403: 'Forbidden',
+  404: 'NotFound',
+  405: 'MethodNotAllowed',
+  409: 'Conflict',
+  429: 'TooManyRequests',
+  500: 'InternalError',
+}
 
 test('accepts a matching OpenAPI document from a file path', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'p0-api-contracts-'))
@@ -91,9 +101,15 @@ test('reports only operation gaps when verification fails', async () => {
 test('rejects missing or non-envelope failure responses for a manifest operation', async () => {
   const document = await matchingDocument()
   delete document.paths['/api/v1/auth/me'].get.responses['401']
-  document.paths['/api/v1/auth/login'].post.responses['400'].content['application/json'].schema = {
-    type: 'object',
-    properties: { leakedDetail: { type: 'string' } },
+  document.paths['/api/v1/auth/login'].post.responses['400'] = {
+    content: {
+      'application/json': {
+        schema: {
+          type: 'object',
+          properties: { leakedDetail: { type: 'string' } },
+        },
+      },
+    },
   }
 
   const manifest = await module.loadApiDocument(manifestPath)
@@ -102,7 +118,23 @@ test('rejects missing or non-envelope failure responses for a manifest operation
   assert.equal(report.status, 'fail')
   assert.deepEqual(report.gaps.responseContracts, [
     'GET /api/v1/auth/me missing-failure-401',
+    'POST /api/v1/auth/login invalid-failure-response-ref-400',
     'POST /api/v1/auth/login invalid-failure-schema-400',
+  ])
+})
+
+test('rejects a failure response that references the component for a different status', async () => {
+  const document = await matchingDocument()
+  document.paths['/api/v1/auth/login'].post.responses['400'] = {
+    $ref: '#/components/responses/NotFound',
+  }
+
+  const manifest = await module.loadApiDocument(manifestPath)
+  const report = module.evaluateContract(document, manifest)
+
+  assert.equal(report.status, 'fail')
+  assert.deepEqual(report.gaps.responseContracts, [
+    'POST /api/v1/auth/login invalid-failure-response-ref-400',
   ])
 })
 
@@ -119,8 +151,7 @@ async function matchingDocument() {
     }
     for (const statusCode of operation.failureResponses ?? []) {
       responses[statusCode] = {
-        description: 'Error',
-        content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiResponseVoid' } } },
+        $ref: `#/components/responses/${failureResponseComponents[statusCode]}`,
       }
     }
     paths[operation.path][operation.method.toLowerCase()] = { responses }
@@ -129,6 +160,13 @@ async function matchingDocument() {
     openapi: '3.1.0',
     paths,
     components: {
+      responses: Object.fromEntries(Object.values(failureResponseComponents).map((componentName) => [
+        componentName,
+        {
+          description: 'Error',
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiResponseVoid' } } },
+        },
+      ])),
       schemas: {
         ApiResponseVoid: {
           type: 'object',

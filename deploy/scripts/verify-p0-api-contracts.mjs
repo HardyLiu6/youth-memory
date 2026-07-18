@@ -5,6 +5,16 @@ import path from 'node:path'
 
 const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete'])
 const FAILURE_STATUSES = new Set(['400', '401', '403', '404', '405', '409', '429', '500'])
+const FAILURE_RESPONSE_REFS = {
+  400: '#/components/responses/BadRequest',
+  401: '#/components/responses/Unauthorized',
+  403: '#/components/responses/Forbidden',
+  404: '#/components/responses/NotFound',
+  405: '#/components/responses/MethodNotAllowed',
+  409: '#/components/responses/Conflict',
+  429: '#/components/responses/TooManyRequests',
+  500: '#/components/responses/InternalError',
+}
 const defaultManifestPath = path.resolve(import.meta.dirname, '..', '..', 'config', 'p0-api-contracts.json')
 
 /**
@@ -139,8 +149,13 @@ function responseContractIssues(api, entries) {
     for (const statusCode of expectedFailures) {
       if (!responses[statusCode]) {
         issues.push(`${key} missing-failure-${statusCode}`)
-      } else if (!usesVoidEnvelope(api, responses[statusCode])) {
-        issues.push(`${key} invalid-failure-schema-${statusCode}`)
+      } else {
+        if (responses[statusCode].$ref !== FAILURE_RESPONSE_REFS[statusCode]) {
+          issues.push(`${key} invalid-failure-response-ref-${statusCode}`)
+        }
+        if (!usesVoidEnvelope(api, responses[statusCode])) {
+          issues.push(`${key} invalid-failure-schema-${statusCode}`)
+        }
       }
     }
     for (const statusCode of Object.keys(responses)) {
