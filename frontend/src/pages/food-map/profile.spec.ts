@@ -15,6 +15,7 @@ import {
 } from './profile-page-actions'
 import {
   applyLocatedPosition,
+  buildControlledLocationSelection,
   buildFoodMapProfilePayload,
   confirmLocatedPosition,
   createFoodMapProfileDraft,
@@ -72,6 +73,39 @@ const profile: MyFoodMapProfile = {
 }
 
 describe('food-map profile payload privacy', () => {
+  it.each([
+    ['DISTRICT', '', '上海 浦东新区 用户确认点'],
+    ['PRECISE', '张江人工确认点', '张江人工确认点'],
+  ] as const)('builds a %s marker only from the controlled city, selected district and user label', (
+    precision, preciseLabel, expectedText,
+  ) => {
+    expect(buildControlledLocationSelection({
+      city,
+      districtName: '浦东新区',
+      precision,
+      markerColumn: 2,
+      markerRow: 0,
+      preciseLabel,
+    })).toEqual({
+      cityCode: '310100',
+      longitude: 121.49,
+      latitude: 31.245,
+      formattedAddress: expectedText,
+    })
+  })
+
+  it('derives different valid coordinates from different user-selected grid points', () => {
+    const west = buildControlledLocationSelection({
+      city, districtName: '浦东新区', precision: 'DISTRICT', markerColumn: 0, markerRow: 1,
+    })
+    const east = buildControlledLocationSelection({
+      city, districtName: '浦东新区', precision: 'DISTRICT', markerColumn: 2, markerRow: 1,
+    })
+    expect(west).toMatchObject({ longitude: 121.45, latitude: 31.23 })
+    expect(east).toMatchObject({ longitude: 121.49, latitude: 31.23 })
+    expect(west?.longitude).not.toBe(east?.longitude)
+  })
+
   it('resolves a located municipality back to the backend controlled city code', () => {
     expect(resolveLocatedCityCode({
       province: '上海',
@@ -306,6 +340,25 @@ describe('food-map profile page states', () => {
     expect(profileTemplateSource).toContain('@keydown.space.prevent')
     expect(profileTemplateSource).toContain('role="switch"')
     expect(profileTemplateSource).toContain(':aria-disabled="!canSave"')
+  })
+
+  it('offers controlled district and marker selection without requiring browser geolocation', () => {
+    expect(profileTemplateSource).toContain('aria-label="选择区县"')
+    expect(profileTemplateSource).toContain('data-location-action="select-controlled-marker"')
+    expect(profileTemplateSource).toContain('确认使用本次位置')
+    expect(profileTemplateSource).toContain('selectControlledMarker')
+  })
+
+  it('invalidates a confirmed precise candidate after its label changes and clears manual highlight before location assist', () => {
+    expect(profileTemplateSource).toContain('@input="handlePreciseMarkerLabelInput"')
+    expect(profileTemplateSource).toMatch(/function handlePreciseMarkerLabelInput\(\)[\s\S]*setLocationPrecision\(form, 'PRECISE'\)[\s\S]*selectedMarkerId\.value = ''/u)
+    expect(profileTemplateSource).toContain('@click="locateOnceFromPage"')
+    expect(profileTemplateSource).toMatch(/async function locateOnceFromPage\(\)[\s\S]*selectedMarkerId\.value = ''[\s\S]*await locateOnceFromActions\(\)/u)
+  })
+
+  it('keeps district and marker controls at the 44 CSS pixel H5 touch-target baseline', () => {
+    expect(profileTemplateSource).toMatch(/\.fmp-district-option\s*\{[\s\S]*min-height: 88rpx;/u)
+    expect(profileTemplateSource).toMatch(/\.fmp-marker-option\s*\{[\s\S]*min-height: 88rpx;/u)
   })
 
   it('wires city popup focus entry, Escape close and focus restoration through one controller', () => {

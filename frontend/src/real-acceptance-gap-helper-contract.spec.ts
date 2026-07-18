@@ -4,10 +4,16 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  assertCleanupStateClean,
+  createClosedDirtyCleanupError,
   inspectCityCenterEvidence,
   inspectDirectoryDetailRejection,
   inspectDirectoryPrivacyEnvelope,
+  inspectFoodMapMemberEnvelope,
   inspectPendingForbiddenEnvelope,
+  markDirtyOnSuccessfulCommit,
+  observeSuccessfulCommit,
+  parseRuntimePrivacySecrets,
 } from '../tests/e2e/support/real-acceptance-evidence'
 import { PENDING_MEMBER_REQUESTS } from '../tests/e2e/support/real-admission'
 
@@ -49,6 +55,25 @@ function directoryItem(overrides: Record<string, unknown> = {}): Record<string, 
     bio: '公开资料',
     avatarAssetId: null,
     contacts: [],
+    ...overrides,
+  }
+}
+
+function foodMapMember(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    userId: TARGET_ID,
+    nickname: '公开昵称',
+    realName: null,
+    avatarAssetId: null,
+    cityCode: '310100',
+    locationLat: null,
+    locationLng: null,
+    locationText: null,
+    availabilityStatus: 'OPEN_TO_MEET',
+    foodTags: ['COFFEE'],
+    message: '周末可约',
+    contacts: [],
+    updatedAt: '2026-07-18T00:00:00Z',
     ...overrides,
   }
 }
@@ -130,6 +155,113 @@ describe('P0 acceptance gap helper contracts', () => {
     expect(inspectCityCenterEvidence(catalog, drifted, '310100').centerMatchesExactly).toBe(false)
   })
 
+  it.each([
+    ['CITY', null, null, null],
+    ['DISTRICT', null, null, '上海 浦东新区'],
+    ['PRECISE', 31.23, 121.47, '张江人工确认点'],
+  ] as const)('accepts the exact map member DTO allowlist for %s privacy', (
+    precision, locationLat, locationLng, locationText,
+  ) => {
+    const member = foodMapMember({ locationLat, locationLng, locationText })
+    expect(inspectFoodMapMemberEnvelope(
+      successEnvelope({ items: [member], page: 1, pageSize: 20, total: 1 }),
+      TARGET_ID,
+      SECRETS,
+      { precision, cityCode: '310100', locationLat, locationLng, locationText },
+    )).toEqual({ safe: true, targetCount: 1 })
+
+    expect(inspectFoodMapMemberEnvelope(
+      successEnvelope({
+        items: [{ ...member, loginEmail: 'private@example.test' }],
+        page: 1, pageSize: 20, total: 1,
+      }),
+      TARGET_ID,
+      SECRETS,
+      { precision, cityCode: '310100', locationLat, locationLng, locationText },
+    ).safe).toBe(false)
+
+    expect(inspectFoodMapMemberEnvelope(
+      successEnvelope({
+        items: [{ ...member, message: 'target-login@example.test' }],
+        page: 1, pageSize: 20, total: 1,
+      }),
+      TARGET_ID,
+      ['target-login@example.test'],
+      { precision, cityCode: '310100', locationLat, locationLng, locationText },
+    ).safe).toBe(false)
+    if (precision !== 'CITY') {
+      expect(inspectFoodMapMemberEnvelope(
+        successEnvelope({
+          items: [{ ...member, locationText: '注册旧真实姓名' }],
+          page: 1, pageSize: 20, total: 1,
+        }),
+        TARGET_ID,
+        ['注册旧真实姓名'],
+        { precision, cityCode: '310100', locationLat, locationLng, locationText: '注册旧真实姓名' },
+      ).safe).toBe(false)
+    }
+  })
+
+  it.each([
+    ['unknown contact type', { contacts: [{ type: 'UNKNOWN', maskedValue: 'wx_****', visibleToActiveUsers: true }] }],
+    ['internal-only contact type', { contacts: [{ type: 'INTERNAL_ONLY', maskedValue: 'wx_****', visibleToActiveUsers: true }] }],
+    ['empty masked contact', { contacts: [{ type: 'WECHAT', maskedValue: '   ', visibleToActiveUsers: true }] }],
+    ['unknown food tag', { foodTags: ['PIZZA'] }],
+    ['duplicate food tags', { foodTags: ['COFFEE', 'COFFEE'] }],
+    ['more than five food tags', { foodTags: ['COFFEE', 'MILK_TEA', 'HOT_POT', 'BBQ', 'CITY_WALK', 'OTHER'] }],
+    ['empty city code', { cityCode: '' }],
+    ['non-controlled city code', { cityCode: 'SHANGHAI' }],
+    ['short city code', { cityCode: '31010' }],
+    ['long city code', { cityCode: '3101001' }],
+    ['NaN latitude', { locationLat: Number.NaN }],
+    ['infinite longitude', { locationLng: Number.POSITIVE_INFINITY }],
+    ['latitude outside range', { locationLat: 90.0001 }],
+    ['longitude outside range', { locationLng: -180.0001 }],
+  ])('rejects malformed map member DTO: %s', (_label, overrides) => {
+    expect(inspectFoodMapMemberEnvelope(
+      successEnvelope({ items: [foodMapMember(overrides)], page: 1, pageSize: 20, total: 1 }),
+      TARGET_ID,
+      SECRETS,
+      { precision: 'CITY', cityCode: '310100', locationLat: null, locationLng: null, locationText: null },
+    ).safe).toBe(false)
+  })
+
+  it('requires PRECISE public coordinates to equal the just-saved coordinates exactly', () => {
+    const member = foodMapMember({
+      locationLat: 31.2304,
+      locationLng: 121.4737,
+      locationText: '用户确认点',
+    })
+    const envelope = successEnvelope({ items: [member], page: 1, pageSize: 20, total: 1 })
+    expect(inspectFoodMapMemberEnvelope(envelope, TARGET_ID, SECRETS, {
+      precision: 'PRECISE',
+      cityCode: '310100',
+      locationLat: 31.2304,
+      locationLng: 121.4737,
+      locationText: '用户确认点',
+    }).safe).toBe(true)
+    expect(inspectFoodMapMemberEnvelope(envelope, TARGET_ID, SECRETS, {
+      precision: 'PRECISE',
+      cityCode: '310100',
+      locationLat: 31.2305,
+      locationLng: 121.4737,
+      locationText: '用户确认点',
+    }).safe).toBe(false)
+  })
+
+  it('rejects a valid six-digit member city that differs from the queried city', () => {
+    const envelope = successEnvelope({
+      items: [foodMapMember({ cityCode: '310100' })], page: 1, pageSize: 20, total: 1,
+    })
+    expect(inspectFoodMapMemberEnvelope(envelope, TARGET_ID, SECRETS, {
+      precision: 'CITY',
+      cityCode: '110100',
+      locationLat: null,
+      locationLng: null,
+      locationText: null,
+    }).safe).toBe(false)
+  })
+
   it('accepts hidden directory profile as a generic 404 with no data', () => {
     expect(inspectDirectoryDetailRejection({
       code: 40400,
@@ -171,6 +303,62 @@ describe('P0 acceptance gap helper contracts', () => {
     }
   })
 
+  it('accepts only exact published contact DTO fields, types and visibility flags', () => {
+    const published = directoryItem({
+      realName: '公开姓名',
+      contacts: [{ type: 'WECHAT', maskedValue: 'wx_****', visibleToActiveUsers: true }],
+    })
+    const expectation = { realName: '公开姓名', avatarAssetId: null, contactCount: 1 }
+    const forbidden = ['target-login@example.test', '注册旧真实姓名', AVATAR_ID, 'wx_hidden_value']
+    expect(inspectDirectoryPrivacyEnvelope(
+      successEnvelope(published), 'detail', TARGET_ID, forbidden, expectation,
+    )).toEqual({ safe: true, targetCount: 1 })
+
+    for (const malformedContact of [
+      { type: 'WECHAT', maskedValue: 'wx_****', visibleToActiveUsers: true, loginEmail: 'leak@example.test' },
+      { type: 'WECHAT', maskedValue: 123, visibleToActiveUsers: true },
+      { type: 1, maskedValue: 'wx_****', visibleToActiveUsers: true },
+      { type: 'WECHAT', maskedValue: 'wx_****', visibleToActiveUsers: false },
+      { type: 'UNKNOWN', maskedValue: 'wx_****', visibleToActiveUsers: true },
+      { type: 'INTERNAL_ONLY', maskedValue: 'wx_****', visibleToActiveUsers: true },
+      { type: 'WECHAT', maskedValue: '', visibleToActiveUsers: true },
+    ]) {
+      expect(inspectDirectoryPrivacyEnvelope(
+        successEnvelope(directoryItem({ realName: '公开姓名', contacts: [malformedContact] })),
+        'detail', TARGET_ID, forbidden, expectation,
+      ).safe).toBe(false)
+    }
+    expect(inspectDirectoryPrivacyEnvelope(
+      successEnvelope({ ...published, debug: 'target-login@example.test' }),
+      'detail', TARGET_ID, forbidden, expectation,
+    ).safe).toBe(false)
+    expect(inspectDirectoryPrivacyEnvelope(
+      successEnvelope({ ...published, bio: '注册旧真实姓名' }),
+      'detail', TARGET_ID, forbidden, expectation,
+    ).safe).toBe(false)
+  })
+
+  it('accepts only the seven nullable CurrentStatus values in directory DTOs', () => {
+    for (const currentStatus of [
+      null,
+      'WORKING',
+      'POSTGRADUATE',
+      'POSTGRADUATE_PREP',
+      'OVERSEAS',
+      'FREELANCE',
+      'JOB_SEEKING',
+      'OTHER',
+    ]) {
+      expect(inspectDirectoryPrivacyEnvelope(
+        successEnvelope(directoryItem({ currentStatus })), 'detail', TARGET_ID, SECRETS,
+      ).safe).toBe(true)
+    }
+    expect(inspectDirectoryPrivacyEnvelope(
+      successEnvelope(directoryItem({ currentStatus: 'INTERNAL_ONLY' })),
+      'detail', TARGET_ID, SECRETS,
+    ).safe).toBe(false)
+  })
+
   it('rejects hidden-page leakage even when the target row itself is absent', () => {
     const hidden = successEnvelope({ items: [], page: 1, pageSize: 20, total: 0 })
     expect(inspectDirectoryPrivacyEnvelope(hidden, 'page', TARGET_ID, SECRETS)).toEqual({
@@ -184,13 +372,117 @@ describe('P0 acceptance gap helper contracts', () => {
     expect(inspectDirectoryPrivacyEnvelope(leaked, 'page', TARGET_ID, SECRETS).safe).toBe(false)
   })
 
-  it('keeps the production API import inside the same bounded operation and owns both promises', () => {
-    expect(profileSource).toContain('async function runBoundedProductionUserApi')
-    expect(profileSource).toContain('const operation = (async () => {')
-    expect(profileSource).toContain("await import(/* @vite-ignore */ modulePath)")
-    expect(profileSource).toContain('const timeout = new Promise')
-    expect(profileSource).toContain('Promise.race([operation, timeout])')
+  it('parses browser runtime privacy secrets fail-closed', () => {
+    expect(parseRuntimePrivacySecrets(JSON.stringify({
+      email: 'target-login@example.test',
+      realName: '注册旧真实姓名',
+      hiddenContact: 'wx-hidden-runtime',
+    }))).toEqual({
+      email: 'target-login@example.test',
+      realName: '注册旧真实姓名',
+      hiddenContact: 'wx-hidden-runtime',
+    })
+    for (const malformed of [
+      null,
+      '{broken-json',
+      '{}',
+      JSON.stringify({ email: '', realName: '姓名', hiddenContact: 'wx' }),
+      JSON.stringify({ email: 'mail@example.test', realName: 123, hiddenContact: 'wx' }),
+      JSON.stringify({ email: 'mail@example.test', realName: '姓名', hiddenContact: false }),
+    ]) {
+      expect(parseRuntimePrivacySecrets(malformed)).toBeNull()
+    }
+  })
+
+  it('reports closed resources only when dirty cleanup is required and never treats dirty terminal state as clean', () => {
+    const cleanState = { visibilityDirty: false, hiddenContactDirty: false }
+    expect(createClosedDirtyCleanupError('地图', cleanState, ['memberPage'])).toBeNull()
+    expect(() => assertCleanupStateClean('地图', cleanState)).not.toThrow()
+
+    const dirtyState = { visibilityDirty: true, hiddenContactDirty: false }
+    const blocker = createClosedDirtyCleanupError('地图', dirtyState, ['memberPage'])
+    expect(blocker).toBeInstanceOf(Error)
+    expect(blocker?.message).toContain('memberPage')
+    expect(() => assertCleanupStateClean('地图', dirtyState)).toThrow('visibilityDirty')
+    expect(() => {
+      throw new AggregateError([blocker], '清理失败')
+    }).toThrow('清理失败')
+  })
+
+  it('marks profile dirty state only for each successfully committed endpoint', () => {
+    const draftOnly = {
+      directoryVisibilityDirty: false,
+      realNameVisibilityDirty: false,
+      contactVisibilityDirty: false,
+    }
+    expect(createClosedDirtyCleanupError('资料', draftOnly, ['memberPage'])).toBeNull()
+
+    const commit = (directoryStatus: number, profileStatus: number, contactStatus: number) => {
+      const dirty = { ...draftOnly }
+      markDirtyOnSuccessfulCommit(directoryStatus, () => { dirty.directoryVisibilityDirty = true })
+      markDirtyOnSuccessfulCommit(profileStatus, () => { dirty.realNameVisibilityDirty = true })
+      markDirtyOnSuccessfulCommit(contactStatus, () => { dirty.contactVisibilityDirty = true })
+      return dirty
+    }
+    expect(commit(200, 500, 500)).toEqual({ ...draftOnly, directoryVisibilityDirty: true })
+    expect(commit(500, 200, 500)).toEqual({ ...draftOnly, realNameVisibilityDirty: true })
+    expect(commit(500, 500, 200)).toEqual({ ...draftOnly, contactVisibilityDirty: true })
+    expect(commit(500, 200, 200)).toEqual({
+      directoryVisibilityDirty: false,
+      realNameVisibilityDirty: true,
+      contactVisibilityDirty: true,
+    })
+    expect(createClosedDirtyCleanupError('资料', commit(500, 200, 500), ['memberPage']))
+      .toBeInstanceOf(Error)
+  })
+
+  it('keeps a committed contact mutation dirty when later evidence fails and clears only after clean authority', async () => {
+    let dirty = false
+    const committedResponse = observeSuccessfulCommit(
+      Promise.resolve({ status: () => 200 }),
+      () => { dirty = true },
+    )
+    const laterEvidence = committedResponse.then(() => {
+      throw new Error('后续页面证据失败')
+    })
+    await expect(laterEvidence).rejects.toThrow('后续页面证据失败')
+    expect(dirty).toBe(true)
+
+    dirty = false
+    markDirtyOnSuccessfulCommit(409, () => { dirty = true })
+    expect(dirty).toBe(false)
+
+    await observeSuccessfulCommit(Promise.resolve({ status: () => 204 }), () => { dirty = true })
+    expect(dirty).toBe(true)
+    const unconfirmedContacts = [{ maskedValue: 'wx_****' }]
+    if (unconfirmedContacts.length === 0) dirty = false
+    expect(dirty).toBe(true)
+    const authoritativeContacts: unknown[] = []
+    if (authoritativeContacts.length === 0) dirty = false
+    expect(dirty).toBe(false)
+  })
+
+  it('keeps raw production API evidence browser-only with native cancellable fetch', () => {
+    expect(profileSource.match(/AbortSignal\.timeout\(10_000\)/g)).toHaveLength(2)
+    expect(mapSource.match(/AbortSignal\.timeout\(10_000\)/g)).toHaveLength(2)
+    expect(profileSource.match(/getToken: \(\) => string \| null/g)).toHaveLength(2)
+    expect(mapSource.match(/getToken: \(\) => string \| null/g)).toHaveLength(2)
+    expect(profileSource).not.toContain('runBoundedProductionEvidence')
+    expect(mapSource).not.toContain('runBoundedProductionEvidence')
+    expect(profileSource).not.toContain('boundedRequest')
+    expect(profileSource).toContain('inspectDirectoryPrivacyEnvelope')
+    expect(profileSource).toContain('inspectDirectoryDetailRejection')
+    expect(profileSource).toContain("sessionStorage.getItem('__ym_e2e_runtime_privacy_v1')")
+    expect(profileSource).toContain('runtimeSecrets.email')
+    expect(profileSource).toContain('runtimeSecrets.realName')
+    expect(profileSource).toContain('session.installRuntimePrivacySecrets(viewerPage)')
+    expect(profileSource).toContain('parseRuntimePrivacySecrets(runtimeRaw)')
+    expect(mapSource).toContain('parseRuntimePrivacySecrets(runtimeRaw)')
+    expect(mapSource).not.toMatch(/uniApi\.request\s*=/u)
     expect(profileSource).toContain('Promise.allSettled([responsePromise, productionCall])')
+    expect(mapSource).toContain('Promise.allSettled([responsePromise, productionCall])')
+    expect(profileSource).not.toMatch(/Promise\.race\(\[operation, timeout/)
+    expect(mapSource).not.toMatch(/Promise\.race\(\[operation, timeout/)
     expect(profileSource).toContain('async function settleResponseAction')
     expect(profileSource).not.toMatch(/const \w+Response = apiResponse\([^\n]+\)\n\s+await (?:page|\w+Page)\.(?:goto|reload)/)
   })
@@ -218,6 +510,17 @@ describe('P0 acceptance gap helper contracts', () => {
     expect(mapSource).toContain('onCommitted: () => { mapModerationDirty = true }')
     expect(mapSource).toContain('onCommitted: () => { mapVisibilityDirty = true }')
     expect(mapSource).toContain('const cleanupState = await queryAuthoritativeCleanupState')
+    expect(mapSource).toContain("createClosedDirtyCleanupError('地图'")
+    expect(mapSource).toContain('hiddenContactDirty: false')
+    expect(mapSource).toContain("assertCleanupStateClean('地图'")
+    expect(profileSource).toContain("createClosedDirtyCleanupError('资料'")
+    expect(profileSource).toContain('onDirectoryCommitted: () => { directoryVisibilityDirty = true }')
+    expect(profileSource).toContain('onRealNameCommitted: () => { realNameVisibilityDirty = true }')
+    expect(profileSource).toContain('onContactsCommitted: () => { contactVisibilityDirty = true }')
+    expect(profileSource).toContain('directoryVisibilityDirty = false')
+    expect(profileSource).toContain('realNameVisibilityDirty = false')
+    expect(profileSource).toContain('contactVisibilityDirty = false')
+    expect(profileSource).toContain("assertCleanupStateClean('资料'")
     expect(mapSource).not.toContain('if (target && memberDisabled')
     expect(mapSource).not.toContain('if (target && governanceHidden')
     expect(mapSource).not.toContain('if (target && targetVisible')

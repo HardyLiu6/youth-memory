@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -229,6 +229,33 @@ test('PASS requires same SHA, environment, zero exit code, evidence file and com
     artifactsRoot: root,
   })
   assert.equal(symlinkedResult.ok, false)
+
+  const crossGate = structuredClone(base)
+  const otherGateLog = path.join(releaseDir, 'gates', base.gates[1].id, 'gate.log')
+  const crossGateLink = path.join(releaseDir, 'gates', base.gates[0].id, 'cross-gate-link.log')
+  await symlink(otherGateLog, crossGateLink)
+  crossGate.gates[0].rawEvidencePaths = [path.relative(root, crossGateLink)]
+  const crossGateResult = await evaluateReleaseEvidence(crossGate, {
+    expectedSha: candidateSha,
+    artifactsRoot: root,
+  })
+  assert.equal(crossGateResult.ok, false)
+  assert.ok(crossGateResult.errors.some(error => error.includes('实际文件') && error.includes('门禁专属目录')))
+
+  const symlinkedGateRoot = structuredClone(base)
+  const originalGateRoot = path.join(releaseDir, 'gates', base.gates[0].id)
+  const replacedGateRoot = `${originalGateRoot}-original`
+  await rename(originalGateRoot, replacedGateRoot)
+  await symlink(path.join(releaseDir, 'gates', base.gates[1].id), originalGateRoot, 'dir')
+  symlinkedGateRoot.gates[0].rawEvidencePaths = [path.join(
+    'release', candidateSha, 'gates', base.gates[0].id, 'gate.log',
+  )]
+  const symlinkedGateRootResult = await evaluateReleaseEvidence(symlinkedGateRoot, {
+    expectedSha: candidateSha,
+    artifactsRoot: root,
+  })
+  assert.equal(symlinkedGateRootResult.ok, false)
+  assert.ok(symlinkedGateRootResult.errors.some(error => error.includes('门禁根目录')))
 })
 
 test('summary is a redacted status index and does not inline raw log contents', () => {

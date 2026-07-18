@@ -81,7 +81,12 @@
             class="mn-item"
             :class="{ on: activePane === item.key }"
             :data-nav="item.key"
+            role="button"
+            tabindex="0"
+            :aria-pressed="activePane === item.key"
             @tap="setPane(item.key)"
+            @keydown.enter.prevent="setPane(item.key)"
+            @keydown.space.prevent="setPane(item.key)"
           >
             <text class="mn-ic" :style="{ background: item.color }" v-html="item.mobileIcon" />
             <text>{{ item.label }}</text>
@@ -1909,12 +1914,15 @@ button.tb-btn::after { border: 0; }
 
 @media (max-width: 860px) {
   .page { overflow: auto; }
-  .topbar { padding: 0 14px; height: 50px; }
+  .topbar { padding: 8px 14px; height: auto; min-height: 50px; flex-wrap: wrap; gap: 8px; box-sizing: border-box; }
+  .topbar .tb-l { flex: 1 1 220px; min-width: 0; flex-wrap: wrap; }
+  .topbar .tb-r { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
   .dirty { display: none; }
   .profile-center-shell { height: auto; flex-direction: column; padding: 12px 12px 24px; gap: 12px; }
   .sidebar { display: none; }
   .mobile-nav { display: flex; gap: 7px; overflow-x: auto; padding: 3px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 14px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); }
-  .mn-item { flex-shrink: 0; gap: 7px; padding: 9px 13px; border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--ym-text-sub); cursor: pointer; border: 1.2px solid transparent; transition: 0.18s; }
+  .mn-item { flex-shrink: 0; min-height: 44px; gap: 7px; padding: 9px 13px; border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--ym-text-sub); cursor: pointer; border: 1.2px solid transparent; transition: 0.18s; box-sizing: border-box; }
+  .mn-item:focus-visible { outline: 2px solid var(--ym-campus-blue); outline-offset: 2px; }
   .mn-ic { width: 22px; height: 22px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: #fff; }
   .mn-item.on { background: var(--ym-primary-light); color: var(--ym-primary); border-color: rgba(139, 94, 60, 0.18); }
   .content { overflow: visible; }

@@ -8,6 +8,11 @@ import {
 } from './support/real-admission'
 import { matchesExactApiRequest } from './support/real-governance'
 import { pngAvatar } from './support/media-samples'
+import {
+  assertCleanupStateClean,
+  createClosedDirtyCleanupError,
+  markDirtyOnSuccessfulCommit,
+} from './support/real-acceptance-evidence'
 
 type UnknownRecord = Record<string, unknown>
 
@@ -237,131 +242,96 @@ async function runBoundedProductionUserApi(
       && Boolean(url.searchParams.get('keyword'))
   }, { timeout: 15_000 })
   const productionCall = page.evaluate(async ({ mode, userId, nickname, avatarId }) => {
-    type BrowserRecord = Record<string, unknown>
-    type CapturedResponse = { status: number; body: unknown }
     const fail = { completed: false, safe: false, targetCount: 0 }
-    let timeoutId: ReturnType<typeof setTimeout> | undefined
-    const operation = (async () => {
-      const raw = sessionStorage.getItem('__ym_e2e_profile_evidence_v1')
-      if (!raw) return fail
-      const secrets = JSON.parse(raw) as {
+    const storagePath = '/src/utils/storage.ts'
+    const evidencePath = '/tests/e2e/support/real-acceptance-evidence.ts'
+    const [{ getToken }, {
+      inspectDirectoryDetailRejection,
+      inspectDirectoryPrivacyEnvelope,
+      parseRuntimePrivacySecrets,
+    }] = await Promise.all([
+      import(/* @vite-ignore */ storagePath) as Promise<{ getToken: () => string | null }>,
+      import(/* @vite-ignore */ evidencePath) as Promise<{
+        inspectDirectoryDetailRejection: (
+          value: unknown,
+          runtimeSecrets: readonly string[],
+        ) => boolean
+        inspectDirectoryPrivacyEnvelope: (
+          value: unknown,
+          evidenceMode: 'page' | 'detail',
+          id: string,
+          runtimeSecrets: readonly string[],
+          expected?: { realName?: string | null; avatarAssetId?: string | null; contactCount?: number },
+        ) => { safe: boolean; targetCount: number }
+        parseRuntimePrivacySecrets: (raw: string | null) => {
+          email: string; realName: string; hiddenContact: string
+        } | null
+      }>,
+    ])
+    const token = getToken()
+    if (!token) return fail
+    try {
+      const profileRaw = sessionStorage.getItem('__ym_e2e_profile_evidence_v1')
+      const runtimeRaw = sessionStorage.getItem('__ym_e2e_runtime_privacy_v1')
+      if (!profileRaw || !runtimeRaw) return fail
+      const profileSecrets = JSON.parse(profileRaw) as {
         realName: string
         className: string
         major: string
         bio: string
         contacts: Record<string, string>
       }
-      const runtimeSecrets = [
-        secrets.realName, secrets.className, secrets.major, secrets.bio,
-        ...Object.values(secrets.contacts), avatarId,
-      ].filter(Boolean)
-      const asRecord = (value: unknown): BrowserRecord | null => (
-        value !== null && typeof value === 'object' && !Array.isArray(value)
-          ? value as BrowserRecord
-          : null
-      )
-      const exactKeys = (value: BrowserRecord, keys: readonly string[]) => {
-        const actual = Object.keys(value).sort()
-        const expected = [...keys].sort()
-        return actual.length === expected.length && actual.every((key, index) => key === expected[index])
-      }
-      const genericSecret = /bearer\s|access[_-]?token|password|verification[_-]?code|invite[_-]?(?:code|plaintext)|encrypted[_-]?value|encryption[_-]?key|object[_-]?key|bucket[_-]?name|secret[_-]?key|x-amz|https?:\/\//i
-      const directoryKeys = [
-        'avatarAssetId', 'bio', 'className', 'contacts', 'currentCityCode', 'currentStatus',
-        'graduationYear', 'major', 'nickname', 'realName', 'userId',
-      ]
-      const itemShape = (value: unknown) => {
-        const item = asRecord(value)
-        return Boolean(item && exactKeys(item, directoryKeys) && typeof item.userId === 'string')
-      }
-      let captured: CapturedResponse | null = null
-      const uniApi = (window as typeof window & { uni?: { request: (options: BrowserRecord) => unknown } }).uni
-      if (!uniApi?.request) return fail
-      const originalRequest = uniApi.request
-      uniApi.request = (options) => {
-        const success = options.success
-        return originalRequest.call(uniApi, {
-          ...options,
-          success: (response: unknown) => {
-            const result = asRecord(response)
-            captured = {
-              status: typeof result?.statusCode === 'number' ? result.statusCode : 0,
-              body: result?.data,
-            }
-            if (typeof success === 'function') (success as (value: unknown) => void)(response)
-          },
-        })
-      }
-      try {
-        const modulePath = '/src/api/user.ts'
-        const { userApi } = await import(/* @vite-ignore */ modulePath) as {
-          userApi: {
-            getDetail: (id: string) => Promise<unknown>
-            listDirectory: (params: { page: number; pageSize: number; keyword: string }) => Promise<unknown>
-          }
-        }
-        const keyword = mode === 'list-hidden-real-name' ? secrets.realName : nickname
-        try {
-          if (mode.startsWith('detail-')) await userApi.getDetail(userId)
-          else await userApi.listDirectory({ page: 1, pageSize: 20, keyword })
-        } catch {
-          // 原始错误不离开浏览器，下方只检查捕获的安全响应。
-        }
-      } catch {
-        return fail
-      } finally {
-        uniApi.request = originalRequest
-      }
-
-      const response = captured as CapturedResponse | null
-      const envelope = asRecord(response?.body)
-      if (!response || !envelope || !exactKeys(envelope, ['code', 'data', 'message', 'timestamp'])) return fail
-      const serialized = JSON.stringify(envelope)
-      const commonSafe = !genericSecret.test(serialized)
+      const runtimeSecrets = parseRuntimePrivacySecrets(runtimeRaw)
+      if (!runtimeSecrets) return fail
+      const published = mode.includes('published')
+      const targetAbsent = mode === 'list-absent'
+        || mode === 'detail-absent'
+        || mode === 'list-hidden-real-name'
+      const forbiddenSecrets = [
+        runtimeSecrets.email,
+        runtimeSecrets.realName,
+        runtimeSecrets.hiddenContact,
+        ...Object.values(profileSecrets.contacts),
+        avatarId,
+        ...(!published ? [profileSecrets.realName] : []),
+        ...(targetAbsent
+          ? [profileSecrets.className, profileSecrets.major, profileSecrets.bio]
+          : []),
+      ].filter((value): value is string => typeof value === 'string' && value.length > 0)
+      const keyword = mode === 'list-hidden-real-name' ? profileSecrets.realName : nickname
+      const url = mode.startsWith('detail-')
+        ? `/api/v1/users/${encodeURIComponent(userId)}`
+        : `/api/v1/users?${new URLSearchParams({ page: '1', pageSize: '20', keyword }).toString()}`
+      const nativeResponse = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(10_000),
+      })
+      const envelope = await nativeResponse.json() as unknown
       if (mode === 'detail-absent') {
         return {
           completed: true,
-          safe: response.status === 404 && envelope.code === 40400
-            && envelope.message === '资源不存在' && envelope.data === null
-            && commonSafe && runtimeSecrets.every(secret => !serialized.includes(secret)),
+          safe: nativeResponse.status === 404
+            && inspectDirectoryDetailRejection(envelope, forbiddenSecrets),
           targetCount: 0,
         }
       }
-      if (response.status !== 200 || envelope.code !== 0 || envelope.message !== '成功' || !commonSafe) return fail
-      const pageData = mode.startsWith('list-') ? asRecord(envelope.data) : null
-      if (pageData && !exactKeys(pageData, ['items', 'page', 'pageSize', 'total'])) return fail
-      const data = mode.startsWith('detail-') ? [envelope.data] : pageData?.items
-      const items = Array.isArray(data) ? data : []
-      if (!items.every(itemShape)) return fail
-      const targets = items.filter(item => asRecord(item)?.userId === userId)
-      if (mode === 'list-absent' || mode === 'list-hidden-real-name') {
-        return {
-          completed: true,
-          safe: targets.length === 0 && runtimeSecrets.every(secret => !serialized.includes(secret)),
-          targetCount: targets.length,
-        }
-      }
-      const target = asRecord(targets[0])
-      if (targets.length !== 1 || !target) return { completed: true, safe: false, targetCount: targets.length }
-      const contacts = Array.isArray(target.contacts) ? target.contacts : []
-      const rawContactsAbsent = Object.values(secrets.contacts).every(secret => !serialized.includes(secret))
-      const baseMatches = target.className === secrets.className
-        && target.major === secrets.major && target.bio === secrets.bio
-        && target.avatarAssetId === null && !serialized.includes(avatarId)
-      const hidden = target.realName === null && contacts.length === 0
-      const published = target.realName === secrets.realName && contacts.length === 8 && rawContactsAbsent
+      if (nativeResponse.status !== 200) return fail
+      const inspected = inspectDirectoryPrivacyEnvelope(
+        envelope,
+        mode.startsWith('detail-') ? 'detail' : 'page',
+        userId,
+        forbiddenSecrets,
+        published
+          ? { realName: profileSecrets.realName, avatarAssetId: null, contactCount: 8 }
+          : { realName: null, avatarAssetId: null, contactCount: 0 },
+      )
       return {
         completed: true,
-        safe: baseMatches && (mode.includes('published') ? published : hidden),
-        targetCount: targets.length,
+        ...inspected,
       }
-    })().catch(() => fail)
-    const timeout = new Promise<typeof fail>((resolve) => {
-      timeoutId = setTimeout(() => resolve(fail), 10_000)
-    })
-    const result = await Promise.race([operation, timeout])
-    if (timeoutId !== undefined) clearTimeout(timeoutId)
-    return result
+    } catch {
+      return fail
+    }
   }, { mode: operation, userId: targetId, nickname: publicKeyword, avatarId: hiddenAvatarAssetId })
   const settled = await Promise.allSettled([responsePromise, productionCall])
   if (settled.some(result => result.status === 'rejected')) {
@@ -395,10 +365,30 @@ async function uploadHiddenAvatar(page: Page): Promise<string> {
   return assetId
 }
 
-async function performUnifiedProfileSave(page: Page): Promise<void> {
+interface UnifiedProfileSaveHooks {
+  onRealNameCommitted?: () => void
+  onContactsCommitted?: () => void
+}
+
+async function observeSuccessfulCommit(
+  responsePromise: Promise<Response>,
+  onCommitted?: () => void,
+): Promise<Response> {
+  const response = await responsePromise
+  if (onCommitted) markDirtyOnSuccessfulCommit(response.status(), onCommitted)
+  return response
+}
+
+async function performUnifiedProfileSave(
+  page: Page,
+  hooks: UnifiedProfileSaveHooks = {},
+): Promise<void> {
   const responsePromises = [
-    apiResponse(page, '/api/v1/users/me', 'PUT'),
-    apiResponse(page, '/api/v1/users/me/contacts', 'PUT'),
+    observeSuccessfulCommit(apiResponse(page, '/api/v1/users/me', 'PUT'), hooks.onRealNameCommitted),
+    observeSuccessfulCommit(
+      apiResponse(page, '/api/v1/users/me/contacts', 'PUT'),
+      hooks.onContactsCommitted,
+    ),
     apiResponse(page, '/api/v1/food-map/me', 'PUT'),
   ]
   const action = page.locator('.tb-btn.primary').click({ timeout: 10_000 })
@@ -417,34 +407,27 @@ async function performUnifiedProfileSave(page: Page): Promise<void> {
 async function expectAvatarStillPrivateAfterRepublish(page: Page, assetId: string): Promise<void> {
   const responsePromise = apiResponse(page, `/api/v1/media/${assetId}/access-url`, 'GET')
   const productionCall = page.evaluate(async (hiddenAssetId) => {
+    type BrowserRecord = Record<string, unknown>
     const fail = { completed: false, rejectedSafely: false }
-    let timeoutId: ReturnType<typeof setTimeout> | undefined
-    const operation = (async () => {
-      try {
-        const modulePath = '/src/api/media.ts'
-        const { mediaApi } = await import(/* @vite-ignore */ modulePath) as {
-          mediaApi: { getAccessUrl: (id: string) => Promise<unknown> }
-        }
-        try {
-          await mediaApi.getAccessUrl(hiddenAssetId)
-          return { completed: true, rejectedSafely: false }
-        } catch (error) {
-          const candidate = error as { code?: unknown; statusCode?: unknown }
-          return {
-            completed: true,
-            rejectedSafely: candidate.code === 40400 && candidate.statusCode === 404,
-          }
-        }
-      } catch {
-        return fail
+    const storagePath = '/src/utils/storage.ts'
+    const { getToken } = await import(/* @vite-ignore */ storagePath) as {
+      getToken: () => string | null
+    }
+    const token = getToken()
+    if (!token) return fail
+    try {
+      const response = await fetch(`/api/v1/media/${encodeURIComponent(hiddenAssetId)}/access-url`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(10_000),
+      })
+      const envelope = await response.json() as BrowserRecord
+      return {
+        completed: true,
+        rejectedSafely: response.status === 404 && envelope.code === 40400,
       }
-    })().catch(() => fail)
-    const timeout = new Promise<typeof fail>((resolve) => {
-      timeoutId = setTimeout(() => resolve(fail), 10_000)
-    })
-    const result = await Promise.race([operation, timeout])
-    if (timeoutId !== undefined) clearTimeout(timeoutId)
-    return result
+    } catch {
+      return fail
+    }
   }, assetId)
   const settled = await Promise.allSettled([responsePromise, productionCall])
   if (settled.some(result => result.status === 'rejected')) {
@@ -484,6 +467,7 @@ async function settleResponseAction(
 async function setDirectoryVisibility(
   page: Page,
   enabled: boolean,
+  hooks: { onDirectoryCommitted?: () => void } = {},
 ) {
   const initialProfileResponse = apiResponse(page, '/api/v1/users/me', 'GET')
   const navigation = page.url().includes(SETTINGS_VISIBILITY_PATH.slice(1))
@@ -492,11 +476,15 @@ async function setDirectoryVisibility(
   expect((await settleResponseAction(initialProfileResponse, navigation)).status()).toBe(200)
   const directorySwitch = page.getByRole('switch', { name: '出现在同学录' })
   if (await directorySwitch.getAttribute('aria-checked') !== String(enabled)) {
-    const updateResponse = apiResponse(page, '/api/v1/users/me', 'PUT')
-    expect((await settleResponseAction(
+    const updateResponse = observeSuccessfulCommit(
+      apiResponse(page, '/api/v1/users/me', 'PUT'),
+      hooks.onDirectoryCommitted,
+    )
+    const response = await settleResponseAction(
       updateResponse,
       directorySwitch.click({ timeout: 10_000 }),
-    )).status()).toBe(200)
+    )
+    expect(response.status()).toBe(200)
   }
   await expect(directorySwitch).toHaveAttribute('aria-checked', String(enabled))
   const reloadResponse = apiResponse(page, '/api/v1/users/me', 'GET')
@@ -570,6 +558,14 @@ test('真实后端完成默认隐藏、资料联系方式、同学录查看与�
   let primaryError: unknown = null
   const cleanupErrors: unknown[] = []
   let hiddenAvatarAssetId = ''
+  let directoryVisibilityDirty = false
+  let realNameVisibilityDirty = false
+  let contactVisibilityDirty = false
+  const currentProfileDirtyState = () => ({
+    directoryVisibilityDirty,
+    realNameVisibilityDirty,
+    contactVisibilityDirty,
+  })
 
   try {
     session = await createActiveMember(browser)
@@ -578,6 +574,7 @@ test('真实后端完成默认隐藏、资料联系方式、同学录查看与�
     await Promise.all([
       installBrowserProfileSecrets(memberPage, uniqueSuffix),
       installBrowserProfileSecrets(viewerPage, uniqueSuffix),
+      session.installRuntimePrivacySecrets(viewerPage),
     ])
 
     const initialDirectoryResponse = apiResponse(viewerPage, '/api/v1/users', 'GET')
@@ -643,7 +640,9 @@ test('真实后端完成默认隐藏、资料联系方式、同学录查看与�
       viewerPage, 'detail-absent', session.memberId, memberNickname, hiddenAvatarAssetId,
     )).toEqual({ safe: true, targetCount: 0 })
 
-    await setDirectoryVisibility(memberPage, true)
+    await setDirectoryVisibility(memberPage, true, {
+      onDirectoryCommitted: () => { directoryVisibilityDirty = true },
+    })
 
     await viewerPage.goto(DIRECTORY_PATH)
     expect(await searchDirectory(viewerPage, memberNickname)).toMatchObject({ targetCount: 1 })
@@ -676,7 +675,10 @@ test('真实后端完成默认隐藏、资料联系方式、同学录查看与�
       await item.locator('.switch').click({ timeout: 10_000 })
       await expect(item.locator('.ci-vis')).toHaveText('已公开')
     }
-    await performUnifiedProfileSave(memberPage)
+    await performUnifiedProfileSave(memberPage, {
+      onRealNameCommitted: () => { realNameVisibilityDirty = true },
+      onContactsCommitted: () => { contactVisibilityDirty = true },
+    })
 
     await viewerPage.goto(DIRECTORY_PATH)
     const visibleResult = await searchDirectory(viewerPage, memberNickname)
@@ -751,6 +753,9 @@ test('真实后端完成默认隐藏、资料联系方式、同学录查看与�
 
     await closeProfilePrivacy(memberPage)
     await expectOwnPrivacyClosed(memberPage, 8)
+    directoryVisibilityDirty = false
+    realNameVisibilityDirty = false
+    contactVisibilityDirty = false
     await viewerPage.goto(DIRECTORY_PATH)
     const removedResult = await searchDirectory(viewerPage, memberNickname)
     expect(removedResult.targetCount).toBe(0)
@@ -772,16 +777,36 @@ test('真实后端完成默认隐藏、资料联系方式、同学录查看与�
   } catch (error) {
     primaryError = error
   } finally {
+    let cleanupIssueRecorded = false
+    if (session) {
+      const closedResources = session.memberPage.isClosed() ? ['memberPage'] : []
+      const blocker = createClosedDirtyCleanupError('资料', currentProfileDirtyState(), closedResources)
+      if (blocker) {
+        cleanupErrors.push(blocker)
+        cleanupIssueRecorded = true
+      }
+    }
     if (session && !session.memberPage.isClosed()) {
       try {
         await closeProfilePrivacy(session.memberPage)
         await expectOwnPrivacyClosed(session.memberPage)
+        directoryVisibilityDirty = false
+        realNameVisibilityDirty = false
+        contactVisibilityDirty = false
         if (!session.adminPage.isClosed()) {
           expect(await runBoundedProductionUserApi(
             session.adminPage, 'detail-absent', session.memberId,
             session.memberNickname, hiddenAvatarAssetId,
           )).toEqual({ safe: true, targetCount: 0 })
         }
+      } catch (error) {
+        cleanupErrors.push(error)
+        cleanupIssueRecorded = true
+      }
+    }
+    if (!cleanupIssueRecorded) {
+      try {
+        assertCleanupStateClean('资料', currentProfileDirtyState())
       } catch (error) {
         cleanupErrors.push(error)
       }

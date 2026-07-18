@@ -400,7 +400,6 @@ test('真实媒体完成净化、私有授权、头像可见性、替换与拒�
     }
   } catch (error) {
     primaryError = error
-    throw error
   } finally {
     const cleanupErrors: unknown[] = []
     try {
@@ -413,8 +412,13 @@ test('真实媒体完成净化、私有授权、头像可见性、替换与拒�
     } catch (error) {
       cleanupErrors.push(error)
     }
-    if (primaryError === null && cleanupErrors.length) {
-      throw new AggregateError(cleanupErrors, '媒体 E2E 隐私清理或上下文关闭失败')
+    if (primaryError && cleanupErrors.length) {
+      throw new AggregateError(
+        [primaryError, ...cleanupErrors],
+        '媒体 E2E 主流程失败且隐私清理或上下文关闭未通过',
+      )
     }
+    if (primaryError) throw primaryError
+    if (cleanupErrors.length) throw new AggregateError(cleanupErrors, '媒体 E2E 隐私清理或上下文关闭失败')
   }
 })

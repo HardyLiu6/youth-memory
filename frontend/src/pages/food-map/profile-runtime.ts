@@ -28,6 +28,15 @@ export interface LocatedPositionInput {
   cityCode: string
 }
 
+export interface ControlledLocationSelectionInput {
+  city: CityCatalogItem
+  districtName: string
+  precision: Exclude<LocationPrecision, 'CITY'>
+  markerColumn: 0 | 1 | 2
+  markerRow: 0 | 1 | 2
+  preciseLabel?: string
+}
+
 interface LocatedAddressValue {
   province: string
   provinceCode?: string
@@ -54,6 +63,34 @@ const PRECISION_RANK: Record<LocationPrecision, number> = {
 }
 
 export { hasValidFoodMapOptions } from '@/modules/food-map/options'
+
+/**
+ * 以受控城市中心为基准，把用户在九宫格中的真实选点换算成一次候选坐标。
+ * 该坐标不是区县中心；页面会明确提示为用户选择的大致标记点，并要求二次确认。
+ */
+export function buildControlledLocationSelection(
+  input: ControlledLocationSelectionInput,
+): LocatedPositionInput | null {
+  const districtName = input.districtName.trim()
+  const preciseLabel = input.preciseLabel?.trim() || ''
+  const formattedAddress = input.precision === 'DISTRICT'
+    ? [input.city.cityName.trim(), districtName, '用户确认点'].filter(Boolean).join(' ')
+    : preciseLabel
+  const gridValueIsValid = [input.markerColumn, input.markerRow]
+    .every(value => Number.isInteger(value) && value >= 0 && value <= 2)
+  if (!input.city.cityCode.trim()
+    || !districtName
+    || !formattedAddress
+    || !gridValueIsValid
+    || !Number.isFinite(input.city.longitude)
+    || !Number.isFinite(input.city.latitude)) return null
+  return {
+    cityCode: input.city.cityCode,
+    longitude: Number((input.city.longitude + (input.markerColumn - 1) * 0.02).toFixed(7)),
+    latitude: Number((input.city.latitude + (1 - input.markerRow) * 0.015).toFixed(7)),
+    formattedAddress,
+  }
+}
 
 /** 将定位地址映射回后端受控目录，兼容直辖市行政编码层级差异。 */
 export function resolveLocatedCityCode(

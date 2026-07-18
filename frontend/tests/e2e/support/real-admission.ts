@@ -21,6 +21,7 @@ export interface ActiveMemberSession {
   adminId: string
   uniqueSuffix: string
   ensureMemberAuthenticated: (page: Page) => Promise<void>
+  installRuntimePrivacySecrets: (page: Page) => Promise<void>
   loginEmailAbsentFrom: (page: Page) => Promise<boolean>
   loginEmailAbsentFromValue: (value: unknown) => boolean
 }
@@ -395,6 +396,15 @@ export async function createActiveMember(browser: Browser): Promise<ActiveMember
         if (hasToken) return
         const authenticatedId = await login(page, memberEmail, memberPassword)
         expect(authenticatedId === memberId).toBe(true)
+      },
+      installRuntimePrivacySecrets: async (page: Page) => {
+        await page.evaluate(({ email, realName, suffix }) => {
+          sessionStorage.setItem('__ym_e2e_runtime_privacy_v1', JSON.stringify({
+            email,
+            realName,
+            hiddenContact: `wx-map-private-${suffix}`,
+          }))
+        }, { email: memberEmail, realName: memberName, suffix: uniqueSuffix })
       },
       loginEmailAbsentFrom: async (page: Page) => !(await page.locator('body').innerText()).includes(memberEmail),
       loginEmailAbsentFromValue: (value: unknown) => !JSON.stringify(value).includes(memberEmail),

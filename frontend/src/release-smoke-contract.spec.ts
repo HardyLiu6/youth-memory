@@ -137,12 +137,32 @@ describe('release smoke browser matrix contract', () => {
     }
   })
 
-  it('uses an explicit 200% page zoom instead of substituting a narrower viewport', () => {
+  it('covers the standalone food-map profile draft at both release viewports without PUT', () => {
+    const source = readFileSync(
+      join(import.meta.dirname, '..', 'tests', 'release', 'release-smoke.spec.ts'),
+      'utf8',
+    )
+    expect(source).toContain("page.goto('/#/pages/food-map/profile')")
+    expect(source).toContain("locator('#food-map-city-trigger')")
+    expect(source).toContain("getByRole('radio', { name: '区级' })")
+    expect(source).toContain("getByRole('radio', { name: '精确标记点' })")
+    expect(source).toContain("filter({ hasText: '确认使用本次位置' })")
+    expect(source).toContain("getByRole('radio', { name: '城市级' })")
+    expect(source).toContain("locator('.fmp-marker-input input')")
+    expect(source).toContain("expect(mutations).toEqual([])")
+  })
+
+  it('applies an explicit 200% text-only resize to every visible text element instead of CSS zoom or a narrower viewport', () => {
     const source = readFileSync(
       join(import.meta.dirname, '..', 'tests', 'release', 'release-accessibility.spec.ts'),
       'utf8',
     )
-    expect(source).toContain("document.body.style.zoom = '2'")
+    expect(source).toContain('visibleTextElements')
+    expect(source).toContain('fontSize * 2')
+    expect(source).toContain("element.style.setProperty('font-size'")
+    expect(source).toContain('representativeAfter')
+    expect(source).not.toContain("document.body.style.zoom = '2'")
+    expect(source).not.toContain('document.documentElement.style.fontSize')
     expect(source).not.toContain('page.setViewportSize')
     expect(source).toMatch(/scrollWidth/u)
   })

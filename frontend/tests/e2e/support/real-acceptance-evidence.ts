@@ -1,3 +1,5 @@
+import type { ContactType, CurrentStatus, FoodTag } from '../../../src/types'
+
 type UnknownRecord = Record<string, unknown>
 
 export type DirectoryEvidenceMode = 'page' | 'detail'
@@ -12,6 +14,31 @@ export interface CityCenterEvidence {
 export interface DirectoryPrivacyEvidence {
   safe: boolean
   targetCount: number
+}
+
+export interface DirectoryPrivacyExpectation {
+  realName?: string | null
+  avatarAssetId?: string | null
+  contactCount?: number
+}
+
+export interface RuntimePrivacySecrets {
+  email: string
+  realName: string
+  hiddenContact: string
+}
+
+export type CleanupDirtyState = Record<string, boolean>
+
+export interface FoodMapMemberPrivacyExpectation {
+  precision: 'CITY' | 'DISTRICT' | 'PRECISE'
+  cityCode: string
+  locationLat: number | null
+  locationLng: number | null
+  locationText: string | null
+  realName?: string | null
+  avatarAssetId?: string | null
+  contactCount?: number
 }
 
 const ENVELOPE_KEYS = ['code', 'data', 'message', 'timestamp'] as const
@@ -30,18 +57,84 @@ const DIRECTORY_KEYS = [
 ] as const
 const CONTACT_KEYS = ['maskedValue', 'type', 'visibleToActiveUsers'] as const
 const PAGE_KEYS = ['items', 'page', 'pageSize', 'total'] as const
+const FOOD_MAP_MEMBER_KEYS = [
+  'availabilityStatus', 'avatarAssetId', 'cityCode', 'contacts', 'foodTags', 'locationLat',
+  'locationLng', 'locationText', 'message', 'nickname', 'realName', 'updatedAt', 'userId',
+] as const
 const CATALOG_KEYS = [
   'cityAdcode', 'cityCode', 'cityName', 'latitude', 'longitude', 'provinceAdcode', 'provinceName',
 ] as const
 const AGGREGATION_KEYS = [
   ...CATALOG_KEYS, 'coffeeCount', 'openToMeetCount', 'visibleMemberCount',
 ] as const
+const CONTACT_TYPES = [
+  'WECHAT', 'QQ', 'PHONE', 'EMAIL', 'WEIBO', 'XIAOHONGSHU', 'DOUYIN', 'OTHER',
+] as const satisfies readonly ContactType[]
+const CURRENT_STATUSES = [
+  'WORKING', 'POSTGRADUATE', 'POSTGRADUATE_PREP', 'OVERSEAS', 'FREELANCE', 'JOB_SEEKING', 'OTHER',
+] as const satisfies readonly CurrentStatus[]
+const FOOD_TAGS = [
+  'COFFEE', 'MILK_TEA', 'HOT_POT', 'BBQ', 'CANTEEN_MEMORY', 'CITY_WALK', 'WEEKEND_MEAL', 'OTHER',
+] as const satisfies readonly FoodTag[]
+const AVAILABILITY_STATUSES = ['OPEN_TO_MEET', 'LIMITED_AVAILABILITY', 'PASSING_BY'] as const
+const CONTROLLED_CITY_CODE = /^\d{6}$/u
 const GENERIC_SECRET = /bearer\s|access[_-]?token|password|verification[_-]?code|invite[_-]?(?:code|plaintext)|encrypted[_-]?value|encryption[_-]?key|object[_-]?key|bucket[_-]?name|secret[_-]?key|x-amz|https?:\/\//i
 
 function record(value: unknown): UnknownRecord | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as UnknownRecord
     : null
+}
+
+/** 严格读取浏览器会话中的隐私哨兵，任一必需秘密缺失或类型错误即拒绝继续验收。 */
+export function parseRuntimePrivacySecrets(raw: string | null): RuntimePrivacySecrets | null {
+  if (typeof raw !== 'string' || raw.length === 0) return null
+  try {
+    const value = record(JSON.parse(raw) as unknown)
+    const email = value?.email
+    const realName = value?.realName
+    const hiddenContact = value?.hiddenContact
+    if (typeof email !== 'string' || email.trim().length === 0
+      || typeof realName !== 'string' || realName.trim().length === 0
+      || typeof hiddenContact !== 'string' || hiddenContact.trim().length === 0) return null
+    return { email, realName, hiddenContact }
+  } catch {
+    return null
+  }
+}
+
+/** 脏状态需要清理但必需浏览器资源已关闭时，返回单个明确的 fail-closed 错误。 */
+export function createClosedDirtyCleanupError(
+  scope: string,
+  dirtyState: CleanupDirtyState,
+  closedResources: readonly string[],
+): Error | null {
+  const dirtyKeys = Object.entries(dirtyState).filter(([, dirty]) => dirty).map(([key]) => key)
+  if (dirtyKeys.length === 0 || closedResources.length === 0) return null
+  return new Error(
+    `${scope}仍有脏状态 ${dirtyKeys.join(', ')}，但清理资源已关闭：${closedResources.join(', ')}`,
+  )
+}
+
+/** 确保清理后的全部显式状态均已恢复，防止 cleanup 分支假绿。 */
+export function assertCleanupStateClean(scope: string, dirtyState: CleanupDirtyState): void {
+  const dirtyKeys = Object.entries(dirtyState).filter(([, dirty]) => dirty).map(([key]) => key)
+  if (dirtyKeys.length > 0) throw new Error(`${scope}清理终态仍有脏状态：${dirtyKeys.join(', ')}`)
+}
+
+/** 只在对应服务端写请求成功后标记脏状态，本地草稿不影响清理判定。 */
+export function markDirtyOnSuccessfulCommit(status: number, onCommitted: () => void): void {
+  if (status >= 200 && status < 300) onCommitted()
+}
+
+/** 响应到达时先记录已提交写操作，再把响应交给后续证据校验。 */
+export async function observeSuccessfulCommit<T extends { status: () => number }>(
+  responsePromise: Promise<T>,
+  onCommitted: () => void,
+): Promise<T> {
+  const response = await responsePromise
+  markDirtyOnSuccessfulCommit(response.status(), onCommitted)
+  return response
 }
 
 function hasExactKeys(value: UnknownRecord, keys: readonly string[]): boolean {
@@ -80,13 +173,27 @@ function isNullableString(value: unknown): boolean {
   return value === null || typeof value === 'string'
 }
 
+function isAllowedValue<T extends string>(value: unknown, allowed: readonly T[]): value is T {
+  return typeof value === 'string' && allowed.some(candidate => candidate === value)
+}
+
+function isNullableAllowedValue<T extends string>(value: unknown, allowed: readonly T[]): value is T | null {
+  return value === null || isAllowedValue(value, allowed)
+}
+
+function isCoordinate(value: unknown, min: number, max: number): boolean {
+  return value === null
+    || (typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max)
+}
+
 function isContact(value: unknown): boolean {
   const contact = record(value)
   return Boolean(
     contact
     && hasExactKeys(contact, CONTACT_KEYS)
-    && typeof contact.type === 'string'
+    && isAllowedValue(contact.type, CONTACT_TYPES)
     && typeof contact.maskedValue === 'string'
+    && contact.maskedValue.trim().length > 0
     && contact.visibleToActiveUsers === true,
   )
 }
@@ -103,11 +210,38 @@ function isDirectoryItem(value: unknown): value is UnknownRecord {
     && isNullableString(item.major)
     && (item.graduationYear === null || isNonNegativeInteger(item.graduationYear))
     && isNullableString(item.currentCityCode)
-    && isNullableString(item.currentStatus)
+    && isNullableAllowedValue(item.currentStatus, CURRENT_STATUSES)
     && isNullableString(item.bio)
     && (item.avatarAssetId === null || isUuid(item.avatarAssetId))
     && Array.isArray(item.contacts)
     && item.contacts.every(isContact),
+  )
+}
+
+function isFoodMapMember(value: unknown): value is UnknownRecord {
+  const item = record(value)
+  return Boolean(
+    item
+    && hasExactKeys(item, FOOD_MAP_MEMBER_KEYS)
+    && isUuid(item.userId)
+    && isNullableString(item.nickname)
+    && isNullableString(item.realName)
+    && (item.avatarAssetId === null || isUuid(item.avatarAssetId))
+    && typeof item.cityCode === 'string'
+    && CONTROLLED_CITY_CODE.test(item.cityCode)
+    && isCoordinate(item.locationLat, -90, 90)
+    && isCoordinate(item.locationLng, -180, 180)
+    && isNullableString(item.locationText)
+    && isAllowedValue(item.availabilityStatus, AVAILABILITY_STATUSES)
+    && Array.isArray(item.foodTags)
+    && item.foodTags.length <= 5
+    && new Set(item.foodTags).size === item.foodTags.length
+    && item.foodTags.every(tag => isAllowedValue(tag, FOOD_TAGS))
+    && isNullableString(item.message)
+    && Array.isArray(item.contacts)
+    && item.contacts.every(isContact)
+    && typeof item.updatedAt === 'string'
+    && item.updatedAt.length > 0,
   )
 }
 
@@ -191,6 +325,7 @@ export function inspectDirectoryPrivacyEnvelope(
   mode: DirectoryEvidenceMode,
   targetId: string,
   runtimeSecrets: readonly string[],
+  expected: DirectoryPrivacyExpectation = {},
 ): DirectoryPrivacyEvidence {
   if (!hasSafeEnvelopeShape(value) || value.code !== 0 || !containsNoSecrets(value, runtimeSecrets)) {
     return { safe: false, targetCount: 0 }
@@ -212,15 +347,61 @@ export function inspectDirectoryPrivacyEnvelope(
 
   if (!items.every(isDirectoryItem)) return { safe: false, targetCount: 0 }
   const targets = items.filter(item => record(item)?.userId === targetId)
-  const targetFieldsHidden = targets.every((item) => {
+  const targetFieldsExpected = targets.every((item) => {
     const target = record(item)
-    return target?.realName === null
-      && target.avatarAssetId === null
+    return target?.realName === (expected.realName ?? null)
+      && target.avatarAssetId === (expected.avatarAssetId ?? null)
       && Array.isArray(target.contacts)
-      && target.contacts.length === 0
+      && target.contacts.length === (expected.contactCount ?? 0)
   })
   return {
-    safe: targetFieldsHidden,
+    safe: targetFieldsExpected,
+    targetCount: targets.length,
+  }
+}
+
+/** 检查地图成员分页的精确 DTO 白名单，以及目标成员按开关和精度过滤后的字段。 */
+export function inspectFoodMapMemberEnvelope(
+  value: unknown,
+  targetId: string,
+  runtimeSecrets: readonly string[],
+  expected: FoodMapMemberPrivacyExpectation,
+): DirectoryPrivacyEvidence {
+  if (!hasSafeEnvelopeShape(value) || value.code !== 0 || !containsNoSecrets(value, runtimeSecrets)) {
+    return { safe: false, targetCount: 0 }
+  }
+  const page = record(value.data)
+  if (!page || !hasExactKeys(page, PAGE_KEYS) || !Array.isArray(page.items)
+    || !isNonNegativeInteger(page.page) || Number(page.page) < 1
+    || !isNonNegativeInteger(page.pageSize) || Number(page.pageSize) < 1
+    || !isNonNegativeInteger(page.total) || Number(page.total) < page.items.length
+    || !page.items.every(isFoodMapMember)) return { safe: false, targetCount: 0 }
+
+  const targets = page.items.filter(item => record(item)?.userId === targetId)
+  const target = record(targets[0])
+  if (targets.length !== 1 || !target) return { safe: false, targetCount: targets.length }
+  const locationSafe = expected.precision === 'CITY'
+    ? expected.locationLat === null && expected.locationLng === null && expected.locationText === null
+      && target.locationLat === expected.locationLat
+      && target.locationLng === expected.locationLng
+      && target.locationText === expected.locationText
+    : expected.precision === 'DISTRICT'
+      ? expected.locationLat === null && expected.locationLng === null
+        && target.locationLat === expected.locationLat
+        && target.locationLng === expected.locationLng
+        && target.locationText === expected.locationText
+      : typeof expected.locationLat === 'number' && Number.isFinite(expected.locationLat)
+        && typeof expected.locationLng === 'number' && Number.isFinite(expected.locationLng)
+        && target.locationLat === expected.locationLat
+        && target.locationLng === expected.locationLng
+        && target.locationText === expected.locationText
+  return {
+    safe: target.cityCode === expected.cityCode
+      && locationSafe
+      && target.realName === (expected.realName ?? null)
+      && target.avatarAssetId === (expected.avatarAssetId ?? null)
+      && Array.isArray(target.contacts)
+      && target.contacts.length === (expected.contactCount ?? 0),
     targetCount: targets.length,
   }
 }

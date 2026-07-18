@@ -60,6 +60,50 @@ test('真实后端只读核心流与响应式重排冒烟', async ({ page }, tes
   if (device.isMobile) expect(mapColumns).toBe(1)
   else expect(mapColumns).toBeGreaterThan(1)
 
+  const foodMapOptionsResponse = waitForApi(page, '/api/v1/food-map/options')
+  const foodMapCatalogResponse = waitForApi(page, '/api/v1/cities')
+  const ownFoodMapProfileResponse = waitForApi(page, '/api/v1/food-map/me')
+  await page.goto('/#/pages/food-map/profile')
+  expect((await foodMapOptionsResponse).status()).toBe(200)
+  expect((await foodMapCatalogResponse).status()).toBe(200)
+  expect((await ownFoodMapProfileResponse).status()).toBe(200)
+
+  await page.locator('#food-map-city-trigger').click({ timeout: 10_000 })
+  const cityOptions = page.locator('.fmp-city-popup-item')
+  await expect(cityOptions).not.toHaveCount(0)
+  await cityOptions.first().click({ timeout: 10_000 })
+
+  await page.getByRole('radio', { name: '城市级' }).click({ timeout: 10_000 })
+  await page.getByRole('radio', { name: '区级' }).click({ timeout: 10_000 })
+  const districtOptions = page.locator('[data-district-code]')
+  expect(await districtOptions.count()).toBeGreaterThan(1)
+  await districtOptions.first().click({ timeout: 10_000 })
+  const markerOptions = page.locator('[data-location-action="select-controlled-marker"]')
+  expect(await markerOptions.count()).toBe(9)
+  await markerOptions.first().click({ timeout: 10_000 })
+  const confirmLocationButton = page.locator('.fmp-location-card .wd-button')
+    .filter({ hasText: '确认使用本次位置' })
+  await confirmLocationButton.click({ timeout: 10_000 })
+  await expect(page.getByText('已确认本次位置', { exact: true })).toBeVisible()
+
+  await districtOptions.nth(1).click({ timeout: 10_000 })
+  await expect(page.getByText('已确认本次位置', { exact: true })).toHaveCount(0)
+  await expect(markerOptions.first()).toHaveAttribute('aria-checked', 'false')
+  await expect(confirmLocationButton).toHaveCount(0)
+  await markerOptions.nth(1).click({ timeout: 10_000 })
+  await expect(confirmLocationButton).toBeVisible()
+
+  await page.getByRole('radio', { name: '精确标记点' }).click({ timeout: 10_000 })
+  await page.locator('.fmp-marker-input input').fill('发布冒烟本地草稿点', { timeout: 10_000 })
+  await markerOptions.nth(4).click({ timeout: 10_000 })
+  await expect(confirmLocationButton).toBeVisible()
+
+  const standaloneProfileLayout = await page.evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }))
+  expect(standaloneProfileLayout.scrollWidth).toBeLessThanOrEqual(standaloneProfileLayout.clientWidth + 1)
+
   expect(mutations).toEqual([])
   expect(await unauthenticatedColdStartProbe(page)).toEqual({ status: 401, code: 40100 })
   await expect(page).toHaveURL(/#\/pages\/auth\/index\?view=login$/u)

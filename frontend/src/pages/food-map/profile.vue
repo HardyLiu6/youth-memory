@@ -110,13 +110,68 @@
         </button>
       </view>
       <view v-if="form.locationPrecision !== 'CITY'" class="fmp-location-card">
+        <view class="fmp-location-picker" role="group" aria-label="选择区县">
+          <view class="fmp-visible-title">选择区县</view>
+          <view class="fmp-district-list">
+            <button
+              v-for="district in districtOptions"
+              :key="district.code"
+              type="button"
+              tabindex="0"
+              class="fmp-district-option"
+              :class="{ active: selectedDistrictCode === district.code }"
+              :aria-pressed="selectedDistrictCode === district.code"
+              :data-district-code="district.code"
+              @tap="selectDistrict(district.code)"
+              @keydown.enter.prevent="activateControl($event, () => selectDistrict(district.code))"
+              @keydown.space.prevent="activateControl($event, () => selectDistrict(district.code))"
+            >
+              {{ district.label }}
+            </button>
+          </view>
+        </view>
+        <label v-if="form.locationPrecision === 'PRECISE'" class="fmp-marker-label">
+          <text class="fmp-visible-title">标记点名称</text>
+          <input
+            v-model="preciseMarkerLabel"
+            maxlength="80"
+            aria-label="标记点名称"
+            class="fmp-marker-input"
+            placeholder="例如：张江人工确认点"
+            @input="handlePreciseMarkerLabelInput"
+          >
+        </label>
+        <view class="fmp-visible-info">
+          <view class="fmp-visible-title">选择大致标记点</view>
+          <view class="fmp-visible-desc">以下坐标以受控城市中心为基准，由你手动选择，不代表区县中心或实时定位。</view>
+        </view>
+        <view class="fmp-marker-grid" role="radiogroup" aria-label="选择大致标记点">
+          <button
+            v-for="marker in markerOptions"
+            :key="marker.id"
+            type="button"
+            tabindex="0"
+            class="fmp-marker-option"
+            :class="{ active: selectedMarkerId === marker.id }"
+            role="radio"
+            :aria-checked="selectedMarkerId === marker.id"
+            :aria-label="marker.label"
+            :data-marker-id="marker.id"
+            data-location-action="select-controlled-marker"
+            @tap="selectControlledMarker(marker)"
+            @keydown.enter.prevent="activateControl($event, () => selectControlledMarker(marker))"
+            @keydown.space.prevent="activateControl($event, () => selectControlledMarker(marker))"
+          >
+            {{ marker.label }}
+          </button>
+        </view>
         <view class="fmp-visible-info">
           <view class="fmp-visible-title">本次位置</view>
           <view class="fmp-visible-desc">
             {{ form.locationText || '请主动选择一次位置，再确认用于本次保存' }}
           </view>
         </view>
-        <wd-button size="small" plain tabindex="0" :loading="locating" @click="locateOnce" @keydown.enter.prevent="activateControl($event, locateOnce, locating)" @keydown.space.prevent="activateControl($event, locateOnce, locating)">使用当前位置辅助</wd-button>
+        <wd-button size="small" plain tabindex="0" :loading="locating" @click="locateOnceFromPage" @keydown.enter.prevent="activateControl($event, locateOnceFromPage, locating)" @keydown.space.prevent="activateControl($event, locateOnceFromPage, locating)">使用当前位置辅助</wd-button>
         <wd-button
           v-if="form.locationText && !form.locationConfirmed"
           size="small"
@@ -252,18 +307,21 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
 import { foodMapApi } from '@/api'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
+import { ADDRESS_CASCADE_OPTIONS } from '@/components/ym-address-cascade/address-data'
 import { formatLocationError, locateCurrentAddress } from '@/platform/location'
 import {
   AVAILABILITY_STATUS_CONFIG,
   FOOD_TAG_CONFIG,
 } from '@/modules/food-map/config'
 import {
+  applyLocatedPosition,
+  buildControlledLocationSelection,
   createFoodMapProfileDraft,
   setLocationPrecision,
 } from './profile-runtime'
@@ -314,7 +372,22 @@ const {
 const consentChecked = ref(false)
 const showCityPicker = ref(false)
 const form = reactive(createFoodMapProfileDraft(null))
+const selectedDistrictCode = ref('')
+const selectedMarkerId = ref('')
+const preciseMarkerLabel = ref('')
 const precisionOptions: LocationPrecision[] = ['CITY', 'DISTRICT', 'PRECISE']
+const markerOptions = [
+  { id: 'north-west', label: '西北点', column: 0 as const, row: 0 as const },
+  { id: 'north', label: '北侧点', column: 1 as const, row: 0 as const },
+  { id: 'north-east', label: '东北点', column: 2 as const, row: 0 as const },
+  { id: 'west', label: '西侧点', column: 0 as const, row: 1 as const },
+  { id: 'center', label: '中心点', column: 1 as const, row: 1 as const },
+  { id: 'east', label: '东侧点', column: 2 as const, row: 1 as const },
+  { id: 'south-west', label: '西南点', column: 0 as const, row: 2 as const },
+  { id: 'south', label: '南侧点', column: 1 as const, row: 2 as const },
+  { id: 'south-east', label: '东南点', column: 2 as const, row: 2 as const },
+] as const
+type MarkerOption = typeof markerOptions[number]
 const statusOptions = computed<AvailabilityStatus[]>(() => {
   const statuses = options.value?.availabilityStatuses
   return Array.isArray(statuses) ? statuses : []
@@ -332,6 +405,29 @@ const selectedCityName = computed(() => {
   const city = cityCatalog.value.find((c) => c.cityCode === form.cityCode)
   return city?.cityName || ''
 })
+const selectedControlledCity = computed(() => (
+  cityCatalog.value.find(city => city.cityCode === form.cityCode) || null
+))
+const districtOptions = computed(() => {
+  for (const province of ADDRESS_CASCADE_OPTIONS) {
+    const city = province.cities.find(candidate => candidate.code === form.cityCode
+      || candidate.adcode === form.cityCode)
+    if (city) return city.districts
+  }
+  return []
+})
+const selectedDistrict = computed(() => (
+  districtOptions.value.find(district => district.code === selectedDistrictCode.value) || null
+))
+watch(
+  [() => form.cityCode, districtOptions],
+  () => {
+    if (!districtOptions.value.some(district => district.code === selectedDistrictCode.value)) {
+      selectedDistrictCode.value = districtOptions.value[0]?.code || ''
+    }
+  },
+  { immediate: true },
+)
 const cityPickerFocus = createCityPickerFocusController({
   setOpen: (open) => { showCityPicker.value = open },
   nextTick,
@@ -343,7 +439,7 @@ const consentCopy = computed(() => form.locationPrecision === 'CITY'
 const {
   locating,
   loadProfileDependencies,
-  locateOnce,
+  locateOnce: locateOnceFromActions,
   confirmLocation,
   onSave,
   onExit,
@@ -435,6 +531,7 @@ async function handleCityDialogEscape(event: AccessibleKeyboardEvent) {
 
 async function selectCity(city: CityCatalogItem) {
   form.cityCode = city.cityCode
+  selectedMarkerId.value = ''
   if (form.locationPrecision !== 'CITY') {
     setLocationPrecision(form, form.locationPrecision)
   }
@@ -443,6 +540,54 @@ async function selectCity(city: CityCatalogItem) {
 
 function changePrecision(precision: LocationPrecision) {
   setLocationPrecision(form, precision)
+  selectedMarkerId.value = ''
+  consentChecked.value = false
+}
+
+function selectDistrict(districtCode: string) {
+  if (!districtOptions.value.some(district => district.code === districtCode)) return
+  selectedDistrictCode.value = districtCode
+  selectedMarkerId.value = ''
+  setLocationPrecision(form, form.locationPrecision)
+  consentChecked.value = false
+}
+
+function handlePreciseMarkerLabelInput() {
+  if (form.locationPrecision !== 'PRECISE'
+    || (!form.locationText && !form.locationConfirmed && !selectedMarkerId.value)) return
+  setLocationPrecision(form, 'PRECISE')
+  selectedMarkerId.value = ''
+  consentChecked.value = false
+}
+
+async function locateOnceFromPage() {
+  selectedMarkerId.value = ''
+  await locateOnceFromActions()
+}
+
+function selectControlledMarker(marker: MarkerOption) {
+  const city = selectedControlledCity.value
+  const district = selectedDistrict.value
+  if (!city || !district || form.locationPrecision === 'CITY') {
+    uni.showToast({ title: '请先选择受支持的城市与区县', icon: 'none' })
+    return
+  }
+  const selected = buildControlledLocationSelection({
+    city,
+    districtName: district.label,
+    precision: form.locationPrecision,
+    markerColumn: marker.column,
+    markerRow: marker.row,
+    preciseLabel: preciseMarkerLabel.value,
+  })
+  if (!selected || !applyLocatedPosition(form, selected)) {
+    uni.showToast({
+      title: form.locationPrecision === 'PRECISE' ? '请填写标记点名称' : '位置数据无效，请重新选择',
+      icon: 'none',
+    })
+    return
+  }
+  selectedMarkerId.value = marker.id
   consentChecked.value = false
 }
 
@@ -464,6 +609,8 @@ function precisionLabel(precision: LocationPrecision): string {
 button.fmp-opt,
 button.fmp-chip,
 button.fmp-consent,
+button.fmp-district-option,
+button.fmp-marker-option,
 button.fmp-city-popup-item {
   margin: 0;
   padding-block: 0;
@@ -477,6 +624,8 @@ button.fmp-city-popup-item {
 button.fmp-opt::after,
 button.fmp-chip::after,
 button.fmp-consent::after,
+button.fmp-district-option::after,
+button.fmp-marker-option::after,
 button.fmp-city-popup-item::after {
   border: 0;
 }
@@ -528,6 +677,66 @@ button.fmp-city-popup-item::after {
 
 .fmp-location-card {
   margin-top: 18rpx;
+}
+
+.fmp-location-picker,
+.fmp-marker-label {
+  display: grid;
+  gap: 12rpx;
+}
+
+.fmp-district-list {
+  display: flex;
+  gap: 12rpx;
+  overflow-x: auto;
+  padding-bottom: 4rpx;
+}
+
+.fmp-district-option,
+.fmp-marker-option {
+  margin: 0;
+  color: var(--ym-text-sub);
+  background: var(--ym-paper);
+  border: 1rpx solid var(--ym-border-light);
+}
+
+.fmp-district-option {
+  flex: 0 0 auto;
+  min-height: 88rpx;
+  padding: 12rpx 20rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+}
+
+.fmp-marker-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72rpx;
+  padding: 14rpx 18rpx;
+  color: var(--ym-text-main);
+  background: var(--ym-paper);
+  border: 1rpx solid var(--ym-border-light);
+  border-radius: 16rpx;
+}
+
+.fmp-marker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10rpx;
+}
+
+.fmp-marker-option {
+  min-height: 88rpx;
+  padding: 8rpx;
+  border-radius: 14rpx;
+  font-size: 21rpx;
+}
+
+.fmp-district-option.active,
+.fmp-marker-option.active {
+  color: #fff;
+  background: var(--ym-primary);
+  border-color: var(--ym-primary);
 }
 
 /* 管理员隐藏通知 */

@@ -7,7 +7,12 @@ import {
   observed,
   type ActiveMemberSession,
 } from './support/real-admission'
-import { inspectCityCenterEvidence } from './support/real-acceptance-evidence'
+import {
+  assertCleanupStateClean,
+  createClosedDirtyCleanupError,
+  inspectCityCenterEvidence,
+  observeSuccessfulCommit,
+} from './support/real-acceptance-evidence'
 import { matchesExactApiRequest } from './support/real-governance'
 
 type UnknownRecord = Record<string, unknown>
@@ -122,6 +127,159 @@ async function queryCityMembers(
   return memberResult(await initialMembers, nickname, loginEmailAbsentFromValue)
 }
 
+async function replaceHiddenMapContact(
+  page: Page,
+  suffix: string,
+  enabled: boolean,
+  hooks: { onCommitted: () => void },
+): Promise<{ authoritativeEmpty: boolean }> {
+  const responsePromise = apiResponse(page, '/api/v1/users/me/contacts', 'PUT')
+  const committedResponsePromise = observeSuccessfulCommit(responsePromise, hooks.onCommitted)
+  const productionCall = page.evaluate(async ({ publicSuffix, shouldCreate }) => {
+    const modulePath = '/src/api/user.ts'
+    const { userApi } = await import(/* @vite-ignore */ modulePath) as {
+      userApi: {
+        updateContacts: (contacts: Array<{
+          type: 'WECHAT'
+          value: string
+          visibleToActiveUsers: boolean
+        }>) => Promise<Array<{
+          maskedValue: string
+          visibleToActiveUsers: boolean
+        }>>
+        getMyProfile: () => Promise<{
+          contacts: Array<{
+            maskedValue: string
+            visibleToActiveUsers: boolean
+          }>
+        }>
+      }
+    }
+    const hiddenContact = `wx-map-private-${publicSuffix}`
+    const contacts = shouldCreate
+      ? [{ type: 'WECHAT' as const, value: hiddenContact, visibleToActiveUsers: false }]
+      : []
+    const saved = await userApi.updateContacts(contacts)
+    const authoritative = await userApi.getMyProfile()
+    return {
+      count: saved.length,
+      hidden: saved.every(contact => contact.visibleToActiveUsers === false),
+      rawAbsent: !JSON.stringify(saved).includes(hiddenContact),
+      authoritativeCount: authoritative.contacts.length,
+      authoritativeHidden: authoritative.contacts.every(contact => contact.visibleToActiveUsers === false),
+      authoritativeRawAbsent: !JSON.stringify(authoritative.contacts).includes(hiddenContact),
+      authoritativeEmpty: authoritative.contacts.length === 0,
+    }
+  }, { publicSuffix: suffix, shouldCreate: enabled })
+  const settled = await Promise.allSettled([committedResponsePromise, productionCall])
+  if (settled.some(result => result.status === 'rejected')) {
+    throw new Error('地图隐藏联系方式写入请求未完整收敛')
+  }
+  const response = settled[0].status === 'fulfilled' ? settled[0].value : null
+  const evidence = settled[1].status === 'fulfilled' ? settled[1].value : null
+  expect({
+    status: response?.status(),
+    count: evidence?.count,
+    hidden: evidence?.hidden,
+    rawAbsent: evidence?.rawAbsent,
+    authoritativeCount: evidence?.authoritativeCount,
+    authoritativeHidden: evidence?.authoritativeHidden,
+    authoritativeRawAbsent: evidence?.authoritativeRawAbsent,
+    authoritativeEmpty: evidence?.authoritativeEmpty,
+  }).toEqual({
+    status: 200,
+    count: enabled ? 1 : 0,
+    hidden: true,
+    rawAbsent: true,
+    authoritativeCount: enabled ? 1 : 0,
+    authoritativeHidden: true,
+    authoritativeRawAbsent: true,
+    authoritativeEmpty: !enabled,
+  })
+  return { authoritativeEmpty: evidence?.authoritativeEmpty === true }
+}
+
+async function runBoundedProductionMapApi(
+  page: Page,
+  cityCode: string,
+  targetId: string,
+  publicKeyword: string,
+  expected: {
+    precision: 'CITY' | 'DISTRICT' | 'PRECISE'
+    cityCode: string
+    locationLat: number | null
+    locationLng: number | null
+    locationText: string | null
+  },
+): Promise<{ safe: boolean; targetCount: number }> {
+  const responsePromise = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return response.request().method() === 'GET'
+      && url.pathname === '/api/v1/food-map/members'
+      && url.searchParams.get('cityCode') === cityCode
+      && url.searchParams.get('keyword') === publicKeyword
+      && url.searchParams.get('page') === '1'
+      && url.searchParams.get('pageSize') === '20'
+  }, { timeout: 15_000 })
+  const productionCall = page.evaluate(async ({ controlledCityCode, userId, keyword, privacy }) => {
+    const fail = { completed: false, safe: false, targetCount: 0 }
+    const storagePath = '/src/utils/storage.ts'
+    const evidencePath = '/tests/e2e/support/real-acceptance-evidence.ts'
+    const [{ getToken }, { inspectFoodMapMemberEnvelope, parseRuntimePrivacySecrets }] = await Promise.all([
+      import(/* @vite-ignore */ storagePath) as Promise<{ getToken: () => string | null }>,
+      import(/* @vite-ignore */ evidencePath) as Promise<{
+        inspectFoodMapMemberEnvelope: (
+          value: unknown,
+          id: string,
+          secrets: readonly string[],
+          expectation: typeof privacy,
+        ) => { safe: boolean; targetCount: number }
+        parseRuntimePrivacySecrets: (raw: string | null) => {
+          email: string; realName: string; hiddenContact: string
+        } | null
+      }>,
+    ])
+    const token = getToken()
+    if (!token) return fail
+    try {
+      const query = new URLSearchParams({
+        cityCode: controlledCityCode,
+        page: '1',
+        pageSize: '20',
+        keyword,
+      })
+      const response = await fetch(`/api/v1/food-map/members?${query.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(10_000),
+      })
+      const body = await response.json() as unknown
+      const runtimeRaw = sessionStorage.getItem('__ym_e2e_runtime_privacy_v1')
+      const runtime = parseRuntimePrivacySecrets(runtimeRaw)
+      if (!runtime) return fail
+      const secrets = [runtime.email, runtime.realName, runtime.hiddenContact]
+      if (response.status !== 200) return fail
+      const inspected = inspectFoodMapMemberEnvelope(body, userId, secrets, privacy)
+      return { completed: true, ...inspected }
+    } catch {
+      return fail
+    }
+  }, {
+    controlledCityCode: cityCode,
+    userId: targetId,
+    keyword: publicKeyword,
+    privacy: expected,
+  })
+  const settled = await Promise.allSettled([responsePromise, productionCall])
+  if (settled.some(result => result.status === 'rejected')) {
+    throw new Error('地图成员生产 API 证据请求未完整收敛')
+  }
+  const response = settled[0].status === 'fulfilled' ? settled[0].value : null
+  const evidence = settled[1].status === 'fulfilled' ? settled[1].value : null
+  if (!response || !evidence?.completed) throw new Error('地图成员生产 API 证据请求超时')
+  expect(response.status()).toBe(200)
+  return { safe: evidence.safe, targetCount: evidence.targetCount }
+}
+
 async function loadMapCounts(
   page: Page,
   cityCode: string,
@@ -234,6 +392,142 @@ async function saveVisibleCityProfile(
   const verified = await readOwnMapState(memberPage)
   expect(verified.visible).toBe(true)
   hooks.onVerified(verified.visible)
+}
+
+interface SavedLocationEvidence {
+  locationLat: number | null
+  locationLng: number | null
+  locationText: string | null
+}
+
+async function saveManualLocationProfile(
+  session: ActiveMemberSession,
+  city: ControlledCity,
+  precision: 'DISTRICT' | 'PRECISE',
+  markerId: 'east' | 'south-west',
+  preciseLabel = '',
+): Promise<SavedLocationEvidence> {
+  const { memberPage } = session
+  await memberPage.getByRole('radio', { name: precision === 'DISTRICT' ? '区级' : '精确标记点' })
+    .click({ timeout: 10_000 })
+  const districtOptions = memberPage.locator('.fmp-district-option')
+  expect(await districtOptions.count()).toBeGreaterThan(1)
+  const district = districtOptions.nth(1)
+  const districtName = (await district.innerText()).trim()
+  const marker = memberPage.locator(`[data-marker-id="${markerId}"]`)
+  if (precision === 'DISTRICT') {
+    const initialDistrict = districtOptions.first()
+    const initialDistrictName = (await initialDistrict.innerText()).trim()
+    await initialDistrict.click({ timeout: 10_000 })
+    await marker.click({ timeout: 10_000 })
+    const initialText = (await memberPage.locator('.fmp-location-card .fmp-visible-desc').last().innerText()).trim()
+    expect(initialText).toContain(initialDistrictName)
+    await district.click({ timeout: 10_000 })
+    await expect(marker).toHaveAttribute('aria-checked', 'false')
+    await marker.click({ timeout: 10_000 })
+    const changedText = (await memberPage.locator('.fmp-location-card .fmp-visible-desc').last().innerText()).trim()
+    expect(changedText).toContain(districtName)
+    expect(changedText).not.toBe(initialText)
+  } else {
+    await district.click({ timeout: 10_000 })
+  }
+  if (precision === 'PRECISE') {
+    await memberPage.locator('.fmp-marker-input input').fill(preciseLabel, { timeout: 10_000 })
+    await marker.click({ timeout: 10_000 })
+  }
+  await expect(marker).toHaveAttribute('aria-checked', 'true')
+  await memberPage.locator('.fmp-location-card .wd-button')
+    .filter({ hasText: '确认使用本次位置' })
+    .click({ timeout: 10_000 })
+  await expect(memberPage.getByText('已确认本次位置', { exact: true })).toBeVisible()
+  const consent = memberPage.locator('.fmp-consent[role="checkbox"]')
+  if (await consent.getAttribute('aria-checked') !== 'true') {
+    await consent.click({ timeout: 10_000 })
+  }
+
+  const updateResponse = apiResponse(memberPage, '/api/v1/food-map/me', 'PUT')
+  const reconcileResponse = apiResponse(memberPage, '/api/v1/food-map/me', 'GET')
+  const action = memberPage.locator('.fmp-submit-btn').click({ timeout: 10_000 })
+  const settled = await Promise.allSettled([updateResponse, reconcileResponse, action])
+  if (settled.some(result => result.status === 'rejected')) {
+    throw new Error(`${precision} 手动选点保存请求未完整收敛`)
+  }
+  const update = settled[0].status === 'fulfilled' ? settled[0].value : null
+  const reconcile = settled[1].status === 'fulfilled' ? settled[1].value : null
+  if (!update || !reconcile) throw new Error(`${precision} 手动选点保存未返回完整响应`)
+  expect([update.status(), reconcile.status()]).toEqual([200, 200])
+
+  const expectedText = precision === 'DISTRICT'
+    ? `${city.name} ${districtName} 用户确认点`
+    : preciseLabel
+  const request = record(update.request().postDataJSON())
+  const requestLat = typeof request?.locationLat === 'number' ? request.locationLat : Number.NaN
+  const requestLng = typeof request?.locationLng === 'number' ? request.locationLng : Number.NaN
+  expect({
+    precision: request?.locationPrecision,
+    locationText: request?.locationText,
+    visible: request?.visible,
+  }).toEqual({
+    precision,
+    locationText: expectedText,
+    visible: true,
+  })
+  expect(Number.isFinite(requestLat) && Number.isFinite(requestLng)).toBe(true)
+  expect(Math.abs(requestLat - city.latitude)).toBeLessThanOrEqual(0.05)
+  expect(Math.abs(requestLng - city.longitude)).toBeLessThanOrEqual(0.05)
+  expect(requestLat !== city.latitude || requestLng !== city.longitude).toBe(true)
+  const stored = record(await envelopeData(reconcile))
+  const evidence = {
+    locationLat: typeof stored?.locationLat === 'number' ? stored.locationLat : null,
+    locationLng: typeof stored?.locationLng === 'number' ? stored.locationLng : null,
+    locationText: typeof stored?.locationText === 'string' ? stored.locationText : null,
+  }
+  expect({
+    precision: stored?.locationPrecision,
+    ...evidence,
+  }).toEqual({
+    precision,
+    locationLat: requestLat,
+    locationLng: requestLng,
+    locationText: expectedText,
+  })
+  return evidence
+}
+
+async function saveCityPrecisionAndClearPosition(page: Page): Promise<void> {
+  await page.getByRole('radio', { name: '城市级' }).click({ timeout: 10_000 })
+  const updateResponse = apiResponse(page, '/api/v1/food-map/me', 'PUT')
+  const reconcileResponse = apiResponse(page, '/api/v1/food-map/me', 'GET')
+  const action = page.locator('.fmp-submit-btn').click({ timeout: 10_000 })
+  const settled = await Promise.allSettled([updateResponse, reconcileResponse, action])
+  if (settled.some(result => result.status === 'rejected')) {
+    throw new Error('CITY 降级清除位置请求未完整收敛')
+  }
+  const update = settled[0].status === 'fulfilled' ? settled[0].value : null
+  const reconcile = settled[1].status === 'fulfilled' ? settled[1].value : null
+  if (!update || !reconcile) throw new Error('CITY 降级清除位置未返回完整响应')
+  const body = record(update.request().postDataJSON())
+  expect({
+    status: update.status(),
+    precision: body?.locationPrecision,
+    latAbsent: body?.locationLat == null,
+    lngAbsent: body?.locationLng == null,
+    textAbsent: body?.locationText == null,
+  }).toEqual({ status: 200, precision: 'CITY', latAbsent: true, lngAbsent: true, textAbsent: true })
+  const stored = record(await envelopeData(reconcile))
+  expect({
+    status: reconcile.status(),
+    precision: stored?.locationPrecision,
+    locationLat: stored?.locationLat,
+    locationLng: stored?.locationLng,
+    locationText: stored?.locationText,
+  }).toEqual({
+    status: 200,
+    precision: 'CITY',
+    locationLat: null,
+    locationLng: null,
+    locationText: null,
+  })
 }
 
 async function closeMapVisibility(
@@ -471,44 +765,59 @@ async function queryAdminCleanupState(
   memberId: string,
 ): Promise<{ accountStatus: 'ACTIVE' | 'DISABLED'; moderationStatus: 'NORMAL' | 'HIDDEN' }> {
   const evidence = await adminPage.evaluate(async (targetId) => {
-    const fail = { completed: false, accountStatus: null, moderationStatus: null }
-    let timeoutId: ReturnType<typeof setTimeout> | undefined
-    const operation = (async () => {
-      try {
-        const modulePath = '/src/api/admin.ts'
-        const { adminApi } = await import(/* @vite-ignore */ modulePath) as {
-          adminApi: {
-            getUser: (id: string) => Promise<{ accountStatus: string }>
-            listFoodMapProfiles: (params: { page: number; pageSize: number }) => Promise<{
-              items: Array<{ userId: string; moderationStatus: string }>
-              total: number
-            }>
-          }
-        }
-        const user = await adminApi.getUser(targetId)
-        const first = await adminApi.listFoodMapProfiles({ page: 1, pageSize: 50 })
-        const items = [...first.items]
-        const pageCount = Math.ceil(first.total / 50)
-        for (let page = 2; page <= pageCount; page += 1) {
-          const next = await adminApi.listFoodMapProfiles({ page, pageSize: 50 })
-          items.push(...next.items)
-        }
-        const profile = items.find(item => item.userId === targetId)
-        return {
-          completed: true,
-          accountStatus: user.accountStatus,
-          moderationStatus: profile?.moderationStatus ?? null,
-        }
-      } catch {
-        return fail
+    type BrowserRecord = Record<string, unknown>
+    type SafeCleanupEvidence = {
+      completed: boolean
+      accountStatus: string | null
+      moderationStatus: string | null
+    }
+    const fail: SafeCleanupEvidence = { completed: false, accountStatus: null, moderationStatus: null }
+    const storagePath = '/src/utils/storage.ts'
+    const { getToken } = await import(/* @vite-ignore */ storagePath) as {
+      getToken: () => string | null
+    }
+    const token = getToken()
+    if (!token) return fail
+    const signal = AbortSignal.timeout(10_000)
+    const fetchData = async (url: string): Promise<BrowserRecord | null> => {
+      const response = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+      })
+      const envelope = await response.json() as BrowserRecord
+      return response.status === 200 && envelope.code === 0
+        && envelope.data !== null && typeof envelope.data === 'object'
+        ? envelope.data as BrowserRecord
+        : null
+    }
+    try {
+      const user = await fetchData(`/api/v1/admin/users/${encodeURIComponent(targetId)}`)
+      if (!user) return fail
+      const first = await fetchData('/api/v1/admin/food-map-profiles?page=1&pageSize=50')
+      const firstItemsValue = first?.items
+      const firstItems = Array.isArray(firstItemsValue) ? firstItemsValue : null
+      const firstTotal = first?.total
+      if (!firstItems || typeof firstTotal !== 'number') return fail
+      const items = [...firstItems]
+      const pageCount = Math.ceil(firstTotal / 50)
+      for (let page = 2; page <= pageCount; page += 1) {
+        const next = await fetchData(`/api/v1/admin/food-map-profiles?page=${page}&pageSize=50`)
+        const nextItemsValue = next?.items
+        const nextItems = Array.isArray(nextItemsValue) ? nextItemsValue : null
+        if (!nextItems) return fail
+        items.push(...nextItems)
       }
-    })().catch(() => fail)
-    const timeout = new Promise<typeof fail>((resolve) => {
-      timeoutId = setTimeout(() => resolve(fail), 10_000)
-    })
-    const result = await Promise.race([operation, timeout])
-    if (timeoutId !== undefined) clearTimeout(timeoutId)
-    return result
+      const profile = items.map(item => (
+        item !== null && typeof item === 'object' && !Array.isArray(item) ? item as BrowserRecord : null
+      )).find(item => item?.userId === targetId)
+      return {
+        completed: true,
+        accountStatus: typeof user.accountStatus === 'string' ? user.accountStatus : null,
+        moderationStatus: typeof profile?.moderationStatus === 'string' ? profile.moderationStatus : null,
+      }
+    } catch {
+      return fail
+    }
   }, memberId)
   expect(evidence.completed).toBe(true)
   expect(['ACTIVE', 'DISABLED']).toContain(evidence.accountStatus)
@@ -533,7 +842,7 @@ async function queryAuthoritativeCleanupState(
   return { ...adminState, visible }
 }
 
-test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与治理闭环', async ({ browser }) => {
+test('真实地图完成默认隐藏、三档位置精度、SDK回退、关闭与治理闭环', async ({ browser }) => {
   test.setTimeout(300_000)
   const contexts: BrowserContext[] = []
   let target: ActiveMemberSession | null = null
@@ -542,17 +851,28 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
   let targetMapCreated = false
   let mapModerationDirty = false
   let accountStatusDirty = false
+  let hiddenContactDirty = false
   let controlledCity: ControlledCity | null = null
   let controlledCatalogEnvelope: unknown = null
   let baselineAggregation: AggregationCounts | null = null
   let primaryError: unknown = null
   const cleanupErrors: unknown[] = []
+  const currentMapDirtyState = () => ({
+    accountStatusDirty,
+    mapModerationDirty,
+    mapVisibilityDirty,
+    hiddenContactDirty,
+  })
 
   try {
     target = await createActiveMember(browser)
     contexts.push(target.adminContext, target.memberContext)
     viewer = await createActiveMember(browser)
     contexts.push(viewer.adminContext, viewer.memberContext)
+    await replaceHiddenMapContact(target.memberPage, target.uniqueSuffix, true, {
+      onCommitted: () => { hiddenContactDirty = true },
+    })
+    await target.installRuntimePrivacySecrets(viewer.memberPage)
 
     const { privacyVersion, city, catalogEnvelope } = await openProfilePage(target)
     controlledCity = city
@@ -604,6 +924,10 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
       loginEmailAbsent: true,
     })
     expect(await target.loginEmailAbsentFrom(viewer.memberPage)).toBe(true)
+    expect(await runBoundedProductionMapApi(
+      viewer.memberPage, city.code, target.memberId, target.memberNickname,
+      { precision: 'CITY', cityCode: city.code, locationLat: null, locationLng: null, locationText: null },
+    )).toEqual({ safe: true, targetCount: 1 })
 
     await applyMemberFilter(
       viewer.memberPage, 'status', 'OPEN_TO_MEET', 'OPEN_TO_MEET', null,
@@ -625,6 +949,48 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
       viewer.memberPage, 'tag', 'MILK_TEA', 'OPEN_TO_MEET', 'MILK_TEA',
       target.memberNickname, 0, target.loginEmailAbsentFromValue,
     )
+
+    await openProfilePage(target)
+    const districtLocation = await saveManualLocationProfile(
+      target, city, 'DISTRICT', 'east',
+    )
+    expect(await runBoundedProductionMapApi(
+      viewer.memberPage, city.code, target.memberId, target.memberNickname,
+      {
+        precision: 'DISTRICT',
+        cityCode: city.code,
+        locationLat: null,
+        locationLng: null,
+        locationText: districtLocation.locationText,
+      },
+    )).toEqual({ safe: true, targetCount: 1 })
+
+    await openProfilePage(target)
+    const preciseLabel = `用户确认标记-${target.uniqueSuffix}`
+    const preciseLocation = await saveManualLocationProfile(
+      target, city, 'PRECISE', 'south-west', preciseLabel,
+    )
+    expect({
+      latChanged: preciseLocation.locationLat !== districtLocation.locationLat,
+      lngChanged: preciseLocation.locationLng !== districtLocation.locationLng,
+    }).toEqual({ latChanged: true, lngChanged: true })
+    expect(await runBoundedProductionMapApi(
+      viewer.memberPage, city.code, target.memberId, target.memberNickname,
+      {
+        precision: 'PRECISE',
+        cityCode: city.code,
+        locationLat: preciseLocation.locationLat,
+        locationLng: preciseLocation.locationLng,
+        locationText: preciseLabel,
+      },
+    )).toEqual({ safe: true, targetCount: 1 })
+
+    await openProfilePage(target)
+    await saveCityPrecisionAndClearPosition(target.memberPage)
+    expect(await runBoundedProductionMapApi(
+      viewer.memberPage, city.code, target.memberId, target.memberNickname,
+      { precision: 'CITY', cityCode: city.code, locationLat: null, locationLng: null, locationText: null },
+    )).toEqual({ safe: true, targetCount: 1 })
 
     let blockedExternalSdk = false
     await viewer.memberContext.route('https://webapi.amap.com/**', async (route) => {
@@ -757,6 +1123,32 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
   } catch (error) {
     primaryError = error
   } finally {
+    let cleanupIssueRecorded = false
+    if (target) {
+      const closedResources: string[] = []
+      if ((hiddenContactDirty || targetMapCreated) && target.memberPage.isClosed()) {
+        closedResources.push('memberPage')
+      }
+      if (targetMapCreated && target.adminPage.isClosed()) closedResources.push('adminPage')
+      const blocker = createClosedDirtyCleanupError('地图', currentMapDirtyState(), closedResources)
+      if (blocker) {
+        cleanupErrors.push(blocker)
+        cleanupIssueRecorded = true
+      }
+    }
+    if (target && hiddenContactDirty && !targetMapCreated && !target.memberPage.isClosed()) {
+      try {
+        await target.ensureMemberAuthenticated(target.memberPage)
+        const cleanup = await replaceHiddenMapContact(target.memberPage, target.uniqueSuffix, false, {
+          onCommitted: () => { hiddenContactDirty = true },
+        })
+        if (!cleanup.authoritativeEmpty) throw new Error('地图隐藏联系方式清理终态未确认')
+        hiddenContactDirty = false
+      } catch (error) {
+        cleanupErrors.push(error)
+        cleanupIssueRecorded = true
+      }
+    }
     if (target && targetMapCreated && !target.adminPage.isClosed() && !target.memberPage.isClosed()) {
       try {
         const cleanupState = await queryAuthoritativeCleanupState(target, false)
@@ -787,14 +1179,27 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
             onVerified: (visible) => { mapVisibilityDirty = visible },
           })
         }
+        if (hiddenContactDirty) {
+          const cleanup = await replaceHiddenMapContact(target.memberPage, target.uniqueSuffix, false, {
+            onCommitted: () => { hiddenContactDirty = true },
+          })
+          if (!cleanup.authoritativeEmpty) throw new Error('地图隐藏联系方式清理终态未确认')
+          hiddenContactDirty = false
+        }
+        await openProfilePage(target)
+        const cityPrecision = target.memberPage.getByRole('radio', { name: '城市级' })
+        if (await cityPrecision.getAttribute('aria-checked') !== 'true') {
+          await saveCityPrecisionAndClearPosition(target.memberPage)
+        }
         const finalState = await queryAuthoritativeCleanupState(target, true)
         accountStatusDirty = finalState.accountStatus !== 'ACTIVE'
         mapModerationDirty = finalState.moderationStatus !== 'NORMAL'
         mapVisibilityDirty = finalState.visible === true
-        expect({ accountStatusDirty, mapModerationDirty, mapVisibilityDirty }).toEqual({
+        expect(currentMapDirtyState()).toEqual({
           accountStatusDirty: false,
           mapModerationDirty: false,
           mapVisibilityDirty: false,
+          hiddenContactDirty: false,
         })
         if (viewer && controlledCity && controlledCatalogEnvelope && baselineAggregation
           && !viewer.memberPage.isClosed()) {
@@ -806,6 +1211,14 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
             target.memberNickname, target.loginEmailAbsentFromValue,
           )).targetCount).toBe(0)
         }
+      } catch (error) {
+        cleanupErrors.push(error)
+        cleanupIssueRecorded = true
+      }
+    }
+    if (!cleanupIssueRecorded) {
+      try {
+        assertCleanupStateClean('地图', currentMapDirtyState())
       } catch (error) {
         cleanupErrors.push(error)
       }

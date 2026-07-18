@@ -34,6 +34,16 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('navigateToDashboard()')
   })
 
+  it('keeps the mobile profile navigation operable after text-only resize reflow', () => {
+    expect(pageSource).toContain('role="button"')
+    expect(pageSource).toContain(':aria-pressed="activePane === item.key"')
+    expect(pageSource).toContain('@keydown.enter.prevent="setPane(item.key)"')
+    expect(pageSource).toContain('@keydown.space.prevent="setPane(item.key)"')
+    expect(pageSource).toMatch(/@media \(max-width: 860px\)[\s\S]*\.topbar \{[\s\S]*height: auto;[\s\S]*min-height: 50px;[\s\S]*flex-wrap: wrap;/u)
+    expect(pageSource).toMatch(/\.mn-item \{[\s\S]*min-height: 44px;/u)
+    expect(pageSource).toContain('.mn-item:focus-visible')
+  })
+
   it('uses the personal homepage design as the public preview surface', () => {
     expect(pageSource).toContain('class="preview-overlay show"')
     expect(pageSource).toContain('这是同学看到的公开主页')
@@ -185,7 +195,7 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('aria-label="上传或替换头像"')
     expect(pageSource).toContain('role="button"')
     expect(pageSource.match(/type="button"/g)).toHaveLength(2)
-    expect(pageSource.match(/tabindex="0"/g)).toHaveLength(2)
+    expect(pageSource.match(/tabindex="0"/g)).toHaveLength(3)
     expect(pageSource).toContain(':aria-disabled="avatarActionBusy"')
     expect(pageSource).toContain(':aria-busy="avatarActionBusy"')
     expect(pageSource).toContain('@click="chooseAvatar"')

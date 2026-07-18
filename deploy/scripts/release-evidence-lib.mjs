@@ -1,4 +1,4 @@
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 
 export const REQUIRED_GATES = [
@@ -150,10 +150,25 @@ async function validateEvidencePath(rawPath, artifactsRoot, candidateSha, gateId
     return `必须位于候选提交的门禁专属目录 ${gateDirectory}`
   }
   try {
-    const [realRoot, realResolved] = await Promise.all([realpath(root), realpath(resolved)])
+    const gateRoot = path.resolve(root, gateDirectory)
+    const [realRoot, gateRootInfo, realGateRoot, realResolved] = await Promise.all([
+      realpath(root),
+      lstat(gateRoot),
+      realpath(gateRoot),
+      realpath(resolved),
+    ])
+    if (gateRootInfo.isSymbolicLink()) return `门禁根目录 ${gateDirectory} 不得是符号链接`
+    const realGateDirectory = path.relative(realRoot, realGateRoot)
+    if (realGateDirectory !== gateDirectory) {
+      return `门禁根目录实际路径必须严格等于 ${gateDirectory}`
+    }
     const realRelative = path.relative(realRoot, realResolved)
     if (!realRelative || realRelative.startsWith('..') || path.isAbsolute(realRelative)) {
       return '实际文件越出了证据根目录'
+    }
+    const realRelativeToGate = path.relative(realGateRoot, realResolved)
+    if (!realRelativeToGate || realRelativeToGate.startsWith('..') || path.isAbsolute(realRelativeToGate)) {
+      return `实际文件必须位于候选提交的门禁专属目录 ${gateDirectory}`
     }
     const info = await stat(resolved)
     if (!info.isFile() || info.size <= 0) return '不是非空原始证据文件'
