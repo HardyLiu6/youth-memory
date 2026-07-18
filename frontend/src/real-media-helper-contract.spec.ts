@@ -42,7 +42,8 @@ describe('real media E2E helper contract', () => {
   it('propagates cleanup failures only when there is no primary failure', () => {
     expect(source).toContain('let primaryError: unknown = null')
     expect(source).toContain('primaryError = error')
-    expect(source).toContain('if (primaryError === null && cleanupError) throw cleanupError')
-    expect(source).toContain('await closeContexts(contexts)')
+    expect(source).toContain('if (primaryError === null && cleanupErrors.length)')
+    expect(source).toContain("throw new AggregateError(cleanupErrors, '媒体 E2E 隐私清理或上下文关闭失败')")
+    expect(source).toContain('cleanupErrors.push(error)')
   })
 })

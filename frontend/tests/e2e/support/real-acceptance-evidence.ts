@@ -129,11 +129,15 @@ function isCityItem(value: unknown, keys: readonly string[]): value is UnknownRe
 }
 
 /** 检查 PENDING 请求只得到通用、无数据、无秘密的账号状态错误信封。 */
-export function inspectPendingForbiddenEnvelope(value: unknown): boolean {
+export function inspectPendingForbiddenEnvelope(
+  value: unknown,
+  runtimeIdentities: readonly string[] = [],
+): boolean {
   if (!hasSafeEnvelopeShape(value)) return false
   return value.code === 40301
+    && value.message === '账号不可用'
     && value.data === null
-    && containsNoSecrets(value, [])
+    && containsNoSecrets(value, runtimeIdentities)
 }
 
 /** 将真实受控城市目录与聚合结果按 cityCode 一一对应，并逐值比较其中心点。 */

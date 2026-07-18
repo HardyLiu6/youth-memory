@@ -402,13 +402,19 @@ test('真实媒体完成净化、私有授权、头像可见性、替换与拒�
     primaryError = error
     throw error
   } finally {
-    let cleanupError: unknown = null
+    const cleanupErrors: unknown[] = []
     try {
       await cleanupOwnerPrivacy(owner)
     } catch (error) {
-      cleanupError = error
+      cleanupErrors.push(error)
     }
-    await closeContexts(contexts)
-    if (primaryError === null && cleanupError) throw cleanupError
+    try {
+      await closeContexts(contexts)
+    } catch (error) {
+      cleanupErrors.push(error)
+    }
+    if (primaryError === null && cleanupErrors.length) {
+      throw new AggregateError(cleanupErrors, '媒体 E2E 隐私清理或上下文关闭失败')
+    }
   }
 })

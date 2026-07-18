@@ -179,7 +179,10 @@ export async function waitForVerificationCode(mailpitUrl: string, recipient: str
   throw new Error('等待本次注册验证码超时')
 }
 
-export async function pendingMemberAccess(page: Page): Promise<{
+export async function pendingMemberAccess(
+  page: Page,
+  runtimeIdentityHints: readonly string[],
+): Promise<{
   tokenLocated: boolean
   requests: Array<{
     path: string
@@ -190,7 +193,7 @@ export async function pendingMemberAccess(page: Page): Promise<{
     safeEnvelope: boolean
   }>
 }> {
-  return page.evaluate(async (requests) => {
+  return page.evaluate(async ({ requests, identityHints }) => {
     const storage = (window as typeof window & {
       uni?: { getStorageSync: (key: string) => unknown }
     }).uni
@@ -204,6 +207,19 @@ export async function pendingMemberAccess(page: Page): Promise<{
       token = decodeURIComponent(escape(atob(stored.slice(4))))
     } catch {
       return { tokenLocated: false, requests: [] }
+    }
+    const runtimeIdentities = [...identityHints]
+    try {
+      const payload = token.split('.')[1]
+      if (payload) {
+        const normalized = payload.replace(/-/g, '+').replace(/_/g, '/')
+        const decoded = JSON.parse(atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '='))) as {
+          sub?: unknown
+        }
+        if (typeof decoded.sub === 'string') runtimeIdentities.push(decoded.sub)
+      }
+    } catch {
+      // 无法识别的 JWT 必须仍由后续权限请求判定，不向 Node 返回原文。
     }
     const headers = { Authorization: `Bearer ${token}` }
     const responses = await Promise.all(requests.map(async (request) => {
@@ -227,19 +243,24 @@ export async function pendingMemberAccess(page: Page): Promise<{
       const serialized = JSON.stringify(body)
       const noGenericSecret = !/bearer\s|access[_-]?token|password|verification[_-]?code|invite[_-]?(?:code|plaintext)|encrypted[_-]?value|encryption[_-]?key|object[_-]?key|bucket[_-]?name|secret[_-]?key|x-amz|https?:\/\//i.test(serialized)
       const noRuntimeToken = !serialized.includes(token) && !serialized.includes(stored)
+      const noRuntimeIdentity = runtimeIdentities.every(identity => !identity || !serialized.includes(identity))
       return {
         path: request.path,
         method: request.method,
         status: response.status,
         code: typeof body?.code === 'number' ? body.code : null,
         dataIsNull: body?.data === null,
-        safeEnvelope: exactEnvelope && noGenericSecret && noRuntimeToken,
+        safeEnvelope: exactEnvelope
+          && body?.message === '账号不可用'
+          && noGenericSecret
+          && noRuntimeToken
+          && noRuntimeIdentity,
       }
     }))
     token = ''
     headers.Authorization = ''
     return { tokenLocated: true, requests: responses }
-  }, PENDING_MEMBER_REQUESTS)
+  }, { requests: PENDING_MEMBER_REQUESTS, identityHints: runtimeIdentityHints })
 }
 
 export async function fillVisibleAuthInputs(page: Page, values: readonly string[]): Promise<void> {
@@ -311,7 +332,10 @@ export async function createActiveMember(browser: Browser): Promise<ActiveMember
     expect((await pendingMeResponse).status()).toBe(200)
     await expect(memberPage.locator('.auth-card:visible .card-title')).toHaveText('审核中')
 
-    const pendingAccess = await pendingMemberAccess(memberPage)
+    const pendingAccess = await pendingMemberAccess(
+      memberPage,
+      [memberEmail, memberName, memberNickname],
+    )
     expect(pendingAccess).toEqual({
       tokenLocated: true,
       requests: PENDING_MEMBER_REQUESTS.map(request => ({
@@ -376,15 +400,22 @@ export async function createActiveMember(browser: Browser): Promise<ActiveMember
       loginEmailAbsentFromValue: (value: unknown) => !JSON.stringify(value).includes(memberEmail),
     }
   } catch (error) {
-    await Promise.allSettled(
-      [adminContext, memberContext]
-        .filter((context): context is BrowserContext => context !== null)
-        .map(context => context.close()),
-    )
+    try {
+      await closeContexts(
+        [adminContext, memberContext]
+          .filter((context): context is BrowserContext => context !== null),
+      )
+    } catch (closeError) {
+      throw new AggregateError([error, closeError], '成员创建失败且浏览器上下文关闭失败')
+    }
     throw error
   }
 }
 
 export async function closeContexts(contexts: BrowserContext[]): Promise<void> {
-  await Promise.allSettled(contexts.map(context => context.close()))
+  const settled = await Promise.allSettled(contexts.map(context => context.close()))
+  const errors = settled
+    .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+    .map(result => result.reason)
+  if (errors.length) throw new AggregateError(errors, '关闭浏览器上下文失败')
 }

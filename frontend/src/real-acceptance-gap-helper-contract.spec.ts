@@ -1,3 +1,7 @@
+// @vitest-environment node
+
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   inspectCityCenterEvidence,
@@ -10,6 +14,18 @@ import { PENDING_MEMBER_REQUESTS } from '../tests/e2e/support/real-admission'
 const TARGET_ID = '00000000-0000-4000-8000-000000000031'
 const AVATAR_ID = '00000000-0000-4000-8000-000000000032'
 const SECRETS = ['隐藏姓名甲', AVATAR_ID, 'wx_hidden_value']
+const profileSource = readFileSync(
+  join(import.meta.dirname, '..', 'tests', 'e2e', 'real-profile-directory.spec.ts'),
+  'utf8',
+)
+const mapSource = readFileSync(
+  join(import.meta.dirname, '..', 'tests', 'e2e', 'real-food-map-governance.spec.ts'),
+  'utf8',
+)
+const admissionSource = readFileSync(
+  join(import.meta.dirname, '..', 'tests', 'e2e', 'support', 'real-admission.ts'),
+  'utf8',
+)
 
 function successEnvelope(data: unknown): Record<string, unknown> {
   return {
@@ -48,23 +64,36 @@ describe('P0 acceptance gap helper contracts', () => {
   it('accepts only a generic 40301 envelope with null data for pending isolation', () => {
     expect(inspectPendingForbiddenEnvelope({
       code: 40301,
-      message: '账号状态不可用',
+      message: '账号不可用',
       timestamp: '2026-07-18T00:00:00Z',
       data: null,
-    })).toBe(true)
+    }, [])).toBe(true)
 
     expect(inspectPendingForbiddenEnvelope({
       code: 40301,
-      message: '账号状态不可用',
+      message: '账号不可用',
       timestamp: '2026-07-18T00:00:00Z',
       data: { items: [] },
-    })).toBe(false)
+    }, [])).toBe(false)
     expect(inspectPendingForbiddenEnvelope({
       code: 40301,
       message: 'Bearer secret-token',
       timestamp: '2026-07-18T00:00:00Z',
       data: null,
-    })).toBe(false)
+    }, [])).toBe(false)
+    expect(inspectPendingForbiddenEnvelope({
+      code: 40301,
+      message: '账号状态不可用',
+      timestamp: '2026-07-18T00:00:00Z',
+      data: null,
+    }, [])).toBe(false)
+    expect(inspectPendingForbiddenEnvelope({
+      code: 40301,
+      message: '账号不可用',
+      timestamp: '2026-07-18T00:00:00Z',
+      data: null,
+      debug: 'runtime-user@example.test',
+    }, ['runtime-user@example.test'])).toBe(false)
   })
 
   it('requires an aggregation center to equal the matching controlled catalog center exactly', () => {
@@ -153,5 +182,46 @@ describe('P0 acceptance gap helper contracts', () => {
       items: [], page: 1, pageSize: 20, total: 0, debug: `name=${SECRETS[0]}`,
     })
     expect(inspectDirectoryPrivacyEnvelope(leaked, 'page', TARGET_ID, SECRETS).safe).toBe(false)
+  })
+
+  it('keeps the production API import inside the same bounded operation and owns both promises', () => {
+    expect(profileSource).toContain('async function runBoundedProductionUserApi')
+    expect(profileSource).toContain('const operation = (async () => {')
+    expect(profileSource).toContain("await import(/* @vite-ignore */ modulePath)")
+    expect(profileSource).toContain('const timeout = new Promise')
+    expect(profileSource).toContain('Promise.race([operation, timeout])')
+    expect(profileSource).toContain('Promise.allSettled([responsePromise, productionCall])')
+    expect(profileSource).toContain('async function settleResponseAction')
+    expect(profileSource).not.toMatch(/const \w+Response = apiResponse\([^\n]+\)\n\s+await (?:page|\w+Page)\.(?:goto|reload)/)
+  })
+
+  it('keeps runtime profile values browser-local and returns only safe evidence to Node', () => {
+    expect(profileSource).toContain('installBrowserProfileSecrets')
+    expect(profileSource).toContain('browserProfileEvidence')
+    expect(profileSource).toContain('expectAvatarStillPrivateAfterRepublish')
+    expect(profileSource).not.toContain('hiddenProfileSecrets')
+    expect(profileSource).not.toContain('runtimeProfileSecrets')
+    expect(profileSource).not.toContain('runtimeContactsByLabel')
+    expect(profileSource).not.toMatch(/toHaveValue\(`(?:姓名|班级|专业|近况)/)
+    expect(profileSource).not.toMatch(/queryDirectoryApi\([^\n]+`姓名/)
+    expect(profileSource).toContain('/^(5[5-9]|60)s$/')
+    expect(profileSource).toContain("find(row => row.textContent?.includes('微信'))")
+    expect(profileSource).toContain('installBrowserRevealEvidence')
+    expect(profileSource).toContain('durationIs60: data?.displaySeconds === 60')
+    expect(profileSource).toContain('Date.now() - evidence.responseAt')
+    expect(profileSource).not.toContain('performance.now() - evidence.responseAt')
+    expect(profileSource).not.toContain('revealRequestedAt')
+  })
+
+  it('derives cleanup decisions from authoritative reads and aggregates context close failures', () => {
+    expect(mapSource).toContain('onCommitted: () => { accountStatusDirty = true }')
+    expect(mapSource).toContain('onCommitted: () => { mapModerationDirty = true }')
+    expect(mapSource).toContain('onCommitted: () => { mapVisibilityDirty = true }')
+    expect(mapSource).toContain('const cleanupState = await queryAuthoritativeCleanupState')
+    expect(mapSource).not.toContain('if (target && memberDisabled')
+    expect(mapSource).not.toContain('if (target && governanceHidden')
+    expect(mapSource).not.toContain('if (target && targetVisible')
+    expect(admissionSource).toContain("result.status === 'rejected'")
+    expect(admissionSource).toContain("throw new AggregateError(errors, '关闭浏览器上下文失败')")
   })
 })

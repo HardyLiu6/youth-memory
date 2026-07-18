@@ -7,6 +7,8 @@ import {
 
 test('真实后端完成邀请码注册、待审核隔离与管理员通过闭环', async ({ browser }) => {
   const contexts: BrowserContext[] = []
+  let primaryError: unknown = null
+  const cleanupErrors: unknown[] = []
 
   try {
     const session = await createActiveMember(browser)
@@ -36,7 +38,19 @@ test('真实后端完成邀请码注册、待审核隔离与管理员通过闭�
     expect(session.memberApi.filter(item => (
       item.path === '/api/v1/auth/me' && item.status === 200 && item.method === 'GET'
     ))).toHaveLength(2)
+  } catch (error) {
+    primaryError = error
   } finally {
-    await closeContexts(contexts)
+    try {
+      await closeContexts(contexts)
+    } catch (error) {
+      cleanupErrors.push(error)
+    }
   }
+
+  if (primaryError && cleanupErrors.length) {
+    throw new AggregateError([primaryError, ...cleanupErrors], '准入 E2E 主流程与上下文关闭均失败')
+  }
+  if (primaryError) throw primaryError
+  if (cleanupErrors.length) throw new AggregateError(cleanupErrors, '准入 E2E 上下文关闭失败')
 })

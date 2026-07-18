@@ -184,7 +184,7 @@ async function applyMemberFilter(
 async function saveVisibleCityProfile(
   session: ActiveMemberSession,
   expectedPrivacyVersion: string,
-  onSaved: () => void,
+  hooks: { onCommitted: () => void; onVerified: (visible: boolean) => void },
 ): Promise<void> {
   const { memberPage } = session
   await memberPage.locator('#food-map-city-trigger').click()
@@ -209,7 +209,7 @@ async function saveVisibleCityProfile(
   await memberPage.locator('.fmp-submit-btn').click({ timeout: 10_000 })
   const updateResponse = await updateResponsePromise
   const updateStatus = updateResponse.status()
-  if (updateStatus === 200) onSaved()
+  if (updateStatus === 200) hooks.onCommitted()
   const body = record(updateResponse.request().postDataJSON())
   const exactPositionFields = ['locationLat', 'locationLng', 'locationText', 'longitude', 'latitude']
   const safeRequestContract = {
@@ -231,9 +231,15 @@ async function saveVisibleCityProfile(
     exactPositionAbsent: true,
   })
   await expect(visibility).toHaveAttribute('aria-checked', 'true')
+  const verified = await readOwnMapState(memberPage)
+  expect(verified.visible).toBe(true)
+  hooks.onVerified(verified.visible)
 }
 
-async function closeMapVisibility(page: Page, onClosed: () => void): Promise<void> {
+async function closeMapVisibility(
+  page: Page,
+  hooks: { onCommitted: () => void; onVerified: (visible: boolean) => void },
+): Promise<void> {
   await resetDocument(page)
   const optionsResponse = apiResponse(page, '/api/v1/food-map/options', 'GET')
   const catalogResponse = apiResponse(page, '/api/v1/cities', 'GET')
@@ -254,10 +260,13 @@ async function closeMapVisibility(page: Page, onClosed: () => void): Promise<voi
   await modalConfirm.click({ timeout: 10_000 })
   const closeResponse = await closeResponsePromise
   const closeStatus = closeResponse.status()
-  if (closeStatus === 200) onClosed()
+  if (closeStatus === 200) hooks.onCommitted()
   expect(closeStatus).toBe(200)
   const safeBody = record(closeResponse.request().postDataJSON())
   expect(safeBody?.visible === false).toBe(true)
+  const verified = await readOwnMapState(page)
+  expect(verified.visible).toBe(false)
+  hooks.onVerified(verified.visible)
 }
 
 async function openProfilePage(session: ActiveMemberSession) {
@@ -280,7 +289,7 @@ async function governMapProfile(
   adminPage: Page,
   nickname: string,
   action: 'HIDE' | 'RESTORE',
-  onSuccess: (hidden: boolean) => void,
+  hooks: { onCommitted: () => void; onVerified: (status: 'NORMAL' | 'HIDDEN') => void },
 ): Promise<void> {
   await resetDocument(adminPage)
   await adminPage.goto(ADMIN_PATH)
@@ -321,13 +330,17 @@ async function governMapProfile(
   await dialog.locator('#governance-confirm').click()
   const response = await mutationResponse
   const mutationStatus = response.status()
-  if (mutationStatus === 200) onSuccess(action === 'HIDE')
+  if (mutationStatus === 200) hooks.onCommitted()
   const safeContract = {
     status: mutationStatus,
     actionMatches: record(response.request().postDataJSON())?.action === action,
   }
   expect(safeContract).toEqual({ status: 200, actionMatches: true })
   await expect(dialog).toBeHidden()
+  const verified = await queryMapGovernanceStatus(
+    adminPage, nickname, action === 'HIDE' ? 'HIDDEN' : 'NORMAL',
+  )
+  hooks.onVerified(verified)
 }
 
 async function loadUserGovernanceCard(
@@ -367,7 +380,7 @@ async function governUser(
   memberId: string,
   nickname: string,
   action: 'DISABLE' | 'ENABLE',
-  onSuccess: (disabled: boolean) => void,
+  hooks: { onCommitted: () => void; onVerified: (status: 'ACTIVE' | 'DISABLED') => void },
 ): Promise<void> {
   const currentStatus = action === 'DISABLE' ? 'ACTIVE' : 'DISABLED'
   const card = await loadUserGovernanceCard(adminPage, memberId, nickname, currentStatus)
@@ -378,7 +391,7 @@ async function governUser(
   await dialog.locator('#governance-confirm').click()
   const response = await responsePromise
   const status = response.status()
-  if (status === 200) onSuccess(action === 'DISABLE')
+  if (status === 200) hooks.onCommitted()
   expect({
     status,
     action: record(response.request().postDataJSON())?.action,
@@ -391,22 +404,23 @@ async function governUser(
     method: 'PATCH',
   })
   await expect(dialog).toBeHidden()
-  await loadUserGovernanceCard(
-    adminPage, memberId, nickname, action === 'DISABLE' ? 'DISABLED' : 'ACTIVE',
-  )
+  const verified = action === 'DISABLE' ? 'DISABLED' : 'ACTIVE'
+  await loadUserGovernanceCard(adminPage, memberId, nickname, verified)
+  hooks.onVerified(verified)
 }
 
-async function expectMapGovernanceNormal(
+async function queryMapGovernanceStatus(
   adminPage: Page,
   nickname: string,
-): Promise<void> {
+  status: 'NORMAL' | 'HIDDEN',
+): Promise<'NORMAL' | 'HIDDEN'> {
   await resetDocument(adminPage)
   await adminPage.goto(ADMIN_PATH)
   await adminPage.locator('#admin-tab-food-map').click()
-  await adminPage.locator('#map-status').selectOption('NORMAL')
+  await adminPage.locator('#map-status').selectOption(status)
   const listResponse = adminPage.waitForResponse(response => matchesExactApiRequest(
     response.url(), response.request().method(), '/api/v1/admin/food-map-profiles',
-    { moderationStatus: 'NORMAL', page: '1', pageSize: '20' },
+    { moderationStatus: status, page: '1', pageSize: '20' },
   ), { timeout: 15_000 })
   await adminPage.locator('#admin-panel-food-map').getByRole('button', {
     name: '应用筛选', exact: true,
@@ -417,13 +431,13 @@ async function expectMapGovernanceNormal(
   const rawItems = data?.items
   const items = Array.isArray(rawItems) ? rawItems : []
   let targetCount = items.filter(item => (
-    record(item)?.nickname === nickname && record(item)?.moderationStatus === 'NORMAL'
+    record(item)?.nickname === nickname && record(item)?.moderationStatus === status
   )).length
   const totalPages = Math.ceil((typeof data?.total === 'number' ? data.total : 0) / 20)
   for (let page = 2; page <= totalPages && targetCount === 0; page += 1) {
     const nextResponse = adminPage.waitForResponse(candidate => matchesExactApiRequest(
       candidate.url(), candidate.request().method(), '/api/v1/admin/food-map-profiles',
-      { moderationStatus: 'NORMAL', page: String(page), pageSize: '20' },
+      { moderationStatus: status, page: String(page), pageSize: '20' },
     ), { timeout: 15_000 })
     await adminPage.getByRole('button', { name: '加载更多', exact: true }).click()
     const next = await nextResponse
@@ -432,23 +446,91 @@ async function expectMapGovernanceNormal(
     const nextRawItems = nextData?.items
     const nextItems = Array.isArray(nextRawItems) ? nextRawItems : []
     targetCount += nextItems.filter(item => (
-      record(item)?.nickname === nickname && record(item)?.moderationStatus === 'NORMAL'
+      record(item)?.nickname === nickname && record(item)?.moderationStatus === status
     )).length
   }
   expect(targetCount).toBe(1)
+  return status
 }
 
-async function expectOwnMapFinalState(page: Page): Promise<void> {
+async function readOwnMapState(page: Page): Promise<{ visible: boolean; moderationStatus: 'NORMAL' | 'HIDDEN' }> {
   await resetDocument(page)
   const responsePromise = apiResponse(page, '/api/v1/food-map/me', 'GET')
   await page.goto(FOOD_MAP_PROFILE_PATH)
   const response = await responsePromise
   expect(response.status()).toBe(200)
   const data = record(await envelopeData(response))
-  expect({ visible: data?.visible, moderationStatus: data?.moderationStatus }).toEqual({
-    visible: false,
-    moderationStatus: 'NORMAL',
-  })
+  const state = { visible: data?.visible, moderationStatus: data?.moderationStatus }
+  expect(typeof state.visible).toBe('boolean')
+  expect(['NORMAL', 'HIDDEN']).toContain(state.moderationStatus)
+  return state as { visible: boolean; moderationStatus: 'NORMAL' | 'HIDDEN' }
+}
+
+async function queryAdminCleanupState(
+  adminPage: Page,
+  memberId: string,
+): Promise<{ accountStatus: 'ACTIVE' | 'DISABLED'; moderationStatus: 'NORMAL' | 'HIDDEN' }> {
+  const evidence = await adminPage.evaluate(async (targetId) => {
+    const fail = { completed: false, accountStatus: null, moderationStatus: null }
+    let timeoutId: ReturnType<typeof setTimeout> | undefined
+    const operation = (async () => {
+      try {
+        const modulePath = '/src/api/admin.ts'
+        const { adminApi } = await import(/* @vite-ignore */ modulePath) as {
+          adminApi: {
+            getUser: (id: string) => Promise<{ accountStatus: string }>
+            listFoodMapProfiles: (params: { page: number; pageSize: number }) => Promise<{
+              items: Array<{ userId: string; moderationStatus: string }>
+              total: number
+            }>
+          }
+        }
+        const user = await adminApi.getUser(targetId)
+        const first = await adminApi.listFoodMapProfiles({ page: 1, pageSize: 50 })
+        const items = [...first.items]
+        const pageCount = Math.ceil(first.total / 50)
+        for (let page = 2; page <= pageCount; page += 1) {
+          const next = await adminApi.listFoodMapProfiles({ page, pageSize: 50 })
+          items.push(...next.items)
+        }
+        const profile = items.find(item => item.userId === targetId)
+        return {
+          completed: true,
+          accountStatus: user.accountStatus,
+          moderationStatus: profile?.moderationStatus ?? null,
+        }
+      } catch {
+        return fail
+      }
+    })().catch(() => fail)
+    const timeout = new Promise<typeof fail>((resolve) => {
+      timeoutId = setTimeout(() => resolve(fail), 10_000)
+    })
+    const result = await Promise.race([operation, timeout])
+    if (timeoutId !== undefined) clearTimeout(timeoutId)
+    return result
+  }, memberId)
+  expect(evidence.completed).toBe(true)
+  expect(['ACTIVE', 'DISABLED']).toContain(evidence.accountStatus)
+  expect(['NORMAL', 'HIDDEN']).toContain(evidence.moderationStatus)
+  return evidence as { accountStatus: 'ACTIVE' | 'DISABLED'; moderationStatus: 'NORMAL' | 'HIDDEN' }
+}
+
+async function queryAuthoritativeCleanupState(
+  session: ActiveMemberSession,
+  includeVisibility: boolean,
+): Promise<{
+  accountStatus: 'ACTIVE' | 'DISABLED'
+  moderationStatus: 'NORMAL' | 'HIDDEN'
+  visible: boolean | null
+}> {
+  const adminState = await queryAdminCleanupState(session.adminPage, session.memberId)
+  let visible: boolean | null = null
+  if (includeVisibility && adminState.accountStatus === 'ACTIVE') {
+    await session.ensureMemberAuthenticated(session.memberPage)
+    visible = (await readOwnMapState(session.memberPage)).visible
+  }
+  return { ...adminState, visible }
 }
 
 test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与治理闭环', async ({ browser }) => {
@@ -456,10 +538,10 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
   const contexts: BrowserContext[] = []
   let target: ActiveMemberSession | null = null
   let viewer: ActiveMemberSession | null = null
-  let targetVisible = false
+  let mapVisibilityDirty = false
   let targetMapCreated = false
-  let governanceHidden = false
-  let memberDisabled = false
+  let mapModerationDirty = false
+  let accountStatusDirty = false
   let controlledCity: ControlledCity | null = null
   let controlledCatalogEnvelope: unknown = null
   let baselineAggregation: AggregationCounts | null = null
@@ -496,9 +578,9 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
     const baselineCounts = await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope)
     baselineAggregation = baselineCounts
 
-    await saveVisibleCityProfile(target, privacyVersion, () => {
-      targetVisible = true
-      targetMapCreated = true
+    await saveVisibleCityProfile(target, privacyVersion, {
+      onCommitted: () => { mapVisibilityDirty = true; targetMapCreated = true },
+      onVerified: (visible) => { mapVisibilityDirty = visible },
     })
 
     expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope, true))
@@ -590,34 +672,42 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
     await fallbackPage.close()
     await viewer.memberContext.unroute('https://webapi.amap.com/**')
 
-    await closeMapVisibility(target.memberPage, () => { targetVisible = false })
+    await closeMapVisibility(target.memberPage, {
+      onCommitted: () => { mapVisibilityDirty = true },
+      onVerified: (visible) => { mapVisibilityDirty = visible },
+    })
     expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope)).toEqual(baselineCounts)
     expect((await queryCityMembers(
       viewer.memberPage, city.code, city.name, target.memberNickname, target.loginEmailAbsentFromValue,
     )).targetCount).toBe(0)
 
     const reopened = await openProfilePage(target)
-    await saveVisibleCityProfile(target, reopened.privacyVersion, () => {
-      targetVisible = true
-      targetMapCreated = true
+    await saveVisibleCityProfile(target, reopened.privacyVersion, {
+      onCommitted: () => { mapVisibilityDirty = true; targetMapCreated = true },
+      onVerified: (visible) => { mapVisibilityDirty = visible },
     })
-    await governMapProfile(target.adminPage, target.memberNickname, 'HIDE', (hidden) => {
-      governanceHidden = hidden
+    await governMapProfile(target.adminPage, target.memberNickname, 'HIDE', {
+      onCommitted: () => { mapModerationDirty = true },
+      onVerified: (status) => { mapModerationDirty = status !== 'NORMAL' },
     })
     expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope)).toEqual(baselineCounts)
     expect((await queryCityMembers(
       viewer.memberPage, city.code, city.name, target.memberNickname, target.loginEmailAbsentFromValue,
     )).targetCount).toBe(0)
 
-    await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', (hidden) => {
-      governanceHidden = hidden
+    await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', {
+      onCommitted: () => { mapModerationDirty = true },
+      onVerified: (status) => { mapModerationDirty = status !== 'NORMAL' },
     })
     expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope, true))
       .toEqual(incrementedAggregation(baselineCounts))
 
     await governUser(
       target.adminPage, target.memberId, target.memberNickname, 'DISABLE',
-      (disabled) => { memberDisabled = disabled },
+      {
+        onCommitted: () => { accountStatusDirty = true },
+        onVerified: (status) => { accountStatusDirty = status !== 'ACTIVE' },
+      },
     )
     expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope)).toEqual(baselineCounts)
     expect((await queryCityMembers(
@@ -626,7 +716,10 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
 
     await governUser(
       target.adminPage, target.memberId, target.memberNickname, 'ENABLE',
-      (disabled) => { memberDisabled = disabled },
+      {
+        onCommitted: () => { accountStatusDirty = true },
+        onVerified: (status) => { accountStatusDirty = status !== 'ACTIVE' },
+      },
     )
     expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope, true))
       .toEqual(incrementedAggregation(baselineCounts))
@@ -634,12 +727,17 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
       viewer.memberPage, city.code, city.name, target.memberNickname, target.loginEmailAbsentFromValue,
     )).targetCount).toBe(1)
 
-    await closeMapVisibility(target.memberPage, () => { targetVisible = false })
-    await governMapProfile(target.adminPage, target.memberNickname, 'HIDE', (hidden) => {
-      governanceHidden = hidden
+    await closeMapVisibility(target.memberPage, {
+      onCommitted: () => { mapVisibilityDirty = true },
+      onVerified: (visible) => { mapVisibilityDirty = visible },
     })
-    await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', (hidden) => {
-      governanceHidden = hidden
+    await governMapProfile(target.adminPage, target.memberNickname, 'HIDE', {
+      onCommitted: () => { mapModerationDirty = true },
+      onVerified: (status) => { mapModerationDirty = status !== 'NORMAL' },
+    })
+    await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', {
+      onCommitted: () => { mapModerationDirty = true },
+      onVerified: (status) => { mapModerationDirty = status !== 'NORMAL' },
     })
     expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope)).toEqual(baselineCounts)
     expect((await queryCityMembers(
@@ -659,41 +757,45 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
   } catch (error) {
     primaryError = error
   } finally {
-    if (target && memberDisabled && !target.adminPage.isClosed()) {
-      try {
-        await governUser(
-          target.adminPage, target.memberId, target.memberNickname, 'ENABLE',
-          (disabled) => { memberDisabled = disabled },
-        )
-      } catch (error) {
-        cleanupErrors.push(error)
-      }
-    }
-    if (target && governanceHidden && !target.adminPage.isClosed()) {
-      try {
-        await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', (hidden) => {
-          governanceHidden = hidden
-        })
-      } catch (error) {
-        cleanupErrors.push(error)
-      }
-    }
-    if (target && targetVisible && !target.memberPage.isClosed()) {
-      try {
-        await target.ensureMemberAuthenticated(target.memberPage)
-        await closeMapVisibility(target.memberPage, () => { targetVisible = false })
-      } catch (error) {
-        cleanupErrors.push(error)
-      }
-    }
     if (target && targetMapCreated && !target.adminPage.isClosed() && !target.memberPage.isClosed()) {
       try {
-        await loadUserGovernanceCard(
-          target.adminPage, target.memberId, target.memberNickname, 'ACTIVE',
-        )
-        await expectMapGovernanceNormal(target.adminPage, target.memberNickname)
-        await target.ensureMemberAuthenticated(target.memberPage)
-        await expectOwnMapFinalState(target.memberPage)
+        const cleanupState = await queryAuthoritativeCleanupState(target, false)
+        accountStatusDirty = cleanupState.accountStatus !== 'ACTIVE'
+        mapModerationDirty = cleanupState.moderationStatus !== 'NORMAL'
+        if (cleanupState.accountStatus === 'DISABLED') {
+          await governUser(
+            target.adminPage, target.memberId, target.memberNickname, 'ENABLE',
+            {
+              onCommitted: () => { accountStatusDirty = true },
+              onVerified: (status) => { accountStatusDirty = status !== 'ACTIVE' },
+            },
+          )
+        }
+        if (cleanupState.moderationStatus === 'HIDDEN') {
+          await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', {
+            onCommitted: () => { mapModerationDirty = true },
+            onVerified: (status) => { mapModerationDirty = status !== 'NORMAL' },
+          })
+        }
+        const writableState = await queryAuthoritativeCleanupState(target, true)
+        accountStatusDirty = writableState.accountStatus !== 'ACTIVE'
+        mapModerationDirty = writableState.moderationStatus !== 'NORMAL'
+        mapVisibilityDirty = writableState.visible === true
+        if (writableState.visible === true) {
+          await closeMapVisibility(target.memberPage, {
+            onCommitted: () => { mapVisibilityDirty = true },
+            onVerified: (visible) => { mapVisibilityDirty = visible },
+          })
+        }
+        const finalState = await queryAuthoritativeCleanupState(target, true)
+        accountStatusDirty = finalState.accountStatus !== 'ACTIVE'
+        mapModerationDirty = finalState.moderationStatus !== 'NORMAL'
+        mapVisibilityDirty = finalState.visible === true
+        expect({ accountStatusDirty, mapModerationDirty, mapVisibilityDirty }).toEqual({
+          accountStatusDirty: false,
+          mapModerationDirty: false,
+          mapVisibilityDirty: false,
+        })
         if (viewer && controlledCity && controlledCatalogEnvelope && baselineAggregation
           && !viewer.memberPage.isClosed()) {
           expect(await loadMapCounts(
@@ -708,7 +810,11 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
         cleanupErrors.push(error)
       }
     }
-    await closeContexts(contexts)
+    try {
+      await closeContexts(contexts)
+    } catch (error) {
+      cleanupErrors.push(error)
+    }
   }
 
   if (primaryError && cleanupErrors.length) {
