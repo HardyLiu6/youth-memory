@@ -17,6 +17,7 @@ mybatis-plus:
 app:
   media:
     endpoint: http://localhost:9000
+    public-endpoint: http://localhost:9000
     access-key: test-access-key
     secret-key: test-secret-key
     access-url-ttl: 5m

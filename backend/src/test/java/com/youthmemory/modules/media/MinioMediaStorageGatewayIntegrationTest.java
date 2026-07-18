@@ -37,12 +37,16 @@ class MinioMediaStorageGatewayIntegrationTest {
 
     @BeforeAll
     static void createPrivateBucket() throws Exception {
-        MinioClient client = MinioClient.builder()
-                .endpoint(endpoint())
+        MinioClient storageClient = MinioClient.builder()
+                .endpoint(endpoint("localhost"))
                 .credentials(ACCESS_KEY, SECRET_KEY)
                 .build();
-        client.makeBucket(MakeBucketArgs.builder().bucket(BUCKET).build());
-        gateway = new MinioMediaStorageGateway(client);
+        storageClient.makeBucket(MakeBucketArgs.builder().bucket(BUCKET).build());
+        MinioClient presignClient = MinioClient.builder()
+                .endpoint(endpoint("127.0.0.1"))
+                .credentials(ACCESS_KEY, SECRET_KEY)
+                .build();
+        gateway = new MinioMediaStorageGateway(storageClient, presignClient);
     }
 
     @Test
@@ -53,11 +57,13 @@ class MinioMediaStorageGatewayIntegrationTest {
         HttpClient http = HttpClient.newHttpClient();
 
         HttpResponse<byte[]> anonymous = http.send(
-                HttpRequest.newBuilder(URI.create(endpoint() + "/" + BUCKET + "/" + objectKey)).GET().build(),
+                HttpRequest.newBuilder(URI.create(endpoint("127.0.0.1") + "/" + BUCKET + "/" + objectKey))
+                        .GET().build(),
                 HttpResponse.BodyHandlers.ofByteArray());
         assertThat(anonymous.statusCode()).isIn(401, 403);
 
         URI signed = gateway.presignGet(BUCKET, objectKey, Duration.ofSeconds(1));
+        assertThat(signed.getHost()).isEqualTo("127.0.0.1");
         assertThat(queryParameter(signed, "X-Amz-Expires")).isLessThanOrEqualTo(300L);
         HttpResponse<byte[]> authorized = http.send(
                 HttpRequest.newBuilder(signed).GET().build(),
@@ -82,14 +88,15 @@ class MinioMediaStorageGatewayIntegrationTest {
         HttpResponse<byte[]> signedRead = http.send(
                 HttpRequest.newBuilder(signed).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
         HttpResponse<byte[]> anonymousRead = http.send(
-                HttpRequest.newBuilder(URI.create(endpoint() + "/" + BUCKET + "/" + objectKey)).GET().build(),
+                HttpRequest.newBuilder(URI.create(endpoint("127.0.0.1") + "/" + BUCKET + "/" + objectKey))
+                        .GET().build(),
                 HttpResponse.BodyHandlers.ofByteArray());
         assertThat(signedRead.statusCode()).isIn(403, 404);
         assertThat(anonymousRead.statusCode()).isIn(401, 403, 404);
     }
 
-    private static String endpoint() {
-        return "http://" + MINIO.getHost() + ":" + MINIO.getMappedPort(9000);
+    private static String endpoint(String host) {
+        return "http://" + host + ":" + MINIO.getMappedPort(9000);
     }
 
     private static long queryParameter(URI uri, String name) {

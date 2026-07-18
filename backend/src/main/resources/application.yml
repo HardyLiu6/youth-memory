@@ -23,6 +23,8 @@ mybatis-plus:
 app:
   media:
     endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+    public-endpoint: ${MINIO_PUBLIC_ENDPOINT:${MINIO_ENDPOINT:http://localhost:9000}}
+    region: ${MINIO_REGION:us-east-1}
     access-key: ${MINIO_ACCESS_KEY}
     secret-key: ${MINIO_SECRET_KEY}
     avatar-bucket: ${MEDIA_AVATAR_BUCKET:youth-memory-avatar}

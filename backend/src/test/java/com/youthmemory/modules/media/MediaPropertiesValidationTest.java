@@ -30,6 +30,32 @@ class MediaPropertiesValidationTest {
                 .run(context -> assertThat(context).hasFailed());
         runner.withPropertyValues("app.media.cleanup-initial-delay=-1s")
                 .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues("app.media.region= ")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void publicEndpointDefaultsToStorageEndpointAndCanBeOverridden() {
+        runner.withPropertyValues("app.media.endpoint=http://minio:9000")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    MediaProperties properties = context.getBean(MediaProperties.class);
+                    assertThat(properties.getPublicEndpoint()).isEqualTo("http://minio:9000");
+                    assertThat(properties.getRegion()).isEqualTo("us-east-1");
+                });
+
+        runner.withPropertyValues(
+                "app.media.endpoint=http://minio:9000",
+                "app.media.public-endpoint=http://127.0.0.1:19000")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    MediaProperties properties = context.getBean(MediaProperties.class);
+                    assertThat(properties.getPublicEndpoint()).isEqualTo("http://127.0.0.1:19000");
+                });
+
+        runner.withPropertyValues("app.media.region=eu-west-1")
+                .run(context -> assertThat(context.getBean(MediaProperties.class).getRegion())
+                        .isEqualTo("eu-west-1"));
     }
 
     @Configuration(proxyBeanMethods = false)

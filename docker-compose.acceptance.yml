@@ -1,0 +1,142 @@
+# 隔离的 P0 acceptance 候选环境。
+# 必须通过 deploy/scripts/acceptance-up.mjs 启动；脚本生成唯一 project、动态回环端口和 0600 凭据文件。
+
+services:
+  postgres:
+    image: postgres@sha256:e013e867e712fec275706a6c51c966f0bb0c93cfa8f51000f85a15f9865a28cb
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    restart: "no"
+    ports: !override
+      - "127.0.0.1:${ACCEPTANCE_POSTGRES_PORT}:5432"
+    volumes: !override
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  minio:
+    image: minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+    restart: "no"
+    ports: !override
+      - "127.0.0.1:${ACCEPTANCE_MINIO_PORT}:9000"
+      - "127.0.0.1:${ACCEPTANCE_MINIO_CONSOLE_PORT}:9001"
+    volumes: !override
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/ready"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  minio-init:
+    image: minio/mc@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727
+    entrypoint: ["/bin/sh", "/opt/youth-memory/init-acceptance-buckets.sh"]
+    environment:
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+    volumes:
+      - ./deploy/minio/init-acceptance-buckets.sh:/opt/youth-memory/init-acceptance-buckets.sh:ro
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+
+  mailpit:
+    image: axllent/mailpit@sha256:5a49a77c5bdbe7c5474450b4f46348d09949df3695257729c93a30369382d4f6
+    environment:
+      MP_SMTP_BIND_ADDR: 0.0.0.0:1025
+      MP_UI_BIND_ADDR: 0.0.0.0:8025
+    ports:
+      - "127.0.0.1:${ACCEPTANCE_MAILPIT_SMTP_PORT}:1025"
+      - "127.0.0.1:${ACCEPTANCE_MAILPIT_HTTP_PORT}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
+
+  backend:
+    profiles: !override []
+    restart: "no"
+    build:
+      context: ${ACCEPTANCE_RUNTIME_CONTEXT}/backend
+      dockerfile: Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_PUBLIC_ENDPOINT: http://127.0.0.1:${ACCEPTANCE_MINIO_PORT}
+      MINIO_REGION: us-east-1
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRE_SECONDS: "7200"
+      INVITE_CODE_PEPPER: ${INVITE_CODE_PEPPER}
+      CONTACT_ENCRYPTION_CURRENT_KEY_ID: V1
+      CONTACT_ENCRYPTION_KEYS_V1: ${CONTACT_ENCRYPTION_KEYS_V1}
+      ADMIN_BOOTSTRAP_ENABLED: "true"
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD}
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: "1025"
+      SPRING_MAIL_USERNAME: ""
+      SPRING_MAIL_PASSWORD: ""
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
+      APP_ADMISSION_EMAIL_FROM: acceptance@example.invalid
+    ports: !override
+      - "127.0.0.1:${ACCEPTANCE_BACKEND_PORT}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 5s
+      timeout: 4s
+      retries: 36
+      start_period: 20s
+
+  frontend:
+    profiles: !override []
+    restart: "no"
+    build:
+      context: ${ACCEPTANCE_RUNTIME_CONTEXT}
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+        VITE_AMAP_WEB_KEY: ${VITE_AMAP_WEB_KEY:-}
+    ports: !override
+      - "127.0.0.1:${ACCEPTANCE_FRONTEND_PORT}:80"
+    depends_on: !override
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1/healthz | grep -q '^ok'"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+volumes:
+  postgres_data:
+  minio_data:

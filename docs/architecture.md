@@ -232,6 +232,7 @@ Git 不记录空目录。创建目录骨架时会为无内容的叶目录放置 
 - `.env.example`：仅含变量名与安全占位符（对应需求文档 §11.2），真实 `.env` 由本地/部署创建且被忽略；
 - `docker-compose.yml`：单机运行基线，默认启动 `postgres` + `minio` 并带健康检查；`backend`/`frontend` 服务经 `--profile app` 启用；
 - `docker-compose.dev.yml`：本地开发覆盖，附加 `pgadmin` 并暴露端口，不进入生产；
+- `docker-compose.acceptance.yml`：只由验收脚本以候选 SHA 和随机后缀创建独立 project、动态回环端口与独立 volume，加入 Mailpit 和私有 Bucket 初始化；不复用开发环境数据；
 - `.cnb.yml`：CNB CI 流水线，覆盖前端类型检查、单测、视觉回归、构建与后端 Maven 测试/打包，PR 含提交信息校验与覆盖率上报；
 - `README.md`：项目入口、启动与开发说明；
 - `AGENTS.md`：面向 AI 编程助手的项目级工作指引。
@@ -242,4 +243,5 @@ Git 不记录空目录。创建目录骨架时会为无内容的叶目录放置 
 - `frontend/tests/visual/fixtures/api-routes.ts` 为视觉回归提供类型化、确定性的响应；该测试夹具不进入生产业务依赖或 H5 构建，也不能证明 Spring Boot、PostgreSQL、MinIO 或邮件服务可用。
 - `backend/`：P0 业务模块已实现，包括邀请码与邮箱验证码注册、登录/重审、成员审核和启停、个人资料与联系方式审计、同学录、城市目录与蹭饭地图、媒体上传与短时授权、邀请码、地图和媒体后台治理、共享审计。
 - `media` 使用 `TEMPORARY -> ACTIVE/PENDING_DELETE/DELETED` 生命周期管理临时对象，并由定时任务按保留期和批次清理；MinIO 对象保持私有。
+- MinIO 内部存取端点与预签名 URL 的浏览器可达公开端点在配置层分离；公开端点未配置时兼容回退内部端点，容器验收环境必须显式注入回环公开端点。两个客户端使用同一受控 region（默认 `us-east-1`），避免预签名客户端为发现 region 而访问公开端点。
 - `backend`/`frontend` 的 Dockerfile 与 Compose `app` profile 已存在；应用级交付仍需在 Docker 可用环境完成空库迁移、真实浏览器到后端/数据库/对象存储/邮件的联调、13 项 P0 场景、性能与恢复验证。

@@ -20,9 +20,25 @@ public class MediaStorageConfig {
      * @return MinIO 客户端
      * @author LJD
      */
-    @Bean
-    public MinioClient minioClient(MediaProperties properties) {
-        return MinioClient.builder().endpoint(properties.getEndpoint())
+    @Bean("minioStorageClient")
+    public MinioClient minioStorageClient(MediaProperties properties) {
+        return client(properties.getEndpoint(), properties);
+    }
+
+    /**
+     * 创建仅用于生成浏览器可达预签名 URL 的 MinIO 客户端。
+     *
+     * @param properties 媒体存储配置
+     * @return 预签名客户端
+     * @author LJD
+     */
+    @Bean("minioPresignClient")
+    public MinioClient minioPresignClient(MediaProperties properties) {
+        return client(properties.getPublicEndpoint(), properties);
+    }
+
+    private static MinioClient client(String endpoint, MediaProperties properties) {
+        return MinioClient.builder().endpoint(endpoint).region(properties.getRegion())
                 .credentials(properties.getAccessKey(), properties.getSecretKey()).build();
     }
 }

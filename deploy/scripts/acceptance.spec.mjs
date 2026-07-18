@@ -1,0 +1,936 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { chmod, lstat, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test, { after } from 'node:test'
+import { promisify } from 'node:util'
+
+import {
+  ACCEPTANCE_ENVIRONMENT_KEYS,
+  ACCEPTANCE_PROJECT_PATTERN,
+  assertCleanStatus,
+  assertDistinctPorts,
+  assertDockerfileBaseImagesMultiArch,
+  assertExactMigrationVersions,
+  assertMinimumDockerComposeVersion,
+  assertProjectResourcesAbsent,
+  assertRuntimeContextIntegrity,
+  cleanupFailedAcceptanceStartup,
+  composeArguments,
+  createAcceptanceState,
+  createImmutableRuntimeContext,
+  currentCandidateSha,
+  expectedMigrationVersions,
+  mergeAcceptanceEnvironment,
+  readEnvironmentFile,
+  readOwnedState,
+  removeOwnedEnvironment,
+  removeImmutableRuntimeContext,
+  validateOwnedState,
+  validateAcceptancePortBindings,
+  validateMultiArchitectureImageIndex,
+  withFailureCleanup,
+  writeAcceptanceEnvironment,
+} from './acceptance-lib.mjs'
+import {
+  validateEmptyBusinessBaseline,
+  validateMediaFetchResults,
+  validatePresignedAccess,
+  validateSyntheticMediaTransition,
+} from './acceptance-verification.mjs'
+
+const repositoryRoot = new URL('../..', import.meta.url)
+const execFileAsync = promisify(execFile)
+const temporaryPaths = new Set()
+
+after(async () => {
+  await Promise.all([...temporaryPaths].map((path) => rm(path, { recursive: true, force: true })))
+})
+
+test('acceptance Compose isolates every service and exposes ports on loopback only', async () => {
+  const compose = await readFile(new URL('../../docker-compose.acceptance.yml', import.meta.url), 'utf8')
+  const dockerIgnore = await readFile(new URL('../../.dockerignore', import.meta.url), 'utf8')
+  const envExample = await readFile(new URL('../../.env.example', import.meta.url), 'utf8')
+
+  for (const service of ['postgres', 'minio', 'minio-init', 'mailpit', 'backend', 'frontend']) {
+    assert.match(compose, new RegExp(`^  ${service}:`, 'm'))
+  }
+  assert.doesNotMatch(compose, /^name:/m)
+  assert.doesNotMatch(compose, /:latest\b/)
+  for (const line of compose.split(/\r?\n/).filter((candidate) => /^\s+image:/.test(candidate))) {
+    assert.match(line, /@sha256:[0-9a-f]{64}\s*$/)
+  }
+  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_POSTGRES_PORT\}:5432/)
+  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_MINIO_PORT\}:9000/)
+  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_MAILPIT_HTTP_PORT\}:8025/)
+  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_BACKEND_PORT\}:8080/)
+  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_FRONTEND_PORT\}:80/)
+  assert.match(compose, /MINIO_ENDPOINT: http:\/\/minio:9000/)
+  assert.match(compose, /MINIO_PUBLIC_ENDPOINT: http:\/\/127\.0\.0\.1:\$\{ACCEPTANCE_MINIO_PORT\}/)
+  assert.match(compose, /MINIO_REGION: us-east-1/)
+  assert.match(compose, /condition: service_completed_successfully/)
+  assert.match(compose, /condition: service_healthy/)
+  assert.match(compose, /postgres_data:\s*$/m)
+  assert.match(compose, /minio_data:\s*$/m)
+  assert.doesNotMatch(compose, /change_me|minioadmin/i)
+  assert.match(compose, /context: \$\{ACCEPTANCE_RUNTIME_CONTEXT\}/)
+  assert.match(compose, /profiles: !override \[\]/)
+  assert.match(compose, /ports: !override/)
+  assert.match(dockerIgnore, /^\.artifacts\/$/m)
+  assert.match(envExample, /^MINIO_PUBLIC_ENDPOINT=$/m)
+  for (const key of ['POSTGRES_PASSWORD', 'MINIO_ROOT_PASSWORD', 'ADMIN_BOOTSTRAP_PASSWORD']) {
+    assert.doesNotMatch(compose, new RegExp(`${key}:\\s*(?!\\$\\{)\\S+`))
+  }
+})
+
+test('Docker Compose preflight accepts 2.24.4 or newer and rejects older or ambiguous output', () => {
+  for (const version of ['2.24.4', 'v2.24.4', '2.24.5', '2.25.0', '2.40.3-desktop.1', '3.0.0']) {
+    assert.doesNotThrow(() => assertMinimumDockerComposeVersion(version))
+  }
+  for (const version of ['2.24.3', '2.23.99', '1.29.2', 'v2', '', 'Docker Compose version v2.24.4']) {
+    assert.throws(() => assertMinimumDockerComposeVersion(version), /Compose|2\.24\.4|version/i)
+  }
+})
+
+test('every Dockerfile stage preserves the documented pinned multi-architecture contract', async () => {
+  const contracts = new Map([
+    ['../../backend/Dockerfile', [
+      'FROM maven:3.9.9-eclipse-temurin-21-alpine@sha256:5a8b906c4faa11d33f6c74758f67db8eac25441e14b0729f6d50ff78992be58a AS build',
+      'FROM eclipse-temurin:21-jre-alpine@sha256:3f08b13888f595cc49edabea7250ba69499ba25602b267da591720769400e08c',
+    ]],
+    ['../../frontend/Dockerfile', [
+      'FROM node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2 AS build',
+      'FROM nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10',
+    ]],
+  ])
+  for (const [path, expectedFromLines] of contracts) {
+    const source = await readFile(new URL(path, import.meta.url), 'utf8')
+    const fromLines = source.split(/\r?\n/).filter((line) => /^FROM\s+/i.test(line))
+    assert.deepEqual(fromLines, expectedFromLines)
+  }
+  const documentation = await readFile(new URL('../../docs/隔离验收环境.md', import.meta.url), 'utf8')
+  for (const expectedFromLines of contracts.values()) {
+    for (const line of expectedFromLines) {
+      const image = line.replace(/^FROM\s+/, '').replace(/\s+AS\s+\S+$/i, '')
+      assert.match(documentation, new RegExp(image.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+    }
+  }
+  assert.match(documentation, /registry-1\.docker\.io/)
+  assert.match(documentation, /linux\/amd64/)
+  assert.match(documentation, /linux\/arm64\/v8/)
+  assert.match(documentation, /docker buildx imagetools inspect --raw/)
+  assert.match(documentation, /冻结.*快照/s)
+  assert.match(documentation, /不.*--env-file/s)
+  assert.match(documentation, /每次.*启动.*在线|每次.*验收.*在线/s)
+  assert.match(documentation, /离线.*(?:单元|契约)测试.*不能.*在线/s)
+  assert.doesNotMatch(documentation, /2026-07-18 核对时/)
+})
+
+test('OCI image-index parser requires the pinned raw digest plus amd64 and arm64/v8 manifests', () => {
+  const index = {
+    schemaVersion: 2,
+    mediaType: 'application/vnd.oci.image.index.v1+json',
+    manifests: [
+      { digest: `sha256:${'1'.repeat(64)}`, platform: { os: 'linux', architecture: 'amd64' } },
+      { digest: `sha256:${'2'.repeat(64)}`, platform: { os: 'linux', architecture: 'arm64', variant: 'v8' } },
+    ],
+  }
+  const raw = Buffer.from(JSON.stringify(index))
+  const pinnedDigest = `sha256:${createHash('sha256').update(raw).digest('hex')}`
+
+  assert.doesNotThrow(() => validateMultiArchitectureImageIndex({ rawManifest: raw, pinnedDigest }))
+  assert.throws(() => validateMultiArchitectureImageIndex({
+    rawManifest: raw,
+    pinnedDigest: `sha256:${'f'.repeat(64)}`,
+  }), /digest/i)
+  assert.throws(() => validateMultiArchitectureImageIndex({
+    rawManifest: Buffer.from(JSON.stringify({
+      schemaVersion: 2,
+      mediaType: 'application/vnd.oci.image.manifest.v1+json',
+      config: {},
+      layers: [],
+    })),
+    pinnedDigest: `sha256:${createHash('sha256').update(Buffer.from(JSON.stringify({
+      schemaVersion: 2,
+      mediaType: 'application/vnd.oci.image.manifest.v1+json',
+      config: {},
+      layers: [],
+    }))).digest('hex')}`,
+  }), /index|manifest/i)
+  for (const manifests of [
+    index.manifests.filter(({ platform }) => platform.architecture !== 'arm64'),
+    index.manifests.map((manifest) => manifest.platform.architecture === 'arm64'
+      ? { ...manifest, platform: { ...manifest.platform, variant: 'v7' } }
+      : manifest),
+  ]) {
+    const candidate = Buffer.from(JSON.stringify({ ...index, manifests }))
+    assert.throws(() => validateMultiArchitectureImageIndex({
+      rawManifest: candidate,
+      pinnedDigest: `sha256:${createHash('sha256').update(candidate).digest('hex')}`,
+    }), /amd64|arm64|v8|platform/i)
+  }
+  for (const rawManifest of [Buffer.alloc(0), Buffer.from('{not-json')]) {
+    assert.throws(() => validateMultiArchitectureImageIndex({
+      rawManifest,
+      pinnedDigest: `sha256:${createHash('sha256').update(rawManifest).digest('hex')}`,
+    }), /manifest|index|JSON|empty/i)
+  }
+})
+
+test('Dockerfile image preflight inspects mutable tags and binds their raw registry indexes to pinned digests', async () => {
+  const root = trackTemporaryPath(join(tmpdir(), `ym-acceptance-images-${process.pid}-${crypto.randomUUID()}`))
+  await mkdir(join(root, 'backend'), { recursive: true })
+  await mkdir(join(root, 'frontend'), { recursive: true })
+  const rawManifest = Buffer.from(JSON.stringify({
+    schemaVersion: 2,
+    mediaType: 'application/vnd.docker.distribution.manifest.list.v2+json',
+    manifests: [
+      { digest: `sha256:${'3'.repeat(64)}`, platform: { os: 'linux', architecture: 'amd64' } },
+      { digest: `sha256:${'4'.repeat(64)}`, platform: { os: 'linux', architecture: 'arm64', variant: 'v8' } },
+    ],
+  }))
+  const digest = createHash('sha256').update(rawManifest).digest('hex')
+  await writeFile(join(root, 'backend', 'Dockerfile'), [
+    `FROM maven:3.9@sha256:${digest} AS build`,
+    `FROM eclipse-temurin:21@sha256:${digest}`,
+    '',
+  ].join('\n'))
+  await writeFile(join(root, 'frontend', 'Dockerfile'), [
+    `FROM node:22@sha256:${digest} AS build`,
+    `FROM nginx:1.27@sha256:${digest}`,
+    '',
+  ].join('\n'))
+  const calls = []
+
+  await assertDockerfileBaseImagesMultiArch({
+    runtimeContext: root,
+    commandRunner: async (command, args) => {
+      calls.push([command, args])
+      return { stdout: rawManifest }
+    },
+  })
+
+  assert.deepEqual(calls, [
+    ['docker', ['buildx', 'imagetools', 'inspect', '--raw', 'maven:3.9']],
+    ['docker', ['buildx', 'imagetools', 'inspect', '--raw', 'eclipse-temurin:21']],
+    ['docker', ['buildx', 'imagetools', 'inspect', '--raw', 'node:22']],
+    ['docker', ['buildx', 'imagetools', 'inspect', '--raw', 'nginx:1.27']],
+  ])
+  await assert.rejects(assertDockerfileBaseImagesMultiArch({
+    runtimeContext: root,
+    commandRunner: async () => ({ stdout: Buffer.alloc(0) }),
+  }), /manifest|index|empty/i)
+})
+
+test('run, state and environment paths reject intermediate symlinks and external realpaths', async () => {
+  const root = await temporaryRepository()
+  const candidateSha = 'abcdef0123456789abcdef0123456789abcdef01'
+  const external = trackTemporaryPath(join(tmpdir(), `ym-acceptance-external-${crypto.randomUUID()}`))
+  await mkdir(external, { recursive: true })
+  const linkedRun = join(root, '.artifacts', 'acceptance', 'linked-run')
+  await symlink(external, linkedRun, 'dir')
+  await assert.rejects(writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory: linkedRun,
+    candidateSha,
+    ports: completePorts(13000),
+  }), /symlink|realpath|escape/i)
+
+  const state = createAcceptanceState({
+    repositoryRoot: root,
+    runDirectory: linkedRun,
+    projectName: 'ym-acceptance-abcdef012345-789abc',
+    candidateSha,
+    composeFile: join(root, 'docker-compose.acceptance.yml'),
+    envFile: join(linkedRun, 'acceptance.env'),
+    ports: completePorts(13000),
+  })
+  await writeFile(join(external, 'acceptance.env'), 'POSTGRES_DB=outside\n', { mode: 0o600 })
+  await writeFile(join(external, 'state.json'), `${JSON.stringify(state)}\n`, { mode: 0o600 })
+  await assert.rejects(readOwnedState(join(linkedRun, 'state.json'), root), /symlink|realpath|escape/i)
+  await assert.rejects(removeOwnedEnvironment(state, root), /symlink|realpath|escape/i)
+})
+
+test('state ownership and project-name guard reject cross-project teardown', async () => {
+  const root = await temporaryRepository()
+  const runDirectory = join(root, '.artifacts', 'acceptance', 'run-1')
+  await mkdir(runDirectory, { recursive: true })
+  const state = createAcceptanceState({
+    repositoryRoot: root,
+    runDirectory,
+    projectName: 'ym-acceptance-a1b2c3d4e5f6-789abc',
+    candidateSha: 'a1b2c3d4e5f6789abcdef0123456789abcdef012',
+    composeFile: join(root, 'docker-compose.acceptance.yml'),
+    envFile: join(runDirectory, 'acceptance.env'),
+    ports: completePorts(18080),
+  })
+
+  assert.match(state.projectName, ACCEPTANCE_PROJECT_PATTERN)
+  const currentHead = state.candidateSha
+  await assert.doesNotReject(validateOwnedState(state, root, { currentHead, requireCurrentHead: true }))
+  await assert.rejects(
+    validateOwnedState({ ...state, projectName: 'youth-memory' }, root, { currentHead, requireCurrentHead: true }),
+    /project/i,
+  )
+  await assert.rejects(
+    validateOwnedState({ ...state, repositoryRoot: join(root, 'other') }, root, { currentHead }),
+    /ownership/i,
+  )
+  await assert.rejects(validateOwnedState({ ...state, runDirectory: tmpdir() }, root, { currentHead }), /artifact/i)
+  await assert.rejects(validateOwnedState({
+    ...state,
+    ports: { frontend: state.ports.frontend },
+  }, root, { currentHead }), /port/i)
+  await assert.rejects(
+    validateOwnedState(state, root, { currentHead: 'f'.repeat(40), requireCurrentHead: true }),
+    /candidate/i,
+  )
+  await assert.doesNotReject(validateOwnedState(state, root, { currentHead: 'f'.repeat(40) }))
+})
+
+test('generated runtime credentials are private, non-placeholder and not returned to callers', async () => {
+  const root = await temporaryRepository()
+  const runDirectory = join(root, '.artifacts', 'acceptance', 'run-2')
+  const result = await writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory,
+    candidateSha: '0123456789abcdef0123456789abcdef01234567',
+    ports: {
+      postgres: 12001,
+      minio: 12002,
+      minioConsole: 12003,
+      mailpitSmtp: 12004,
+      mailpitHttp: 12005,
+      backend: 12006,
+      frontend: 12007,
+    },
+  })
+  const stat = await lstat(result.envFile)
+  const env = await readFile(result.envFile, 'utf8')
+
+  assert.equal(stat.mode & 0o777, 0o600)
+  assert.match(result.projectName, ACCEPTANCE_PROJECT_PATTERN)
+  assert.match(result.projectName, /^ym-acceptance-0123456789ab-[0-9a-f]{6,}$/)
+  assert.equal(Object.hasOwn(result, 'secrets'), false)
+  assert.doesNotMatch(JSON.stringify(result), /POSTGRES_PASSWORD|JWT_SECRET|ADMIN_BOOTSTRAP_PASSWORD/)
+  assert.doesNotMatch(env, /change_me|minioadmin/)
+  for (const name of [
+    'POSTGRES_PASSWORD',
+    'MINIO_ACCESS_KEY',
+    'MINIO_SECRET_KEY',
+    'JWT_SECRET',
+    'INVITE_CODE_PEPPER',
+    'CONTACT_ENCRYPTION_KEYS_V1',
+    'ADMIN_BOOTSTRAP_PASSWORD',
+  ]) {
+    assert.match(env, new RegExp(`^${name}=\\S+$`, 'm'))
+  }
+  assert.match(env, /^E2E_BASE_URL=http:\/\/127\.0\.0\.1:\d+$/m)
+  assert.match(env, /^E2E_MAILPIT_URL=http:\/\/127\.0\.0\.1:\d+$/m)
+  assert.match(env, /^POSTGRES_DB=youth_memory_acc_[0-9a-f]{8}_[0-9a-f]{6,}$/m)
+})
+
+test('acceptance environment uses an exact key schema and cannot inject process or Compose controls', async () => {
+  const root = await temporaryRepository()
+  const runtime = await writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory: join(root, '.artifacts', 'acceptance', 'run-exact-environment'),
+    candidateSha: '234567890abcdef1234567890abcdef123456789',
+    ports: completePorts(12500),
+  })
+  const original = await readFile(runtime.envFile, 'utf8')
+  const environment = await readEnvironmentFile(runtime.envFile)
+
+  assert.deepEqual(Object.keys(environment).sort(), [...ACCEPTANCE_ENVIRONMENT_KEYS].sort())
+  const merged = mergeAcceptanceEnvironment({ PATH: '/trusted/bin', HOME: '/trusted/home' }, environment)
+  assert.equal(merged.PATH, '/trusted/bin')
+  assert.equal(merged.HOME, '/trusted/home')
+  assert.equal(merged.COMPOSE_PROJECT_NAME, runtime.projectName)
+
+  const mutations = [
+    original.replace(/^POSTGRES_USER=.*\n/m, ''),
+    `${original}POSTGRES_USER=duplicate\n`,
+    `${original}PATH=/attacker/bin\n`,
+    `${original}DOCKER_HOST=tcp://attacker.invalid:2375\n`,
+    `${original}DOCKER_CONTEXT=attacker\n`,
+    `${original}COMPOSE_FILE=/tmp/attacker.yml\n`,
+    `${original}COMPOSE_PROFILES=attacker\n`,
+    `${original}ILLEGAL-KEY=value\n`,
+  ]
+  for (const mutation of mutations) {
+    await writeFile(runtime.envFile, mutation, { mode: 0o600 })
+    await assert.rejects(readEnvironmentFile(runtime.envFile), /environment|schema|duplicate|key/i)
+    await assert.rejects(readOwnedState(runtime.stateFile, root, { requireRuntimeContext: false }),
+      /environment|schema|duplicate|key/i)
+  }
+  assert.throws(() => mergeAcceptanceEnvironment({}, { ...environment, PATH: '/attacker/bin' }),
+    /environment|schema|key/i)
+})
+
+test('dirty worktrees and migration drift are hard failures', async () => {
+  assert.doesNotThrow(() => assertCleanStatus(''))
+  for (const dirty of [' M README.md\n', '?? local.txt\n', 'A  staged.txt\n']) {
+    assert.throws(() => assertCleanStatus(dirty), /clean/i)
+  }
+
+  const root = await temporaryRepository()
+  const migrations = join(root, 'backend', 'src', 'main', 'resources', 'db', 'migration')
+  await mkdir(migrations, { recursive: true })
+  await writeFile(join(migrations, 'V1__base.sql'), '-- base\n')
+  await writeFile(join(migrations, 'V2_1__next.sql'), '-- next\n')
+  assert.deepEqual(await expectedMigrationVersions(root), ['1', '2.1'])
+  assert.doesNotThrow(() => assertExactMigrationVersions(['1', '2.1'], ['2.1', '1']))
+  assert.throws(() => assertExactMigrationVersions(['1', '2.1'], ['1']), /Flyway/i)
+  assert.throws(() => assertExactMigrationVersions(['1', '2.1'], ['1', '2.1', '3']), /Flyway/i)
+})
+
+test('acceptance service ports must be distinct valid loopback ports', () => {
+  assert.doesNotThrow(() => assertDistinctPorts({ frontend: 12001, backend: 12002 }))
+  assert.throws(() => assertDistinctPorts({ frontend: 12001, backend: 12001 }), /port/i)
+  assert.throws(() => assertDistinctPorts({ frontend: 0 }), /port/i)
+})
+
+test('state and environment require the exact acceptance port schema and bindings', () => {
+  const ports = completePorts(14000)
+  const environment = completeEnvironmentPorts(ports)
+  assert.doesNotThrow(() => validateAcceptancePortBindings(ports, environment))
+
+  for (const invalidPorts of [
+    { frontend: ports.frontend },
+    { ...ports, proxy: 14999 },
+    { ...ports, backend: 0 },
+    { ...ports, backend: ports.frontend },
+  ]) assert.throws(() => validateAcceptancePortBindings(invalidPorts, environment), /port/i)
+
+  const missing = { ...environment }
+  delete missing.ACCEPTANCE_BACKEND_PORT
+  const extra = { ...environment, ACCEPTANCE_PROXY_PORT: '14999' }
+  const invalid = { ...environment, ACCEPTANCE_BACKEND_PORT: '0' }
+  const drifted = { ...environment, ACCEPTANCE_BACKEND_PORT: String(ports.backend + 50) }
+  for (const candidate of [missing, extra, invalid, drifted]) {
+    assert.throws(() => validateAcceptancePortBindings(ports, candidate), /port/i)
+  }
+})
+
+test('environment generation rejects an extra state port key', async () => {
+  const root = await temporaryRepository()
+  await assert.rejects(writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory: join(root, '.artifacts', 'acceptance', 'run-extra-port'),
+    candidateSha: 'abcdefabcdefabcdefabcdefabcdefabcdefabcd',
+    ports: { ...completePorts(14500), proxy: 14999 },
+  }), /port/i)
+})
+
+test('owned state loading rejects an environment port that drifts from state', async () => {
+  const root = await temporaryRepository()
+  const ports = completePorts(15000)
+  const runtime = await writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory: join(root, '.artifacts', 'acceptance', 'run-port-binding'),
+    candidateSha: '1234567890abcdef1234567890abcdef12345678',
+    ports,
+  })
+  await assert.doesNotReject(readOwnedState(runtime.stateFile, root, { requireRuntimeContext: false }))
+  const environment = await readFile(runtime.envFile, 'utf8')
+  await writeFile(runtime.envFile, environment.replace(
+    `ACCEPTANCE_BACKEND_PORT=${ports.backend}`,
+    `ACCEPTANCE_BACKEND_PORT=${ports.backend + 1}`,
+  ), { mode: 0o600 })
+  await assert.rejects(readOwnedState(runtime.stateFile, root, { requireRuntimeContext: false }), /port/i)
+  await writeFile(runtime.envFile, environment.replace(
+    `ACCEPTANCE_RUNTIME_CONTEXT=${runtime.runtimeContext}`,
+    `ACCEPTANCE_RUNTIME_CONTEXT=${join(tmpdir(), 'external-runtime-context')}`,
+  ), { mode: 0o600 })
+  await assert.rejects(readOwnedState(runtime.stateFile, root, { requireRuntimeContext: false }), /runtime context/i)
+  const otherProject = `ym-acceptance-${runtime.candidateSha.slice(0, 12)}-ffffff`
+  await writeFile(runtime.envFile, environment.replace(
+    `COMPOSE_PROJECT_NAME=${runtime.projectName}`,
+    `COMPOSE_PROJECT_NAME=${otherProject}`,
+  ), { mode: 0o600 })
+  await assert.rejects(readOwnedState(runtime.stateFile, root, { requireRuntimeContext: false }), /project/i)
+  await writeFile(runtime.envFile, environment.replace(
+    `COMPOSE_PROJECT_NAME=${runtime.projectName}\n`,
+    '',
+  ), { mode: 0o600 })
+  await assert.rejects(readOwnedState(runtime.stateFile, root, { requireRuntimeContext: false }),
+    /project|schema|environment/i)
+  await writeFile(runtime.envFile, `${environment}COMPOSE_PROJECT_NAME=${otherProject}\n`, { mode: 0o600 })
+  await assert.rejects(readOwnedState(runtime.stateFile, root, { requireRuntimeContext: false }), /duplicate|project/i)
+})
+
+test('owned state exposes one frozen validated environment snapshot unaffected by later file mutation', async () => {
+  const root = await temporaryRepository()
+  const runtime = await writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory: join(root, '.artifacts', 'acceptance', 'run-environment-snapshot'),
+    candidateSha: '34567890abcdef1234567890abcdef1234567890',
+    ports: completePorts(15200),
+  })
+  const state = await readOwnedState(runtime.stateFile, root, { requireRuntimeContext: false })
+  const capturedJwtSecret = state.validatedEnvironment.JWT_SECRET
+  const original = await readFile(runtime.envFile, 'utf8')
+  await writeFile(runtime.envFile, original.replace(
+    `JWT_SECRET=${capturedJwtSecret}`,
+    'JWT_SECRET=valid-but-later-file-mutation',
+  ), { mode: 0o600 })
+
+  assert.equal(Object.isFrozen(state.validatedEnvironment), true)
+  assert.equal(state.validatedEnvironment.JWT_SECRET, capturedJwtSecret)
+  assert.throws(() => { state.validatedEnvironment.JWT_SECRET = 'in-memory-mutation' }, TypeError)
+  assert.equal(state.validatedEnvironment.JWT_SECRET, capturedJwtSecret)
+})
+
+test('immutable runtime context keeps candidate compose and init files despite worktree mutation', async () => {
+  const root = await temporaryGitRepository()
+  const runDirectory = join(root, '.artifacts', 'acceptance', 'run-runtime-context')
+  const candidateSha = (await execFileAsync('git', ['rev-parse', 'HEAD'], {
+    cwd: root,
+    encoding: 'utf8',
+  })).stdout.trim()
+  const runtime = await writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory,
+    candidateSha,
+    ports: completePorts(15500),
+  })
+  await writeFile(join(root, 'candidate.txt'), 'mutated-worktree\n')
+  await writeFile(join(root, 'docker-compose.acceptance.yml'), 'services:\n  mutated: {}\n')
+  await writeFile(join(root, 'deploy', 'minio', 'init-acceptance-buckets.sh'), '# mutated worktree\n')
+  const runtimeDirectory = runtime.runtimeContext
+
+  await createImmutableRuntimeContext({ repositoryRoot: root, runDirectory, runtimeDirectory, candidateSha })
+  assert.equal(await readFile(join(runtimeDirectory, 'candidate.txt'), 'utf8'), 'committed-candidate\n')
+  assert.equal(await readFile(join(runtimeDirectory, 'docker-compose.acceptance.yml'), 'utf8'), 'services: {}\n')
+  assert.equal(await readFile(join(runtimeDirectory, 'deploy', 'minio', 'init-acceptance-buckets.sh'), 'utf8'),
+    '# candidate init\n')
+  const state = await readOwnedState(runtime.stateFile, root)
+  assert.deepEqual(state.composeFiles, [
+    join(runtimeDirectory, 'docker-compose.yml'),
+    join(runtimeDirectory, 'docker-compose.acceptance.yml'),
+  ])
+  const acceptanceCompose = join(runtimeDirectory, 'docker-compose.acceptance.yml')
+  await writeFile(acceptanceCompose, 'services:\n  drifted: {}\n')
+  await assert.rejects(assertRuntimeContextIntegrity(state), /integrity|content|candidate/i)
+  await writeFile(acceptanceCompose, 'services: {}\n')
+  await chmod(join(runtimeDirectory, 'candidate.txt'), 0o755)
+  await assert.rejects(assertRuntimeContextIntegrity(state), /mode|integrity/i)
+  await chmod(join(runtimeDirectory, 'candidate.txt'), 0o644)
+  const extraFile = join(runtimeDirectory, 'extra.txt')
+  await writeFile(extraFile, 'extra\n')
+  await assert.rejects(assertRuntimeContextIntegrity(state), /extra|integrity/i)
+  await rm(extraFile)
+  const extraDirectory = join(runtimeDirectory, 'extra-empty-directory')
+  await mkdir(extraDirectory)
+  await assert.rejects(assertRuntimeContextIntegrity(state), /extra|integrity/i)
+  await rm(extraDirectory, { recursive: true })
+  const initScript = join(runtimeDirectory, 'deploy', 'minio', 'init-acceptance-buckets.sh')
+  await rm(initScript)
+  await assert.rejects(assertRuntimeContextIntegrity(state), /missing|integrity|runtime file/i)
+  await writeFile(initScript, '# candidate init\n')
+  await assert.doesNotReject(assertRuntimeContextIntegrity(state))
+  await removeImmutableRuntimeContext({ repositoryRoot: root, runDirectory, runtimeDirectory })
+  await assert.rejects(lstat(runtimeDirectory), { code: 'ENOENT' })
+
+  await assert.rejects(createImmutableRuntimeContext({
+    repositoryRoot: root,
+    runDirectory,
+    runtimeDirectory: trackTemporaryPath(join(tmpdir(), `ym-external-runtime-${crypto.randomUUID()}`)),
+    candidateSha,
+  }), /runtime context|owned|outside/i)
+})
+
+test('SHA-256 repositories export and verify the complete candidate runtime by their native object format', async () => {
+  const root = await temporaryGitRepository('sha256')
+  const candidateSha = await currentCandidateSha(root)
+  assert.match(candidateSha, /^[0-9a-f]{64}$/)
+  const runDirectory = join(root, '.artifacts', 'acceptance', 'run-sha256-runtime')
+  const runtime = await writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory,
+    candidateSha,
+    ports: completePorts(15700),
+  })
+
+  await createImmutableRuntimeContext({
+    repositoryRoot: root,
+    runDirectory,
+    runtimeDirectory: runtime.runtimeContext,
+    candidateSha,
+  })
+  const state = await readOwnedState(runtime.stateFile, root, { requireCurrentHead: true })
+
+  assert.equal(state.objectFormat, 'sha256')
+  assert.equal(state.candidateSha, candidateSha)
+  await assert.doesNotReject(assertRuntimeContextIntegrity(state))
+  assert.equal(await readFile(join(runtime.runtimeContext, 'candidate.txt'), 'utf8'), 'committed-candidate\n')
+})
+
+test('immutable runtime context rejects tracked symlinks and removes the failed export', async () => {
+  const root = await temporaryGitRepository()
+  await symlink('/tmp', join(root, 'tracked-link'))
+  await execFileAsync('git', ['add', 'tracked-link'], { cwd: root })
+  await execFileAsync('git', [
+    '-c', 'user.name=Acceptance Test',
+    '-c', 'user.email=acceptance@example.invalid',
+    'commit', '-m', 'add symlink',
+  ], { cwd: root })
+  const candidateSha = (await execFileAsync('git', ['rev-parse', 'HEAD'], {
+    cwd: root,
+    encoding: 'utf8',
+  })).stdout.trim()
+  const runDirectory = join(root, '.artifacts', 'acceptance', 'run-symlink-export')
+  const runtimeDirectory = join(runDirectory, 'runtime-context')
+  await mkdir(runDirectory, { recursive: true })
+
+  await assert.rejects(createImmutableRuntimeContext({
+    repositoryRoot: root,
+    runDirectory,
+    runtimeDirectory,
+    candidateSha,
+  }), /symlink/i)
+  await assert.rejects(lstat(runtimeDirectory), { code: 'ENOENT' })
+})
+
+test('compose arguments use only candidate runtime compose files', () => {
+  const runtimeDirectory = '/owned/run/runtime-context'
+  const state = {
+    projectName: 'ym-acceptance-abcdef012345-789abc',
+    envFile: '/owned/run/acceptance.env',
+    composeFiles: [
+      `${runtimeDirectory}/docker-compose.yml`,
+      `${runtimeDirectory}/docker-compose.acceptance.yml`,
+    ],
+  }
+  assert.deepEqual(composeArguments(state, ['config', '--quiet']), [
+    'compose', '--project-name', state.projectName,
+    '-f', state.composeFiles[0],
+    '-f', state.composeFiles[1],
+    'config', '--quiet',
+  ])
+  assert.equal(composeArguments(state, ['config']).includes('--env-file'), false)
+})
+
+test('resource-absence verification checks owned containers, volumes and networks', async () => {
+  const projectName = 'ym-acceptance-abcdef012345-789abc'
+  const calls = []
+  const emptyRunner = async (command, args) => {
+    calls.push([command, args])
+    return { stdout: '' }
+  }
+  await assert.doesNotReject(assertProjectResourcesAbsent(projectName, { commandRunner: emptyRunner }))
+  assert.deepEqual(calls.map(([, args]) => args[0]), ['ps', 'volume', 'network'])
+  for (const [, args] of calls) {
+    assert.ok(args.includes(`label=com.docker.compose.project=${projectName}`))
+  }
+
+  await assert.rejects(assertProjectResourcesAbsent(projectName, {
+    commandRunner: async (_command, args) => ({ stdout: args[0] === 'volume' ? 'owned-volume\n' : '' }),
+  }), /volume/i)
+})
+
+test('failure cleanup preserves both operation and cleanup errors', async () => {
+  const operationError = new Error('docker build failed')
+  const cleanupError = new Error('runtime cleanup failed')
+  await assert.rejects(withFailureCleanup(
+    async () => { throw operationError },
+    async () => { throw cleanupError },
+  ), (error) => error instanceof AggregateError
+    && error.errors.includes(operationError)
+    && error.errors.includes(cleanupError))
+})
+
+test('startup cleanup retains retry state when Compose down or resource absence proof fails', async () => {
+  for (const failurePoint of ['down', 'absence']) {
+    const root = await temporaryRepository()
+    const runDirectory = join(root, '.artifacts', 'acceptance', `cleanup-${failurePoint}`)
+    await mkdir(join(runDirectory, 'runtime-context'), { recursive: true })
+    const envFile = join(runDirectory, 'acceptance.env')
+    await writeFile(envFile, 'retained-secret-material\n', { mode: 0o600 })
+    let runtimeRemoved = false
+    const downError = new Error('compose down failed')
+    const absenceError = new Error('resource absence failed')
+
+    await assert.rejects(cleanupFailedAcceptanceStartup({
+      runtimeReady: true,
+      state: { projectName: 'ym-acceptance-abcdef012345-789abc' },
+      environment: {},
+      runtime: { repositoryRoot: root, runDirectory, runtimeContext: join(runDirectory, 'runtime-context') },
+      downRunner: async () => {
+        if (failurePoint === 'down') throw downError
+      },
+      resourceAbsenceChecker: async () => {
+        if (failurePoint === 'absence') throw absenceError
+      },
+      runtimeRemover: async () => { runtimeRemoved = true },
+    }), (error) => error instanceof AggregateError
+      && error.errors.includes(failurePoint === 'down' ? downError : absenceError))
+
+    assert.equal(runtimeRemoved, false)
+    assert.equal((await lstat(join(runDirectory, 'runtime-context'))).isDirectory(), true)
+    assert.equal((await lstat(envFile)).isFile(), true)
+  }
+})
+
+test('startup cleanup deletes runtime only after successful down and absence proof, and aggregates every error', async () => {
+  let runtimeRemoved = false
+  await assert.doesNotReject(cleanupFailedAcceptanceStartup({
+    runtimeReady: true,
+    state: { projectName: 'ym-acceptance-abcdef012345-789abc' },
+    environment: {},
+    runtime: { repositoryRoot: '/repo', runDirectory: '/run', runtimeContext: '/run/runtime-context' },
+    downRunner: async () => {},
+    resourceAbsenceChecker: async () => {},
+    runtimeRemover: async () => { runtimeRemoved = true },
+  }))
+  assert.equal(runtimeRemoved, true)
+
+  const operationError = new Error('startup operation failed')
+  const downError = new Error('compose down failed')
+  const absenceError = new Error('resource absence failed')
+  await assert.rejects(withFailureCleanup(
+    async () => { throw operationError },
+    async () => cleanupFailedAcceptanceStartup({
+      runtimeReady: true,
+      state: { projectName: 'ym-acceptance-abcdef012345-789abc' },
+      environment: {},
+      runtime: { repositoryRoot: '/repo', runDirectory: '/run', runtimeContext: '/run/runtime-context' },
+      downRunner: async () => { throw downError },
+      resourceAbsenceChecker: async () => { throw absenceError },
+      runtimeRemover: async () => { throw new Error('runtime removal must not run') },
+    }),
+  ), (error) => error instanceof AggregateError
+    && error.errors.length === 3
+    && error.errors.includes(operationError)
+    && error.errors.includes(downError)
+    && error.errors.includes(absenceError))
+})
+
+test('presigned access judgments reject unreachable hosts, invalid TTLs and bad HTTP outcomes', () => {
+  const validUrl = 'http://127.0.0.1:19000/youth-memory-avatar/object?X-Amz-Expires=300&signature=test'
+  const parsed = validatePresignedAccess({ accessUrl: validUrl, responseTtl: 300, expectedMinioPort: 19000 })
+  assert.equal(parsed.hostname, '127.0.0.1')
+  assert.doesNotThrow(() => validateMediaFetchResults({
+    anonymousStatus: 403,
+    signedStatus: 200,
+    signedByteLength: 8,
+  }))
+
+  for (const candidate of [
+    { accessUrl: validUrl, responseTtl: 0, expectedMinioPort: 19000 },
+    { accessUrl: validUrl, responseTtl: 301, expectedMinioPort: 19000 },
+    { accessUrl: validUrl, responseTtl: Number.NaN, expectedMinioPort: 19000 },
+    { accessUrl: validUrl.replace('300', '299'), responseTtl: 300, expectedMinioPort: 19000 },
+    { accessUrl: validUrl.replace('127.0.0.1', 'localhost'), responseTtl: 300, expectedMinioPort: 19000 },
+    { accessUrl: validUrl, responseTtl: 300, expectedMinioPort: 19001 },
+  ]) assert.throws(() => validatePresignedAccess(candidate), /presign|TTL|loopback|port/i)
+
+  for (const outcome of [
+    { anonymousStatus: 401, signedStatus: 200, signedByteLength: 8 },
+    { anonymousStatus: 403, signedStatus: 204, signedByteLength: 8 },
+    { anonymousStatus: 403, signedStatus: 200, signedByteLength: 0 },
+  ]) assert.throws(() => validateMediaFetchResults(outcome), /media|anonymous|signed/i)
+})
+
+test('business baseline and synthetic transition judgments enforce exact P0 counts', () => {
+  const baseline = p0Counts()
+  assert.doesNotThrow(() => validateEmptyBusinessBaseline(baseline))
+  assert.doesNotThrow(() => validateSyntheticMediaTransition(baseline, { ...baseline, mediaAssets: 1 }))
+  assert.throws(() => validateEmptyBusinessBaseline({ ...baseline, inviteCodes: 1 }), /baseline/i)
+  assert.throws(() => validateSyntheticMediaTransition(baseline, {
+    ...baseline,
+    mediaAssets: 1,
+    contactViewLogs: 1,
+  }), /unexpected|transition/i)
+  const missing = { ...baseline }
+  delete missing.adminAuditLogs
+  assert.throws(() => validateEmptyBusinessBaseline(missing), /count|schema/i)
+})
+
+test('up, verify and down entrypoints expose help before Docker execution', async () => {
+  for (const [script, runtimeMarker] of [
+    ['acceptance-up.mjs', 'currentCandidateSha(repositoryRoot)'],
+    ['acceptance-verify.mjs', 'readOwnedState(stateFile'],
+    ['acceptance-down.mjs', "readOwnedState(argumentValue('--state')"],
+  ]) {
+    const source = await readFile(new URL(script, import.meta.url), 'utf8')
+    assert.match(source, /process\.argv\.includes\('--help'\)/)
+    assert.match(source, /Usage:/)
+    assert.ok(source.indexOf("process.argv.includes('--help')") < source.indexOf(runtimeMarker),
+      `${script} must handle help before reading runtime state`)
+    const composePreflight = source.indexOf('await assertDockerComposeVersion()')
+    assert.ok(composePreflight > source.indexOf("process.argv.includes('--help')")
+      && composePreflight < source.indexOf(runtimeMarker),
+    `${script} must verify Docker Compose >=2.24.4 before reading runtime state`)
+  }
+})
+
+test('entrypoints consume the environment snapshot from owned state without rereading the env file', async () => {
+  for (const script of ['acceptance-up.mjs', 'acceptance-verify.mjs', 'acceptance-down.mjs']) {
+    const source = await readFile(new URL(script, import.meta.url), 'utf8')
+    assert.doesNotMatch(source, /readEnvironmentFile/)
+    assert.match(source, /validatedEnvironment/)
+  }
+})
+
+test('down proves project resources absent before deleting runtime context, credentials or reporting success', async () => {
+  const source = await readFile(new URL('./acceptance-down.mjs', import.meta.url), 'utf8')
+  const composeDown = source.indexOf("await run('docker', composeArguments(state, ['down', '--volumes', '--remove-orphans'])")
+  const resourceAbsence = source.indexOf('await assertProjectResourcesAbsent(state.projectName)')
+  const contextCleanup = source.indexOf('await removeImmutableRuntimeContext')
+  const credentialCleanup = source.indexOf('await removeOwnedEnvironment')
+  const successOutput = source.indexOf("console.log('Acceptance stack and isolated volumes removed")
+  assert.ok(composeDown >= 0 && composeDown < resourceAbsence)
+  assert.ok(resourceAbsence < contextCleanup && contextCleanup < credentialCleanup)
+  assert.ok(credentialCleanup < successOutput)
+})
+
+test('verify and down explicitly recheck the complete candidate runtime tree before use', async () => {
+  for (const script of ['acceptance-verify.mjs', 'acceptance-down.mjs']) {
+    const source = await readFile(new URL(script, import.meta.url), 'utf8')
+    const stateLoad = source.indexOf('await readOwnedState(')
+    const integrityCheck = source.indexOf('await assertRuntimeContextIntegrity(state)')
+    const composeOrRuntimeUse = script === 'acceptance-verify.mjs'
+      ? source.indexOf('await waitForJson(')
+      : source.indexOf("await run('docker', composeArguments(state")
+    assert.ok(stateLoad >= 0 && stateLoad < integrityCheck && integrityCheck < composeOrRuntimeUse)
+  }
+})
+
+test('verification source checks health, Flyway success, empty baseline and browser-reachable presign', async () => {
+  const source = await readFile(new URL('./acceptance-verify.mjs', import.meta.url), 'utf8')
+  assert.match(source, /actuator\/health/)
+  assert.match(source, /\/healthz/)
+  assert.match(source, /flyway_schema_history/)
+  assert.match(source, /success\s*=\s*false/)
+  assert.match(source, /ADMIN_BOOTSTRAP/)
+  assert.match(source, /access-url/)
+  for (const bucket of [
+    'youth-memory-avatar',
+    'youth-memory-memories',
+    'youth-memory-site',
+    'youth-memory-temp',
+  ]) assert.match(source, new RegExp(bucket))
+  assert.match(source, /validatePresignedAccess/)
+  assert.match(source, /validateMediaFetchResults/)
+  assert.match(source, /validateEmptyBusinessBaseline/)
+  assert.match(source, /validateSyntheticMediaTransition/)
+  assert.match(source, /messages\.length\s*!==\s*0/)
+  for (const table of [
+    'user_contacts',
+    'food_map_profiles',
+    'food_map_profile_tags',
+    'media_assets',
+    'invite_codes',
+    'admin_audit_logs',
+    'contact_view_logs',
+  ]) assert.match(source, new RegExp(table))
+  assert.match(source, /baselineBeforeSyntheticChecks/)
+  assert.match(source, /afterSyntheticChecks/)
+  assert.match(source, /syntheticMediaAssetsCreated/)
+  assert.doesNotMatch(source, /syntheticMediaAssetsCreated:\s*1/)
+  assert.match(source, /fetch\(accessUrl/)
+  assert.doesNotMatch(source, /console\.(?:log|error)\([^\n]*(?:password|secret|token|accessUrl)/i)
+})
+
+test('up rejects dirty state and resource reuse before build', async () => {
+  const source = await readFile(new URL('./acceptance-up.mjs', import.meta.url), 'utf8')
+  const cleanIndex = source.indexOf('await assertCleanWorktree(repositoryRoot)')
+  const cleanCalls = [...source.matchAll(/await assertCleanWorktree\(repositoryRoot\)/g)].map((match) => match.index)
+  const environmentIndex = source.indexOf('const runtime = await writeAcceptanceEnvironment')
+  const absentIndex = source.indexOf('await assertProjectResourcesAbsent(runtime.projectName)')
+  const buildIndex = source.indexOf("['build']")
+  const imagePreflightIndex = source.indexOf('await assertDockerfileBaseImagesMultiArch(')
+  const upIndex = source.indexOf("'up', '-d', '--no-build'")
+  assert.ok(cleanIndex >= 0 && cleanIndex < environmentIndex)
+  assert.ok(absentIndex > environmentIndex && absentIndex < buildIndex)
+  assert.equal(cleanCalls.length, 3)
+  assert.ok(cleanCalls[1] > absentIndex && cleanCalls[1] < buildIndex)
+  assert.match(source.slice(cleanCalls[1], buildIndex), /currentCandidateSha\(repositoryRoot\).*candidateSha/s)
+  assert.match(source, /createImmutableRuntimeContext/)
+  assert.match(source, /cleanupFailedAcceptanceStartup/)
+  assert.match(source, /withFailureCleanup/)
+  assert.doesNotMatch(source, /resolve\(repositoryRoot, 'docker-compose/)
+  assert.equal([...source.matchAll(/await assertRuntimeContextIntegrity\(state\)/g)].length, 3)
+  assert.ok(imagePreflightIndex > cleanCalls[1] && imagePreflightIndex < buildIndex)
+  assert.match(source, /\[\s*'up', '-d', '--no-build'/s)
+  assert.ok(cleanCalls[2] > buildIndex && cleanCalls[2] < upIndex)
+  const library = await readFile(new URL('./acceptance-lib.mjs', import.meta.url), 'utf8')
+  assert.match(library, /volume/)
+  assert.match(library, /container/)
+})
+
+async function temporaryRepository() {
+  const root = trackTemporaryPath(join(tmpdir(), `ym-acceptance-contract-${process.pid}-${crypto.randomUUID()}`))
+  await mkdir(root, { recursive: true })
+  await execFileAsync('git', ['init', '--quiet', '--object-format=sha1'], { cwd: root })
+  await mkdir(join(root, '.artifacts', 'acceptance'), { recursive: true })
+  await writeFile(join(root, 'docker-compose.acceptance.yml'), 'services: {}\n')
+  await chmod(root, 0o700)
+  return realpath(root)
+}
+
+async function temporaryGitRepository(objectFormat = 'sha1') {
+  const root = trackTemporaryPath(join(tmpdir(), `ym-acceptance-git-${process.pid}-${crypto.randomUUID()}`))
+  await mkdir(root, { recursive: true })
+  await execFileAsync('git', ['init', '--quiet', `--object-format=${objectFormat}`], { cwd: root })
+  await writeFile(join(root, 'candidate.txt'), 'committed-candidate\n')
+  await writeFile(join(root, 'docker-compose.yml'), 'services: {}\n')
+  await writeFile(join(root, 'docker-compose.acceptance.yml'), 'services: {}\n')
+  await mkdir(join(root, 'deploy', 'minio'), { recursive: true })
+  await writeFile(join(root, 'deploy', 'minio', 'init-acceptance-buckets.sh'), '# candidate init\n')
+  await execFileAsync('git', ['add', '.'], { cwd: root })
+  await execFileAsync('git', [
+    '-c', 'user.name=Acceptance Test',
+    '-c', 'user.email=acceptance@example.invalid',
+    'commit', '--quiet', '-m', 'candidate',
+  ], { cwd: root })
+  return realpath(root)
+}
+
+function trackTemporaryPath(path) {
+  temporaryPaths.add(path)
+  return path
+}
+
+function completePorts(start) {
+  return {
+    postgres: start + 1,
+    minio: start + 2,
+    minioConsole: start + 3,
+    mailpitSmtp: start + 4,
+    mailpitHttp: start + 5,
+    backend: start + 6,
+    frontend: start + 7,
+  }
+}
+
+function completeEnvironmentPorts(ports) {
+  return {
+    ACCEPTANCE_POSTGRES_PORT: String(ports.postgres),
+    ACCEPTANCE_MINIO_PORT: String(ports.minio),
+    ACCEPTANCE_MINIO_CONSOLE_PORT: String(ports.minioConsole),
+    ACCEPTANCE_MAILPIT_SMTP_PORT: String(ports.mailpitSmtp),
+    ACCEPTANCE_MAILPIT_HTTP_PORT: String(ports.mailpitHttp),
+    ACCEPTANCE_BACKEND_PORT: String(ports.backend),
+    ACCEPTANCE_FRONTEND_PORT: String(ports.frontend),
+  }
+}
+
+function p0Counts() {
+  return {
+    totalUsers: 1,
+    activeAdmins: 1,
+    nonAdminUsers: 0,
+    userContacts: 0,
+    cityCatalog: 36,
+    foodMapProfiles: 0,
+    foodMapProfileTags: 0,
+    mediaAssets: 0,
+    inviteCodes: 0,
+    adminAuditLogs: 0,
+    contactViewLogs: 0,
+  }
+}

@@ -11,6 +11,7 @@ import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 /**
@@ -20,22 +21,27 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class MinioMediaStorageGateway implements MediaStorageGateway {
-    private final MinioClient client;
+    private final MinioClient storageClient;
+    private final MinioClient presignClient;
     /**
      * 创建 MinIO 存储适配器。
      *
-     * @param client MinIO 客户端
+     * @param storageClient 容器网络内存取客户端
+     * @param presignClient 生成浏览器可达 URL 的客户端
      * @author LJD
      */
-    public MinioMediaStorageGateway(MinioClient client) {
-        this.client = client;
+    public MinioMediaStorageGateway(
+            @Qualifier("minioStorageClient") MinioClient storageClient,
+            @Qualifier("minioPresignClient") MinioClient presignClient) {
+        this.storageClient = storageClient;
+        this.presignClient = presignClient;
     }
 
     /** {@inheritDoc} */
     @Override
     public void put(String bucket, String objectKey, byte[] bytes, String contentType) {
         try {
-            client.putObject(PutObjectArgs.builder().bucket(bucket).object(objectKey)
+            storageClient.putObject(PutObjectArgs.builder().bucket(bucket).object(objectKey)
                     .stream(new ByteArrayInputStream(bytes), (long) bytes.length, -1L)
                     .contentType(contentType)
                     .build());
@@ -47,7 +53,7 @@ public class MinioMediaStorageGateway implements MediaStorageGateway {
     @Override
     public void delete(String bucket, String objectKey) {
         try {
-            client.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(objectKey).build());
+            storageClient.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(objectKey).build());
         } catch (Exception exception) {
             throw unavailable();
         }
@@ -56,7 +62,7 @@ public class MinioMediaStorageGateway implements MediaStorageGateway {
     @Override
     public URI presignGet(String bucket, String objectKey, Duration ttl) {
         try {
-            return URI.create(client.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
+            return URI.create(presignClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
                     .method(Method.GET)
                     .bucket(bucket)
                     .object(objectKey)

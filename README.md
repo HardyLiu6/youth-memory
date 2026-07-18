@@ -155,6 +155,18 @@ docker compose --profile app up -d --build
 
 注意：只有实际执行该命令并保留健康检查、迁移、API 和浏览器证据，才能证明对应候选环境可运行。代码已接线不等于真实链路已完成；仍需执行 P0 端到端、性能和恢复验收。
 
+### 6. 隔离候选环境
+
+空库、空对象存储和全应用 Compose 验收使用独立编排，不复用开发 volume：
+
+```bash
+node deploy/scripts/acceptance-up.mjs --run-id rc1
+node deploy/scripts/acceptance-verify.mjs --state /absolute/path/to/state.json
+node deploy/scripts/acceptance-down.mjs --state /absolute/path/to/state.json
+```
+
+启动和验证要求 Docker Compose `2.24.4+`、候选已提交且工作树完全干净；具体隔离、安全和证据边界见 [隔离验收环境](docs/隔离验收环境.md)。
+
 ## 环境变量
 
 变量样例见 [.env.example](.env.example)。关键约束：
@@ -162,7 +174,7 @@ docker compose --profile app up -d --build
 - `.env` 必须被 Git 忽略，不得包含在提交中。
 - `deploy/scripts/prepare-local-env.sh` 会为本地开发生成 `INVITE_CODE_PEPPER`；生产环境必须从密钥管理器或等价的安全密钥源注入，不得复用样例值或提交到仓库。
 - 邮箱验证码发送使用 Spring Boot Mail，需要在运行环境提供 `SPRING_MAIL_HOST`、`SPRING_MAIL_PORT`、`SPRING_MAIL_USERNAME`、`SPRING_MAIL_PASSWORD`、`SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH`、`SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE` 和 `APP_ADMISSION_EMAIL_FROM`；SMTP 凭据属于 runtime-only secrets，本地 `.env` 生成脚本不会生成真实 SMTP 配置。
-- 媒体 bucket、上传上限、像素上限、短时 URL 有效期和临时对象清理参数均通过 `MEDIA_*` 变量配置；生产部署应按容量和风险评估调整，MinIO bucket 保持私有。
+- 媒体 bucket、上传上限、像素上限、短时 URL 有效期和临时对象清理参数均通过 `MEDIA_*` 变量配置；`MINIO_ENDPOINT` 用于后端内部存取，`MINIO_PUBLIC_ENDPOINT` 仅用于生成浏览器可达的预签名 URL，未配置时兼容回退内部端点。`MINIO_REGION` 默认为 MinIO 兼容的 `us-east-1`，预签名客户端通过该受控 region 本地完成签名，不向公开端点探测 Bucket region。容器部署必须显式设置真实外部媒体入口，MinIO bucket 保持私有。
 - 管理员引导默认关闭，`.env.example` 与 Compose 的默认空密码不会创建管理员。`deploy/scripts/prepare-local-env.sh` 会为本地开发写入随机管理员密码并显式开启引导；请仅从权限为 `600` 的本地 `.env` 获取该密码，不要写入日志或提交到仓库。首次创建管理员后，应关闭 `ADMIN_BOOTSTRAP_ENABLED`，并移除 `ADMIN_BOOTSTRAP_PASSWORD`。
 - `VITE_AMAP_WEB_KEY` 需在高德后台配置域名/Referer 限制；H5 地图渲染和用户主动定位辅助都会使用它。
 - `VITE_AMAP_SECURITY_CODE` 如用于开发环境，不得写入仓库；生产优先使用 `VITE_AMAP_SERVICE_HOST` 代理方式。

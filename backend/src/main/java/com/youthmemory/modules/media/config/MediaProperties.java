@@ -3,6 +3,7 @@ package com.youthmemory.modules.media.config;
 import java.time.Duration;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
@@ -15,6 +16,9 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 public class MediaProperties {
     private String endpoint;
+    private String publicEndpoint;
+    @NotBlank
+    private String region = "us-east-1";
     private String accessKey;
     private String secretKey;
     private String avatarBucket = "youth-memory-avatar";
@@ -44,6 +48,38 @@ public class MediaProperties {
      * @author LJD
      */
     public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
+    /**
+     * 获取写入预签名 URL 的外部可达 MinIO 端点。
+     *
+     * <p>未单独配置时回退内部存取端点，保持本地开发与既有部署兼容。</p>
+     *
+     * @return 预签名 URL 端点
+     * @author LJD
+     */
+    public String getPublicEndpoint() {
+        return publicEndpoint == null || publicEndpoint.isBlank() ? endpoint : publicEndpoint;
+    }
+    /**
+     * 设置写入预签名 URL 的外部可达 MinIO 端点。
+     *
+     * @param publicEndpoint 外部可达端点
+     * @author LJD
+     */
+    public void setPublicEndpoint(String publicEndpoint) { this.publicEndpoint = publicEndpoint; }
+    /**
+     * 获取用于签名及存取请求的受控 MinIO region。
+     *
+     * @return MinIO region
+     * @author LJD
+     */
+    public String getRegion() { return region; }
+    /**
+     * 设置用于签名及存取请求的受控 MinIO region。
+     *
+     * @param region MinIO region
+     * @author LJD
+     */
+    public void setRegion(String region) { this.region = region; }
     /**
      * 获取 MinIO 访问密钥标识。
      *

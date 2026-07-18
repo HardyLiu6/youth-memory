@@ -638,6 +638,8 @@ POSTGRES_USER=change_me
 POSTGRES_PASSWORD=change_me
 
 MINIO_ENDPOINT=http://minio:9000
+MINIO_PUBLIC_ENDPOINT=https://media.example.com
+MINIO_REGION=us-east-1
 MINIO_ACCESS_KEY=change_me
 MINIO_SECRET_KEY=change_me
 
@@ -658,7 +660,7 @@ MAIL_PASSWORD=change_me
 MAIL_FROM=noreply@example.com
 ```
 
-`INVITE_CODE_PEPPER`、`CONTACT_ENCRYPTION_KEY` 与 `ADMIN_BOOTSTRAP_PASSWORD` 同属运行时密钥，不得进入仓库或镜像。`ADMIN_BOOTSTRAP_PASSWORD` 只在首次初始化时使用，成功创建管理员后必须从运行环境移除或替换；部署脚本不得输出它的值。邮件 SMTP 凭据同属运行时密钥，不得进入仓库或镜像。
+`MINIO_ENDPOINT` 用于后端内部对象存取；`MINIO_PUBLIC_ENDPOINT` 仅用于构造浏览器可达的短时预签名 URL，未配置时兼容回退内部端点。`MINIO_REGION` 默认为 `us-east-1`，必须保持非空并与对象存储实际 region 一致，使预签名过程无需访问仅供浏览器使用的公开端点。容器部署必须显式提供真实 HTTPS 媒体入口。`INVITE_CODE_PEPPER`、`CONTACT_ENCRYPTION_KEY` 与 `ADMIN_BOOTSTRAP_PASSWORD` 同属运行时密钥，不得进入仓库或镜像。`ADMIN_BOOTSTRAP_PASSWORD` 只在首次初始化时使用，成功创建管理员后必须从运行环境移除或替换；部署脚本不得输出它的值。邮件 SMTP 凭据同属运行时密钥，不得进入仓库或镜像。
 
 ---
 
