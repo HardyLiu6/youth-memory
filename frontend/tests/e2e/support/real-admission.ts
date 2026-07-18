@@ -18,7 +18,9 @@ export interface ActiveMemberSession {
   memberName: string
   memberNickname: string
   memberId: string
+  adminId: string
   uniqueSuffix: string
+  ensureMemberAuthenticated: (page: Page) => Promise<void>
   loginEmailAbsentFrom: (page: Page) => Promise<boolean>
   loginEmailAbsentFromValue: (value: unknown) => boolean
 }
@@ -71,7 +73,7 @@ export function apiResponse(page: Page, path: string | RegExp, method?: string):
   }, { timeout: 15_000 })
 }
 
-export async function login(page: Page, email: string, password: string): Promise<void> {
+export async function login(page: Page, email: string, password: string): Promise<string> {
   await page.goto(AUTH_PATH)
   const textboxes = page.getByRole('textbox')
   await expect(textboxes).toHaveCount(2)
@@ -81,9 +83,15 @@ export async function login(page: Page, email: string, password: string): Promis
   const meResponse = apiResponse(page, '/api/v1/auth/me', 'GET')
   await page.locator('.auth-card:visible .ym-btn.primary').click()
   expect((await loginResponse).status()).toBe(200)
-  expect((await meResponse).status()).toBe(200)
+  const me = await meResponse
+  expect(me.status()).toBe(200)
+  const envelope = record(await me.json())
+  const data = record(envelope?.data)
+  const userId = typeof data?.userId === 'string' ? data.userId : ''
+  expect(/^[0-9a-f-]{36}$/i.test(userId)).toBe(true)
   await expect(page.getByText('快捷入口', { exact: true })).toBeVisible()
   await expect(page).toHaveURL(/#\/pages\/dashboard\/index$/)
+  return userId
 }
 
 function record(value: unknown): UnknownRecord | null {
@@ -222,7 +230,7 @@ export async function createActiveMember(browser: Browser): Promise<ActiveMember
     memberContext = await browser.newContext()
     const adminPage = await adminContext.newPage()
     const adminApi = observeApi(adminPage)
-    await login(adminPage, adminEmail, adminPassword)
+    const adminId = await login(adminPage, adminEmail, adminPassword)
 
     await adminPage.goto(ADMIN_PATH)
     await expect(adminPage.getByRole('heading', { name: '档案治理台账' })).toBeVisible()
@@ -302,7 +310,20 @@ export async function createActiveMember(browser: Browser): Promise<ActiveMember
       memberName,
       memberNickname,
       memberId,
+      adminId,
       uniqueSuffix,
+      ensureMemberAuthenticated: async (page: Page) => {
+        const hasToken = await page.evaluate(() => {
+          const uniApi = (window as typeof window & {
+            uni?: { getStorageSync: (key: string) => unknown }
+          }).uni
+          const stored = uniApi?.getStorageSync('ym_access_token')
+          return typeof stored === 'string' && stored.startsWith('enc:')
+        })
+        if (hasToken) return
+        const authenticatedId = await login(page, memberEmail, memberPassword)
+        expect(authenticatedId === memberId).toBe(true)
+      },
       loginEmailAbsentFrom: async (page: Page) => !(await page.locator('body').innerText()).includes(memberEmail),
       loginEmailAbsentFromValue: (value: unknown) => !JSON.stringify(value).includes(memberEmail),
     }

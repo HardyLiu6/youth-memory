@@ -50,6 +50,10 @@ async function closeMap(page: Page): Promise<void> {
   await page.locator('.fmp-exit-btn').click()
   await page.locator('.uni-modal__btn_primary').click()
   expect((await response).status()).toBe(200)
+  await expectOwnMapClosed(page)
+}
+
+async function expectOwnMapClosed(page: Page): Promise<void> {
   const profileResponse = page.waitForResponse(candidate => (
     candidate.request().method() === 'GET'
     && new URL(candidate.url()).pathname === '/api/v1/food-map/me'
@@ -154,6 +158,16 @@ async function loadMapCard(
   }
 }
 
+async function verifyFinalServerState(
+  session: Awaited<ReturnType<typeof createActiveMember>>,
+  profileId: string,
+): Promise<void> {
+  await loadUserCard(session.adminPage, 'ACTIVE', session.memberId, session.memberNickname)
+  await loadMapCard(session.adminPage, 'NORMAL', session.memberNickname, profileId)
+  await session.ensureMemberAuthenticated(session.memberPage)
+  await expectOwnMapClosed(session.memberPage)
+}
+
 async function createAndDisableInvite(
   page: Page,
   note: string,
@@ -201,7 +215,7 @@ async function rejectedInviteRegistration(
   const response = await registerResponse
   const responseText = await response.text()
   expect(containsNoSensitiveValues(responseText, [inviteCode, email, password, verificationCode])).toBe(true)
-  const envelope = JSON.parse(responseText) as { code?: unknown; data?: unknown }
+  const envelope = JSON.parse(responseText) as { code?: unknown; message?: unknown; data?: unknown }
   const error = page.locator('.auth-card:visible .auth-error')
   await expect(error).toHaveText('注册信息无法使用，请检查后重试')
   await expect(page.locator('.auth-card:visible .card-title')).toHaveText('完善资料')
@@ -212,6 +226,7 @@ async function rejectedInviteRegistration(
     status: response.status(),
     code: typeof envelope.code === 'number' ? envelope.code : null,
     dataIsNull: envelope.data === null,
+    apiMessage: typeof envelope.message === 'string' ? envelope.message : '',
     uiMessage: (await error.textContent())?.trim() ?? '',
   }
 }
@@ -303,7 +318,9 @@ test('真实治理完成脱敏审计、普通成员403、邀请码禁用与既�
     ] as const
     for (const [action, targetType, targetId] of auditTargets) {
       const envelope = await auditByAction(session.adminPage, action, targetType, targetId)
-      expect(inspectAuditEnvelope(envelope, action, targetType, targetId, [disabledInvite.plaintext])).toEqual({
+      expect(inspectAuditEnvelope(
+        envelope, action, targetType, targetId, session.adminId, [disabledInvite.plaintext],
+      )).toEqual({
         safe: true,
         matchingCount: 1,
       })
@@ -333,7 +350,7 @@ test('真实治理完成脱敏审计、普通成员403、邀请码禁用与既�
     console.info('[governance-e2e] disabled-jwt')
     const disabledAudit = await auditByAction(session.adminPage, 'DISABLE', 'USER', session.memberId)
     expect(inspectAuditEnvelope(
-      disabledAudit, 'DISABLE', 'USER', session.memberId, [disabledInvite.plaintext],
+      disabledAudit, 'DISABLE', 'USER', session.memberId, session.adminId, [disabledInvite.plaintext],
     )).toEqual({
       safe: true,
       matchingCount: 1,
@@ -415,6 +432,7 @@ test('真实治理完成脱敏审计、普通成员403、邀请码禁用与既�
     await loadUserCard(session.adminPage, 'ACTIVE', session.memberId, session.memberNickname)
     expect(serverFacts.memberStatus === 'ACTIVE').toBe(true)
     memberDisabled = false
+    await verifyFinalServerState(session, mapProfileId)
   } catch (error) {
     primaryError = error
   } finally {
@@ -473,10 +491,24 @@ test('真实治理完成脱敏审计、普通成员403、邀请码禁用与既�
         }
       }
     }
+    if (session) {
+      if (session.adminPage.isClosed() || session.memberPage.isClosed()) {
+        cleanupErrors.push(new Error('验收页面已关闭，无法执行统一服务端终态回查'))
+      } else {
+        try {
+          await verifyFinalServerState(session, mapProfileId)
+        } catch (error) {
+          cleanupErrors.push(error)
+        }
+      }
+    }
     const closeResults = await Promise.allSettled(contexts.map(context => context.close()))
     closeResults.forEach(result => { if (result.status === 'rejected') cleanupErrors.push(result.reason) })
   }
 
+  if (primaryError && cleanupErrors.length) {
+    throw new AggregateError([primaryError, ...cleanupErrors], '治理 E2E 主流程失败且清理或终态回查未通过')
+  }
   if (primaryError) throw primaryError
   if (cleanupErrors.length) throw new AggregateError(cleanupErrors, '治理 E2E 清理失败')
 })

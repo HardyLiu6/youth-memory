@@ -100,6 +100,7 @@ export function inspectAuditEnvelope(
   expectedAction: string,
   expectedTargetType: string,
   expectedTargetId: string,
+  expectedActorId: string,
   runtimeSecrets: readonly string[] = [],
 ): { safe: boolean; matchingCount: number } {
   const envelope = record(value)
@@ -131,6 +132,7 @@ export function inspectAuditEnvelope(
       return hasExactKeys(item, AUDIT_FIELDS)
         && UUID_PATTERN.test(String(item.id))
         && UUID_PATTERN.test(String(item.actorId))
+        && item.actorId === expectedActorId
         && UUID_PATTERN.test(String(item.targetId))
         && maskedIp(item.actorIp)
         && item.reasonSummary === expectedSummary
@@ -144,6 +146,7 @@ export interface InviteRejectionObservation {
   status: number
   code: number | null
   dataIsNull: boolean
+  apiMessage: string
   uiMessage: string
 }
 
@@ -155,12 +158,14 @@ export function isEquivalentInviteRejection(
     status: 409,
     code: 40900,
     dataIsNull: true,
+    apiMessage: '资源状态冲突',
     uiMessage: '注册信息无法使用，请检查后重试',
   }
   return [first, second].every(candidate => (
     candidate.status === expected.status
     && candidate.code === expected.code
     && candidate.dataIsNull === expected.dataIsNull
+    && candidate.apiMessage === expected.apiMessage
     && candidate.uiMessage === expected.uiMessage
   ))
 }
