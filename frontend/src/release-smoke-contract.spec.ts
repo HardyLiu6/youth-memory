@@ -1,6 +1,8 @@
 // @vitest-environment node
 
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdtemp, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Page, Response } from '@playwright/test'
@@ -43,19 +45,32 @@ describe('release smoke browser matrix contract', () => {
       browserName: 'chromium',
       isMobile: false,
       hasTouch: false,
-      minimumWidth: 1200,
+      viewportWidth: 1440,
     })
     expect(expectedRuntimeDeviceContract('android-chrome-emulated')).toMatchObject({
       browserName: 'chromium',
       isMobile: true,
       hasTouch: true,
+      viewportWidth: 375,
     })
     expect(expectedRuntimeDeviceContract('ios-webkit-emulated')).toMatchObject({
       browserName: 'webkit',
       isMobile: true,
       hasTouch: true,
+      viewportWidth: 375,
     })
     expect(() => expectedRuntimeDeviceContract('android-real-device')).toThrow('未知发布冒烟项目')
+  })
+
+  it('configures the release core flow at exactly 1440 desktop and 375 mobile pixels', () => {
+    expect(RELEASE_SMOKE_PROJECTS.map(project => ({
+      name: project.name,
+      width: project.use.viewport?.width,
+    }))).toEqual([
+      { name: 'chromium-desktop', width: 1440 },
+      { name: 'android-chrome-emulated', width: 375 },
+      { name: 'ios-webkit-emulated', width: 375 },
+    ])
   })
 
   it('arms an API response waiter synchronously before navigation or click', () => {
@@ -120,5 +135,50 @@ describe('release smoke browser matrix contract', () => {
       const source = readFileSync(join(import.meta.dirname, '..', 'tests', 'release', file), 'utf8')
       expect(source).not.toMatch(/=\s*await\s+waitForApi\(/u)
     }
+  })
+
+  it('uses an explicit 200% page zoom instead of substituting a narrower viewport', () => {
+    const source = readFileSync(
+      join(import.meta.dirname, '..', 'tests', 'release', 'release-accessibility.spec.ts'),
+      'utf8',
+    )
+    expect(source).toContain("document.body.style.zoom = '2'")
+    expect(source).not.toContain('page.setViewportSize')
+    expect(source).toMatch(/scrollWidth/u)
+  })
+
+  it('records a missing WebKit binary as structured NOT_RUN evidence', async () => {
+    const modulePath = join(import.meta.dirname, '..', 'scripts', 'release-smoke-state.mjs')
+    expect(existsSync(modulePath)).toBe(true)
+    const runnerSource = readFileSync(
+      join(import.meta.dirname, '..', 'scripts', 'run-release-smoke.mjs'),
+      'utf8',
+    )
+    expect(runnerSource).toContain('inspectBrowserBinary(webkit.executablePath())')
+    expect(runnerSource).toContain("project: 'ios-webkit-emulated'")
+    expect(runnerSource).toContain('process.exitCode = 2')
+    // @ts-expect-error Node 直接执行的 .mjs helper 由下方运行时契约约束。
+    const stateModule = await import('../scripts/release-smoke-state.mjs') as {
+      inspectBrowserBinary: (executablePath: string) => Promise<{ status: string; reason: string }>
+      writeBrowserSmokeState: (file: string, state: Record<string, unknown>) => Promise<void>
+      browserSmokeEvidencePath: (root: string, sha: string, project: string) => string
+    }
+    const state = await stateModule.inspectBrowserBinary('/definitely/missing/playwright-webkit')
+    expect(state).toMatchObject({ status: 'NOT_RUN', reason: 'BROWSER_BINARY_MISSING' })
+
+    const root = mkdtemp(join(tmpdir(), 'ym-release-browser-state-'))
+    const candidateSha = 'e'.repeat(40)
+    const output = stateModule.browserSmokeEvidencePath(await root, candidateSha, 'ios-webkit-emulated')
+    await stateModule.writeBrowserSmokeState(output, {
+      ...state,
+      candidateSha,
+      project: 'ios-webkit-emulated',
+    })
+    expect(JSON.parse(await readFile(output, 'utf8'))).toMatchObject({
+      status: 'NOT_RUN',
+      reason: 'BROWSER_BINARY_MISSING',
+      candidateSha,
+      project: 'ios-webkit-emulated',
+    })
   })
 })

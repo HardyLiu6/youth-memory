@@ -5,7 +5,6 @@ import {
   loginForReleaseSmoke,
   waitForApi,
 } from './support/release-smoke'
-import { expectedRuntimeDeviceContract } from './release-smoke-matrix'
 
 test('关键页面运行时无障碍抽查', async ({ page }, testInfo) => {
   await assertPageFixtureDeviceContract(page, testInfo)
@@ -52,19 +51,23 @@ test('关键页面运行时无障碍抽查', async ({ page }, testInfo) => {
   await expect(dialog).toBeHidden()
   await expect(trigger).toBeFocused()
 
-  const device = expectedRuntimeDeviceContract(testInfo.project.name)
-  await page.setViewportSize({ width: device.isMobile ? 375 : 720, height: 900 })
   const profileResponse = waitForApi(page, '/api/v1/users/me')
   await page.goto('/#/pages/profile/index?tab=info')
   expect((await profileResponse).status()).toBe(200)
   await expect(page.locator('[data-pane="info"]')).toBeVisible()
-  const reflow = await page.evaluate(() => ({
-    clientWidth: document.documentElement.clientWidth,
-    scrollWidth: document.documentElement.scrollWidth,
-    sidebarDisplay: getComputedStyle(document.querySelector('.sidebar') as Element).display,
-    mobileNavDisplay: getComputedStyle(document.querySelector('.mobile-nav') as Element).display,
-  }))
+  const reflow = await page.evaluate(() => {
+    document.body.style.zoom = '2'
+    return {
+      clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      zoom: getComputedStyle(document.body).zoom,
+    }
+  })
+  expect(reflow.zoom).toBe('2')
   expect(reflow.scrollWidth).toBeLessThanOrEqual(reflow.clientWidth + 1)
-  expect(reflow.sidebarDisplay).toBe('none')
-  expect(reflow.mobileNavDisplay).not.toBe('none')
+
+  const foodMapTab = page.locator('[data-nav="foodmap"]:visible').first()
+  await expect(foodMapTab).toBeVisible()
+  await foodMapTab.click()
+  await expect(page.locator('[data-pane="foodmap"]')).toBeVisible()
 })

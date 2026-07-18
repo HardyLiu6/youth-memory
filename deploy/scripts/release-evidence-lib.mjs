@@ -1,21 +1,37 @@
 import { readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 
-export const RELEASE_EVIDENCE_GATES = [
+export const REQUIRED_GATES = [
   ['CQ-01', 'P0 场景验收'],
+  ['CQ-02', '必需 CI 检查'],
+  ['CQ-03', '业务行为变更回归'],
   ['CQ-04', '前端核心覆盖率'],
   ['CQ-05', '后端核心覆盖率'],
-  ['CQ-06', '构建、迁移与编排'],
+  ['CQ-06', '可重复交付'],
+  ['DQ-01', '发布缺陷限额'],
+  ['DQ-05', '缺陷回归证据'],
+  ['API-01', 'P0 OpenAPI 契约覆盖'],
   ['API-02', '认证授权矩阵'],
-  ['PF-01/02', '核心接口性能基线'],
-  ['ST-04', '空库迁移'],
+  ['API-03', '前后端契约漂移'],
+  ['API-04', '普通 API 非预期失败率'],
+  ['API-05', '未授权响应隐私字段'],
+  ['PF-01', '普通 API 响应时间'],
+  ['PF-02', '基线负载失败率'],
+  ['PF-03', '同规格性能回退'],
+  ['ST-04', 'RPO 与 RTO'],
   ['ST-06', '数据库与对象联合恢复'],
-  ['SEC-01/03', '敏感信息与依赖风险'],
-  ['SEC-04/05', '私有媒体与上传安全'],
+  ['SEC-01', '密钥与隐私泄露'],
+  ['SEC-02', '认证与授权矩阵'],
+  ['SEC-03', '依赖与应用漏洞'],
+  ['SEC-04', '私有媒体保护'],
+  ['SEC-05', '文件上传安全'],
   ['UX-01', '桌面与移动核心流程'],
+  ['UX-02', '视觉基线差异'],
   ['UX-03', '关键流程无障碍抽查'],
   ['UX-04', '用户界面工程文案扫描'],
 ]
+
+export const RELEASE_EVIDENCE_GATES = REQUIRED_GATES
 
 const RELEASE_STATUS = new Set(['NOT_RUN', 'PASS', 'FAIL'])
 const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/u
@@ -65,19 +81,20 @@ export async function readGitHead(repositoryRoot) {
 
 export function createReleaseEvidenceManifest({ candidateSha, environment, owner, createdAt }) {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     candidateSha,
     buildId: 'NOT_SET',
     environment,
     createdAt,
     owner,
     overallStatus: 'NOT_RUN',
-    gates: RELEASE_EVIDENCE_GATES.map(([id, name]) => ({
+    gates: REQUIRED_GATES.map(([id, name]) => ({
       id,
       name,
       status: 'NOT_RUN',
       target: 'NOT_SET',
       actual: 'NOT_RUN',
+      targetMet: null,
       numerator: null,
       denominator: null,
       command: '',
@@ -119,13 +136,18 @@ function isNonNegativeInteger(value) {
   return Number.isInteger(value) && value >= 0
 }
 
-async function validateEvidencePath(rawPath, artifactsRoot) {
+async function validateEvidencePath(rawPath, artifactsRoot, candidateSha, gateId) {
   if (!configuredText(rawPath) || path.isAbsolute(rawPath)) return '必须是证据根目录内的相对路径'
   const root = path.resolve(artifactsRoot)
   const resolved = path.resolve(root, rawPath)
   const relative = path.relative(root, resolved)
   if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
     return '越出了证据根目录'
+  }
+  const gateDirectory = path.join('release', candidateSha, 'gates', gateId)
+  const relativeToGate = path.relative(gateDirectory, relative)
+  if (!relativeToGate || relativeToGate.startsWith('..') || path.isAbsolute(relativeToGate)) {
+    return `必须位于候选提交的门禁专属目录 ${gateDirectory}`
   }
   try {
     const [realRoot, realResolved] = await Promise.all([realpath(root), realpath(resolved)])
@@ -144,7 +166,7 @@ async function validateEvidencePath(rawPath, artifactsRoot) {
 export async function evaluateReleaseEvidence(manifest, { expectedSha, artifactsRoot }) {
   const errors = []
   if (!isRecord(manifest)) return { ok: false, status: 'FAIL', errors: ['证据清单不是对象'] }
-  if (manifest.schemaVersion !== 1) errors.push('schemaVersion 必须为 1')
+  if (manifest.schemaVersion !== 2) errors.push('schemaVersion 必须为 2')
   if (!/^[0-9a-f]{40}$/u.test(manifest.candidateSha ?? '')) errors.push('candidateSha 必须是完整提交号')
   if (manifest.candidateSha !== expectedSha) errors.push('candidateSha 与当前候选提交不一致')
   if (!configuredText(manifest.environment)) errors.push('environment 未填写')
@@ -154,7 +176,7 @@ export async function evaluateReleaseEvidence(manifest, { expectedSha, artifacts
   if (manifest.overallStatus !== 'PASS') errors.push('overallStatus 尚未标记 PASS')
 
   const gates = Array.isArray(manifest.gates) ? manifest.gates : []
-  const expectedGateIds = RELEASE_EVIDENCE_GATES.map(([id]) => id)
+  const expectedGateIds = REQUIRED_GATES.map(([id]) => id)
   if (gates.length !== expectedGateIds.length) errors.push('门禁条目数量不完整')
   if (gates.map(gate => gate?.id).join('|') !== expectedGateIds.join('|')) {
     errors.push('门禁条目顺序或 ID 与当前模板不一致')
@@ -168,18 +190,47 @@ export async function evaluateReleaseEvidence(manifest, { expectedSha, artifacts
     if (!RELEASE_STATUS.has(gate.status) || gate.status !== 'PASS') errors.push(`${label}: status 不是 PASS`)
     if (!configuredText(gate.target)) errors.push(`${label}: target 未填写`)
     if (!configuredText(gate.actual)) errors.push(`${label}: actual 未填写`)
-    if (!isNonNegativeInteger(gate.numerator)) errors.push(`${label}: numerator 必须是非负整数`)
+    if (typeof gate.actual === 'string' && /^0(?:\.0+)?%?$/u.test(gate.actual.trim())) {
+      errors.push(`${label}: actual 不得只写 0，必须记录带指标语义的实测值`)
+    }
+    if (!Number.isInteger(gate.numerator) || gate.numerator <= 0) {
+      errors.push(`${label}: PASS 的 numerator 必须是正整数`)
+    }
     if (!Number.isInteger(gate.denominator) || gate.denominator <= 0) {
       errors.push(`${label}: denominator 必须是正整数`)
-    } else if (isNonNegativeInteger(gate.numerator) && gate.numerator > gate.denominator) {
-      errors.push(`${label}: numerator 不得大于 denominator`)
+    } else if (Number.isInteger(gate.numerator) && gate.numerator !== gate.denominator) {
+      errors.push(`${label}: PASS 的 ratio 必须完整通过`)
+    }
+    if (gate.targetMet !== true) errors.push(`${label}: targetMet 必须明确为 true`)
+    const actualRatio = typeof gate.actual === 'string'
+      ? gate.actual.trim().match(/^(\d+)\s*\/\s*(\d+)$/u)
+      : null
+    if (
+      actualRatio
+      && (Number(actualRatio[1]) !== gate.numerator || Number(actualRatio[2]) !== gate.denominator)
+    ) {
+      errors.push(`${label}: actual 比率与 numerator/denominator 不一致`)
+    }
+    const targetRatio = typeof gate.target === 'string'
+      ? gate.target.trim().match(/^(\d+)\s*\/\s*(\d+)$/u)
+      : null
+    if (
+      targetRatio
+      && (Number(targetRatio[1]) !== gate.numerator || Number(targetRatio[2]) !== gate.denominator)
+    ) {
+      errors.push(`${label}: target 比率与 numerator/denominator 不一致`)
     }
     if (!configuredText(gate.command)) errors.push(`${label}: command 未填写`)
     if (gate.exitCode !== 0) errors.push(`${label}: exitCode 必须为 0`)
     const evidencePaths = Array.isArray(gate.rawEvidencePaths) ? gate.rawEvidencePaths : []
     if (evidencePaths.length === 0) errors.push(`${label}: rawEvidencePaths 为空`)
     for (const rawPath of evidencePaths) {
-      const pathError = await validateEvidencePath(rawPath, artifactsRoot)
+      const pathError = await validateEvidencePath(
+        rawPath,
+        artifactsRoot,
+        manifest.candidateSha,
+        gate.id,
+      )
       if (pathError) errors.push(`${label}: ${String(rawPath)} ${pathError}`)
     }
   }
@@ -279,7 +330,8 @@ export function renderReleaseEvidenceSummary(manifest, evaluation) {
     const evidence = Array.isArray(gate.rawEvidencePaths) && gate.rawEvidencePaths.length > 0
       ? gate.rawEvidencePaths.map(value => `\`${redact(value)}\``).join('<br>')
       : 'NOT_RUN'
-    return `| ${redact(gate.id)} | ${redact(gate.name)} | ${redact(gate.status)} | ${redact(gate.target)} | ${redact(gate.actual)} | ${ratio} | ${evidence} |`
+    const targetMet = gate.targetMet === true ? 'YES' : gate.targetMet === false ? 'NO' : 'NOT_RUN'
+    return `| ${redact(gate.id)} | ${redact(gate.name)} | ${redact(gate.status)} | ${redact(gate.target)} | ${redact(gate.actual)} | ${targetMet} | ${ratio} | ${evidence} |`
   }).join('\n')
   const defects = isRecord(manifest.defects) ? manifest.defects : {}
   const data = isRecord(manifest.dataEvidence) ? manifest.dataEvidence : {}
@@ -318,9 +370,9 @@ ${validation}
 
 ## 门禁结果
 
-| ID | 门禁 | 状态 | 目标 | 实测 | 分子/分母 | 原始证据路径 |
-|---|---|---|---|---|---|---|
-${rows || '| NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |'}
+| ID | 门禁 | 状态 | 目标 | 实测 | 达标 | 分子/分母 | 原始证据路径 |
+|---|---|---|---|---|---|---|---|
+${rows || '| NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN |'}
 
 ## 缺陷
 

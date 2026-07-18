@@ -4,7 +4,7 @@ export interface RuntimeDeviceContract {
   browserName: 'chromium' | 'webkit'
   isMobile: boolean
   hasTouch: boolean
-  minimumWidth: number
+  viewportWidth: 375 | 1440
 }
 
 type ReleaseProject = NonNullable<PlaywrightTestConfig['projects']>[number] & {
@@ -21,19 +21,19 @@ const RUNTIME_DEVICE_CONTRACTS = {
     browserName: 'chromium',
     isMobile: false,
     hasTouch: false,
-    minimumWidth: 1200,
+    viewportWidth: 1440,
   },
   'android-chrome-emulated': {
     browserName: 'chromium',
     isMobile: true,
     hasTouch: true,
-    minimumWidth: 400,
+    viewportWidth: 375,
   },
   'ios-webkit-emulated': {
     browserName: 'webkit',
     isMobile: true,
     hasTouch: true,
-    minimumWidth: 390,
+    viewportWidth: 375,
   },
 } as const satisfies Record<string, RuntimeDeviceContract>
 
@@ -46,6 +46,7 @@ export const RELEASE_SMOKE_PROJECTS: readonly ReleaseProject[] = [
       isMobile: false,
       hasTouch: false,
       deviceScaleFactor: 1,
+      viewport: { width: 1440, height: 900 },
     },
   },
   {
@@ -55,6 +56,7 @@ export const RELEASE_SMOKE_PROJECTS: readonly ReleaseProject[] = [
       browserName: 'chromium',
       isMobile: true,
       hasTouch: true,
+      viewport: { width: 375, height: 844 },
     },
   },
   {
@@ -64,6 +66,7 @@ export const RELEASE_SMOKE_PROJECTS: readonly ReleaseProject[] = [
       browserName: 'webkit',
       isMobile: true,
       hasTouch: true,
+      viewport: { width: 375, height: 844 },
     },
   },
 ]

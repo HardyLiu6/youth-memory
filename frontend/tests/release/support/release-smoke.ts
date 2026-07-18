@@ -16,7 +16,7 @@ export async function assertPageFixtureDeviceContract(page: Page, testInfo: Test
   expect(testInfo.project.use.browserName).toBe(expected.browserName)
   const viewport = page.viewportSize()
   expect(viewport).not.toBeNull()
-  expect(viewport?.width ?? 0).toBeGreaterThanOrEqual(expected.minimumWidth)
+  expect(viewport?.width).toBe(expected.viewportWidth)
 
   const runtime = await page.evaluate(() => ({
     hasTouch: navigator.maxTouchPoints > 0,

@@ -1,14 +1,37 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import {
+  REQUIRED_GATES,
   createReleaseEvidenceManifest,
   evaluateReleaseEvidence,
   readGitHead,
   renderReleaseEvidenceSummary,
 } from './release-evidence-lib.mjs'
+
+const REQUIRED_GATE_IDS = [
+  'CQ-01', 'CQ-02', 'CQ-03', 'CQ-04', 'CQ-05', 'CQ-06',
+  'DQ-01', 'DQ-05',
+  'API-01', 'API-02', 'API-03', 'API-04', 'API-05',
+  'PF-01', 'PF-02', 'PF-03',
+  'ST-04', 'ST-06',
+  'SEC-01', 'SEC-02', 'SEC-03', 'SEC-04', 'SEC-05',
+  'UX-01', 'UX-02', 'UX-03', 'UX-04',
+]
+
+test('release evidence template contains every G0/G1 gate from the quality standard', async () => {
+  const standard = await readFile(new URL('../../docs/项目质量保证与验收标准.md', import.meta.url), 'utf8')
+  const documentedGateIds = standard.split(/\r?\n/u).flatMap((line) => {
+    const cells = line.split('|').map(cell => cell.trim()).filter(Boolean)
+    if (!/^[A-Z]+-\d+$/u.test(cells[0] ?? '')) return []
+    const level = cells.find(cell => /^G\d(?:\/G\d)?(?:；.*)?$/u.test(cell))
+    return level && /(?:^|\/)G[01](?:\/|$|；)/u.test(level) ? [cells[0]] : []
+  })
+  assert.deepEqual(documentedGateIds, REQUIRED_GATE_IDS)
+  assert.deepEqual(REQUIRED_GATES.map(([id]) => id), documentedGateIds)
+})
 
 test('reads the full HEAD without spawning git in normal and linked worktrees', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'ym-git-head-'))
@@ -63,8 +86,6 @@ test('PASS requires same SHA, environment, zero exit code, evidence file and com
   const candidateSha = 'b'.repeat(40)
   const releaseDir = path.join(root, 'release', candidateSha)
   await mkdir(releaseDir, { recursive: true })
-  const logPath = path.join(releaseDir, 'gate.log')
-  await writeFile(logPath, 'verified\n', 'utf8')
 
   const base = createReleaseEvidenceManifest({
     candidateSha,
@@ -87,16 +108,22 @@ test('PASS requires same SHA, environment, zero exit code, evidence file and com
     rollbackTriggers: ['核心健康检查失败'],
     rollbackSteps: ['恢复上一个已验收镜像与演练备份'],
   }
-  base.gates = base.gates.map(gate => ({
-    ...gate,
-    status: 'PASS',
-    target: '1/1',
-    actual: '1/1',
-    command: 'safe-verification-command',
-    exitCode: 0,
-    numerator: 1,
-    denominator: 1,
-    rawEvidencePaths: [path.relative(root, logPath)],
+  base.gates = await Promise.all(base.gates.map(async gate => {
+    const logPath = path.join(releaseDir, 'gates', gate.id, 'gate.log')
+    await mkdir(path.dirname(logPath), { recursive: true })
+    await writeFile(logPath, `${gate.id} verified\n`, 'utf8')
+    return {
+      ...gate,
+      status: 'PASS',
+      target: '1/1',
+      actual: '1/1',
+      targetMet: true,
+      command: 'safe-verification-command',
+      exitCode: 0,
+      numerator: 1,
+      denominator: 1,
+      rawEvidencePaths: [path.relative(root, logPath)],
+    }
   }))
 
   const passed = await evaluateReleaseEvidence(base, {
@@ -133,6 +160,19 @@ test('PASS requires same SHA, environment, zero exit code, evidence file and com
     ['raw evidence', value => { value.gates[0].rawEvidencePaths = [] }],
     ['numerator', value => { value.gates[0].numerator = null }],
     ['denominator', value => { value.gates[0].denominator = 0 }],
+    ['zero of thirteen', value => {
+      value.gates[0].actual = '0/13'
+      value.gates[0].numerator = 0
+      value.gates[0].denominator = 13
+    }],
+    ['incomplete ratio', value => {
+      value.gates[0].actual = '12/13'
+      value.gates[0].numerator = 12
+      value.gates[0].denominator = 13
+    }],
+    ['actual ratio mismatch', value => { value.gates[0].actual = '0/13' }],
+    ['bare zero actual', value => { value.gates[0].actual = '0' }],
+    ['target not met', value => { value.gates[0].targetMet = false }],
     ['build id', value => { value.buildId = 'NOT_SET' }],
     ['S0 defects', value => { value.defects.S0 = 1 }],
     ['S2 limit', value => { value.defects.S2 = 4 }],
@@ -153,6 +193,22 @@ test('PASS requires same SHA, environment, zero exit code, evidence file and com
     assert.equal(result.ok, false, `${field} must block PASS`)
   }
 
+  const missingGate = structuredClone(base)
+  missingGate.gates = missingGate.gates.filter(gate => gate.id !== 'API-05')
+  assert.equal((await evaluateReleaseEvidence(missingGate, {
+    expectedSha: candidateSha,
+    artifactsRoot: root,
+  })).ok, false)
+
+  const reusedEvidence = structuredClone(base)
+  reusedEvidence.gates[1].rawEvidencePaths = reusedEvidence.gates[0].rawEvidencePaths
+  const reusedResult = await evaluateReleaseEvidence(reusedEvidence, {
+    expectedSha: candidateSha,
+    artifactsRoot: root,
+  })
+  assert.equal(reusedResult.ok, false)
+  assert.ok(reusedResult.errors.some(error => error.includes('门禁专属目录')))
+
   const escaped = structuredClone(base)
   const outsideLog = path.join(root, '..', 'outside.log')
   await writeFile(outsideLog, 'not acceptable\n', 'utf8')
@@ -164,7 +220,8 @@ test('PASS requires same SHA, environment, zero exit code, evidence file and com
   assert.equal(escapedResult.ok, false)
 
   const symlinked = structuredClone(base)
-  const linkPath = path.join(releaseDir, 'outside-link.log')
+  const linkPath = path.join(releaseDir, 'gates', base.gates[0].id, 'outside-link.log')
+  await mkdir(path.dirname(linkPath), { recursive: true })
   await symlink(outsideLog, linkPath)
   symlinked.gates[0].rawEvidencePaths = [path.relative(root, linkPath)]
   const symlinkedResult = await evaluateReleaseEvidence(symlinked, {
