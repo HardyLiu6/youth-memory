@@ -1,12 +1,21 @@
 import { expect, type Page, type Response } from '@playwright/test'
 import { apiResponse } from './real-admission'
-
 type UnknownRecord = Record<string, unknown>
 
+const ENVELOPE_FIELDS = ['code', 'message', 'data', 'timestamp'] as const
+const PAGE_FIELDS = ['items', 'page', 'pageSize', 'total'] as const
 const AUDIT_FIELDS = [
   'id', 'actorId', 'actorIp', 'targetType', 'targetId', 'action', 'reasonSummary', 'createdAt',
 ] as const
-const FORBIDDEN_TEXT = /(?:[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b1[3-9]\d{9}\b|https?:\/\/|bearer\s|access[_-]?token|object[_-]?key|invite[_-]?plaintext|code[_-]?hash|hash\s*[:=]|password|secret|\$2[aby]\$|argon2)/i
+const FORBIDDEN_TEXT = /(?:[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b1[3-9]\d{9}\b|https?:\/\/|bearer\s|access[_-]?token|object[_-]?key|plaintext|verification[_-]?code|code[_-]?hash|hash\s*[:=]|password|secret|\$2[aby]\$|argon2)/i
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/
+const SUMMARY_BY_ACTION: Record<string, string> = {
+  APPROVE: '审核已通过',
+  HIDE: '内容已隐藏',
+  INVITE_DISABLE: '邀请码已停用',
+  DISABLE: '账号已禁用',
+}
 const NIL_UUID = '00000000-0000-0000-0000-000000000000'
 
 export const ORDINARY_MEMBER_ADMIN_REQUESTS = [
@@ -32,12 +41,58 @@ function record(value: unknown): UnknownRecord | null {
     : null
 }
 
+function hasExactKeys(value: UnknownRecord, allowlist: readonly string[]): boolean {
+  const actual = Object.keys(value).sort()
+  const expected = [...allowlist].sort()
+  return actual.length === expected.length
+    && actual.every((key, index) => key === expected[index])
+}
+
+function validTimestamp(value: unknown): boolean {
+  return typeof value === 'string'
+    && TIMESTAMP_PATTERN.test(value)
+    && Number.isFinite(Date.parse(value))
+}
+
+function validIpv4Network(value: string): boolean {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/24$/.exec(value)
+  if (!match) return false
+  const octets = match.slice(1).map(Number)
+  return octets.every(octet => Number.isInteger(octet) && octet >= 0 && octet <= 255)
+    && octets[3] === 0
+}
+
+function validIpv6Network(value: string): boolean {
+  if (!value.endsWith('/64')) return false
+  const address = value.slice(0, -3)
+  if (!/^[0-9a-f:]+$/i.test(address) || address.includes(':::')) return false
+  const separatorCount = address.split('::').length - 1
+  if (separatorCount > 1) return false
+  const [leftText, rightText = ''] = address.split('::')
+  const left = leftText ? leftText.split(':') : []
+  const right = rightText ? rightText.split(':') : []
+  if (![...left, ...right].every(group => /^[0-9a-f]{1,4}$/i.test(group))) return false
+  if (separatorCount === 0 && left.length !== 8) return false
+  if (separatorCount === 1 && left.length + right.length >= 8) return false
+  const zeroCount = separatorCount === 1 ? 8 - left.length - right.length : 0
+  const groups = [...left, ...Array.from({ length: zeroCount }, () => '0'), ...right]
+  return groups.length === 8 && groups.slice(4).every(group => Number.parseInt(group, 16) === 0)
+}
+
 function maskedIp(value: unknown): boolean {
   return value === null || value === 'unknown'
-    || (typeof value === 'string' && (
-      /^(?:\d{1,3}\.){3}0\/24$/.test(value)
-      || /^[0-9a-f:]+\/64$/i.test(value)
-    ))
+    || (typeof value === 'string' && (validIpv4Network(value) || validIpv6Network(value)))
+}
+
+export function containsNoSensitiveValues(value: unknown, runtimeSecrets: readonly string[] = []): boolean {
+  let serialized = ''
+  try {
+    serialized = JSON.stringify(value) ?? ''
+  } catch {
+    return false
+  }
+  return !FORBIDDEN_TEXT.test(serialized)
+    && runtimeSecrets.filter(secret => secret.length > 0).every(secret => !serialized.includes(secret))
 }
 
 export function inspectAuditEnvelope(
@@ -45,6 +100,7 @@ export function inspectAuditEnvelope(
   expectedAction: string,
   expectedTargetType: string,
   expectedTargetId: string,
+  runtimeSecrets: readonly string[] = [],
 ): { safe: boolean; matchingCount: number } {
   const envelope = record(value)
   const data = record(envelope?.data)
@@ -56,20 +112,74 @@ export function inspectAuditEnvelope(
       && candidate.targetType === expectedTargetType
       && candidate.targetId === expectedTargetId
   })
-  const safe = matching.length > 0
+  const expectedSummary = SUMMARY_BY_ACTION[expectedAction]
+  const safe = Boolean(envelope && data && expectedSummary)
+    && hasExactKeys(envelope!, ENVELOPE_FIELDS)
+    && envelope!.code === 0
+    && typeof envelope!.message === 'string'
+    && validTimestamp(envelope!.timestamp)
+    && hasExactKeys(data!, PAGE_FIELDS)
+    && Number.isInteger(data!.page) && Number(data!.page) >= 1
+    && Number.isInteger(data!.pageSize) && Number(data!.pageSize) >= 1 && Number(data!.pageSize) <= 50
+    && Number.isInteger(data!.total) && Number(data!.total) >= items.length
+    && matching.length > 0
     && matching.length === items.length
-    && !FORBIDDEN_TEXT.test(JSON.stringify(value))
+    && containsNoSensitiveValues(value, runtimeSecrets)
     && items.every((candidate) => {
       const item = record(candidate)
       if (!item) return false
-      const keys = Object.keys(item).sort()
-      const allowlist = [...AUDIT_FIELDS].sort()
-      return keys.length === allowlist.length
-        && keys.every((key, index) => key === allowlist[index])
+      return hasExactKeys(item, AUDIT_FIELDS)
+        && UUID_PATTERN.test(String(item.id))
+        && UUID_PATTERN.test(String(item.actorId))
+        && UUID_PATTERN.test(String(item.targetId))
         && maskedIp(item.actorIp)
-        && !FORBIDDEN_TEXT.test(JSON.stringify(item))
+        && item.reasonSummary === expectedSummary
+        && validTimestamp(item.createdAt)
+        && containsNoSensitiveValues(item, runtimeSecrets)
     })
   return { safe, matchingCount: matching.length }
+}
+
+export interface InviteRejectionObservation {
+  status: number
+  code: number | null
+  dataIsNull: boolean
+  uiMessage: string
+}
+
+export function isEquivalentInviteRejection(
+  first: InviteRejectionObservation,
+  second: InviteRejectionObservation,
+): boolean {
+  const expected: InviteRejectionObservation = {
+    status: 409,
+    code: 40900,
+    dataIsNull: true,
+    uiMessage: '注册信息无法使用，请检查后重试',
+  }
+  return [first, second].every(candidate => (
+    candidate.status === expected.status
+    && candidate.code === expected.code
+    && candidate.dataIsNull === expected.dataIsNull
+    && candidate.uiMessage === expected.uiMessage
+  ))
+}
+
+export function matchesExactApiRequest(
+  rawUrl: string,
+  method: string,
+  expectedPath: string,
+  expectedQuery: Readonly<Record<string, string>> = {},
+  expectedMethod = 'GET',
+): boolean {
+  if (method !== expectedMethod) return false
+  const url = new URL(rawUrl)
+  const actualKeys: string[] = []
+  url.searchParams.forEach((_value, key) => actualKeys.push(key))
+  const expectedKeys = Object.keys(expectedQuery)
+  return url.pathname === expectedPath
+    && actualKeys.length === expectedKeys.length
+    && expectedKeys.every(key => url.searchParams.get(key) === expectedQuery[key])
 }
 
 export function inspectForbiddenMatrix(
@@ -93,26 +203,30 @@ export async function forbiddenAdminMatrix(page: Page): Promise<boolean> {
     } catch {
       return false
     }
-    const observations = []
+    const observations: Array<{ status: number; code: number | null; data: unknown }> = []
     try {
-      for (const request of requests) {
-        const { url, method } = request
-        const body = 'body' in request ? request.body : undefined
-        const response = await fetch(url, {
-          method,
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          ...(body ? { body: JSON.stringify(body) } : {}),
-        })
-        let code: number | null = null
-        let data: unknown = 'unreadable'
-        try {
-          const envelope = await response.json() as { code?: unknown; data?: unknown }
-          code = typeof envelope.code === 'number' ? envelope.code : null
-          data = Object.prototype.hasOwnProperty.call(envelope, 'data') ? envelope.data : 'missing'
-        } catch {
-          // 只返回状态、业务码和 data 是否为空，响应正文与令牌留在浏览器闭包内。
-        }
-        observations.push({ status: response.status, code, data })
+      for (let offset = 0; offset < requests.length; offset += 3) {
+        const batch = await Promise.all(requests.slice(offset, offset + 3).map(async (request) => {
+          const { url, method } = request
+          const body = 'body' in request ? request.body : undefined
+          const response = await fetch(url, {
+            method,
+            signal: AbortSignal.timeout(10_000),
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          })
+          let code: number | null = null
+          let data: unknown = 'unreadable'
+          try {
+            const envelope = await response.json() as { code?: unknown; data?: unknown }
+            code = typeof envelope.code === 'number' ? envelope.code : null
+            data = Object.prototype.hasOwnProperty.call(envelope, 'data') ? envelope.data : 'missing'
+          } catch {
+            // 只返回状态、业务码和 data 是否为空，响应正文与令牌留在浏览器闭包内。
+          }
+          return { status: response.status, code, data }
+        }))
+        observations.push(...batch)
       }
     } finally {
       token = ''
@@ -138,8 +252,8 @@ export async function governanceMutation(
   await dialog.locator('#governance-confirm').click()
   const response = await responsePromise
   expect(response.status()).toBe(200)
-  expect(record(response.request().postDataJSON())?.action).toBe(action)
   onCommitted?.(response)
+  expect(record(response.request().postDataJSON())?.action).toBe(action)
   await expect(dialog).toBeHidden()
   return response
 }
@@ -151,16 +265,21 @@ export async function auditByAction(
   targetId: string,
 ): Promise<unknown> {
   await page.locator('#admin-tab-audit-logs').click()
-  console.info('[governance-e2e] audit-tab-ready')
+  const filterButton = page.locator('#admin-panel-audit-logs').getByRole('button', {
+    name: '应用筛选', exact: true,
+  })
+  await expect(filterButton).toBeEnabled()
   await page.locator('#audit-target-type').selectOption(targetType)
   await page.locator('#audit-target-id input').fill(targetId)
   await page.locator('#audit-action').selectOption(action)
-  console.info('[governance-e2e] audit-filter-ready')
-  const responsePromise = apiResponse(page, '/api/v1/admin/audit-logs', 'GET')
-  await page.locator('#admin-panel-audit-logs .primary-button').click()
-  console.info('[governance-e2e] audit-filter-clicked')
+  const responsePromise = page.waitForResponse(response => matchesExactApiRequest(
+    response.url(),
+    response.request().method(),
+    '/api/v1/admin/audit-logs',
+    { targetType, targetId, action, page: '1', pageSize: '20' },
+  ))
+  await filterButton.click()
   const response = await responsePromise
-  console.info('[governance-e2e] audit-response')
   expect(response.status()).toBe(200)
   await expect(page.locator('article.audit-card')).not.toHaveCount(0)
   return response.json()
