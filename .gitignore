@@ -43,3 +43,4 @@ Thumbs.db
 # ===== 运行时 / 数据 =====
 *.pid
 *.seed
+/.artifacts/

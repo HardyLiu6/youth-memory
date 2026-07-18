@@ -10,7 +10,10 @@ function normalizedPath(file) {
 
 function isProtectedErrorContext(file) {
   const path = normalizedPath(file)
-  return path.includes('/.playwright/e2e-results/') && path.endsWith('/error-context.md')
+  return (
+    path.includes('/.playwright/e2e-results/')
+    || path.includes('/.playwright/release-results/')
+  ) && path.endsWith('/error-context.md')
 }
 
 if (process.env.YOUTH_MEMORY_E2E_ARTIFACT_GUARD === '1') {

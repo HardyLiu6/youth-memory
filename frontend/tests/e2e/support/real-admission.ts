@@ -25,6 +25,11 @@ export interface ActiveMemberSession {
   loginEmailAbsentFromValue: (value: unknown) => boolean
 }
 
+export const PENDING_MEMBER_REQUESTS = [
+  { path: '/api/v1/users?page=1&pageSize=1', method: 'GET' },
+  { path: '/api/v1/food-map/cities', method: 'GET' },
+] as const
+
 type UnknownRecord = Record<string, unknown>
 
 const AUTH_PATH = '/#/pages/auth/index?view=login'
@@ -174,33 +179,67 @@ export async function waitForVerificationCode(mailpitUrl: string, recipient: str
   throw new Error('等待本次注册验证码超时')
 }
 
-export async function pendingMemberAccess(page: Page): Promise<{ status: number; code: number | null }> {
-  return page.evaluate(async () => {
+export async function pendingMemberAccess(page: Page): Promise<{
+  tokenLocated: boolean
+  requests: Array<{
+    path: string
+    method: string
+    status: number
+    code: number | null
+    dataIsNull: boolean
+    safeEnvelope: boolean
+  }>
+}> {
+  return page.evaluate(async (requests) => {
     const storage = (window as typeof window & {
       uni?: { getStorageSync: (key: string) => unknown }
     }).uni
     const stored = storage?.getStorageSync('ym_access_token')
-    if (typeof stored !== 'string' || !stored.startsWith('enc:')) return { status: 0, code: null }
+    if (typeof stored !== 'string' || !stored.startsWith('enc:')) {
+      return { tokenLocated: false, requests: [] }
+    }
 
     let token = ''
     try {
       token = decodeURIComponent(escape(atob(stored.slice(4))))
     } catch {
-      return { status: 0, code: null }
+      return { tokenLocated: false, requests: [] }
     }
-    const response = await fetch('/api/v1/users?page=1&pageSize=1', {
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    const headers = { Authorization: `Bearer ${token}` }
+    const responses = await Promise.all(requests.map(async (request) => {
+      const response = await fetch(request.path, {
+        method: request.method,
+        headers,
+        signal: AbortSignal.timeout(10_000),
+      })
+      let body: Record<string, unknown> | null = null
+      try {
+        const candidate = await response.json() as unknown
+        if (candidate !== null && typeof candidate === 'object' && !Array.isArray(candidate)) {
+          body = candidate as Record<string, unknown>
+        }
+      } catch {
+        // 只返回状态、业务码与安全布尔值，不让响应正文离开浏览器上下文。
+      }
+      const keys = body ? Object.keys(body).sort() : []
+      const exactEnvelope = keys.length === 4
+        && keys.every((key, index) => key === ['code', 'data', 'message', 'timestamp'][index])
+      const serialized = JSON.stringify(body)
+      const noGenericSecret = !/bearer\s|access[_-]?token|password|verification[_-]?code|invite[_-]?(?:code|plaintext)|encrypted[_-]?value|encryption[_-]?key|object[_-]?key|bucket[_-]?name|secret[_-]?key|x-amz|https?:\/\//i.test(serialized)
+      const noRuntimeToken = !serialized.includes(token) && !serialized.includes(stored)
+      return {
+        path: request.path,
+        method: request.method,
+        status: response.status,
+        code: typeof body?.code === 'number' ? body.code : null,
+        dataIsNull: body?.data === null,
+        safeEnvelope: exactEnvelope && noGenericSecret && noRuntimeToken,
+      }
+    }))
     token = ''
-    let code: number | null = null
-    try {
-      const body = await response.json() as { code?: unknown }
-      if (typeof body.code === 'number') code = body.code
-    } catch {
-      // 只返回状态与业务码，不让响应正文或令牌跨出浏览器上下文。
-    }
-    return { status: response.status, code }
-  })
+    headers.Authorization = ''
+    return { tokenLocated: true, requests: responses }
+  }, PENDING_MEMBER_REQUESTS)
 }
 
 export async function fillVisibleAuthInputs(page: Page, values: readonly string[]): Promise<void> {
@@ -273,7 +312,16 @@ export async function createActiveMember(browser: Browser): Promise<ActiveMember
     await expect(memberPage.locator('.auth-card:visible .card-title')).toHaveText('审核中')
 
     const pendingAccess = await pendingMemberAccess(memberPage)
-    expect(pendingAccess).toEqual({ status: 403, code: 40301 })
+    expect(pendingAccess).toEqual({
+      tokenLocated: true,
+      requests: PENDING_MEMBER_REQUESTS.map(request => ({
+        ...request,
+        status: 403,
+        code: 40301,
+        dataIsNull: true,
+        safeEnvelope: true,
+      })),
+    })
 
     await adminPage.locator('#admin-tab-users').click()
     await adminPage.locator('#user-status').selectOption('PENDING')

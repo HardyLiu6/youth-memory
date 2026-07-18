@@ -43,6 +43,7 @@
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "node scripts/run-real-e2e.mjs",
+    "test:release:smoke": "node scripts/run-release-smoke.mjs",
     "test:visual": "playwright test",
     "test:visual:update": "playwright test --update-snapshots"
   },

@@ -39,6 +39,20 @@ function createSession(statusAfterFetch?: AccountStatus) {
 }
 
 describe('auth page runtime', () => {
+  it('gives login controls accessible names and associates live validation errors', () => {
+    const loginMarkup = pageSource.match(/<!-- 登录视图 -->[\s\S]*?<!-- 注册视图 -->/u)?.[0] ?? ''
+    expect(loginMarkup).toContain('aria-label="登录邮箱"')
+    expect(loginMarkup).toContain(':aria-invalid="Boolean(errors.email)"')
+    expect(loginMarkup).toContain(':aria-describedby="errors.email ? \'login-email-error\' : undefined"')
+    expect(loginMarkup).toContain('id="login-email-error"')
+    expect(loginMarkup).toContain('role="alert"')
+    expect(loginMarkup).toContain('aria-live="polite"')
+    expect(loginMarkup).toContain('aria-label="密码"')
+    expect(loginMarkup).toContain(':aria-invalid="Boolean(errors.password)"')
+    expect(loginMarkup).toContain(':aria-describedby="errors.password ? \'login-password-error\' : undefined"')
+    expect(loginMarkup).toContain('id="login-password-error"')
+  })
+
   it('restores a persisted REJECTED session and exposes only the actual rejection reason', async () => {
     const session = createSession()
     session.fetchAccount.mockImplementation(async () => {

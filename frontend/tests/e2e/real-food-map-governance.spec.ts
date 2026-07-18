@@ -7,6 +7,8 @@ import {
   observed,
   type ActiveMemberSession,
 } from './support/real-admission'
+import { inspectCityCenterEvidence } from './support/real-acceptance-evidence'
+import { matchesExactApiRequest } from './support/real-governance'
 
 type UnknownRecord = Record<string, unknown>
 
@@ -18,6 +20,14 @@ interface AggregationCounts {
   visibleMemberCount: number
   openToMeetCount: number
   coffeeCount: number
+}
+
+interface ControlledCity {
+  code: string
+  name: string
+  province: string
+  longitude: number
+  latitude: number
 }
 
 async function resetDocument(page: Page): Promise<void> {
@@ -34,14 +44,16 @@ async function envelopeData(response: Response): Promise<unknown> {
   return record(await response.json())?.data
 }
 
-async function firstControlledCity(response: Response): Promise<{ code: string; name: string; province: string }> {
-  const data = await envelopeData(response)
+function firstControlledCity(envelope: unknown): ControlledCity {
+  const data = record(envelope)?.data
   const first = Array.isArray(data) ? record(data[0]) : null
   const code = typeof first?.cityCode === 'string' ? first.cityCode : ''
   const name = typeof first?.cityName === 'string' ? first.cityName : ''
   const province = typeof first?.provinceName === 'string' ? first.provinceName : ''
-  expect(Boolean(code && name && province)).toBe(true)
-  return { code, name, province }
+  const longitude = typeof first?.longitude === 'number' ? first.longitude : Number.NaN
+  const latitude = typeof first?.latitude === 'number' ? first.latitude : Number.NaN
+  expect(Boolean(code && name && province && Number.isFinite(longitude) && Number.isFinite(latitude))).toBe(true)
+  return { code, name, province, longitude, latitude }
 }
 
 async function currentPrivacyVersion(response: Response): Promise<string> {
@@ -51,8 +63,8 @@ async function currentPrivacyVersion(response: Response): Promise<string> {
   return version
 }
 
-async function aggregationCounts(response: Response, cityCode: string): Promise<AggregationCounts> {
-  const data = await envelopeData(response)
+function aggregationCounts(envelope: unknown, cityCode: string): AggregationCounts {
+  const data = record(envelope)?.data
   expect(Array.isArray(data)).toBe(true)
   const items = Array.isArray(data) ? data : []
   const city = items.map(record).find(item => item?.cityCode === cityCode)
@@ -110,14 +122,34 @@ async function queryCityMembers(
   return memberResult(await initialMembers, nickname, loginEmailAbsentFromValue)
 }
 
-async function loadMapCounts(page: Page, cityCode: string): Promise<AggregationCounts> {
+async function loadMapCounts(
+  page: Page,
+  cityCode: string,
+  catalogEnvelope: unknown,
+  requireAggregation = false,
+): Promise<AggregationCounts> {
   await resetDocument(page)
   const citiesResponse = apiResponse(page, '/api/v1/food-map/cities', 'GET')
   await page.goto(FOOD_MAP_PATH)
   const response = await citiesResponse
   expect(response.status()).toBe(200)
   expect(response.request().method()).toBe('GET')
-  return aggregationCounts(response, cityCode)
+  const aggregationEnvelope = await response.json()
+  const center = inspectCityCenterEvidence(catalogEnvelope, aggregationEnvelope, cityCode)
+  expect({ safe: center.safe, catalogCount: center.catalogCount }).toEqual({
+    safe: true,
+    catalogCount: 1,
+  })
+  if (requireAggregation) {
+    expect({
+      aggregationCount: center.aggregationCount,
+      centerMatchesExactly: center.centerMatchesExactly,
+    }).toEqual({ aggregationCount: 1, centerMatchesExactly: true })
+  } else {
+    expect([0, 1]).toContain(center.aggregationCount)
+    expect(center.centerMatchesExactly).toBe(center.aggregationCount === 1)
+  }
+  return aggregationCounts(aggregationEnvelope, cityCode)
 }
 
 async function applyMemberFilter(
@@ -236,9 +268,11 @@ async function openProfilePage(session: ActiveMemberSession) {
   await session.memberPage.goto(FOOD_MAP_PROFILE_PATH)
   const responses = await Promise.all([optionsResponse, catalogResponse, profileResponse])
   responses.forEach(response => expect(response.status()).toBe(200))
+  const catalogEnvelope = await responses[1].json()
   return {
     privacyVersion: await currentPrivacyVersion(responses[0]),
-    city: await firstControlledCity(responses[1]),
+    city: firstControlledCity(catalogEnvelope),
+    catalogEnvelope,
   }
 }
 
@@ -296,13 +330,141 @@ async function governMapProfile(
   await expect(dialog).toBeHidden()
 }
 
+async function loadUserGovernanceCard(
+  adminPage: Page,
+  memberId: string,
+  nickname: string,
+  status: 'ACTIVE' | 'DISABLED',
+) {
+  await resetDocument(adminPage)
+  await adminPage.goto(ADMIN_PATH)
+  await expect(adminPage.getByRole('heading', { name: '档案治理台账' })).toBeVisible()
+  await adminPage.locator('#admin-tab-users').click()
+  await expect(adminPage.locator('#admin-tab-users')).toHaveAttribute('aria-selected', 'true')
+  await adminPage.locator('#user-status').selectOption(status)
+  const listResponse = adminPage.waitForResponse(response => matchesExactApiRequest(
+    response.url(), response.request().method(), '/api/v1/admin/users',
+    { status, page: '1', pageSize: '20' },
+  ), { timeout: 15_000 })
+  await adminPage.locator('#admin-panel-users').getByRole('button', {
+    name: '应用筛选', exact: true,
+  }).click()
+  const response = await listResponse
+  expect(response.status()).toBe(200)
+  const data = record(await envelopeData(response))
+  const rawItems = data?.items
+  const items = Array.isArray(rawItems) ? rawItems : []
+  expect(items.filter(item => (
+    record(item)?.userId === memberId && record(item)?.accountStatus === status
+  ))).toHaveLength(1)
+  const card = adminPage.locator('article.record-card').filter({ hasText: nickname })
+  await expect(card).toHaveCount(1)
+  return card
+}
+
+async function governUser(
+  adminPage: Page,
+  memberId: string,
+  nickname: string,
+  action: 'DISABLE' | 'ENABLE',
+  onSuccess: (disabled: boolean) => void,
+): Promise<void> {
+  const currentStatus = action === 'DISABLE' ? 'ACTIVE' : 'DISABLED'
+  const card = await loadUserGovernanceCard(adminPage, memberId, nickname, currentStatus)
+  const responsePromise = apiResponse(adminPage, `/api/v1/admin/users/${memberId}`, 'PATCH')
+  await card.getByRole('button', { name: action === 'DISABLE' ? '停用' : '启用', exact: true }).click()
+  const dialog = adminPage.locator('#governance-dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.locator('#governance-confirm').click()
+  const response = await responsePromise
+  const status = response.status()
+  if (status === 200) onSuccess(action === 'DISABLE')
+  expect({
+    status,
+    action: record(response.request().postDataJSON())?.action,
+    exactPath: new URL(response.url()).pathname,
+    method: response.request().method(),
+  }).toEqual({
+    status: 200,
+    action,
+    exactPath: `/api/v1/admin/users/${memberId}`,
+    method: 'PATCH',
+  })
+  await expect(dialog).toBeHidden()
+  await loadUserGovernanceCard(
+    adminPage, memberId, nickname, action === 'DISABLE' ? 'DISABLED' : 'ACTIVE',
+  )
+}
+
+async function expectMapGovernanceNormal(
+  adminPage: Page,
+  nickname: string,
+): Promise<void> {
+  await resetDocument(adminPage)
+  await adminPage.goto(ADMIN_PATH)
+  await adminPage.locator('#admin-tab-food-map').click()
+  await adminPage.locator('#map-status').selectOption('NORMAL')
+  const listResponse = adminPage.waitForResponse(response => matchesExactApiRequest(
+    response.url(), response.request().method(), '/api/v1/admin/food-map-profiles',
+    { moderationStatus: 'NORMAL', page: '1', pageSize: '20' },
+  ), { timeout: 15_000 })
+  await adminPage.locator('#admin-panel-food-map').getByRole('button', {
+    name: '应用筛选', exact: true,
+  }).click()
+  const response = await listResponse
+  expect(response.status()).toBe(200)
+  const data = record(await envelopeData(response))
+  const rawItems = data?.items
+  const items = Array.isArray(rawItems) ? rawItems : []
+  let targetCount = items.filter(item => (
+    record(item)?.nickname === nickname && record(item)?.moderationStatus === 'NORMAL'
+  )).length
+  const totalPages = Math.ceil((typeof data?.total === 'number' ? data.total : 0) / 20)
+  for (let page = 2; page <= totalPages && targetCount === 0; page += 1) {
+    const nextResponse = adminPage.waitForResponse(candidate => matchesExactApiRequest(
+      candidate.url(), candidate.request().method(), '/api/v1/admin/food-map-profiles',
+      { moderationStatus: 'NORMAL', page: String(page), pageSize: '20' },
+    ), { timeout: 15_000 })
+    await adminPage.getByRole('button', { name: '加载更多', exact: true }).click()
+    const next = await nextResponse
+    expect(next.status()).toBe(200)
+    const nextData = record(await envelopeData(next))
+    const nextRawItems = nextData?.items
+    const nextItems = Array.isArray(nextRawItems) ? nextRawItems : []
+    targetCount += nextItems.filter(item => (
+      record(item)?.nickname === nickname && record(item)?.moderationStatus === 'NORMAL'
+    )).length
+  }
+  expect(targetCount).toBe(1)
+}
+
+async function expectOwnMapFinalState(page: Page): Promise<void> {
+  await resetDocument(page)
+  const responsePromise = apiResponse(page, '/api/v1/food-map/me', 'GET')
+  await page.goto(FOOD_MAP_PROFILE_PATH)
+  const response = await responsePromise
+  expect(response.status()).toBe(200)
+  const data = record(await envelopeData(response))
+  expect({ visible: data?.visible, moderationStatus: data?.moderationStatus }).toEqual({
+    visible: false,
+    moderationStatus: 'NORMAL',
+  })
+}
+
 test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与治理闭环', async ({ browser }) => {
   test.setTimeout(300_000)
   const contexts: BrowserContext[] = []
   let target: ActiveMemberSession | null = null
   let viewer: ActiveMemberSession | null = null
   let targetVisible = false
+  let targetMapCreated = false
   let governanceHidden = false
+  let memberDisabled = false
+  let controlledCity: ControlledCity | null = null
+  let controlledCatalogEnvelope: unknown = null
+  let baselineAggregation: AggregationCounts | null = null
+  let primaryError: unknown = null
+  const cleanupErrors: unknown[] = []
 
   try {
     target = await createActiveMember(browser)
@@ -310,7 +472,9 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
     viewer = await createActiveMember(browser)
     contexts.push(viewer.adminContext, viewer.memberContext)
 
-    const { privacyVersion, city } = await openProfilePage(target)
+    const { privacyVersion, city, catalogEnvelope } = await openProfilePage(target)
+    controlledCity = city
+    controlledCatalogEnvelope = catalogEnvelope
     const beforeMembers = await queryCityMembers(
       viewer.memberPage,
       city.code,
@@ -329,11 +493,16 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
       targetCount: 0,
       loginEmailAbsent: true,
     })
-    const baselineCounts = await loadMapCounts(viewer.memberPage, city.code)
+    const baselineCounts = await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope)
+    baselineAggregation = baselineCounts
 
-    await saveVisibleCityProfile(target, privacyVersion, () => { targetVisible = true })
+    await saveVisibleCityProfile(target, privacyVersion, () => {
+      targetVisible = true
+      targetMapCreated = true
+    })
 
-    expect(await loadMapCounts(viewer.memberPage, city.code)).toEqual(incrementedAggregation(baselineCounts))
+    expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope, true))
+      .toEqual(incrementedAggregation(baselineCounts))
     const visibleMembers = await queryCityMembers(
       viewer.memberPage,
       city.code,
@@ -384,8 +553,14 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
     const fallbackApi = observeApi(fallbackPage)
     const fallbackCitiesResponse = apiResponse(fallbackPage, '/api/v1/food-map/cities', 'GET')
     await fallbackPage.goto(FOOD_MAP_PATH)
-    expect(await aggregationCounts(await fallbackCitiesResponse, city.code))
-      .toEqual(incrementedAggregation(baselineCounts))
+    const fallbackAggregationEnvelope = await (await fallbackCitiesResponse).json()
+    expect(inspectCityCenterEvidence(catalogEnvelope, fallbackAggregationEnvelope, city.code)).toEqual({
+      safe: true,
+      catalogCount: 1,
+      aggregationCount: 1,
+      centerMatchesExactly: true,
+    })
+    expect(aggregationCounts(fallbackAggregationEnvelope, city.code)).toEqual(incrementedAggregation(baselineCounts))
     await expect(fallbackPage.locator('.map-unavailable-note')).toBeVisible({ timeout: 20_000 })
     expect(blockedExternalSdk).toBe(true)
     const provinceChips = fallbackPage.locator('.region-scroll:not(.city-scroll) .chip')
@@ -416,17 +591,20 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
     await viewer.memberContext.unroute('https://webapi.amap.com/**')
 
     await closeMapVisibility(target.memberPage, () => { targetVisible = false })
-    expect(await loadMapCounts(viewer.memberPage, city.code)).toEqual(baselineCounts)
+    expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope)).toEqual(baselineCounts)
     expect((await queryCityMembers(
       viewer.memberPage, city.code, city.name, target.memberNickname, target.loginEmailAbsentFromValue,
     )).targetCount).toBe(0)
 
     const reopened = await openProfilePage(target)
-    await saveVisibleCityProfile(target, reopened.privacyVersion, () => { targetVisible = true })
+    await saveVisibleCityProfile(target, reopened.privacyVersion, () => {
+      targetVisible = true
+      targetMapCreated = true
+    })
     await governMapProfile(target.adminPage, target.memberNickname, 'HIDE', (hidden) => {
       governanceHidden = hidden
     })
-    expect(await loadMapCounts(viewer.memberPage, city.code)).toEqual(baselineCounts)
+    expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope)).toEqual(baselineCounts)
     expect((await queryCityMembers(
       viewer.memberPage, city.code, city.name, target.memberNickname, target.loginEmailAbsentFromValue,
     )).targetCount).toBe(0)
@@ -434,7 +612,27 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
     await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', (hidden) => {
       governanceHidden = hidden
     })
-    expect(await loadMapCounts(viewer.memberPage, city.code)).toEqual(incrementedAggregation(baselineCounts))
+    expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope, true))
+      .toEqual(incrementedAggregation(baselineCounts))
+
+    await governUser(
+      target.adminPage, target.memberId, target.memberNickname, 'DISABLE',
+      (disabled) => { memberDisabled = disabled },
+    )
+    expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope)).toEqual(baselineCounts)
+    expect((await queryCityMembers(
+      viewer.memberPage, city.code, city.name, target.memberNickname, target.loginEmailAbsentFromValue,
+    )).targetCount).toBe(0)
+
+    await governUser(
+      target.adminPage, target.memberId, target.memberNickname, 'ENABLE',
+      (disabled) => { memberDisabled = disabled },
+    )
+    expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope, true))
+      .toEqual(incrementedAggregation(baselineCounts))
+    expect((await queryCityMembers(
+      viewer.memberPage, city.code, city.name, target.memberNickname, target.loginEmailAbsentFromValue,
+    )).targetCount).toBe(1)
 
     await closeMapVisibility(target.memberPage, () => { targetVisible = false })
     await governMapProfile(target.adminPage, target.memberNickname, 'HIDE', (hidden) => {
@@ -443,7 +641,7 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
     await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', (hidden) => {
       governanceHidden = hidden
     })
-    expect(await loadMapCounts(viewer.memberPage, city.code)).toEqual(baselineCounts)
+    expect(await loadMapCounts(viewer.memberPage, city.code, catalogEnvelope)).toEqual(baselineCounts)
     expect((await queryCityMembers(
       viewer.memberPage, city.code, city.name, target.memberNickname, target.loginEmailAbsentFromValue,
     )).targetCount).toBe(0)
@@ -457,12 +655,18 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
       || observed(target.memberApi, '/api/v1/food-map/me', 200, 'PUT'),
     ).toBe(true)
     expect(observed(target.adminApi, /^\/api\/v1\/admin\/food-map-profiles\/[^/]+$/, 200, 'PATCH')).toBe(true)
+    expect(observed(target.adminApi, `/api/v1/admin/users/${target.memberId}`, 200, 'PATCH')).toBe(true)
+  } catch (error) {
+    primaryError = error
   } finally {
-    if (target && targetVisible && !target.memberPage.isClosed()) {
+    if (target && memberDisabled && !target.adminPage.isClosed()) {
       try {
-        await closeMapVisibility(target.memberPage, () => { targetVisible = false })
-      } catch {
-        // 清理失败不能覆盖原始结果；合成数据仅运行在可重置环境。
+        await governUser(
+          target.adminPage, target.memberId, target.memberNickname, 'ENABLE',
+          (disabled) => { memberDisabled = disabled },
+        )
+      } catch (error) {
+        cleanupErrors.push(error)
       }
     }
     if (target && governanceHidden && !target.adminPage.isClosed()) {
@@ -470,10 +674,46 @@ test('真实地图完成默认隐藏、城市级展示、SDK回退、关闭与�
         await governMapProfile(target.adminPage, target.memberNickname, 'RESTORE', (hidden) => {
           governanceHidden = hidden
         })
-      } catch {
-        // 恢复治理失败不能覆盖原始结果；状态追踪只在 PATCH 200 后更新。
+      } catch (error) {
+        cleanupErrors.push(error)
+      }
+    }
+    if (target && targetVisible && !target.memberPage.isClosed()) {
+      try {
+        await target.ensureMemberAuthenticated(target.memberPage)
+        await closeMapVisibility(target.memberPage, () => { targetVisible = false })
+      } catch (error) {
+        cleanupErrors.push(error)
+      }
+    }
+    if (target && targetMapCreated && !target.adminPage.isClosed() && !target.memberPage.isClosed()) {
+      try {
+        await loadUserGovernanceCard(
+          target.adminPage, target.memberId, target.memberNickname, 'ACTIVE',
+        )
+        await expectMapGovernanceNormal(target.adminPage, target.memberNickname)
+        await target.ensureMemberAuthenticated(target.memberPage)
+        await expectOwnMapFinalState(target.memberPage)
+        if (viewer && controlledCity && controlledCatalogEnvelope && baselineAggregation
+          && !viewer.memberPage.isClosed()) {
+          expect(await loadMapCounts(
+            viewer.memberPage, controlledCity.code, controlledCatalogEnvelope,
+          )).toEqual(baselineAggregation)
+          expect((await queryCityMembers(
+            viewer.memberPage, controlledCity.code, controlledCity.name,
+            target.memberNickname, target.loginEmailAbsentFromValue,
+          )).targetCount).toBe(0)
+        }
+      } catch (error) {
+        cleanupErrors.push(error)
       }
     }
     await closeContexts(contexts)
   }
+
+  if (primaryError && cleanupErrors.length) {
+    throw new AggregateError([primaryError, ...cleanupErrors], '地图 E2E 主流程失败且清理或终态回查未通过')
+  }
+  if (primaryError) throw primaryError
+  if (cleanupErrors.length) throw new AggregateError(cleanupErrors, '地图 E2E 清理或终态回查失败')
 })

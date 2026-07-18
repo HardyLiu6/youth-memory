@@ -44,24 +44,52 @@
               <view class="field-label">登录邮箱<text class="req">*</text></view>
               <view class="field-control" :class="{ error: !!errors.email, success: emailOk && !errors.email }">
                 <view class="field-icon"><view class="ym-svg" v-html="iconMail" /></view>
-                <input class="field-input" type="text" v-model="loginForm.email" placeholder="name@university.edu.cn" @input="errors.email = ''" />
+                <input
+                  class="field-input"
+                  type="text"
+                  v-model="loginForm.email"
+                  placeholder="name@university.edu.cn"
+                  aria-label="登录邮箱"
+                  :aria-invalid="Boolean(errors.email)"
+                  :aria-describedby="errors.email ? 'login-email-error' : undefined"
+                  v-login-input-a11y="{
+                    label: '登录邮箱',
+                    invalid: Boolean(errors.email),
+                    describedBy: errors.email ? 'login-email-error' : undefined,
+                  }"
+                  @input="errors.email = ''"
+                />
               </view>
-              <view v-if="errors.email" class="field-hint danger">{{ errors.email }}</view>
+              <view id="login-email-error" v-if="errors.email" class="field-hint danger" role="alert" aria-live="polite" aria-atomic="true">{{ errors.email }}</view>
             </view>
 
             <view class="field">
               <view class="field-label">密码<text class="req">*</text></view>
               <view class="field-control" :class="{ error: !!errors.password }">
                 <view class="field-icon"><view class="ym-svg" v-html="iconLock" /></view>
-                <input class="field-input" :type="showPassword ? 'text' : 'password'" v-model="loginForm.password" placeholder="至少 12 位" @input="errors.password = ''" />
+                <input
+                  class="field-input"
+                  :type="showPassword ? 'text' : 'password'"
+                  v-model="loginForm.password"
+                  placeholder="至少 12 位"
+                  aria-label="密码"
+                  :aria-invalid="Boolean(errors.password)"
+                  :aria-describedby="errors.password ? 'login-password-error' : undefined"
+                  v-login-input-a11y="{
+                    label: '密码',
+                    invalid: Boolean(errors.password),
+                    describedBy: errors.password ? 'login-password-error' : undefined,
+                  }"
+                  @input="errors.password = ''"
+                />
                 <view class="field-toggle" @tap.stop="showPassword = !showPassword">
                   <view class="ym-svg" v-html="showPassword ? iconEyeClose : iconEye" />
                 </view>
               </view>
-              <view v-if="errors.password" class="field-hint danger">{{ errors.password }}</view>
+              <view id="login-password-error" v-if="errors.password" class="field-hint danger" role="alert" aria-live="polite" aria-atomic="true">{{ errors.password }}</view>
             </view>
 
-            <view v-if="errorMsg" class="auth-error">
+            <view v-if="errorMsg" class="auth-error" role="alert" aria-live="polite" aria-atomic="true">
               <view class="ym-svg sm" v-html="iconWarning" />
               <text>{{ errorMsg }}</text>
             </view>
@@ -380,12 +408,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, type DirectiveBinding } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { useAuth } from '@/modules/auth/use-auth'
 import { getAuthErrorMessage } from '@/modules/auth/error-message'
 import { useAuthStore } from '@/stores/auth'
 import { buildReapplyPayload } from './form'
+import {
+  syncNativeInputAccessibility,
+  type NativeInputAccessibilityOptions,
+} from './input-accessibility'
 import {
   getAuthNoticeMessage,
   getRejectionReason,
@@ -402,6 +434,18 @@ const {
   sendVerifyCode, login, register, reapply, refreshAccount,
 } = useAuth()
 const authStore = useAuthStore()
+
+function syncLoginInputHost(
+  element: Element,
+  binding: DirectiveBinding<NativeInputAccessibilityOptions>,
+) {
+  syncNativeInputAccessibility(element, binding.value)
+}
+
+const vLoginInputA11y = {
+  mounted: syncLoginInputHost,
+  updated: syncLoginInputHost,
+}
 
 const view = ref<AuthView>('login')
 const regStep = ref(1)

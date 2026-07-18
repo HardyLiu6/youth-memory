@@ -46,6 +46,30 @@ describe('real E2E artifact privacy guard', () => {
     }
   })
 
+  it('applies the same guard to release-smoke failures', () => {
+    const fixture = mkdtempSync(join(tmpdir(), 'youth-memory-release-guard-'))
+    const protectedPath = join(fixture, '.playwright', 'release-results', 'failed-case', 'error-context.md')
+    const guardPath = join(import.meta.dirname, '..', 'scripts', 'playwright-error-context-guard.mjs')
+    const child = [
+      "import { mkdir, writeFile } from 'node:fs/promises'",
+      "import { dirname } from 'node:path'",
+      'const [protectedPath] = process.argv.slice(1)',
+      'await mkdir(dirname(protectedPath), { recursive: true })',
+      "await writeFile(protectedPath, 'RELEASE_SECRET_SENTINEL')",
+    ].join(';')
+
+    try {
+      const result = spawnSync(process.execPath, ['--import', guardPath, '-e', child, protectedPath], {
+        env: { ...process.env, YOUTH_MEMORY_E2E_ARTIFACT_GUARD: '1' },
+        encoding: 'utf8',
+      })
+      expect(result.status).toBe(0)
+      expect(existsSync(protectedPath)).toBe(false)
+    } finally {
+      rmSync(fixture, { recursive: true, force: true })
+    }
+  })
+
   it('pins the audited Playwright version and routes real E2E through the guarded runner', () => {
     const packageJson = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')) as {
       scripts: Record<string, string>
