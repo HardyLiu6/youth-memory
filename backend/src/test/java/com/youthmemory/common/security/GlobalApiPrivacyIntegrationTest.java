@@ -2,12 +2,14 @@ package com.youthmemory.common.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
 import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
+import com.youthmemory.common.exception.GlobalExceptionHandler;
 import com.youthmemory.modules.auth.service.JwtTokenService;
 import com.youthmemory.modules.user.service.UserAccountSnapshot;
 import jakarta.validation.Valid;
@@ -102,6 +104,20 @@ class GlobalApiPrivacyIntegrationTest {
                     .map(GlobalApiPrivacyIntegrationTest::renderLogEvent)
                     .reduce("", (left, right) -> left + "\n" + right);
             assertThat(renderedLogs).doesNotContain(SENSITIVE_CANARIES.toArray(String[]::new));
+
+            List<ILoggingEvent> safeUnexpectedEvents = appender.list.stream()
+                    .filter(event -> event.getLoggerName().equals(GlobalExceptionHandler.class.getName()))
+                    .filter(event -> event.getLevel().equals(Level.ERROR))
+                    .toList();
+            assertThat(safeUnexpectedEvents).singleElement().satisfies(event -> {
+                assertThat(event.getFormattedMessage())
+                        .isEqualTo("YM_API_UNEXPECTED_ERROR");
+                assertThat(event.getArgumentArray()).isNullOrEmpty();
+                assertThat(event.getThrowableProxy()).isNull();
+                assertThat(event.getMDCPropertyMap()).isEmpty();
+                assertThat(event.getFormattedMessage())
+                        .doesNotContain("IllegalStateException", "/api/v1/privacy-test/500", "POST");
+            });
         } finally {
             rootLogger.detachAppender(appender);
             appender.stop();

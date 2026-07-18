@@ -4,6 +4,8 @@ import com.youthmemory.common.api.ApiResponse;
 import com.youthmemory.common.api.ApiResponseFactory;
 import com.youthmemory.common.api.ApiResultCode;
 import jakarta.validation.ConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -25,6 +27,8 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     /**
      * 处理业务异常。
@@ -162,9 +166,11 @@ public class GlobalExceptionHandler {
      * 处理未预期异常，避免异常细节泄露到响应体。
      *
      * @return 统一错误响应
+     * @author LJD
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleUnexpectedException() {
+        LOGGER.error("YM_API_UNEXPECTED_ERROR");
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiResponseFactory.error(ApiResultCode.INTERNAL_ERROR));

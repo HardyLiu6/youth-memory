@@ -1,5 +1,6 @@
 package com.youthmemory.common.api;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 
 /**
@@ -13,8 +14,8 @@ import java.time.LocalDateTime;
  * @author LJD
  */
 public record ApiResponse<T>(
-        int code,
-        String message,
-        T data,
-        LocalDateTime timestamp) {
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int code,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String message,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) T data,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) LocalDateTime timestamp) {
 }

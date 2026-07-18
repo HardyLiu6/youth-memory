@@ -1,5 +1,6 @@
 package com.youthmemory.common.api;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 
 /**
@@ -12,7 +13,11 @@ import java.util.List;
  * @param <T> 列表元素类型
  * @author LJD
  */
-public record PageResponse<T>(List<T> items, int page, int pageSize, long total) {
+public record PageResponse<T>(
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<T> items,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int page,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int pageSize,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) long total) {
 
     private static final int DEFAULT_PAGE = 1;
     private static final int DEFAULT_PAGE_SIZE = 20;

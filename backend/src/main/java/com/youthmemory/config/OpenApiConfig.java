@@ -4,10 +4,13 @@ import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.ComposedSchema;
 import io.swagger.v3.oas.models.media.Content;
+import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import java.util.List;
+import java.util.Map;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -64,6 +67,7 @@ public class OpenApiConfig {
     @Bean
     public OpenApiCustomizer p0JsonResponseCustomizer() {
         return openApi -> {
+            markEnvelopeDataNullable(openApi);
             if (openApi.getPaths() == null) {
                 return;
             }
@@ -73,6 +77,23 @@ public class OpenApiConfig {
                     .flatMap(operation -> operation.getResponses().values().stream())
                     .forEach(response -> normalizeJsonContent(response.getContent()));
         };
+    }
+
+    private static void markEnvelopeDataNullable(OpenAPI openApi) {
+        if (openApi.getComponents() == null || openApi.getComponents().getSchemas() == null) {
+            return;
+        }
+        openApi.getComponents().getSchemas().entrySet().stream()
+                .filter(entry -> entry.getKey().startsWith("ApiResponse"))
+                .map(Map.Entry::getValue)
+                .filter(schema -> schema.getProperties() != null && schema.getProperties().containsKey("data"))
+                .forEach(schema -> {
+                    Schema<?> data = (Schema<?>) schema.getProperties().get("data");
+                    ComposedSchema nullableData = new ComposedSchema();
+                    nullableData.addAnyOfItem(data);
+                    nullableData.addAnyOfItem(new Schema<>().typesItem("null"));
+                    schema.getProperties().put("data", nullableData);
+                });
     }
 
     private static void clearSecurity(OpenAPI openApi, String path, PathItem.HttpMethod method) {

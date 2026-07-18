@@ -491,28 +491,33 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 
 ```json
 {
-  "code": "OK",
-  "message": "操作成功",
-  "data": {}
+  "code": 0,
+  "message": "成功",
+  "data": {},
+  "timestamp": "2026-07-18T09:51:29"
 }
 ```
+
+`code`、`message`、`data`、`timestamp` 是固定且必需的 envelope 字段；无响应数据或错误响应中的 `data` 字段仍须存在，值可为 `null`。
 
 4. 列表响应统一为：
 
 ```json
 {
-  "code": "OK",
+  "code": 0,
+  "message": "成功",
   "data": {
     "items": [],
     "page": 1,
     "pageSize": 20,
     "total": 0
-  }
+  },
+  "timestamp": "2026-07-18T09:51:29"
 }
 ```
 
 5. `page` 从 1 开始，`pageSize` 默认 20、最大 50。所有列表指定稳定排序，避免翻页重复或遗漏。
-6. 典型错误码：`UNAUTHENTICATED`、`FORBIDDEN`、`ACCOUNT_PENDING`、`ACCOUNT_DISABLED`、`VALIDATION_ERROR`、`RESOURCE_NOT_FOUND`、`CONFLICT`、`RATE_LIMITED`。错误信息不得泄露隐藏成员或邀请码详情。
+6. 业务码为数字：成功为 `0`；典型错误码包括参数错误 `40000`、未认证 `40100`、凭据错误 `40101`、无权限 `40300`、账号不可用 `40301`、资源不存在 `40400`、方法不支持 `40500`、资源冲突 `40900`、请求过频 `42900`、内部错误 `50000`。错误信息不得泄露隐藏成员、邀请码或异常内部细节。
 
 ### 9.2 接口清单
 
@@ -525,11 +530,12 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 | `POST` | `/api/v1/auth/reapply` | `REJECTED` | 更新资料后重新提交审核 |
 | `GET` | `/api/v1/users/me` | 已登录 | 获取我的完整资料与隐私开关 |
 | `PUT` | `/api/v1/users/me` | 已登录 | 更新我的资料和展示设置 |
+| `PUT` | `/api/v1/users/me/contacts` | 已登录 | 完整替换我的联系方式设置；登录邮箱与公开联系方式保持分离 |
 | `POST` | `/api/v1/users/me/avatar` | 已登录 | 上传/替换头像 |
 | `POST` | `/api/v1/users/me/deletion-request` | 已登录 | 立即隐藏账号并提交删除请求 |
 | `GET` | `/api/v1/users` | `ACTIVE` | 同学录；支持 `keyword`、`cityCode`、`currentStatus`、`className`、`graduationYear`、分页 |
-| `GET` | `/api/v1/users/{id}` | `ACTIVE` | 获取经隐私过滤后的用户详情（联系方式返回脱敏值） |
-| `POST` | `/api/v1/users/{id}/contacts/reveal` | `ACTIVE` | 查看目标用户某联系方式的明文；校验权限、频率，记录审计日志 |
+| `GET` | `/api/v1/users/{userId}` | `ACTIVE` | 获取经隐私过滤后的用户详情（联系方式返回脱敏值） |
+| `POST` | `/api/v1/users/{userId}/contacts/reveal` | `ACTIVE` | 查看目标用户某联系方式的明文；校验权限、频率，记录审计日志 |
 | `GET` | `/api/v1/cities` | `ACTIVE` | 获取启用城市目录 |
 | `GET` | `/api/v1/food-map/cities` | `ACTIVE` | 获取城市聚合；支持 `status`、`tag` |
 | `GET` | `/api/v1/food-map/members` | `ACTIVE` | 按 `cityCode` 查询城市成员；支持 `keyword`、`status`、`tag`、分页 |
@@ -539,11 +545,19 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 | `GET` | `/api/v1/food-map/options` | `ACTIVE` | 获取状态、标签、当前隐私文案版本 |
 | `POST` | `/api/v1/media` | `ACTIVE` | 按 `purpose` 上传受限图片 |
 | `GET` | `/api/v1/media/{id}/access-url` | `ACTIVE` | 按资源归属和可见性获取短时访问链接 |
-| `GET/POST/PATCH` | `/api/v1/admin/invite-codes` | 管理员 | 查询、创建、禁用邀请码 |
-| `GET/PATCH` | `/api/v1/admin/users` | 管理员 | 查询、审核、拒绝、禁用/启用用户 |
-| `GET/PATCH` | `/api/v1/admin/food-map-profiles` | 管理员 | 查询、隐藏/恢复异常地图资料 |
-| `GET/PATCH` | `/api/v1/admin/media-assets` | 管理员 | 按状态/用途分页查询媒体，将 ACTIVE 媒体标记为待删除 |
+| `GET` | `/api/v1/admin/invite-codes` | 管理员 | 分页查询邀请码 |
+| `POST` | `/api/v1/admin/invite-codes` | 管理员 | 创建邀请码并仅在本次响应返回明文 |
+| `PATCH` | `/api/v1/admin/invite-codes/{inviteId}` | 管理员 | 禁用指定邀请码（canonical item PATCH） |
+| `GET` | `/api/v1/admin/users` | 管理员 | 分页查询待治理用户 |
+| `GET` | `/api/v1/admin/users/{userId}` | 管理员 | 获取指定用户治理详情 |
+| `PATCH` | `/api/v1/admin/users/{userId}` | 管理员 | 审核、拒绝、禁用或启用指定用户（canonical item PATCH） |
+| `GET` | `/api/v1/admin/food-map-profiles` | 管理员 | 分页查询地图治理资料 |
+| `PATCH` | `/api/v1/admin/food-map-profiles/{profileId}` | 管理员 | 隐藏或恢复指定地图资料（canonical item PATCH） |
+| `GET` | `/api/v1/admin/media-assets` | 管理员 | 按状态、用途分页查询媒体 |
+| `PATCH` | `/api/v1/admin/media-assets/{assetId}` | 管理员 | 将指定 ACTIVE 媒体标记为待删除（canonical item PATCH） |
 | `GET` | `/api/v1/admin/audit-logs` | 管理员 | 查看审计日志 |
+
+P0 canonical 清单共 33 个操作。为兼容旧管理端请求，后端暂时保留 `PATCH /api/v1/admin/users`、`PATCH /api/v1/admin/invite-codes`、`PATCH /api/v1/admin/media-assets`、`PATCH /api/v1/admin/food-map-profiles` 四个 collection PATCH；它们仅作为兼容入口，不计入 canonical 分母，新客户端必须使用上表的 item PATCH。
 
 P1 新增 `/api/v1/memories` 与对应后台审核接口。图片上传不同时保留专用的 `/memories/upload` 接口，统一由媒体接口处理，减少重复权限和类型校验逻辑。
 

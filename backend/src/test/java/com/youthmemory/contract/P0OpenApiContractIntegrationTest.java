@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -86,7 +87,7 @@ class P0OpenApiContractIntegrationTest {
     }
 
     /**
-     * 所有 P0 操作使用数字业务码统一响应体，分页响应保持统一字段和数字类型。
+     * 所有 P0 操作使用数字业务码统一响应体，且固定 envelope / 分页字段均声明为 required。
      *
      * @throws Exception 无法读取 OpenAPI 时抛出
      * @author LJD
@@ -107,6 +108,12 @@ class P0OpenApiContractIntegrationTest {
                     .as("%s %s numeric business code", operation.method(), operation.path())
                     .isEqualTo("integer");
             assertThat(envelope.at("/properties/timestamp/type").asText()).isEqualTo("string");
+            assertThat(textValues(envelope.path("required")))
+                    .as("%s %s required response envelope", operation.method(), operation.path())
+                    .containsExactlyInAnyOrder("code", "message", "data", "timestamp");
+            assertThat(schemaAllowsNull(envelope.at("/properties/data")))
+                    .as("%s %s required data may still be null", operation.method(), operation.path())
+                    .isTrue();
         }
 
         List<Map.Entry<String, JsonNode>> pageSchemas = schemas(api)
@@ -121,6 +128,8 @@ class P0OpenApiContractIntegrationTest {
             assertThat(properties.at("/page/type").asText()).isEqualTo("integer");
             assertThat(properties.at("/pageSize/type").asText()).isEqualTo("integer");
             assertThat(properties.at("/total/type").asText()).isEqualTo("integer");
+            assertThat(textValues(entry.getValue().path("required"))).as(entry.getKey())
+                    .containsExactlyInAnyOrder("items", "page", "pageSize", "total");
         });
     }
 
@@ -134,13 +143,18 @@ class P0OpenApiContractIntegrationTest {
     void documentsEnumsMultipartAndBearerSecurity() throws Exception {
         JsonNode api = apiDocs();
 
-        assertDocumentContainsEnum(api, "AVATAR", "SITE_IMAGE");
-        assertDocumentContainsEnum(api, "WECHAT", "QQ", "PHONE", "EMAIL", "WEIBO",
+        assertQueryParameterEnum(api, "/api/v1/media", "post", "purpose", "AVATAR", "SITE_IMAGE");
+        assertRequestPropertyEnum(api, "/api/v1/users/me/contacts", "put", "contacts[].type",
+                "WECHAT", "QQ", "PHONE", "EMAIL", "WEIBO",
                 "XIAOHONGSHU", "DOUYIN", "OTHER");
-        assertDocumentContainsEnum(api, "OPEN_TO_MEET", "LIMITED_AVAILABILITY", "PASSING_BY");
-        assertDocumentContainsEnum(api, "CITY", "DISTRICT", "PRECISE");
-        assertDocumentContainsEnum(api, "NORMAL", "HIDDEN");
-        assertDocumentContainsEnum(api, "COFFEE", "MILK_TEA", "HOT_POT", "BBQ", "CANTEEN_MEMORY",
+        assertRequestPropertyEnum(api, "/api/v1/food-map/me", "put", "availabilityStatus",
+                "OPEN_TO_MEET", "LIMITED_AVAILABILITY", "PASSING_BY");
+        assertRequestPropertyEnum(api, "/api/v1/food-map/me", "put", "locationPrecision",
+                "CITY", "DISTRICT", "PRECISE");
+        assertResponsePropertyEnum(api, "/api/v1/admin/food-map-profiles", "get",
+                "data.items[].moderationStatus", "NORMAL", "HIDDEN");
+        assertRequestPropertyEnum(api, "/api/v1/food-map/me", "put", "foodTags[]",
+                "COFFEE", "MILK_TEA", "HOT_POT", "BBQ", "CANTEEN_MEMORY",
                 "CITY_WALK", "WEEKEND_MEAL", "OTHER");
 
         assertMultipartFile(api, "/api/v1/media", true);
@@ -192,12 +206,40 @@ class P0OpenApiContractIntegrationTest {
                 "targetId", "action", "reasonSummary", "createdAt");
         assertSchemaFields(api, "MediaUploadResponse", "id", "purpose", "contentType", "sizeBytes",
                 "width", "height");
+        assertSchemaFields(api, "MediaGovernanceAssetResponse", "id", "ownerId", "purpose", "status",
+                "contentType", "sizeBytes", "width", "height", "createdAt", "updatedAt");
+        assertSchemaFields(api, "AdminInviteCodeCreateResponse", "id", "plaintext", "maxUses", "expiresAt",
+                "createdAt");
+        assertSchemaFields(api, "AdminInviteCodeResponse", "id", "maxUses", "usedCount", "expiresAt",
+                "disabled", "disabledAt", "note", "createdAt");
+        assertSchemaFields(api, "ContactRevealResponse", "contactType", "value", "displaySeconds");
+        assertSchemaFields(api, "UserContactResponse", "type", "maskedValue", "visibleToActiveUsers");
+        assertSchemaFields(api, "FoodMapMemberResponse", "userId", "nickname", "realName", "avatarAssetId",
+                "cityCode", "locationLat", "locationLng", "locationText", "availabilityStatus", "foodTags",
+                "message", "contacts", "updatedAt");
+        assertSchemaFields(api, "MyFoodMapProfileResponse", "cityCode", "locationLat", "locationLng",
+                "locationText", "locationPrecision", "availabilityStatus", "foodTags", "message", "visible",
+                "moderationStatus", "privacyPolicyVersion", "privacyConfirmedAt", "updatedAt");
+        assertSchemaFields(api, "AdminUserResponse", "userId", "realName", "nickname", "emailMasked", "role",
+                "accountStatus", "graduationYear", "className", "major", "rejectionReason", "createdAt",
+                "updatedAt");
+        assertSchemaFields(api, "FoodMapGovernanceProfileResponse", "profileId", "userId", "nickname",
+                "cityCode", "cityName", "availabilityStatus", "message", "visible", "moderationStatus",
+                "hiddenAt", "updatedAt");
+        assertArrayPropertyReference(api, "DirectoryUserResponse", "contacts", "UserContactResponse");
+        assertArrayPropertyReference(api, "MyProfileResponse", "contacts", "UserContactResponse");
+        assertArrayPropertyReference(api, "FoodMapMemberResponse", "contacts", "UserContactResponse");
 
         Set<String> forbiddenDirectoryFields = Set.of(
                 "email", "password", "passwordHash", "accessToken", "url", "objectKey", "inviteCode",
                 "emailVerifyCode", "contactValue");
         assertThat(fieldNames(api.at("/components/schemas/DirectoryUserResponse/properties")))
                 .doesNotContainAnyElementsOf(forbiddenDirectoryFields);
+
+        assertSensitiveResponseFieldOwners(api, "accessToken", "LoginResponse");
+        assertSensitiveResponseFieldOwners(api, "url", "MediaAccessUrlResponse");
+        assertSensitiveResponseFieldOwners(api, "plaintext", "AdminInviteCodeCreateResponse");
+        assertSensitiveResponseFieldOwners(api, "value", "ContactRevealResponse");
     }
 
     /**
@@ -256,7 +298,35 @@ class P0OpenApiContractIntegrationTest {
         if (!ref.isBlank()) {
             return api.at(ref.substring(1));
         }
+        for (String composition : List.of("allOf", "oneOf", "anyOf")) {
+            for (JsonNode child : schema.path(composition)) {
+                if (!schemaAllowsNullOnly(child)) {
+                    return resolveSchema(api, child);
+                }
+            }
+        }
         return schema;
+    }
+
+    private static boolean schemaAllowsNull(JsonNode schema) {
+        if (schema.path("nullable").asBoolean() || schema.path("type").asText().equals("null")) {
+            return true;
+        }
+        if (schema.path("type").isArray() && textValues(schema.path("type")).contains("null")) {
+            return true;
+        }
+        for (String composition : List.of("allOf", "oneOf", "anyOf")) {
+            if (StreamSupport.stream(schema.path(composition).spliterator(), false)
+                    .anyMatch(P0OpenApiContractIntegrationTest::schemaAllowsNull)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean schemaAllowsNullOnly(JsonNode schema) {
+        return schemaAllowsNull(schema) && !schema.has("$ref") && !schema.has("properties")
+                && !schema.has("items");
     }
 
     private static java.util.stream.Stream<Map.Entry<String, JsonNode>> schemas(JsonNode api) {
@@ -270,29 +340,53 @@ class P0OpenApiContractIntegrationTest {
         return fields;
     }
 
-    private static void assertDocumentContainsEnum(JsonNode api, String... expected) {
-        List<String> expectedValues = List.of(expected);
-        assertThat(findEnumValues(api))
-                .as("documented enum %s", expectedValues)
-                .contains(expectedValues);
+    private static Set<String> textValues(JsonNode array) {
+        Set<String> values = new LinkedHashSet<>();
+        array.forEach(node -> values.add(node.asText()));
+        return values;
     }
 
-    private static List<List<String>> findEnumValues(JsonNode node) {
-        List<List<String>> values = new java.util.ArrayList<>();
-        if (node.isObject()) {
-            node.fields().forEachRemaining(entry -> {
-                if (entry.getKey().equals("enum") && entry.getValue().isArray()) {
-                    values.add(StreamSupport.stream(entry.getValue().spliterator(), false)
-                            .map(JsonNode::asText)
-                            .toList());
-                } else {
-                    values.addAll(findEnumValues(entry.getValue()));
-                }
-            });
-        } else if (node.isArray()) {
-            node.forEach(child -> values.addAll(findEnumValues(child)));
+    private static void assertQueryParameterEnum(
+            JsonNode api, String path, String method, String parameterName, String... expected) {
+        JsonNode parameters = api.at("/paths/" + pointer(path) + "/" + method + "/parameters");
+        JsonNode parameter = StreamSupport.stream(parameters.spliterator(), false)
+                .filter(node -> node.path("name").asText().equals(parameterName))
+                .findFirst()
+                .orElseThrow();
+        assertThat(parameter.path("in").asText()).isEqualTo("query");
+        assertThat(textValues(parameter.at("/schema/enum")))
+                .containsExactlyInAnyOrder(expected);
+    }
+
+    private static void assertRequestPropertyEnum(
+            JsonNode api, String path, String method, String propertyPath, String... expected) {
+        JsonNode schema = api.at("/paths/" + pointer(path) + "/" + method
+                + "/requestBody/content/application~1json/schema");
+        assertThat(textValues(schemaAtPropertyPath(api, schema, propertyPath).path("enum")))
+                .as("%s %s request property %s", method, path, propertyPath)
+                .containsExactlyInAnyOrder(expected);
+    }
+
+    private static void assertResponsePropertyEnum(
+            JsonNode api, String path, String method, String propertyPath, String... expected) {
+        JsonNode schema = api.at("/paths/" + pointer(path) + "/" + method
+                + "/responses/200/content/application~1json/schema");
+        assertThat(textValues(schemaAtPropertyPath(api, schema, propertyPath).path("enum")))
+                .as("%s %s response property %s", method, path, propertyPath)
+                .containsExactlyInAnyOrder(expected);
+    }
+
+    private static JsonNode schemaAtPropertyPath(JsonNode api, JsonNode initialSchema, String propertyPath) {
+        JsonNode schema = resolveSchema(api, initialSchema);
+        for (String segment : propertyPath.split("\\.")) {
+            boolean array = segment.endsWith("[]");
+            String property = array ? segment.substring(0, segment.length() - 2) : segment;
+            schema = resolveSchema(api, schema.at("/properties/" + property));
+            if (array) {
+                schema = resolveSchema(api, schema.path("items"));
+            }
         }
-        return values;
+        return schema;
     }
 
     private static void assertMultipartFile(JsonNode api, String path, boolean expectsPurpose) {
@@ -303,12 +397,19 @@ class P0OpenApiContractIntegrationTest {
         assertThat(resolved.at("/properties/file/format").asText()).isEqualTo("binary");
         assertThat(resolved.path("required")).anySatisfy(node -> assertThat(node.asText()).isEqualTo("file"));
         JsonNode parameters = api.at("/paths/" + pointer(path) + "/post/parameters");
-        boolean hasPurposeParameter = StreamSupport.stream(parameters.spliterator(), false)
-                .anyMatch(parameter -> parameter.path("name").asText().equals("purpose")
-                        && parameter.path("in").asText().equals("query")
-                        && parameter.path("required").asBoolean()
-                        && parameter.at("/schema/enum").isArray());
-        assertThat(hasPurposeParameter).isEqualTo(expectsPurpose);
+        List<JsonNode> purposeParameters = StreamSupport.stream(parameters.spliterator(), false)
+                .filter(parameter -> parameter.path("name").asText().equals("purpose"))
+                .toList();
+        if (!expectsPurpose) {
+            assertThat(purposeParameters).as("%s must not declare a purpose parameter", path).isEmpty();
+            return;
+        }
+        assertThat(purposeParameters).as("%s purpose parameter", path).singleElement().satisfies(parameter -> {
+            assertThat(parameter.path("in").asText()).isEqualTo("query");
+            assertThat(parameter.path("required").asBoolean()).isTrue();
+            assertThat(textValues(parameter.at("/schema/enum")))
+                    .containsExactlyInAnyOrder("AVATAR", "SITE_IMAGE");
+        });
     }
 
     private static boolean containsBearerSecurity(JsonNode security) {
@@ -324,6 +425,74 @@ class P0OpenApiContractIntegrationTest {
         assertThat(properties.isObject()).as("schema %s", schemaName).isTrue();
         assertThat(fieldNames(properties)).as("schema %s", schemaName)
                 .containsExactlyInAnyOrder(expected);
+    }
+
+    private static void assertArrayPropertyReference(
+            JsonNode api, String schemaName, String property, String expectedItemSchema) {
+        JsonNode item = api.at("/components/schemas/" + schemaName + "/properties/" + property + "/items");
+        assertThat(item.path("$ref").asText())
+                .as("%s.%s item schema", schemaName, property)
+                .isEqualTo("#/components/schemas/" + expectedItemSchema);
+    }
+
+    private static void assertSensitiveResponseFieldOwners(
+            JsonNode api, String fieldName, String... expectedSchemaNames) {
+        Set<String> responseSchemas = documentedResponseSchemaNames(api);
+        Set<String> owners = new TreeSet<>();
+        for (String schemaName : responseSchemas) {
+            JsonNode schema = api.at("/components/schemas/" + schemaName);
+            if (resolvedProperties(api, schema, new LinkedHashSet<>()).has(fieldName)) {
+                owners.add(schemaName);
+            }
+        }
+        assertThat(owners).as("response schemas owning sensitive field %s", fieldName)
+                .containsExactlyInAnyOrder(expectedSchemaNames);
+    }
+
+    private static Set<String> documentedResponseSchemaNames(JsonNode api) {
+        Set<String> names = new LinkedHashSet<>();
+        for (OperationKey operation : documentedP0Operations(api)) {
+            JsonNode schema = api.at("/paths/" + pointer(operation.path()) + "/"
+                    + operation.method().toLowerCase(Locale.ROOT)
+                    + "/responses/200/content/application~1json/schema");
+            collectReferencedSchemas(api, schema, names);
+        }
+        return names;
+    }
+
+    private static void collectReferencedSchemas(JsonNode api, JsonNode schema, Set<String> names) {
+        String ref = schema.path("$ref").asText();
+        if (!ref.isBlank()) {
+            String name = ref.substring(ref.lastIndexOf('/') + 1);
+            if (!names.add(name)) {
+                return;
+            }
+            collectReferencedSchemas(api, api.at(ref.substring(1)), names);
+            return;
+        }
+        if (schema.isObject()) {
+            schema.fields().forEachRemaining(entry -> collectReferencedSchemas(api, entry.getValue(), names));
+        } else if (schema.isArray()) {
+            schema.forEach(child -> collectReferencedSchemas(api, child, names));
+        }
+    }
+
+    private static com.fasterxml.jackson.databind.node.ObjectNode resolvedProperties(
+            JsonNode api, JsonNode schema, Set<String> visitedRefs) {
+        com.fasterxml.jackson.databind.node.ObjectNode properties = JSON.createObjectNode();
+        String ref = schema.path("$ref").asText();
+        if (!ref.isBlank()) {
+            if (!visitedRefs.add(ref)) {
+                return properties;
+            }
+            return resolvedProperties(api, api.at(ref.substring(1)), visitedRefs);
+        }
+        schema.path("properties").fields().forEachRemaining(entry -> properties.set(entry.getKey(), entry.getValue()));
+        for (String composition : List.of("allOf", "oneOf", "anyOf")) {
+            schema.path(composition).forEach(child -> properties.setAll(
+                    resolvedProperties(api, child, new LinkedHashSet<>(visitedRefs))));
+        }
+        return properties;
     }
 
     private static String pointer(String value) {
