@@ -32,6 +32,7 @@ test('accepts a matching OpenAPI document from a file path', async () => {
       missingCanonical: [],
       missingCompatibility: [],
       unexpected: [],
+      responseContracts: [],
     })
   } finally {
     await rm(directory, { recursive: true, force: true })
@@ -87,12 +88,59 @@ test('reports only operation gaps when verification fails', async () => {
   }
 })
 
+test('rejects missing or non-envelope failure responses for a manifest operation', async () => {
+  const document = await matchingDocument()
+  delete document.paths['/api/v1/auth/me'].get.responses['401']
+  document.paths['/api/v1/auth/login'].post.responses['400'].content['application/json'].schema = {
+    type: 'object',
+    properties: { leakedDetail: { type: 'string' } },
+  }
+
+  const manifest = await module.loadApiDocument(manifestPath)
+  const report = module.evaluateContract(document, manifest)
+
+  assert.equal(report.status, 'fail')
+  assert.deepEqual(report.gaps.responseContracts, [
+    'GET /api/v1/auth/me missing-failure-401',
+    'POST /api/v1/auth/login invalid-failure-schema-400',
+  ])
+})
+
 async function matchingDocument() {
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
   const paths = {}
   for (const operation of [...manifest.canonicalOperations, ...manifest.compatibilityOperations]) {
     paths[operation.path] ??= {}
-    paths[operation.path][operation.method.toLowerCase()] = { responses: { 200: { description: 'OK' } } }
+    const responses = {
+      200: {
+        description: 'OK',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiResponseVoid' } } },
+      },
+    }
+    for (const statusCode of operation.failureResponses ?? []) {
+      responses[statusCode] = {
+        description: 'Error',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiResponseVoid' } } },
+      }
+    }
+    paths[operation.path][operation.method.toLowerCase()] = { responses }
   }
-  return { openapi: '3.1.0', paths }
+  return {
+    openapi: '3.1.0',
+    paths,
+    components: {
+      schemas: {
+        ApiResponseVoid: {
+          type: 'object',
+          properties: {
+            code: { type: 'integer' },
+            message: { type: 'string' },
+            data: { anyOf: [{}, { type: 'null' }] },
+            timestamp: { type: 'string' },
+          },
+          required: ['code', 'message', 'data', 'timestamp'],
+        },
+      },
+    },
+  }
 }

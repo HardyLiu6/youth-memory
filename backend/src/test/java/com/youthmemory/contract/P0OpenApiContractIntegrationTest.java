@@ -9,12 +9,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -101,19 +103,7 @@ class P0OpenApiContractIntegrationTest {
                     + operation.method().toLowerCase(Locale.ROOT)
                     + "/responses/200/content/application~1json/schema");
             JsonNode envelope = resolveSchema(api, responseSchema);
-            assertThat(fieldNames(envelope.path("properties")))
-                    .as("%s %s response envelope", operation.method(), operation.path())
-                    .containsExactlyInAnyOrder("code", "message", "data", "timestamp");
-            assertThat(envelope.at("/properties/code/type").asText())
-                    .as("%s %s numeric business code", operation.method(), operation.path())
-                    .isEqualTo("integer");
-            assertThat(envelope.at("/properties/timestamp/type").asText()).isEqualTo("string");
-            assertThat(textValues(envelope.path("required")))
-                    .as("%s %s required response envelope", operation.method(), operation.path())
-                    .containsExactlyInAnyOrder("code", "message", "data", "timestamp");
-            assertThat(schemaAllowsNull(envelope.at("/properties/data")))
-                    .as("%s %s required data may still be null", operation.method(), operation.path())
-                    .isTrue();
+            assertUniformEnvelope(envelope, operation.method() + " " + operation.path() + " success response");
         }
 
         List<Map.Entry<String, JsonNode>> pageSchemas = schemas(api)
@@ -131,6 +121,55 @@ class P0OpenApiContractIntegrationTest {
             assertThat(textValues(entry.getValue().path("required"))).as(entry.getKey())
                     .containsExactlyInAnyOrder("items", "page", "pageSize", "total");
         });
+    }
+
+    /**
+     * 清单中的每个 P0 操作必须同时声明成功响应和适用失败响应，失败响应统一引用空数据 envelope。
+     *
+     * @throws Exception 无法读取 OpenAPI 时抛出
+     * @author LJD
+     */
+    @Test
+    void documentsManifestFailureResponsesWithUniformEnvelope() throws Exception {
+        JsonNode api = apiDocs();
+        Set<String> coveredFailureStatuses = new TreeSet<>();
+
+        for (JsonNode entry : manifestOperationEntries()) {
+            OperationKey operation = new OperationKey(entry.path("method").asText(), entry.path("path").asText());
+            Set<String> expectedFailures = textValues(entry.path("failureResponses"));
+            assertThat(expectedFailures)
+                    .as("%s %s manifest failure responses", operation.method(), operation.path())
+                    .isNotEmpty()
+                    .allMatch(statusCode -> statusCode.matches("[45]\\d\\d"));
+            coveredFailureStatuses.addAll(expectedFailures);
+
+            JsonNode responses = api.at("/paths/" + pointer(operation.path()) + "/"
+                    + operation.method().toLowerCase(Locale.ROOT) + "/responses");
+            assertThat(responses.has("200"))
+                    .as("%s %s success response", operation.method(), operation.path())
+                    .isTrue();
+            Set<String> documentedFailures = fieldNames(responses).stream()
+                    .filter(statusCode -> statusCode.matches("[45]\\d\\d"))
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            assertThat(documentedFailures)
+                    .as("%s %s documented failure responses", operation.method(), operation.path())
+                    .containsExactlyInAnyOrderElementsOf(expectedFailures);
+
+            for (String statusCode : expectedFailures) {
+                JsonNode response = resolveReference(api, responses.path(statusCode));
+                JsonNode schema = response.at("/content/application~1json/schema");
+                assertThat(schema.path("$ref").asText())
+                        .as("%s %s response %s schema", operation.method(), operation.path(), statusCode)
+                        .isEqualTo("#/components/schemas/ApiResponseVoid");
+                assertUniformEnvelope(
+                        resolveSchema(api, schema),
+                        operation.method() + " " + operation.path() + " response " + statusCode);
+            }
+        }
+
+        assertThat(coveredFailureStatuses)
+                .as("P0 public error status categories")
+                .containsExactly("400", "401", "403", "404", "405", "409", "429", "500");
     }
 
     /**
@@ -279,6 +318,13 @@ class P0OpenApiContractIntegrationTest {
         return operations;
     }
 
+    private static List<JsonNode> manifestOperationEntries() {
+        ArrayList<JsonNode> entries = new ArrayList<>();
+        manifest.path("canonicalOperations").forEach(entries::add);
+        manifest.path("compatibilityOperations").forEach(entries::add);
+        return List.copyOf(entries);
+    }
+
     private static Set<OperationKey> documentedP0Operations(JsonNode api) {
         Set<OperationKey> operations = new LinkedHashSet<>();
         api.path("paths").fields().forEachRemaining(path -> {
@@ -306,6 +352,21 @@ class P0OpenApiContractIntegrationTest {
             }
         }
         return schema;
+    }
+
+    private static JsonNode resolveReference(JsonNode api, JsonNode node) {
+        String ref = node.path("$ref").asText();
+        return ref.isBlank() ? node : api.at(ref.substring(1));
+    }
+
+    private static void assertUniformEnvelope(JsonNode envelope, String description) {
+        assertThat(fieldNames(envelope.path("properties"))).as(description)
+                .containsExactlyInAnyOrder("code", "message", "data", "timestamp");
+        assertThat(envelope.at("/properties/code/type").asText()).as(description).isEqualTo("integer");
+        assertThat(envelope.at("/properties/timestamp/type").asText()).as(description).isEqualTo("string");
+        assertThat(textValues(envelope.path("required"))).as(description)
+                .containsExactlyInAnyOrder("code", "message", "data", "timestamp");
+        assertThat(schemaAllowsNull(envelope.at("/properties/data"))).as(description).isTrue();
     }
 
     private static boolean schemaAllowsNull(JsonNode schema) {

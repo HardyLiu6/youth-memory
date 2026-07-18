@@ -66,7 +66,8 @@ class GlobalApiPrivacyIntegrationTest {
     private JwtTokenService jwtTokenService;
 
     /**
-     * 覆盖所有 P0 错误类别，并同时验证统一 envelope 与日志 canary 不泄漏。
+     * 覆盖 400/401/403/404/405/409/429/500 公共错误类别，并验证统一 envelope 与日志 canary 不泄漏。
+     * 认证域的 40101 与账号状态域的 40301 由认证、治理集成测试分别验证，本测试不把它们误算为公共错误码。
      *
      * @author LJD
      */
@@ -93,6 +94,8 @@ class GlobalApiPrivacyIntegrationTest {
                     HttpStatus.FORBIDDEN, ApiResultCode.FORBIDDEN);
             assertSafeError(exchange("/api/v1/privacy-test/missing", HttpMethod.POST, payload, validHeaders()),
                     HttpStatus.NOT_FOUND, ApiResultCode.NOT_FOUND);
+            assertSafeError(exchange("/api/v1/privacy-test/409", HttpMethod.PUT, payload, validHeaders()),
+                    HttpStatus.METHOD_NOT_ALLOWED, ApiResultCode.METHOD_NOT_ALLOWED);
             assertSafeError(exchange("/api/v1/privacy-test/409", HttpMethod.POST, payload, validHeaders()),
                     HttpStatus.CONFLICT, ApiResultCode.CONFLICT);
             assertSafeError(exchange("/api/v1/privacy-test/429", HttpMethod.POST, payload, validHeaders()),
@@ -157,8 +160,14 @@ class GlobalApiPrivacyIntegrationTest {
         assertThat(response.getBody().get("code")).isInstanceOf(Number.class);
         assertThat(response.getBody().get("message")).isInstanceOf(String.class);
         assertThat(response.getBody().get("data")).isNull();
+        assertThat(response.getHeaders().getContentType())
+                .as("error response content type")
+                .isNotNull()
+                .satisfies(contentType -> assertThat(
+                        contentType.isCompatibleWith(MediaType.APPLICATION_JSON)).isTrue());
         String responseText = response.getBody().toString();
         assertThat(responseText).doesNotContain(SENSITIVE_CANARIES.toArray(String[]::new));
+        assertThat(response.getHeaders().toString()).doesNotContain(SENSITIVE_CANARIES.toArray(String[]::new));
         assertThat(response.toString()).doesNotContain(SENSITIVE_CANARIES.toArray(String[]::new));
     }
 

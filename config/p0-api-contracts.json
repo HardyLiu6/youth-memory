@@ -1,56 +1,56 @@
 {
-  "version": 1,
+  "version": 2,
   "basePath": "/api/v1",
   "counts": {
     "canonical": 33,
     "compatibility": 4
   },
   "canonicalOperations": [
-    { "method": "POST", "path": "/api/v1/auth/send-verify-code" },
-    { "method": "POST", "path": "/api/v1/auth/register" },
-    { "method": "POST", "path": "/api/v1/auth/reapply" },
-    { "method": "POST", "path": "/api/v1/auth/login" },
-    { "method": "GET", "path": "/api/v1/auth/me" },
+    { "method": "POST", "path": "/api/v1/auth/send-verify-code", "failureResponses": ["400", "405", "429", "500"] },
+    { "method": "POST", "path": "/api/v1/auth/register", "failureResponses": ["400", "405", "409", "429", "500"] },
+    { "method": "POST", "path": "/api/v1/auth/reapply", "failureResponses": ["400", "401", "403", "405", "429", "500"] },
+    { "method": "POST", "path": "/api/v1/auth/login", "failureResponses": ["400", "401", "403", "405", "429", "500"] },
+    { "method": "GET", "path": "/api/v1/auth/me", "failureResponses": ["401", "403", "405", "500"] },
 
-    { "method": "GET", "path": "/api/v1/cities" },
-    { "method": "GET", "path": "/api/v1/food-map/cities" },
-    { "method": "GET", "path": "/api/v1/food-map/members" },
-    { "method": "GET", "path": "/api/v1/food-map/options" },
-    { "method": "GET", "path": "/api/v1/food-map/me" },
-    { "method": "PUT", "path": "/api/v1/food-map/me" },
-    { "method": "PATCH", "path": "/api/v1/food-map/me/visibility" },
+    { "method": "GET", "path": "/api/v1/cities", "failureResponses": ["401", "403", "405", "500"] },
+    { "method": "GET", "path": "/api/v1/food-map/cities", "failureResponses": ["400", "401", "403", "405", "500"] },
+    { "method": "GET", "path": "/api/v1/food-map/members", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
+    { "method": "GET", "path": "/api/v1/food-map/options", "failureResponses": ["401", "403", "405", "500"] },
+    { "method": "GET", "path": "/api/v1/food-map/me", "failureResponses": ["401", "403", "405", "500"] },
+    { "method": "PUT", "path": "/api/v1/food-map/me", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
+    { "method": "PATCH", "path": "/api/v1/food-map/me/visibility", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
 
-    { "method": "POST", "path": "/api/v1/media" },
-    { "method": "GET", "path": "/api/v1/media/{id}/access-url" },
+    { "method": "POST", "path": "/api/v1/media", "failureResponses": ["400", "401", "403", "405", "500"] },
+    { "method": "GET", "path": "/api/v1/media/{id}/access-url", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
 
-    { "method": "POST", "path": "/api/v1/users/me/avatar" },
-    { "method": "POST", "path": "/api/v1/users/me/deletion-request" },
-    { "method": "GET", "path": "/api/v1/users/me" },
-    { "method": "PUT", "path": "/api/v1/users/me" },
-    { "method": "PUT", "path": "/api/v1/users/me/contacts" },
-    { "method": "GET", "path": "/api/v1/users" },
-    { "method": "GET", "path": "/api/v1/users/{userId}" },
-    { "method": "POST", "path": "/api/v1/users/{userId}/contacts/reveal" },
+    { "method": "POST", "path": "/api/v1/users/me/avatar", "failureResponses": ["400", "401", "403", "405", "500"] },
+    { "method": "POST", "path": "/api/v1/users/me/deletion-request", "failureResponses": ["401", "403", "405", "500"] },
+    { "method": "GET", "path": "/api/v1/users/me", "failureResponses": ["401", "403", "404", "405", "500"] },
+    { "method": "PUT", "path": "/api/v1/users/me", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
+    { "method": "PUT", "path": "/api/v1/users/me/contacts", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
+    { "method": "GET", "path": "/api/v1/users", "failureResponses": ["400", "401", "403", "405", "500"] },
+    { "method": "GET", "path": "/api/v1/users/{userId}", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
+    { "method": "POST", "path": "/api/v1/users/{userId}/contacts/reveal", "failureResponses": ["400", "401", "403", "404", "405", "429", "500"] },
 
-    { "method": "GET", "path": "/api/v1/admin/users" },
-    { "method": "GET", "path": "/api/v1/admin/users/{userId}" },
-    { "method": "PATCH", "path": "/api/v1/admin/users/{userId}" },
-    { "method": "GET", "path": "/api/v1/admin/audit-logs" },
+    { "method": "GET", "path": "/api/v1/admin/users", "failureResponses": ["400", "401", "403", "405", "500"] },
+    { "method": "GET", "path": "/api/v1/admin/users/{userId}", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
+    { "method": "PATCH", "path": "/api/v1/admin/users/{userId}", "failureResponses": ["400", "401", "403", "405", "409", "429", "500"] },
+    { "method": "GET", "path": "/api/v1/admin/audit-logs", "failureResponses": ["400", "401", "403", "405", "500"] },
 
-    { "method": "GET", "path": "/api/v1/admin/invite-codes" },
-    { "method": "POST", "path": "/api/v1/admin/invite-codes" },
-    { "method": "PATCH", "path": "/api/v1/admin/invite-codes/{inviteId}" },
+    { "method": "GET", "path": "/api/v1/admin/invite-codes", "failureResponses": ["400", "401", "403", "405", "500"] },
+    { "method": "POST", "path": "/api/v1/admin/invite-codes", "failureResponses": ["400", "401", "403", "405", "429", "500"] },
+    { "method": "PATCH", "path": "/api/v1/admin/invite-codes/{inviteId}", "failureResponses": ["400", "401", "403", "405", "409", "429", "500"] },
 
-    { "method": "GET", "path": "/api/v1/admin/media-assets" },
-    { "method": "PATCH", "path": "/api/v1/admin/media-assets/{assetId}" },
+    { "method": "GET", "path": "/api/v1/admin/media-assets", "failureResponses": ["400", "401", "403", "405", "500"] },
+    { "method": "PATCH", "path": "/api/v1/admin/media-assets/{assetId}", "failureResponses": ["400", "401", "403", "405", "409", "429", "500"] },
 
-    { "method": "GET", "path": "/api/v1/admin/food-map-profiles" },
-    { "method": "PATCH", "path": "/api/v1/admin/food-map-profiles/{profileId}" }
+    { "method": "GET", "path": "/api/v1/admin/food-map-profiles", "failureResponses": ["400", "401", "403", "405", "500"] },
+    { "method": "PATCH", "path": "/api/v1/admin/food-map-profiles/{profileId}", "failureResponses": ["400", "401", "403", "405", "409", "429", "500"] }
   ],
   "compatibilityOperations": [
-    { "method": "PATCH", "path": "/api/v1/admin/users" },
-    { "method": "PATCH", "path": "/api/v1/admin/invite-codes" },
-    { "method": "PATCH", "path": "/api/v1/admin/media-assets" },
-    { "method": "PATCH", "path": "/api/v1/admin/food-map-profiles" }
+    { "method": "PATCH", "path": "/api/v1/admin/users", "failureResponses": ["400", "401", "403", "405", "409", "429", "500"] },
+    { "method": "PATCH", "path": "/api/v1/admin/invite-codes", "failureResponses": ["400", "401", "403", "405", "409", "429", "500"] },
+    { "method": "PATCH", "path": "/api/v1/admin/media-assets", "failureResponses": ["400", "401", "403", "405", "409", "429", "500"] },
+    { "method": "PATCH", "path": "/api/v1/admin/food-map-profiles", "failureResponses": ["400", "401", "403", "405", "409", "429", "500"] }
   ]
 }
