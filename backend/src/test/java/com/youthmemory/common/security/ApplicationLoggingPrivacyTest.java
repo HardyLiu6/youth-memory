@@ -13,6 +13,7 @@ class ApplicationLoggingPrivacyTest {
     private static final List<String> SENSITIVE_BODY_LOGGERS = List.of(
             "org.springframework.web.HttpLogging",
             "org.springframework.web.servlet.mvc.method.annotation.RequestResponseBodyMethodProcessor",
+            "org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver",
             "org.springframework.web.client",
             "org.springframework.http.converter",
             "org.springframework.web.reactive.function.client");
