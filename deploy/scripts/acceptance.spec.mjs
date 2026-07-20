@@ -32,6 +32,7 @@ import {
   validateAcceptancePortBindings,
   validateMultiArchitectureImageIndex,
   withFailureCleanup,
+  recoveryApplicationConfiguration,
   writeAcceptanceEnvironment,
 } from './acceptance-lib.mjs'
 import {
@@ -330,6 +331,39 @@ test('generated runtime credentials are private, non-placeholder and not returne
   assert.match(env, /^E2E_BASE_URL=http:\/\/127\.0\.0\.1:\d+$/m)
   assert.match(env, /^E2E_MAILPIT_URL=http:\/\/127\.0\.0\.1:\d+$/m)
   assert.match(env, /^POSTGRES_DB=youth_memory_acc_[0-9a-f]{8}_[0-9a-f]{6,}$/m)
+})
+
+test('recovery target inherits only the six required application secrets while infrastructure remains isolated', async () => {
+  const root = await temporaryRepository()
+  const source = await writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory: join(root, '.artifacts', 'acceptance', 'recovery-source'),
+    candidateSha: '0123456789abcdef0123456789abcdef01234567',
+    ports: completePorts(12100),
+  })
+  const sourceEnvironment = await readEnvironmentFile(source.envFile)
+  const inherited = recoveryApplicationConfiguration(sourceEnvironment)
+  const target = await writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory: join(root, '.artifacts', 'acceptance', 'recovery-target'),
+    candidateSha: '0123456789abcdef0123456789abcdef01234567',
+    ports: completePorts(13100),
+    recoveryApplicationConfiguration: inherited,
+  })
+  const targetEnvironment = await readEnvironmentFile(target.envFile)
+  assert.deepEqual(recoveryApplicationConfiguration(targetEnvironment), inherited)
+  assert.equal(targetEnvironment.E2E_ADMIN_EMAIL, inherited.ADMIN_BOOTSTRAP_EMAIL)
+  assert.equal(targetEnvironment.E2E_ADMIN_PASSWORD, inherited.ADMIN_BOOTSTRAP_PASSWORD)
+  for (const key of ['POSTGRES_DB', 'POSTGRES_PASSWORD', 'MINIO_ACCESS_KEY', 'MINIO_SECRET_KEY']) {
+    assert.notEqual(targetEnvironment[key], sourceEnvironment[key])
+  }
+  await assert.rejects(writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory: join(root, '.artifacts', 'acceptance', 'recovery-invalid'),
+    candidateSha: '0123456789abcdef0123456789abcdef01234567',
+    ports: completePorts(14100),
+    recoveryApplicationConfiguration: { ...inherited, POSTGRES_PASSWORD: 'forbidden' },
+  }), /application configuration/i)
 })
 
 test('acceptance environment uses an exact key schema and cannot inject process or Compose controls', async () => {

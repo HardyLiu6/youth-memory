@@ -8,6 +8,14 @@ import { promisify } from 'node:util'
 const execFileAsync = promisify(execFile)
 
 export const ACCEPTANCE_PROJECT_PATTERN = /^ym-acceptance-[0-9a-f]{12}-[0-9a-f]{6,}$/
+export const RECOVERY_APPLICATION_KEYS = Object.freeze([
+  'JWT_SECRET',
+  'INVITE_CODE_PEPPER',
+  'CONTACT_ENCRYPTION_CURRENT_KEY_ID',
+  'CONTACT_ENCRYPTION_KEYS_V1',
+  'ADMIN_BOOTSTRAP_EMAIL',
+  'ADMIN_BOOTSTRAP_PASSWORD',
+])
 export const ACCEPTANCE_ENVIRONMENT_KEYS = Object.freeze([
   'COMPOSE_PROJECT_NAME',
   'ACCEPTANCE_POSTGRES_PORT',
@@ -282,7 +290,13 @@ export async function validateOwnedState(state, repositoryRoot, { currentHead, r
   return state
 }
 
-export async function writeAcceptanceEnvironment({ repositoryRoot, runDirectory, candidateSha, ports: providedPorts }) {
+export async function writeAcceptanceEnvironment({
+  repositoryRoot,
+  runDirectory,
+  candidateSha,
+  ports: providedPorts,
+  recoveryApplicationConfiguration: inheritedApplicationConfiguration,
+}) {
   const root = await realpath(repositoryRoot)
   const objectFormat = await gitObjectFormat(root)
   const sha = (candidateSha ?? await currentCandidateSha(root)).toLowerCase()
@@ -320,6 +334,17 @@ export async function writeAcceptanceEnvironment({ repositoryRoot, runDirectory,
     contactKey: randomBytes(32).toString('base64'),
     adminPassword: randomSecret(36),
   }
+  if (inheritedApplicationConfiguration !== undefined) {
+    assertExactRecoveryApplicationConfiguration(inheritedApplicationConfiguration)
+  }
+  const applicationConfiguration = inheritedApplicationConfiguration ?? {
+    JWT_SECRET: secrets.jwtSecret,
+    INVITE_CODE_PEPPER: secrets.invitePepper,
+    CONTACT_ENCRYPTION_CURRENT_KEY_ID: 'V1',
+    CONTACT_ENCRYPTION_KEYS_V1: secrets.contactKey,
+    ADMIN_BOOTSTRAP_EMAIL: adminEmail,
+    ADMIN_BOOTSTRAP_PASSWORD: secrets.adminPassword,
+  }
   const values = {
     COMPOSE_PROJECT_NAME: projectName,
     ACCEPTANCE_POSTGRES_PORT: ports.postgres,
@@ -334,17 +359,12 @@ export async function writeAcceptanceEnvironment({ repositoryRoot, runDirectory,
     POSTGRES_PASSWORD: secrets.postgresPassword,
     MINIO_ACCESS_KEY: secrets.minioAccessKey,
     MINIO_SECRET_KEY: secrets.minioSecretKey,
-    JWT_SECRET: secrets.jwtSecret,
-    INVITE_CODE_PEPPER: secrets.invitePepper,
-    CONTACT_ENCRYPTION_CURRENT_KEY_ID: 'V1',
-    CONTACT_ENCRYPTION_KEYS_V1: secrets.contactKey,
-    ADMIN_BOOTSTRAP_EMAIL: adminEmail,
-    ADMIN_BOOTSTRAP_PASSWORD: secrets.adminPassword,
+    ...applicationConfiguration,
     E2E_BASE_URL: `http://127.0.0.1:${ports.frontend}`,
     E2E_API_BASE_URL: `http://127.0.0.1:${ports.frontend}/api/v1`,
     E2E_MAILPIT_URL: `http://127.0.0.1:${ports.mailpitHttp}`,
-    E2E_ADMIN_EMAIL: adminEmail,
-    E2E_ADMIN_PASSWORD: secrets.adminPassword,
+    E2E_ADMIN_EMAIL: applicationConfiguration.ADMIN_BOOTSTRAP_EMAIL,
+    E2E_ADMIN_PASSWORD: applicationConfiguration.ADMIN_BOOTSTRAP_PASSWORD,
     VITE_API_BASE_URL: '/api/v1',
     VITE_AMAP_WEB_KEY: '',
     ACCEPTANCE_RUNTIME_CONTEXT: join(ownedRunDirectory, 'runtime-context'),
@@ -374,6 +394,19 @@ export async function writeAcceptanceEnvironment({ repositoryRoot, runDirectory,
     composeFiles: state.composeFiles,
     ports,
   }
+}
+
+/**
+ * Selects the only application-level settings a recovery target is allowed to
+ * inherit. Database and object-store credentials are deliberately excluded so
+ * the target remains an independently owned acceptance run.
+ */
+export function recoveryApplicationConfiguration(sourceEnvironment) {
+  const configuration = Object.fromEntries(
+    RECOVERY_APPLICATION_KEYS.map((key) => [key, sourceEnvironment?.[key]]),
+  )
+  assertExactRecoveryApplicationConfiguration(configuration)
+  return Object.freeze(configuration)
 }
 
 export async function readOwnedState(stateFile, repositoryRoot, options = {}) {
@@ -722,6 +755,16 @@ function assertExactAcceptanceEnvironment(environment) {
   const expectedKeys = [...ACCEPTANCE_ENVIRONMENT_KEYS].sort()
   if (JSON.stringify(actualKeys) !== JSON.stringify(expectedKeys)) {
     throw new Error('Acceptance environment keys do not match the exact schema')
+  }
+}
+
+function assertExactRecoveryApplicationConfiguration(configuration) {
+  const actualKeys = Object.keys(configuration ?? {}).sort()
+  const expectedKeys = [...RECOVERY_APPLICATION_KEYS].sort()
+  if (JSON.stringify(actualKeys) !== JSON.stringify(expectedKeys)
+      || RECOVERY_APPLICATION_KEYS.some((key) => typeof configuration[key] !== 'string'
+        || configuration[key].length === 0 || /[\r\n]/.test(configuration[key]))) {
+    throw new Error('Recovery application configuration does not match the exact six-key schema')
   }
 }
 

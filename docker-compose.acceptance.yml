@@ -45,8 +45,10 @@ services:
     environment:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MC_CONFIG_DIR: /tmp/.mc
     volumes:
       - ./deploy/minio/init-acceptance-buckets.sh:/opt/youth-memory/init-acceptance-buckets.sh:ro
+      - ./deploy/minio/recovery-transfer.sh:/opt/youth-memory/recovery-transfer.sh:ro
     depends_on:
       minio:
         condition: service_healthy
