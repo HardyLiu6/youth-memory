@@ -25,7 +25,9 @@ node deploy/scripts/init-release-evidence.mjs \
 node deploy/scripts/verify-release-evidence.mjs
 ```
 
-校验器内置 `docs/项目质量保证与验收标准.md` 的全部 G0/G1 ID：CQ-01~06、DQ-01/05、API-01~05、PF-01~03、ST-04/06、SEC-01~05、UX-01~04。缺少、合并或调换任一条目都不得通过。只有候选提交等于当前 `HEAD`、环境/构建/负责人完整、每项明确达标且有同 SHA 门禁专属原始证据、分子分母完整通过、S0/S1 为零、恢复一致性和回滚信息完整时，校验器才返回 `PASS` 和退出码 `0`。否则退出码为 `1`，摘要结论为 `NOT_RUN` 或 `FAIL`。CQ-06 是 H5 构建、后端打包、空库迁移和 Compose 健康四项可重复交付检查；ST-04 仅记录 RPO≤24 小时、RTO≤4 小时，不再误写为空库迁移。
+校验器内置 `docs/项目质量保证与验收标准.md` 的全部 G0/G1 ID：CQ-01~06、DQ-01/05、API-01~05、PF-01~03、ST-04/06、SEC-01~05、UX-01~04。缺少、合并或调换任一条目都不得通过。只有候选提交等于当前 `HEAD`、环境/构建/负责人完整、每项明确达标且有同 SHA 门禁专属原始证据、分子分母完整通过、S0/S1 为零、恢复一致性和回滚信息完整时，校验器才返回 `PASS` 和退出码 `0`。唯一例外是首个正式且合格的固定规格性能基线：PF-03 可使用下述严格 `N/A: FIRST_BASELINE` 结构，不填分子分母且 `targetMet: null`；API-04、PF-01、PF-02 仍必须 `PASS`。其他门禁或其他 N/A 写法都不能通过。否则退出码为 `1`，摘要结论为 `NOT_RUN` 或 `FAIL`。CQ-06 是 H5 构建、后端打包、空库迁移和 Compose 健康四项可重复交付检查；ST-04 仅记录 RPO≤24 小时、RTO≤4 小时，不再误写为空库迁移。
+
+PF-03 首次基线精确字段为：`status: "N/A"`、`actual: "N/A: FIRST_BASELINE"`、`reason: "FIRST_BASELINE"`、`baselineCandidateSha: null`、`regressionRatio: null`、`targetMet: null`、`numerator: null`、`denominator: null`，并保留退出码 `0`、正式 baseline 命令和 PF-03 专属报告路径。完整播种、smoke、正式 20 并发和后续同指纹比较流程见 [P0 性能基线](../P0性能基线.md)。
 
 ## 浏览器证据边界
 

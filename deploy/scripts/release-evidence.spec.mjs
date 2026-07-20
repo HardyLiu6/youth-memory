@@ -40,6 +40,22 @@ test('reads the full HEAD without spawning git in normal and linked worktrees', 
   await writeFile(path.join(directRepository, '.git', 'HEAD'), `${'1'.repeat(40)}\n`, 'utf8')
   assert.equal(await readGitHead(directRepository), '1'.repeat(40))
 
+  const sha256Repository = path.join(root, 'sha256-direct')
+  await mkdir(path.join(sha256Repository, '.git'), { recursive: true })
+  await writeFile(path.join(sha256Repository, '.git', 'HEAD'), `${'3'.repeat(64)}\n`, 'utf8')
+  assert.equal(await readGitHead(sha256Repository), '3'.repeat(64))
+
+  const invalidRepository = path.join(root, 'invalid-direct')
+  await mkdir(path.join(invalidRepository, '.git'), { recursive: true })
+  await writeFile(path.join(invalidRepository, '.git', 'HEAD'), `${'4'.repeat(63)}\n`, 'utf8')
+  await assert.rejects(readGitHead(invalidRepository), /HEAD 不是完整提交号或有效引用/u)
+
+  const symlinkRepository = path.join(root, 'symlink-head')
+  await mkdir(path.join(symlinkRepository, '.git'), { recursive: true })
+  await writeFile(path.join(symlinkRepository, 'actual-head'), `${'5'.repeat(40)}\n`, 'utf8')
+  await symlink(path.join(symlinkRepository, 'actual-head'), path.join(symlinkRepository, '.git', 'HEAD'))
+  await assert.rejects(readGitHead(symlinkRepository), /符号链接/u)
+
   const linkedRepository = path.join(root, 'linked')
   const commonGitDirectory = path.join(root, 'main.git')
   const worktreeGitDirectory = path.join(commonGitDirectory, 'worktrees', 'linked')
@@ -79,6 +95,18 @@ test('new evidence manifest is NOT_RUN and never inherits a passing result', asy
   })
   assert.equal(evaluation.ok, false)
   assert.equal(evaluation.status, 'NOT_RUN')
+
+  const sha256Manifest = createReleaseEvidenceManifest({
+    candidateSha: 'f'.repeat(64),
+    environment: 'acceptance-local',
+    owner: 'LJD',
+    createdAt: '2026-07-18T00:00:00.000Z',
+  })
+  const sha256Evaluation = await evaluateReleaseEvidence(sha256Manifest, {
+    expectedSha: 'f'.repeat(64),
+    artifactsRoot: os.tmpdir(),
+  })
+  assert.ok(!sha256Evaluation.errors.some(error => error.includes('candidateSha 必须是完整提交号')))
 })
 
 test('PASS requires same SHA, environment, zero exit code, evidence file and complete ratio', async () => {
@@ -132,6 +160,79 @@ test('PASS requires same SHA, environment, zero exit code, evidence file and com
   })
   assert.equal(passed.ok, true)
   assert.deepEqual(passed.errors, [])
+
+  const firstPerformanceBaseline = structuredClone(base)
+  const pf03 = firstPerformanceBaseline.gates.find(gate => gate.id === 'PF-03')
+  Object.assign(pf03, {
+    status: 'N/A',
+    target: '同规格最近一次通过基线 P95 回退不超过 20%',
+    actual: 'N/A: FIRST_BASELINE',
+    reason: 'FIRST_BASELINE',
+    baselineCandidateSha: null,
+    regressionRatio: null,
+    targetMet: null,
+    numerator: null,
+    denominator: null,
+  })
+  assert.equal((await evaluateReleaseEvidence(firstPerformanceBaseline, {
+    expectedSha: candidateSha,
+    artifactsRoot: root,
+  })).ok, true)
+
+  for (const [label, mutate] of [
+    ['other gate N/A', value => {
+      const api04 = value.gates.find(gate => gate.id === 'API-04')
+      api04.status = 'N/A'
+      api04.actual = 'N/A: FIRST_BASELINE'
+      api04.targetMet = null
+      api04.numerator = null
+      api04.denominator = null
+    }],
+    ['PF-03 wrong N/A text', value => {
+      value.gates.find(gate => gate.id === 'PF-03').actual = 'N/A'
+    }],
+    ['PF-03 wrong N/A target', value => {
+      value.gates.find(gate => gate.id === 'PF-03').target = 'N/A'
+    }],
+    ['PF-03 wrong N/A reason', value => {
+      value.gates.find(gate => gate.id === 'PF-03').reason = 'FIRST'
+    }],
+    ['PF-03 fake baseline candidate', value => {
+      value.gates.find(gate => gate.id === 'PF-03').baselineCandidateSha = '1'.repeat(40)
+    }],
+    ['PF-03 fake regression ratio', value => {
+      value.gates.find(gate => gate.id === 'PF-03').regressionRatio = 0
+    }],
+    ['PF-03 disguised N/A PASS', value => {
+      const gate = value.gates.find(candidate => candidate.id === 'PF-03')
+      gate.status = 'PASS'
+      gate.actual = 'P95 regression=0.00%'
+      gate.targetMet = true
+      gate.numerator = 1
+      gate.denominator = 1
+    }],
+    ['PF-03 fake ratio', value => {
+      const gate = value.gates.find(candidate => candidate.id === 'PF-03')
+      gate.numerator = 1
+      gate.denominator = 1
+    }],
+    ['PF-03 missing evidence', value => {
+      value.gates.find(gate => gate.id === 'PF-03').rawEvidencePaths = []
+    }],
+    ['PF-03 without PF-01 PASS', value => {
+      value.gates.find(gate => gate.id === 'PF-01').status = 'FAIL'
+    }],
+    ['PF-03 without PF-02 PASS', value => {
+      value.gates.find(gate => gate.id === 'PF-02').status = 'FAIL'
+    }],
+  ]) {
+    const invalid = structuredClone(firstPerformanceBaseline)
+    mutate(invalid)
+    assert.equal((await evaluateReleaseEvidence(invalid, {
+      expectedSha: candidateSha,
+      artifactsRoot: root,
+    })).ok, false, label)
+  }
 
   const acceptedS2 = structuredClone(base)
   acceptedS2.defects = {

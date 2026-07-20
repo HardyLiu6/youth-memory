@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "profile": "p0-baseline",
+  "dataset": {
+    "activeUsers": 1000,
+    "writerAccounts": 20,
+    "pageSize": 20
+  },
+  "load": {
+    "warmupSeconds": 120,
+    "durationSeconds": 600,
+    "concurrency": 20,
+    "readWeight": 9,
+    "writeWeight": 1,
+    "requestTimeoutMs": 5000
+  },
+  "thresholds": {
+    "p95Ms": 800,
+    "p99Ms": 1500,
+    "unexpectedFailureRate": 0.01,
+    "regressionLimit": 0.2,
+    "fastExceptionP95Ms": 400,
+    "fastExceptionP99Ms": 750
+  }
+}

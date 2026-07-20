@@ -34,32 +34,55 @@ export const REQUIRED_GATES = [
 export const RELEASE_EVIDENCE_GATES = REQUIRED_GATES
 
 const RELEASE_STATUS = new Set(['NOT_RUN', 'PASS', 'FAIL'])
-const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/u
+const FULL_SHA_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u
+const FIRST_BASELINE_ACTUAL = 'N/A: FIRST_BASELINE'
+const FIRST_BASELINE_TARGET = '同规格最近一次通过基线 P95 回退不超过 20%'
 
 async function optionalText(file) {
   try {
-    return await readFile(file, 'utf8')
+    return await safeText(file)
   } catch (error) {
     if (error?.code === 'ENOENT') return null
     throw error
   }
 }
 
+async function safeText(file) {
+  const absolute = path.resolve(file)
+  const parsed = path.parse(absolute)
+  let cursor = parsed.root
+  for (const segment of absolute.slice(parsed.root.length).split(path.sep).filter(Boolean)) {
+    cursor = path.join(cursor, segment)
+    const info = await lstat(cursor)
+    if (info.isSymbolicLink()) throw new Error(`Git 候选输入不得使用符号链接：${file}`)
+  }
+  const info = await lstat(absolute)
+  if (!info.isFile()) throw new Error(`Git 候选输入不是普通文件：${file}`)
+  return readFile(absolute, 'utf8')
+}
+
 /** 读取普通仓库或 linked worktree 的完整 HEAD，避免证据脚本依赖子进程权限。 */
 export async function readGitHead(repositoryRoot) {
   const dotGit = path.join(repositoryRoot, '.git')
-  const dotGitInfo = await stat(dotGit)
+  const dotGitInfo = await lstat(dotGit)
+  if (dotGitInfo.isSymbolicLink()) throw new Error('.git 不得使用符号链接')
   let gitDirectory = dotGit
   if (!dotGitInfo.isDirectory()) {
-    const pointer = (await readFile(dotGit, 'utf8')).trim().match(/^gitdir:\s*(.+)$/u)
+    const pointer = (await safeText(dotGit)).trim().match(/^gitdir:\s*(.+)$/u)
     if (!pointer) throw new Error('.git 文件不包含 gitdir 指针')
     gitDirectory = path.resolve(repositoryRoot, pointer[1])
   }
 
-  const head = (await readFile(path.join(gitDirectory, 'HEAD'), 'utf8')).trim()
+  const head = (await safeText(path.join(gitDirectory, 'HEAD'))).trim()
   if (FULL_SHA_PATTERN.test(head)) return head
   const reference = head.match(/^ref:\s*(refs\/.+)$/u)?.[1]
   if (!reference) throw new Error('HEAD 不是完整提交号或有效引用')
+  const normalizedReference = path.normalize(reference)
+  if (path.isAbsolute(reference)
+      || normalizedReference.startsWith('..')
+      || normalizedReference.split(path.sep).includes('..')) {
+    throw new Error('HEAD 引用越出 Git 目录')
+  }
 
   const commonDirectoryText = await optionalText(path.join(gitDirectory, 'commondir'))
   const commonDirectory = commonDirectoryText
@@ -72,7 +95,7 @@ export async function readGitHead(repositoryRoot) {
   for (const base of [...new Set([commonDirectory, gitDirectory])]) {
     const packed = await optionalText(path.join(base, 'packed-refs'))
     const match = packed?.split(/\r?\n/u)
-      .map(line => line.match(/^([0-9a-f]{40})\s+(.+)$/u))
+      .map(line => line.match(/^([0-9a-f]{40}|[0-9a-f]{64})\s+(.+)$/u))
       .find(candidate => candidate?.[2] === reference)
     if (match) return match[1]
   }
@@ -182,7 +205,7 @@ export async function evaluateReleaseEvidence(manifest, { expectedSha, artifacts
   const errors = []
   if (!isRecord(manifest)) return { ok: false, status: 'FAIL', errors: ['证据清单不是对象'] }
   if (manifest.schemaVersion !== 2) errors.push('schemaVersion 必须为 2')
-  if (!/^[0-9a-f]{40}$/u.test(manifest.candidateSha ?? '')) errors.push('candidateSha 必须是完整提交号')
+  if (!FULL_SHA_PATTERN.test(manifest.candidateSha ?? '')) errors.push('candidateSha 必须是完整提交号')
   if (manifest.candidateSha !== expectedSha) errors.push('candidateSha 与当前候选提交不一致')
   if (!configuredText(manifest.environment)) errors.push('environment 未填写')
   if (!configuredText(manifest.owner)) errors.push('owner 未填写')
@@ -202,21 +225,43 @@ export async function evaluateReleaseEvidence(manifest, { expectedSha, artifacts
       errors.push(`${label}: 条目不是对象`)
       continue
     }
-    if (!RELEASE_STATUS.has(gate.status) || gate.status !== 'PASS') errors.push(`${label}: status 不是 PASS`)
+    const firstPerformanceBaseline = gate.id === 'PF-03' && gate.status === 'N/A'
+    if (firstPerformanceBaseline) {
+      if (gate.actual !== FIRST_BASELINE_ACTUAL) errors.push(`${label}: 首次基线 actual 必须严格为 ${FIRST_BASELINE_ACTUAL}`)
+      if (gate.target !== FIRST_BASELINE_TARGET) errors.push(`${label}: 首次基线 target 不符合固定口径`)
+      if (gate.reason !== 'FIRST_BASELINE') errors.push(`${label}: 首次基线 reason 必须严格为 FIRST_BASELINE`)
+      if (gate.baselineCandidateSha !== null) errors.push(`${label}: 首次基线 baselineCandidateSha 必须为 null`)
+      if (gate.regressionRatio !== null) errors.push(`${label}: 首次基线 regressionRatio 必须为 null`)
+      if (gate.targetMet !== null) errors.push(`${label}: 首次基线 targetMet 必须为 null`)
+      if (gate.numerator !== null || gate.denominator !== null) errors.push(`${label}: 首次基线不得伪造分子分母`)
+      for (const prerequisite of ['API-04', 'PF-01', 'PF-02']) {
+        if (gates.find(candidate => candidate?.id === prerequisite)?.status !== 'PASS') {
+          errors.push(`${label}: ${prerequisite} 必须先 PASS`)
+        }
+      }
+    } else if (!RELEASE_STATUS.has(gate.status) || gate.status !== 'PASS') {
+      errors.push(`${label}: status 不是 PASS`)
+    }
+    if (gate.id === 'PF-03' && gate.actual === FIRST_BASELINE_ACTUAL && !firstPerformanceBaseline) {
+      errors.push(`${label}: ${FIRST_BASELINE_ACTUAL} 必须使用唯一 N/A 结构`)
+    }
+    if (gate.id === 'PF-03' && gate.reason === 'FIRST_BASELINE' && !firstPerformanceBaseline) {
+      errors.push(`${label}: FIRST_BASELINE reason 不得伪装为 PASS`)
+    }
     if (!configuredText(gate.target)) errors.push(`${label}: target 未填写`)
     if (!configuredText(gate.actual)) errors.push(`${label}: actual 未填写`)
     if (typeof gate.actual === 'string' && /^0(?:\.0+)?%?$/u.test(gate.actual.trim())) {
       errors.push(`${label}: actual 不得只写 0，必须记录带指标语义的实测值`)
     }
-    if (!Number.isInteger(gate.numerator) || gate.numerator <= 0) {
+    if (!firstPerformanceBaseline && (!Number.isInteger(gate.numerator) || gate.numerator <= 0)) {
       errors.push(`${label}: PASS 的 numerator 必须是正整数`)
     }
-    if (!Number.isInteger(gate.denominator) || gate.denominator <= 0) {
+    if (!firstPerformanceBaseline && (!Number.isInteger(gate.denominator) || gate.denominator <= 0)) {
       errors.push(`${label}: denominator 必须是正整数`)
-    } else if (Number.isInteger(gate.numerator) && gate.numerator !== gate.denominator) {
+    } else if (!firstPerformanceBaseline && Number.isInteger(gate.numerator) && gate.numerator !== gate.denominator) {
       errors.push(`${label}: PASS 的 ratio 必须完整通过`)
     }
-    if (gate.targetMet !== true) errors.push(`${label}: targetMet 必须明确为 true`)
+    if (!firstPerformanceBaseline && gate.targetMet !== true) errors.push(`${label}: targetMet 必须明确为 true`)
     const actualRatio = typeof gate.actual === 'string'
       ? gate.actual.trim().match(/^(\d+)\s*\/\s*(\d+)$/u)
       : null
@@ -339,13 +384,17 @@ export function renderReleaseEvidenceSummary(manifest, evaluation) {
     : RELEASE_STATUS.has(manifest.overallStatus) ? manifest.overallStatus : 'NOT_RUN'
   const gates = Array.isArray(manifest.gates) ? manifest.gates : []
   const rows = gates.map(gate => {
-    const ratio = Number.isInteger(gate.numerator) && Number.isInteger(gate.denominator)
+    const ratio = gate.id === 'PF-03' && gate.status === 'N/A'
+      ? 'N/A'
+      : Number.isInteger(gate.numerator) && Number.isInteger(gate.denominator)
       ? `${gate.numerator}/${gate.denominator}`
       : 'NOT_RUN'
     const evidence = Array.isArray(gate.rawEvidencePaths) && gate.rawEvidencePaths.length > 0
       ? gate.rawEvidencePaths.map(value => `\`${redact(value)}\``).join('<br>')
       : 'NOT_RUN'
-    const targetMet = gate.targetMet === true ? 'YES' : gate.targetMet === false ? 'NO' : 'NOT_RUN'
+    const targetMet = gate.id === 'PF-03' && gate.status === 'N/A'
+      ? 'N/A'
+      : gate.targetMet === true ? 'YES' : gate.targetMet === false ? 'NO' : 'NOT_RUN'
     return `| ${redact(gate.id)} | ${redact(gate.name)} | ${redact(gate.status)} | ${redact(gate.target)} | ${redact(gate.actual)} | ${targetMet} | ${ratio} | ${evidence} |`
   }).join('\n')
   const defects = isRecord(manifest.defects) ? manifest.defects : {}
