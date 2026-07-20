@@ -19,13 +19,84 @@ import {
   assertSafeOutput,
   readBoundedRegularFile,
   runCommand,
-  runDependencySecurity,
+  runDependencySecurity as runRawDependencySecurity,
 } from './run-dependency-security.mjs'
 
 const NOW = '2026-07-18T12:00:00.000Z'
 const SHA = '0123456789abcdef0123456789abcdef01234567'
 const SHA256_OID = 'a'.repeat(64)
 const OWASP_VERSION = '12.2.2'
+const FRONTEND_PACKAGE_JSON = `${JSON.stringify({
+  name: 'youth-memory-frontend',
+  private: true,
+  packageManager: 'pnpm@11.15.1',
+})}\n`
+const FRONTEND_WORKSPACE_YAML = "packages:\n  - '.'\n\nallowBuilds:\n  esbuild: false\n"
+
+async function fixtureCandidateBlobReader({ repositoryRoot, relativePath }) {
+  return readFile(join(repositoryRoot, ...relativePath.split('/')))
+}
+
+async function fixtureCandidateStateReader({ candidateSha }) {
+  return { candidateSha, clean: true }
+}
+
+function runDependencySecurity(options) {
+  return runRawDependencySecurity({
+    ...options,
+    candidateBlobReader: options.candidateBlobReader ?? fixtureCandidateBlobReader,
+    candidateStateReader: options.candidateStateReader ?? fixtureCandidateStateReader,
+  })
+}
+
+async function snapshotCandidateBlobReader(repositoryRoot) {
+  const inputs = new Map()
+  for (const relativePath of [
+    'frontend/package.json',
+    'frontend/pnpm-lock.yaml',
+    'frontend/pnpm-workspace.yaml',
+    'backend/pom.xml',
+    'config/security/dependency-risk-register.json',
+  ]) {
+    inputs.set(relativePath, await readFile(join(repositoryRoot, ...relativePath.split('/'))))
+  }
+  return async ({ relativePath }) => {
+    const value = inputs.get(relativePath)
+    if (!value) throw new Error(`candidate blob missing: ${relativePath}`)
+    return Buffer.from(value)
+  }
+}
+
+async function createDependencyFixture(prefix) {
+  const root = await mkdtemp(join(tmpdir(), prefix))
+  await mkdir(join(root, 'frontend'), { recursive: true })
+  await mkdir(join(root, 'backend'), { recursive: true })
+  await mkdir(join(root, 'config', 'security'), { recursive: true })
+  await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
+  await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+  await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
+  await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
+  await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
+  return root
+}
+
+function successfulScannerRunner({ pnpmVersion = '11.15.1', onAudit = async () => {} } = {}) {
+  let auditIndex = 0
+  return async (command, args) => {
+    if (command === 'pnpm' && args.at(-1) === '--version') {
+      return { exitCode: 0, stdout: `${pnpmVersion}\n` }
+    }
+    if (command === 'pnpm') {
+      await onAudit(auditIndex)
+      auditIndex += 1
+      return { exitCode: 0, stdout: JSON.stringify(emptyPnpmAudit()) }
+    }
+    const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
+    await mkdir(directory, { recursive: true })
+    await writeFile(join(directory, 'dependency-check-report.json'), JSON.stringify(emptyDependencyCheck()))
+    return { exitCode: 0, stdout: '' }
+  }
+}
 
 function rawEvidence(commandScope, generatedAt = NOW, hash = 'd'.repeat(64)) {
   return { sha256: hash, generatedAt, commandScope }
@@ -499,14 +570,14 @@ test('missing a mandatory frontend or backend scan is NOT_RUN, not a clean resul
 test('final report binds candidate SHA, scanner evidence and input hashes without leaking raw scanner fields', () => {
   const production = normalizePnpmAuditReport(emptyPnpmAudit(), {
     scope: 'production', scannerVersion: '10.15.0', completedAt: NOW,
-    rawEvidence: rawEvidence('pnpm audit --prod --json'),
+    rawEvidence: rawEvidence('pnpm audit --prod --json --registry=https://registry.npmjs.org/'),
   })
   const backend = normalizeDependencyCheckReport(emptyDependencyCheck(), {
     rawEvidence: rawEvidence('mvn dependency-check:check --format JSON'),
   })
   const build = normalizePnpmAuditReport(emptyPnpmAudit(), {
     scope: 'build', scannerVersion: '10.15.0', completedAt: NOW,
-    rawEvidence: rawEvidence('pnpm audit --dev --json'),
+    rawEvidence: rawEvidence('pnpm audit --dev --json --registry=https://registry.npmjs.org/'),
   })
   const evaluation = evaluateDependencySecurity({
     scans: [production, build, backend], riskRegister: { schemaVersion: 1, entries: [] }, now: NOW,
@@ -516,7 +587,9 @@ test('final report binds candidate SHA, scanner evidence and input hashes withou
     candidateSha: SHA,
     generatedAt: NOW,
     hashes: {
+      packageJsonSha256: '0'.repeat(64),
       pnpmLockSha256: 'a'.repeat(64),
+      pnpmWorkspaceSha256: '1'.repeat(64),
       backendPomSha256: 'b'.repeat(64),
       riskRegisterSha256: 'c'.repeat(64),
     },
@@ -525,10 +598,13 @@ test('final report binds candidate SHA, scanner evidence and input hashes withou
   })
 
   assert.equal(report.candidateSha, SHA)
+  assert.equal(report.inputs.packageJsonSha256, '0'.repeat(64))
   assert.equal(report.inputs.pnpmLockSha256, 'a'.repeat(64))
+  assert.equal(report.inputs.pnpmWorkspaceSha256, '1'.repeat(64))
   assert.equal(report.inputs.backendPomSha256, 'b'.repeat(64))
   assert.equal(report.inputs.riskRegisterSha256, 'c'.repeat(64))
-  assert.equal(report.scans[0].rawEvidence.commandScope, 'pnpm audit --prod --json')
+  assert.equal(report.scans[0].rawEvidence.commandScope,
+    'pnpm audit --prod --json --registry=https://registry.npmjs.org/')
   assert.match(report.scans[2].rawEvidence.sha256, /^[0-9a-f]{64}$/)
   assert.equal(report.scans[0].scanner.version, '10.15.0')
   assert.equal(report.scans[2].databaseUpdatedAt, '2026-07-18T07:00:00.000Z')
@@ -536,7 +612,9 @@ test('final report binds candidate SHA, scanner evidence and input hashes withou
   assert.throws(() => createDependencySecurityReport({
     candidateSha: 'short', generatedAt: NOW,
     hashes: {
-      pnpmLockSha256: 'a'.repeat(64), backendPomSha256: 'b'.repeat(64), riskRegisterSha256: 'c'.repeat(64),
+      packageJsonSha256: '0'.repeat(64), pnpmLockSha256: 'a'.repeat(64),
+      pnpmWorkspaceSha256: '1'.repeat(64),
+      backendPomSha256: 'b'.repeat(64), riskRegisterSha256: 'c'.repeat(64),
     },
     scans: [], evaluation,
   }), /SHA/i)
@@ -544,7 +622,9 @@ test('final report binds candidate SHA, scanner evidence and input hashes withou
     candidateSha: SHA256_OID,
     generatedAt: NOW,
     hashes: {
-      pnpmLockSha256: 'a'.repeat(64), backendPomSha256: 'b'.repeat(64), riskRegisterSha256: 'c'.repeat(64),
+      packageJsonSha256: '0'.repeat(64), pnpmLockSha256: 'a'.repeat(64),
+      pnpmWorkspaceSha256: '1'.repeat(64),
+      backendPomSha256: 'b'.repeat(64), riskRegisterSha256: 'c'.repeat(64),
     },
     scans: [production, build, backend],
     evaluation,
@@ -559,7 +639,9 @@ test('final report rejects a mandatory PASS scan without raw evidence binding', 
     candidateSha: SHA,
     generatedAt: NOW,
     hashes: {
-      pnpmLockSha256: 'a'.repeat(64), backendPomSha256: 'b'.repeat(64), riskRegisterSha256: 'c'.repeat(64),
+      packageJsonSha256: '0'.repeat(64), pnpmLockSha256: 'a'.repeat(64),
+      pnpmWorkspaceSha256: '1'.repeat(64),
+      backendPomSha256: 'b'.repeat(64), riskRegisterSha256: 'c'.repeat(64),
     },
     scans: [production],
     evaluation: { status: 'NOT_RUN', counts: null, reasons: [], riskDecisions: [] },
@@ -570,13 +652,15 @@ test('scanner plan uses separate pnpm scopes and the pinned Maven profile withou
   assert.deepEqual(buildDependencyScannerPlan({ repositoryRoot: '/repo', rawDirectory: '/raw' }), [
     {
       id: 'frontend-production', command: 'pnpm',
-      args: ['audit', '--prod', '--json'], cwd: '/repo/frontend', output: '/raw/pnpm-production.json',
-      evidenceCommand: 'pnpm audit --prod --json',
+      args: ['audit', '--prod', '--json', '--registry=https://registry.npmjs.org/'],
+      cwd: '/repo/frontend', output: '/raw/pnpm-production.json',
+      evidenceCommand: 'pnpm audit --prod --json --registry=https://registry.npmjs.org/',
     },
     {
       id: 'frontend-build', command: 'pnpm',
-      args: ['audit', '--dev', '--json'], cwd: '/repo/frontend', output: '/raw/pnpm-build.json',
-      evidenceCommand: 'pnpm audit --dev --json',
+      args: ['audit', '--dev', '--json', '--registry=https://registry.npmjs.org/'],
+      cwd: '/repo/frontend', output: '/raw/pnpm-build.json',
+      evidenceCommand: 'pnpm audit --dev --json --registry=https://registry.npmjs.org/',
     },
     {
       id: 'backend', command: 'mvn',
@@ -595,8 +679,12 @@ test('scanner plan uses separate pnpm scopes and the pinned Maven profile withou
     pnpmCommand: '/opt/pnpm-11', pnpmCommandArgs: ['--fixed-wrapper'],
   })
   assert.equal(external[0].command, '/opt/pnpm-11')
-  assert.deepEqual(external[0].args, ['--fixed-wrapper', 'audit', '--prod', '--json'])
-  assert.deepEqual(external[1].args, ['--fixed-wrapper', 'audit', '--dev', '--json'])
+  assert.deepEqual(external[0].args, [
+    '--fixed-wrapper', 'audit', '--prod', '--json', '--registry=https://registry.npmjs.org/',
+  ])
+  assert.deepEqual(external[1].args, [
+    '--fixed-wrapper', 'audit', '--dev', '--json', '--registry=https://registry.npmjs.org/',
+  ])
 })
 
 test('repository pins OWASP Dependency-Check and ships an empty, schema-valid risk register', async () => {
@@ -611,12 +699,33 @@ test('repository pins OWASP Dependency-Check and ships an empty, schema-valid ri
   assert.deepEqual(register.entries, [])
 })
 
+test('repository pins the pnpm 11 toolchain and keeps security overrides in pnpm workspace config', async () => {
+  const packageJson = JSON.parse(await readFile(new URL('../../frontend/package.json', import.meta.url), 'utf8'))
+  const workspace = await readFile(new URL('../../frontend/pnpm-workspace.yaml', import.meta.url), 'utf8')
+  const dockerfile = await readFile(new URL('../../frontend/Dockerfile', import.meta.url), 'utf8')
+  const cnb = await readFile(new URL('../../.cnb.yml', import.meta.url), 'utf8')
+  const ide = await readFile(new URL('../../.ide/Dockerfile', import.meta.url), 'utf8')
+
+  assert.equal(packageJson.packageManager, 'pnpm@11.15.1')
+  assert.equal(packageJson.engines.node, '>=22.13')
+  assert.equal(packageJson.pnpm, undefined)
+  assert.match(workspace, /^overrides:/mu)
+  assert.match(workspace, /^allowBuilds:/mu)
+  assert.match(workspace, /^  esbuild: false$/mu)
+  assert.doesNotMatch(workspace, /^ignoredBuiltDependencies:/mu)
+  assert.match(dockerfile, /corepack prepare pnpm@11\.15\.1 --activate/)
+  assert.match(dockerfile, /COPY frontend\/package\.json frontend\/pnpm-lock\.yaml frontend\/pnpm-workspace\.yaml/)
+  assert.match(cnb, /image: node:22/)
+  assert.match(ide, /node_22\.x/)
+})
+
 test('supply-chain guide documents the executable gate, fail-closed semantics and exact Medium register', async () => {
   const guide = await readFile(new URL('../../docs/依赖与供应链安全.md', import.meta.url), 'utf8')
   const cli = await readFile(new URL('./run-dependency-security.mjs', import.meta.url), 'utf8')
   assert.match(guide, /run-dependency-security\.mjs/)
   assert.match(guide, /pnpm audit --prod --json/)
   assert.match(guide, /pnpm audit --dev --json/)
+  assert.match(guide, /https:\/\/registry\.npmjs\.org\//)
   assert.match(guide, /dependency-security/)
   assert.match(guide, /Critical.*0.*High.*0/is)
   assert.match(guide, /Medium.*component.*version.*advisory/is)
@@ -625,7 +734,9 @@ test('supply-chain guide documents the executable gate, fail-closed semantics an
   assert.match(guide, /NOT_RUN/)
   assert.match(guide, /数据库.*24.*小时/is)
   assert.match(guide, /candidateSha/)
+  assert.match(guide, /packageJsonSha256/)
   assert.match(guide, /pnpmLockSha256/)
+  assert.match(guide, /pnpmWorkspaceSha256/)
   assert.match(guide, /backendPomSha256/)
   assert.match(guide, /riskRegisterSha256/)
   assert.match(guide, /--container-report/)
@@ -633,8 +744,8 @@ test('supply-chain guide documents the executable gate, fail-closed semantics an
   assert.match(guide, /GITHUB_TOKEN/)
   assert.match(guide, /querySha256.*responseSha256/is)
   assert.doesNotMatch(guide, /--pnpm-ghsa-enrichment/)
-  assert.match(guide, /pnpm\s*10.*410/is)
-  assert.match(guide, /packageManager.*(?:升级|固定.*pnpm\s*11)/is)
+  assert.match(guide, /pnpm\s*11\.15\.1/is)
+  assert.match(guide, /packageManager.*pnpm --version.*一致/is)
   assert.match(guide, /敏感|凭据|令牌/)
   assert.doesNotMatch(cli, /--risk-register/)
 })
@@ -645,7 +756,9 @@ test('CLI orchestration writes a candidate-bound PASS report from three real sca
     await mkdir(join(root, 'frontend'), { recursive: true })
     await mkdir(join(root, 'backend'), { recursive: true })
     await mkdir(join(root, 'config', 'security'), { recursive: true })
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
     await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+    await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
     await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
     await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), JSON.stringify({
       schemaVersion: 1, entries: [],
@@ -666,7 +779,7 @@ test('CLI orchestration writes a candidate-bound PASS report from three real sca
       },
       commandRunner: async (command, args, options) => {
         calls.push([command, args, options.cwd])
-        if (command === 'pnpm' && args[0] === '--version') return { exitCode: 0, stdout: '10.15.0\n' }
+        if (command === 'pnpm' && args[0] === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
         if (command === 'pnpm') return { exitCode: 1, stdout: JSON.stringify(newPnpmAudit({ severity: 'low' })) }
         if (command === 'mvn') {
           const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
@@ -683,8 +796,11 @@ test('CLI orchestration writes a candidate-bound PASS report from three real sca
       ['pnpm', 'production'], ['pnpm', 'build'], ['maven', 'backend'],
     ])
     assert.equal(JSON.parse(await readFile(outputFile, 'utf8')).candidateSha, SHA)
+    assert.match(JSON.parse(await readFile(outputFile, 'utf8')).inputs.packageJsonSha256, /^[0-9a-f]{64}$/)
+    assert.match(JSON.parse(await readFile(outputFile, 'utf8')).inputs.pnpmWorkspaceSha256, /^[0-9a-f]{64}$/)
     assert.match(JSON.parse(await readFile(outputFile, 'utf8')).inputs.riskRegisterSha256, /^[0-9a-f]{64}$/)
     assert.equal(report.scans[0].scanner.name, 'pnpm audit + GitHub Security Advisory API')
+    assert.equal(report.scans[0].scanner.version, '11.15.1')
     assert.match(report.scans[0].rawEvidence.sha256, /^[0-9a-f]{64}$/)
     assert.match(report.scans[0].advisoryEvidence[0].querySha256, /^[0-9a-f]{64}$/)
     assert.match(report.scans[0].advisoryEvidence[0].responseSha256, /^[0-9a-f]{64}$/)
@@ -708,13 +824,174 @@ test('CLI orchestration writes a candidate-bound PASS report from three real sca
   }
 })
 
+test('CLI refuses to audit with a pnpm binary that differs from the packageManager declaration', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ym-dependency-pnpm-version-'))
+  try {
+    await mkdir(join(root, 'frontend'), { recursive: true })
+    await mkdir(join(root, 'backend'), { recursive: true })
+    await mkdir(join(root, 'config', 'security'), { recursive: true })
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
+    await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+    await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
+    await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
+    await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
+    const calls = []
+    const outputFile = join(root, '.artifacts', 'dependency-security', 'sec-03.json')
+    const report = await runDependencySecurity({
+      repositoryRoot: root,
+      candidateSha: SHA,
+      outputFile,
+      now: () => new Date(NOW),
+      commandRunner: async (command, args) => {
+        calls.push([command, args])
+        if (command === 'pnpm' && args[0] === '--version') return { exitCode: 0, stdout: '10.15.0\n' }
+        if (command === 'mvn') return { exitCode: 2, stdout: '' }
+        throw new Error('pnpm audit must not run with a mismatched binary')
+      },
+    })
+
+    assert.equal(report.status, 'NOT_RUN')
+    assert.equal(report.result.counts, null)
+    assert.equal(calls.filter(([command, args]) => command === 'pnpm' && args[0] === 'audit').length, 0)
+    assert.match(report.result.reasons.join('\n'), /pnpm|mandatory|not.run/i)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('CLI rejects a worktree input whose bytes differ from the candidate Git blob', async () => {
+  const root = await createDependencyFixture('ym-dependency-candidate-mismatch-')
+  try {
+    const candidateBlobReader = await snapshotCandidateBlobReader(root)
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON.replace('11.15.1', '11.15.2'))
+    let commandCalls = 0
+    await assert.rejects(runDependencySecurity({
+      repositoryRoot: root,
+      candidateSha: SHA,
+      outputFile: join(root, '.artifacts', 'dependency-security', 'sec-03.json'),
+      candidateBlobReader,
+      commandRunner: async (...args) => {
+        commandCalls += 1
+        return successfulScannerRunner({ pnpmVersion: '11.15.2' })(...args)
+      },
+      now: () => new Date(NOW),
+    }), /candidate.*(?:differ|match)|worktree.*candidate/i)
+    assert.equal(commandCalls, 0)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('CLI rejects a missing candidate Git blob before invoking any scanner', async () => {
+  const root = await createDependencyFixture('ym-dependency-candidate-missing-')
+  try {
+    let commandCalls = 0
+    await assert.rejects(runDependencySecurity({
+      repositoryRoot: root,
+      candidateSha: SHA,
+      outputFile: join(root, '.artifacts', 'dependency-security', 'sec-03.json'),
+      candidateBlobReader: async ({ relativePath }) => {
+        if (relativePath === 'frontend/pnpm-lock.yaml') throw new Error('candidate blob missing')
+        return fixtureCandidateBlobReader({ repositoryRoot: root, relativePath })
+      },
+      commandRunner: async () => {
+        commandCalls += 1
+        return { exitCode: 0, stdout: '' }
+      },
+      now: () => new Date(NOW),
+    }), /candidate blob.*missing|candidate input/i)
+    assert.equal(commandCalls, 0)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('CLI detects a candidate input rewritten and restored while scanners run', async () => {
+  const root = await createDependencyFixture('ym-dependency-candidate-drift-')
+  try {
+    const candidateBlobReader = await snapshotCandidateBlobReader(root)
+    const packageFile = join(root, 'frontend', 'package.json')
+    const original = await readFile(packageFile)
+    const commandRunner = successfulScannerRunner({
+      onAudit: async (auditIndex) => {
+        if (auditIndex !== 0) return
+        await writeFile(packageFile, FRONTEND_PACKAGE_JSON.replace('11.15.1', '11.15.2'))
+        await writeFile(packageFile, original)
+        await utimes(packageFile, new Date(1_000), new Date(1_000))
+      },
+    })
+    await assert.rejects(runDependencySecurity({
+      repositoryRoot: root,
+      candidateSha: SHA,
+      outputFile: join(root, '.artifacts', 'dependency-security', 'sec-03.json'),
+      candidateBlobReader,
+      commandRunner,
+      now: () => new Date(NOW),
+    }), /candidate.*changed|worktree.*changed|metadata/i)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('CLI detects pnpm auditConfig ignore rules written and restored during audit', async () => {
+  const root = await createDependencyFixture('ym-dependency-workspace-drift-')
+  try {
+    const candidateBlobReader = await snapshotCandidateBlobReader(root)
+    const workspaceFile = join(root, 'frontend', 'pnpm-workspace.yaml')
+    const original = await readFile(workspaceFile)
+    const commandRunner = successfulScannerRunner({
+      onAudit: async (auditIndex) => {
+        if (auditIndex !== 0) return
+        await writeFile(workspaceFile, `${FRONTEND_WORKSPACE_YAML}\nauditConfig:\n  ignoreGhsas:\n    - GHSA-abcd-1234-efgh\n`)
+        await writeFile(workspaceFile, original)
+        await utimes(workspaceFile, new Date(1_000), new Date(1_000))
+      },
+    })
+    await assert.rejects(runDependencySecurity({
+      repositoryRoot: root,
+      candidateSha: SHA,
+      outputFile: join(root, '.artifacts', 'dependency-security', 'sec-03.json'),
+      candidateBlobReader,
+      commandRunner,
+      now: () => new Date(NOW),
+    }), /candidate.*changed|worktree.*changed|metadata/i)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('CLI detects candidate HEAD or clean-state drift across the scan', async () => {
+  const root = await createDependencyFixture('ym-dependency-state-drift-')
+  try {
+    let stateReads = 0
+    await assert.rejects(runDependencySecurity({
+      repositoryRoot: root,
+      candidateSha: SHA,
+      outputFile: join(root, '.artifacts', 'dependency-security', 'sec-03.json'),
+      commandRunner: successfulScannerRunner(),
+      candidateStateReader: async () => {
+        stateReads += 1
+        return stateReads === 1
+          ? { candidateSha: SHA, clean: true }
+          : { candidateSha: 'f'.repeat(40), clean: false }
+      },
+      now: () => new Date(NOW),
+    }), /candidate.*(?:HEAD|clean|changed|drift)/i)
+    assert.equal(stateReads, 2)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('CLI writes NOT_RUN when new pnpm JSON needs GHSA evidence but GITHUB_TOKEN is missing', async () => {
   const root = await mkdtemp(join(tmpdir(), 'ym-dependency-missing-token-'))
   try {
     await mkdir(join(root, 'frontend'), { recursive: true })
     await mkdir(join(root, 'backend'), { recursive: true })
     await mkdir(join(root, 'config', 'security'), { recursive: true })
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
     await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+    await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
     await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
     await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
     const outputFile = join(root, '.artifacts', 'dependency-security', 'sec-03.json')
@@ -726,7 +1003,7 @@ test('CLI writes NOT_RUN when new pnpm JSON needs GHSA evidence but GITHUB_TOKEN
       now: () => new Date(NOW),
       maxDatabaseAgeHours: 24,
       commandRunner: async (command, args) => {
-        if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.0.0\n' }
+        if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
         if (command === 'pnpm') return { exitCode: 1, stdout: JSON.stringify(newPnpmAudit({ severity: 'low' })) }
         const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
         await mkdir(directory, { recursive: true })
@@ -749,7 +1026,9 @@ test('pnpm audit accepts only normal audit exit codes and never persists abnorma
     await mkdir(join(root, 'frontend'), { recursive: true })
     await mkdir(join(root, 'backend'), { recursive: true })
     await mkdir(join(root, 'config', 'security'), { recursive: true })
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
     await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+    await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
     await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
     await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
 
@@ -761,7 +1040,7 @@ test('pnpm audit accepts only normal audit exit codes and never persists abnorma
         outputFile,
         now: () => new Date(NOW),
         commandRunner: async (command, args) => {
-          if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.0.0\n' }
+          if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
           if (command === 'pnpm') return { exitCode, stdout: JSON.stringify(emptyPnpmAudit()) }
           const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
           await mkdir(directory, { recursive: true })
@@ -785,11 +1064,13 @@ test('CLI fails closed on GHSA network failure, exhausted rate limit and non-off
     await mkdir(join(root, 'frontend'), { recursive: true })
     await mkdir(join(root, 'backend'), { recursive: true })
     await mkdir(join(root, 'config', 'security'), { recursive: true })
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
     await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+    await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
     await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
     await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
     const commandRunner = async (command, args) => {
-      if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.0.0\n' }
+      if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
       if (command === 'pnpm') return { exitCode: 1, stdout: JSON.stringify(newPnpmAudit({ severity: 'low' })) }
       const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
       await mkdir(directory, { recursive: true })
@@ -822,7 +1103,9 @@ test('GHSA enrichment refuses more than 100 advisories before issuing any reques
     await mkdir(join(root, 'frontend'), { recursive: true })
     await mkdir(join(root, 'backend'), { recursive: true })
     await mkdir(join(root, 'config', 'security'), { recursive: true })
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
     await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+    await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
     await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
     await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
     let fetchCount = 0
@@ -837,7 +1120,7 @@ test('GHSA enrichment refuses more than 100 advisories before issuing any reques
         return githubApiResponse(url.split('/').at(-1))
       },
       commandRunner: async (command, args) => {
-        if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.0.0\n' }
+        if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
         if (command === 'pnpm') return { exitCode: 1, stdout: JSON.stringify(manyNewPnpmAdvisories(101)) }
         const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
         await mkdir(directory, { recursive: true })
@@ -858,7 +1141,9 @@ test('GHSA enrichment applies one bounded total timeout across both frontend sco
     await mkdir(join(root, 'frontend'), { recursive: true })
     await mkdir(join(root, 'backend'), { recursive: true })
     await mkdir(join(root, 'config', 'security'), { recursive: true })
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
     await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+    await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
     await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
     await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
     const startedAt = Date.now()
@@ -877,7 +1162,7 @@ test('GHSA enrichment applies one bounded total timeout across both frontend sco
         }, { once: true })
       }),
       commandRunner: async (command, args) => {
-        if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.0.0\n' }
+        if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
         if (command === 'pnpm') return { exitCode: 1, stdout: JSON.stringify(newPnpmAudit({ severity: 'low' })) }
         const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
         await mkdir(directory, { recursive: true })
@@ -899,7 +1184,9 @@ test('GHSA response bodies are streamed and rejected once they exceed 5 MiB', as
     await mkdir(join(root, 'frontend'), { recursive: true })
     await mkdir(join(root, 'backend'), { recursive: true })
     await mkdir(join(root, 'config', 'security'), { recursive: true })
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
     await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+    await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
     await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
     await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
     const report = await runDependencySecurity({
@@ -930,7 +1217,7 @@ test('GHSA response bodies are streamed and rejected once they exceed 5 MiB', as
         }
       },
       commandRunner: async (command, args) => {
-        if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.0.0\n' }
+        if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
         if (command === 'pnpm') return { exitCode: 1, stdout: JSON.stringify(newPnpmAudit({ severity: 'low' })) }
         const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
         await mkdir(directory, { recursive: true })
@@ -952,7 +1239,9 @@ test('CLI rejects stale or symlinked Maven raw reports instead of reusing eviden
     await mkdir(join(root, 'frontend'), { recursive: true })
     await mkdir(join(root, 'backend'), { recursive: true })
     await mkdir(join(root, 'config', 'security'), { recursive: true })
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
     await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+    await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
     await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
     await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
     const externalReport = join(external, 'dependency-check-report.json')
@@ -964,7 +1253,7 @@ test('CLI rejects stale or symlinked Maven raw reports instead of reusing eviden
         outputFile: join(root, '.artifacts', 'dependency-security', `${mode}.json`),
         now: () => new Date(NOW),
         commandRunner: async (command, args) => {
-          if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '10.15.0\n' }
+          if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
           if (command === 'pnpm') return { exitCode: 0, stdout: JSON.stringify(emptyPnpmAudit()) }
           const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
           await mkdir(directory, { recursive: true })
@@ -1008,7 +1297,9 @@ test('candidate input guard rejects a risk register symlink outside the reposito
     await mkdir(join(root, 'frontend'), { recursive: true })
     await mkdir(join(root, 'backend'), { recursive: true })
     await mkdir(join(root, 'config', 'security'), { recursive: true })
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
     await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+    await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
     await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
     await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
     await assert.doesNotReject(assertSafeCandidateInputs(root))
@@ -1051,11 +1342,20 @@ test('scanner process runner terminates a command that exceeds its bounded timeo
   assert.ok(Date.now() - startedAt < 2_000)
 })
 
+test('process runner preserves exact bytes for candidate Git blobs', async () => {
+  const result = await runCommand(process.execPath, [
+    '-e', 'process.stdout.write(Buffer.from([0xff, 0x00, 0x61]))',
+  ], { cwd: process.cwd(), environmentKind: 'git', binary: true })
+  assert.equal(result.exitCode, 0)
+  assert.ok(Buffer.isBuffer(result.stdout))
+  assert.deepEqual([...result.stdout], [0xff, 0x00, 0x61])
+})
+
 test('scanner subprocesses receive a minimal environment and only Maven receives the NVD key', async () => {
   const names = [
     'GITHUB_TOKEN', 'GH_TOKEN', 'NPM_TOKEN', 'NVD_API_KEY', 'DATABASE_URL',
     'MINIO_ACCESS_KEY', 'AWS_ACCESS_KEY_ID', 'POSTGRES_PASSWORD', 'MAVEN_OPTS',
-    'NODE_OPTIONS', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NPM_CONFIG_REGISTRY',
+    'NODE_OPTIONS', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NPM_CONFIG_REGISTRY', 'PNPM_CONFIG_REGISTRY',
     'SSL_CERT_FILE', 'JAVA_HOME', 'MAVEN_HOME', 'M2_HOME', 'PNPM_HOME',
   ]
   const previous = Object.fromEntries(names.map((name) => [name, process.env[name]]))
@@ -1073,7 +1373,8 @@ test('scanner subprocesses receive a minimal environment and only Maven receives
     HTTP_PROXY: 'http://proxy.invalid:8080',
     HTTPS_PROXY: 'http://proxy-user:proxy-password@proxy.invalid:8080',
     NO_PROXY: 'localhost,127.0.0.1',
-    NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org/',
+    NPM_CONFIG_REGISTRY: 'https://mirror.invalid/',
+    PNPM_CONFIG_REGISTRY: 'https://pnpm-mirror.invalid/',
     SSL_CERT_FILE: '/etc/ssl/certs/ca-certificates.crt',
     JAVA_HOME: '/opt/review-java',
     MAVEN_HOME: '/opt/review-maven',
@@ -1090,6 +1391,7 @@ test('scanner subprocesses receive a minimal environment and only Maven receives
       'nodeOptions: process.env.NODE_OPTIONS ?? null, path: process.env.PATH ?? null, home: process.env.HOME ?? null,',
       'httpProxy: process.env.HTTP_PROXY ?? null, httpsProxy: process.env.HTTPS_PROXY ?? null,',
       'noProxy: process.env.NO_PROXY ?? null, registry: process.env.NPM_CONFIG_REGISTRY ?? null,',
+      'pnpmRegistry: process.env.PNPM_CONFIG_REGISTRY ?? null,',
       'cert: process.env.SSL_CERT_FILE ?? null, javaHome: process.env.JAVA_HOME ?? null,',
       'mavenHome: process.env.MAVEN_HOME ?? null, m2Home: process.env.M2_HOME ?? null, pnpmHome: process.env.PNPM_HOME ?? null',
       '}))',
@@ -1116,13 +1418,16 @@ test('scanner subprocesses receive a minimal environment and only Maven receives
       assert.equal(child.home, process.env.HOME)
       assert.equal(child.httpProxy, 'http://proxy.invalid:8080')
       assert.equal(child.noProxy, 'localhost,127.0.0.1')
-      assert.equal(child.registry, 'https://registry.npmjs.org/')
       assert.equal(child.cert, '/etc/ssl/certs/ca-certificates.crt')
       assert.equal(child.javaHome, '/opt/review-java')
       assert.equal(child.mavenHome, '/opt/review-maven')
       assert.equal(child.m2Home, '/opt/review-maven')
       assert.equal(child.pnpmHome, '/opt/review-pnpm')
     }
+    assert.equal(JSON.parse(pnpm.stdout).registry, null)
+    assert.equal(JSON.parse(pnpm.stdout).pnpmRegistry, null)
+    assert.equal(JSON.parse(maven.stdout).registry, 'https://mirror.invalid/')
+    assert.equal(JSON.parse(maven.stdout).pnpmRegistry, 'https://pnpm-mirror.invalid/')
     assert.equal(JSON.parse(pnpm.stdout).nvd, null)
     assert.equal(JSON.parse(maven.stdout).nvd, 'nvd-subprocess-canary')
   } finally {
@@ -1140,7 +1445,9 @@ test('malformed, error and token-bearing pnpm stdout never reaches the raw evide
     await mkdir(join(root, 'frontend'), { recursive: true })
     await mkdir(join(root, 'backend'), { recursive: true })
     await mkdir(join(root, 'config', 'security'), { recursive: true })
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
     await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+    await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
     await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
     await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
     const validButLeaking = emptyPnpmAudit()
@@ -1159,7 +1466,7 @@ test('malformed, error and token-bearing pnpm stdout never reaches the raw evide
         githubToken: canary,
         now: () => new Date(NOW),
         commandRunner: async (command, args) => {
-          if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.0.0\n' }
+          if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
           if (command === 'pnpm') return { exitCode: 1, stdout: pnpmStdout }
           const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
           await mkdir(directory, { recursive: true })
@@ -1187,7 +1494,9 @@ test('an exact NVD API key in Maven raw evidence is deleted and makes the scan N
     await mkdir(join(root, 'frontend'), { recursive: true })
     await mkdir(join(root, 'backend'), { recursive: true })
     await mkdir(join(root, 'config', 'security'), { recursive: true })
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
     await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+    await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
     await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
     await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
     const outputFile = join(root, '.artifacts', 'dependency-security', 'sec-03.json')
@@ -1197,7 +1506,7 @@ test('an exact NVD API key in Maven raw evidence is deleted and makes the scan N
       outputFile,
       now: () => new Date(NOW),
       commandRunner: async (command, args) => {
-        if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.0.0\n' }
+        if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
         if (command === 'pnpm') return { exitCode: 0, stdout: JSON.stringify(emptyPnpmAudit()) }
         const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
         await mkdir(directory, { recursive: true })
@@ -1224,7 +1533,9 @@ test('CLI orchestration persists NOT_RUN with null counts when a registry comman
     await mkdir(join(root, 'frontend'), { recursive: true })
     await mkdir(join(root, 'backend'), { recursive: true })
     await mkdir(join(root, 'config', 'security'), { recursive: true })
+    await writeFile(join(root, 'frontend', 'package.json'), FRONTEND_PACKAGE_JSON)
     await writeFile(join(root, 'frontend', 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+    await writeFile(join(root, 'frontend', 'pnpm-workspace.yaml'), FRONTEND_WORKSPACE_YAML)
     await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
     await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
     const outputFile = join(root, '.artifacts', 'dependency-security', 'sec-03.json')
@@ -1235,7 +1546,7 @@ test('CLI orchestration persists NOT_RUN with null counts when a registry comman
       now: () => new Date(NOW),
       maxDatabaseAgeHours: 24,
       commandRunner: async (command, args) => {
-        if (command === 'pnpm' && args[0] === '--version') return { exitCode: 0, stdout: '10.15.0\n' }
+        if (command === 'pnpm' && args[0] === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
         if (command === 'pnpm') return { exitCode: null, stdout: '' }
         return { exitCode: null, stdout: '' }
       },

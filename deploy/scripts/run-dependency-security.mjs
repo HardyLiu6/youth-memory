@@ -26,6 +26,13 @@ const MAX_GHSA_ADVISORIES = 100
 const GHSA_REQUEST_TIMEOUT_MS = 30_000
 const GHSA_TOTAL_TIMEOUT_MS = 120_000
 const MAX_GHSA_RESPONSE_BYTES = 5 * 1024 * 1024
+const CANDIDATE_INPUTS = [
+  { key: 'packageJson', relativePath: 'frontend/package.json' },
+  { key: 'pnpmLock', relativePath: 'frontend/pnpm-lock.yaml' },
+  { key: 'pnpmWorkspace', relativePath: 'frontend/pnpm-workspace.yaml' },
+  { key: 'backendPom', relativePath: 'backend/pom.xml' },
+  { key: 'riskRegister', relativePath: 'config/security/dependency-risk-register.json' },
+]
 
 function parseJson(value) {
   const parsed = JSON.parse(value)
@@ -35,12 +42,105 @@ function parseJson(value) {
   return parsed
 }
 
-async function sha256(file) {
-  return createHash('sha256').update(await readFile(file)).digest('hex')
+function declaredPnpmVersion(packageJson) {
+  const packageManager = packageJson?.packageManager
+  const match = /^pnpm@(\d+\.\d+\.\d+)$/u.exec(packageManager ?? '')
+  if (!match) throw new Error('frontend packageManager must declare an exact pnpm version')
+  return match[1]
 }
 
 function sha256Text(value) {
   return createHash('sha256').update(value).digest('hex')
+}
+
+function sameFileIdentity(left, right) {
+  return left.dev === right.dev && left.ino === right.ino && left.mode === right.mode
+    && left.nlink === right.nlink && left.size === right.size
+    && left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs
+}
+
+async function readStableCandidateFile(file, maximumBytes = MAX_SCANNER_REPORT_BYTES) {
+  const pathInfo = await lstat(file, { bigint: true })
+  if (!pathInfo.isFile() || pathInfo.isSymbolicLink() || pathInfo.nlink !== 1n
+      || pathInfo.size > BigInt(maximumBytes)) {
+    throw new Error('candidate input must be a bounded, single-link regular file')
+  }
+  if (await realpath(file) !== file) throw new Error('candidate input path must not contain symlinks')
+  const handle = await open(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0))
+  try {
+    const before = await handle.stat({ bigint: true })
+    if (!sameFileIdentity(pathInfo, before)) throw new Error('candidate input changed before it was read')
+    const bytes = await handle.readFile()
+    const after = await handle.stat({ bigint: true })
+    if (!sameFileIdentity(before, after) || bytes.byteLength !== Number(after.size)) {
+      throw new Error('candidate input changed while it was read')
+    }
+    return { bytes, identity: after }
+  } finally {
+    await handle.close()
+  }
+}
+
+export async function readGitCandidateBlob({ repositoryRoot, candidateSha, relativePath }) {
+  if (!FULL_SHA.test(candidateSha ?? '')) throw new Error('candidate SHA must be a full lowercase Git OID')
+  const result = await runCommand('git', ['cat-file', 'blob', `${candidateSha}:${relativePath}`], {
+    cwd: repositoryRoot,
+    environmentKind: 'git',
+    binary: true,
+  })
+  if (result.exitCode !== 0) throw new Error(`candidate Git blob is missing: ${relativePath}`)
+  if (!Buffer.isBuffer(result.stdout)) throw new Error(`candidate Git blob is invalid: ${relativePath}`)
+  return result.stdout
+}
+
+export async function readGitCandidateState({ repositoryRoot }) {
+  const status = await git(repositoryRoot, ['status', '--porcelain=v1', '--untracked-files=all'])
+  const candidateSha = (await git(repositoryRoot, ['rev-parse', 'HEAD'])).toLowerCase()
+  return { candidateSha, clean: status.length === 0 }
+}
+
+async function assertCandidateState(candidateStateReader, repositoryRoot, candidateSha) {
+  const state = await candidateStateReader({ repositoryRoot, candidateSha })
+  if (state?.clean !== true || state?.candidateSha !== candidateSha) {
+    throw new Error('candidate HEAD or clean state changed during dependency security scan')
+  }
+}
+
+async function loadCandidateInputs({ repositoryRoot, candidateSha, candidateBlobReader }) {
+  const inputs = new Map()
+  for (const input of CANDIDATE_INPUTS) {
+    let candidateBytes
+    try {
+      candidateBytes = await candidateBlobReader({
+        repositoryRoot, candidateSha, relativePath: input.relativePath,
+      })
+    } catch (error) {
+      throw new Error(`candidate input blob could not be read: ${input.relativePath}`, { cause: error })
+    }
+    if (!Buffer.isBuffer(candidateBytes) || candidateBytes.byteLength > MAX_SCANNER_REPORT_BYTES) {
+      throw new Error(`candidate input blob is invalid or too large: ${input.relativePath}`)
+    }
+    const file = path.join(repositoryRoot, ...input.relativePath.split('/'))
+    const worktree = await readStableCandidateFile(file)
+    if (!worktree.bytes.equals(candidateBytes)) {
+      throw new Error(`worktree candidate input differs from Git blob: ${input.relativePath}`)
+    }
+    inputs.set(input.key, { ...input, bytes: Buffer.from(candidateBytes), identity: worktree.identity })
+  }
+  return inputs
+}
+
+async function assertCandidateInputsUnchanged(repositoryRoot, inputs) {
+  for (const input of inputs.values()) {
+    const file = path.join(repositoryRoot, ...input.relativePath.split('/'))
+    const worktree = await readStableCandidateFile(file)
+    if (!worktree.bytes.equals(input.bytes)) {
+      throw new Error(`worktree candidate input differs from Git blob: ${input.relativePath}`)
+    }
+    if (!sameFileIdentity(worktree.identity, input.identity)) {
+      throw new Error(`candidate input metadata changed during scan: ${input.relativePath}`)
+    }
+  }
 }
 
 function assertBoundedTimeout(value, maximum, label) {
@@ -138,16 +238,23 @@ export async function runDependencySecurity({
   nvdApiKey = process.env.NVD_API_KEY ?? '',
   githubRequestTimeoutMs = GHSA_REQUEST_TIMEOUT_MS,
   githubTotalTimeoutMs = GHSA_TOTAL_TIMEOUT_MS,
+  candidateBlobReader = readGitCandidateBlob,
+  candidateStateReader = readGitCandidateState,
 }) {
   if (!FULL_SHA.test(candidateSha ?? '')) throw new Error('candidate SHA must be a full lowercase Git OID')
   assertBoundedTimeout(githubRequestTimeoutMs, GHSA_REQUEST_TIMEOUT_MS, 'GHSA request timeout')
   assertBoundedTimeout(githubTotalTimeoutMs, GHSA_TOTAL_TIMEOUT_MS, 'GHSA total timeout')
-  await assertSafeCandidateInputs(repositoryRoot)
+  const root = await realpath(repositoryRoot)
+  await assertCandidateState(candidateStateReader, root, candidateSha)
+  const candidateInputs = await loadCandidateInputs({
+    repositoryRoot: root, candidateSha, candidateBlobReader,
+  })
   const generatedAt = now().toISOString()
-  const riskRegisterFile = path.join(repositoryRoot, 'config', 'security', 'dependency-risk-register.json')
+  const packageJsonBytes = candidateInputs.get('packageJson').bytes
+  const expectedPnpmVersion = declaredPnpmVersion(parseJson(packageJsonBytes.toString('utf8')))
   const rawDirectory = await createPrivateRawDirectory(outputFile)
   const plans = buildDependencyScannerPlan({
-    repositoryRoot, rawDirectory, pnpmCommand, pnpmCommandArgs,
+    repositoryRoot: root, rawDirectory, pnpmCommand, pnpmCommandArgs,
   })
   const scans = []
   const githubBudget = {
@@ -158,22 +265,29 @@ export async function runDependencySecurity({
   }
 
   let pnpmVersion = 'unknown'
+  let pnpmVersionReason = 'pnpm scanner version was unavailable'
   const versionResult = await safeRun(commandRunner, pnpmCommand, [...pnpmCommandArgs, '--version'], {
-    cwd: path.join(repositoryRoot, 'frontend'), environmentKind: 'pnpm',
+    cwd: path.join(root, 'frontend'), environmentKind: 'pnpm',
   })
-  if (versionResult.exitCode === 0 && /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/u.test(versionResult.stdout.trim())) {
-    pnpmVersion = versionResult.stdout.trim()
+  const actualPnpmVersion = versionResult.stdout.trim()
+  if (versionResult.exitCode === 0 && actualPnpmVersion === expectedPnpmVersion) {
+    pnpmVersion = actualPnpmVersion
+  } else if (/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/u.test(actualPnpmVersion)) {
+    pnpmVersion = actualPnpmVersion
+    pnpmVersionReason = 'pnpm scanner version does not match the packageManager declaration'
   }
 
   for (const plan of plans.filter(({ id }) => id.startsWith('frontend-'))) {
     const scope = plan.id === 'frontend-production' ? 'production' : 'build'
-    if (pnpmVersion === 'unknown') {
-      scans.push(notRun('pnpm', scope, 'pnpm audit', pnpmVersion, 'pnpm scanner version was unavailable'))
+    if (pnpmVersion !== expectedPnpmVersion) {
+      scans.push(notRun('pnpm', scope, 'pnpm audit', pnpmVersion, pnpmVersionReason))
       continue
     }
+    await assertCandidateInputsUnchanged(root, candidateInputs)
     const result = await safeRun(commandRunner, plan.command, plan.args, {
       cwd: plan.cwd, environmentKind: 'pnpm',
     })
+    await assertCandidateInputsUnchanged(root, candidateInputs)
     try {
       if (![0, 1].includes(result.exitCode)) throw new Error('pnpm audit command exited abnormally')
       if (result.stdout.length === 0) throw new Error('empty scanner output')
@@ -206,9 +320,11 @@ export async function runDependencySecurity({
 
   const backendPlan = plans.find(({ id }) => id === 'backend')
   const backendStartedAt = Date.now()
+  await assertCandidateInputsUnchanged(root, candidateInputs)
   const backendResult = await safeRun(commandRunner, backendPlan.command, backendPlan.args, {
     cwd: backendPlan.cwd, environmentKind: 'maven',
   })
+  await assertCandidateInputsUnchanged(root, candidateInputs)
   try {
     if (backendResult.exitCode !== 0) throw new Error('scanner command failed')
     const reportInfo = await lstat(backendPlan.output)
@@ -252,7 +368,7 @@ export async function runDependencySecurity({
 
   let riskRegister
   try {
-    riskRegister = parseJson(await readFile(riskRegisterFile, 'utf8'))
+    riskRegister = parseJson(candidateInputs.get('riskRegister').bytes.toString('utf8'))
   } catch {
     riskRegister = { schemaVersion: 0, entries: [] }
   }
@@ -262,13 +378,17 @@ export async function runDependencySecurity({
     now: generatedAt,
     maxDatabaseAgeHours,
   })
+  await assertCandidateInputsUnchanged(root, candidateInputs)
+  await assertCandidateState(candidateStateReader, root, candidateSha)
   const report = createDependencySecurityReport({
     candidateSha,
     generatedAt,
     hashes: {
-      pnpmLockSha256: await sha256(path.join(repositoryRoot, 'frontend', 'pnpm-lock.yaml')),
-      backendPomSha256: await sha256(path.join(repositoryRoot, 'backend', 'pom.xml')),
-      riskRegisterSha256: await sha256(riskRegisterFile),
+      packageJsonSha256: createHash('sha256').update(packageJsonBytes).digest('hex'),
+      pnpmLockSha256: createHash('sha256').update(candidateInputs.get('pnpmLock').bytes).digest('hex'),
+      pnpmWorkspaceSha256: createHash('sha256').update(candidateInputs.get('pnpmWorkspace').bytes).digest('hex'),
+      backendPomSha256: createHash('sha256').update(candidateInputs.get('backendPom').bytes).digest('hex'),
+      riskRegisterSha256: createHash('sha256').update(candidateInputs.get('riskRegister').bytes).digest('hex'),
     },
     scans,
     evaluation,
@@ -419,24 +539,30 @@ export function runCommand(command, args, options) {
     }
     const timeout = setTimeout(() => {
       child.kill('SIGKILL')
-      finish({ exitCode: null, stdout: '' })
+      finish({ exitCode: null, stdout: options.binary ? Buffer.alloc(0) : '' })
     }, options.timeoutMs ?? (command === 'mvn' ? 15 * 60_000 : 2 * 60_000))
     child.stdout.on('data', (chunk) => {
       size += chunk.length
       if (size > MAX_SCANNER_OUTPUT_BYTES) {
         exceeded = true
         child.kill('SIGKILL')
-        finish({ exitCode: null, stdout: '' })
+        finish({ exitCode: null, stdout: options.binary ? Buffer.alloc(0) : '' })
       } else {
         stdout.push(chunk)
       }
     })
     child.stderr.resume()
-    child.once('error', () => finish({ exitCode: null, stdout: '' }))
-    child.once('close', (code) => finish({
-      exitCode: exceeded ? null : code,
-      stdout: exceeded ? '' : Buffer.concat(stdout).toString('utf8'),
+    child.once('error', () => finish({
+      exitCode: null, stdout: options.binary ? Buffer.alloc(0) : '',
     }))
+    child.once('close', (code) => {
+      const output = Buffer.concat(stdout)
+      finish({
+        exitCode: exceeded ? null : code,
+        stdout: exceeded ? (options.binary ? Buffer.alloc(0) : '')
+          : options.binary ? output : output.toString('utf8'),
+      })
+    })
   })
 }
 
@@ -466,6 +592,10 @@ function scannerEnvironment(source, environmentKind = 'generic') {
   ])
   const environment = {}
   for (const [name, value] of Object.entries(source)) {
+    if (environmentKind === 'pnpm'
+        && ['NPM_CONFIG_REGISTRY', 'npm_config_registry', 'PNPM_CONFIG_REGISTRY'].includes(name)) {
+      continue
+    }
     if (plainNames.has(name)) environment[name] = value
     else if (urlNames.has(name)) {
       const safeValue = credentialFreeHttpUrl(value)
@@ -516,18 +646,14 @@ export async function assertSafeOutput(repositoryRoot, outputFile) {
 export async function assertSafeCandidateInputs(repositoryRoot) {
   const root = await realpath(repositoryRoot)
   for (const relative of [
+    path.join('frontend', 'package.json'),
     path.join('frontend', 'pnpm-lock.yaml'),
+    path.join('frontend', 'pnpm-workspace.yaml'),
     path.join('backend', 'pom.xml'),
     path.join('config', 'security', 'dependency-risk-register.json'),
   ]) {
     const expected = path.join(root, relative)
-    const info = await lstat(expected)
-    if (!info.isFile() || info.isSymbolicLink()) {
-      throw new Error(`candidate input must be a regular file: ${relative}`)
-    }
-    if (await realpath(expected) !== expected) {
-      throw new Error(`candidate input path must not contain symlinks: ${relative}`)
-    }
+    await readStableCandidateFile(expected)
   }
 }
 

@@ -51,7 +51,7 @@ youth-memory/
 ## 前置条件
 
 - Docker 与 Docker Compose
-- Node.js 20+ 与 pnpm 10（前端本地开发）
+- Node.js 22.13+ 与 pnpm 11.15.1（前端本地开发，版本由 `frontend/package.json` 固定）
 - JDK 21+ 与 Maven 3.9+（后端本地开发）
 
 ## 快速启动

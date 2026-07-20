@@ -1,0 +1,25 @@
+packages:
+  - '.'
+
+overrides:
+  esbuild: 0.25.0
+  jpeg-js: 0.4.4
+  phin: 3.7.1
+  ws: 8.20.1
+  '@intlify/core-base': 9.14.5
+  '@intlify/devtools-if': 9.14.5
+  '@intlify/message-compiler': 9.14.5
+  '@intlify/message-resolver': 9.14.5
+  '@intlify/runtime': 9.14.5
+  '@intlify/shared': 9.14.5
+  '@intlify/vue-devtools': 9.14.5
+  postcss: 8.5.10
+  vite: 5.2.14
+
+allowBuilds:
+  '@parcel/watcher': false
+  '@uni-helper/unocss-preset-uni': false
+  core-js: false
+  core-js-pure: false
+  esbuild: false
+  vue-demi: false

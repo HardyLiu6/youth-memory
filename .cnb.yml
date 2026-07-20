@@ -4,7 +4,7 @@
 # ── 公共配置（YAML 锚点，同文件内复用） ─────────────────────────
 .node-env: &node-env
   docker:
-    image: node:20
+    image: node:22
     volumes:
       - frontend/node_modules
       - /root/.cache/ms-playwright
@@ -41,7 +41,7 @@
 
 # ── 云原生开发环境：启动时自动安装前后端依赖 ──────────────────────
 # 触发：仓库页面点击「云原生开发」按钮（任意分支）。
-# 镜像见 .ide/Dockerfile（同时内置 Node 20 + pnpm 与 JDK 21 + Maven）。
+# 镜像见 .ide/Dockerfile（同时内置 Node 22 + pnpm 与 JDK 21 + Maven）。
 # 文档：https://docs.cnb.cool/zh/workspaces/custom-dev-env.html
 $:
   vscode:

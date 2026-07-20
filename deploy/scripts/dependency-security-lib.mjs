@@ -583,7 +583,9 @@ function reportScan(scan) {
 
 export function createDependencySecurityReport({ candidateSha, generatedAt, hashes, scans, evaluation }) {
   if (!FULL_SHA.test(candidateSha ?? '')) throw new Error('candidate SHA must be a full lowercase Git OID')
-  if (!SHA256.test(hashes?.pnpmLockSha256 ?? '') || !SHA256.test(hashes?.backendPomSha256 ?? '')
+  if (!SHA256.test(hashes?.packageJsonSha256 ?? '') || !SHA256.test(hashes?.pnpmLockSha256 ?? '')
+      || !SHA256.test(hashes?.pnpmWorkspaceSha256 ?? '')
+      || !SHA256.test(hashes?.backendPomSha256 ?? '')
       || !SHA256.test(hashes?.riskRegisterSha256 ?? '')) {
     throw new Error('dependency input hashes must be SHA-256 values')
   }
@@ -601,7 +603,9 @@ export function createDependencySecurityReport({ candidateSha, generatedAt, hash
     status: evaluation.status,
     target: { CRITICAL: 0, HIGH: 0, mediumRequiresRiskRegister: true },
     inputs: {
+      packageJsonSha256: hashes.packageJsonSha256,
       pnpmLockSha256: hashes.pnpmLockSha256,
+      pnpmWorkspaceSha256: hashes.pnpmWorkspaceSha256,
       backendPomSha256: hashes.backendPomSha256,
       riskRegisterSha256: hashes.riskRegisterSha256,
     },
@@ -620,22 +624,23 @@ export function buildDependencyScannerPlan({
   pnpmCommand = 'pnpm',
   pnpmCommandArgs = [],
 }) {
+  const officialRegistry = '--registry=https://registry.npmjs.org/'
   return [
     {
       id: 'frontend-production',
       command: pnpmCommand,
-      args: [...pnpmCommandArgs, 'audit', '--prod', '--json'],
+      args: [...pnpmCommandArgs, 'audit', '--prod', '--json', officialRegistry],
       cwd: path.join(repositoryRoot, 'frontend'),
       output: path.join(rawDirectory, 'pnpm-production.json'),
-      evidenceCommand: 'pnpm audit --prod --json',
+      evidenceCommand: `pnpm audit --prod --json ${officialRegistry}`,
     },
     {
       id: 'frontend-build',
       command: pnpmCommand,
-      args: [...pnpmCommandArgs, 'audit', '--dev', '--json'],
+      args: [...pnpmCommandArgs, 'audit', '--dev', '--json', officialRegistry],
       cwd: path.join(repositoryRoot, 'frontend'),
       output: path.join(rawDirectory, 'pnpm-build.json'),
-      evidenceCommand: 'pnpm audit --dev --json',
+      evidenceCommand: `pnpm audit --dev --json ${officialRegistry}`,
     },
     {
       id: 'backend',

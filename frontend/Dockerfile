@@ -8,9 +8,9 @@ ARG VITE_AMAP_WEB_KEY=
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 ENV VITE_AMAP_WEB_KEY=${VITE_AMAP_WEB_KEY}
 
-RUN corepack enable && corepack prepare pnpm@10.15.0 --activate
+RUN corepack enable && corepack prepare pnpm@11.15.1 --activate
 
-COPY frontend/package.json frontend/pnpm-lock.yaml ./
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 COPY frontend ./
