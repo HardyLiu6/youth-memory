@@ -642,7 +642,9 @@ export function createDependencySecurityReport({ candidateSha, generatedAt, hash
   if (!SHA256.test(hashes?.packageJsonSha256 ?? '') || !SHA256.test(hashes?.pnpmLockSha256 ?? '')
       || !SHA256.test(hashes?.pnpmWorkspaceSha256 ?? '')
       || !SHA256.test(hashes?.backendPomSha256 ?? '')
-      || !SHA256.test(hashes?.riskRegisterSha256 ?? '')) {
+      || !SHA256.test(hashes?.riskRegisterSha256 ?? '')
+      || (hashes?.dependencyCheckSuppressionsSha256 !== undefined
+        && !SHA256.test(hashes.dependencyCheckSuppressionsSha256))) {
     throw new Error('dependency input hashes must be SHA-256 values')
   }
   if (!['PASS', 'FAIL', 'NOT_RUN'].includes(evaluation?.status)) {
@@ -664,6 +666,9 @@ export function createDependencySecurityReport({ candidateSha, generatedAt, hash
       pnpmWorkspaceSha256: hashes.pnpmWorkspaceSha256,
       backendPomSha256: hashes.backendPomSha256,
       riskRegisterSha256: hashes.riskRegisterSha256,
+      ...(hashes.dependencyCheckSuppressionsSha256 ? {
+        dependencyCheckSuppressionsSha256: hashes.dependencyCheckSuppressionsSha256,
+      } : {}),
     },
     scans: scans.map(reportScan),
     result: {

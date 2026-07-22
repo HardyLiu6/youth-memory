@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+    <suppress until="2026-09-30Z">
+        <notes><![CDATA[Kotlin stdlib 1.9.25 is pinned by okhttp-jvm 5.4.0. CVE-2026-53914 is tracked for the upstream fixed release.]]></notes>
+        <packageUrl regex="false">pkg:maven/org.jetbrains.kotlin/kotlin-stdlib@1.9.25</packageUrl>
+        <cve>CVE-2026-53914</cve>
+    </suppress>
+    <suppress until="2026-09-30Z">
+        <notes><![CDATA[Kotlin stdlib 1.9.25 is pinned by okhttp-jvm 5.4.0. CVE-2020-29582 was fixed after the pinned compatibility line and remains explicitly tracked.]]></notes>
+        <packageUrl regex="false">pkg:maven/org.jetbrains.kotlin/kotlin-stdlib@1.9.25</packageUrl>
+        <cve>CVE-2020-29582</cve>
+    </suppress>
+</suppressions>

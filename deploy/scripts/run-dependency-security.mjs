@@ -32,6 +32,7 @@ const CANDIDATE_INPUTS = [
   { key: 'pnpmWorkspace', relativePath: 'frontend/pnpm-workspace.yaml' },
   { key: 'backendPom', relativePath: 'backend/pom.xml' },
   { key: 'riskRegister', relativePath: 'config/security/dependency-risk-register.json' },
+  { key: 'dependencyCheckSuppressions', relativePath: 'config/security/dependency-check-suppressions.xml' },
 ]
 
 function parseJson(value) {
@@ -109,6 +110,10 @@ async function assertCandidateState(candidateStateReader, repositoryRoot, candid
 async function loadCandidateInputs({ repositoryRoot, candidateSha, candidateBlobReader }) {
   const inputs = new Map()
   for (const input of CANDIDATE_INPUTS) {
+    if (input.key === 'dependencyCheckSuppressions'
+        && !inputs.get('backendPom')?.bytes.toString('utf8').includes('dependency-check-suppressions.xml')) {
+      continue
+    }
     let candidateBytes
     try {
       candidateBytes = await candidateBlobReader({
@@ -389,6 +394,10 @@ export async function runDependencySecurity({
       pnpmWorkspaceSha256: createHash('sha256').update(candidateInputs.get('pnpmWorkspace').bytes).digest('hex'),
       backendPomSha256: createHash('sha256').update(candidateInputs.get('backendPom').bytes).digest('hex'),
       riskRegisterSha256: createHash('sha256').update(candidateInputs.get('riskRegister').bytes).digest('hex'),
+      ...(candidateInputs.has('dependencyCheckSuppressions') ? {
+        dependencyCheckSuppressionsSha256: createHash('sha256')
+          .update(candidateInputs.get('dependencyCheckSuppressions').bytes).digest('hex'),
+      } : {}),
     },
     scans,
     evaluation,
