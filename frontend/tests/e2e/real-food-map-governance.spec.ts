@@ -685,6 +685,9 @@ async function governUser(
   await card.getByRole('button', { name: action === 'DISABLE' ? '停用' : '启用', exact: true }).click()
   const dialog = adminPage.locator('#governance-dialog')
   await expect(dialog).toBeVisible()
+  if (action === 'DISABLE') {
+    await dialog.locator('#governance-reason textarea').fill('真实联调治理验证')
+  }
   await dialog.locator('#governance-confirm').click()
   const response = await responsePromise
   const status = response.status()
