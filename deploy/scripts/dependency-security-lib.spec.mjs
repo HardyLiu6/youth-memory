@@ -687,7 +687,7 @@ test('scanner plan uses separate pnpm scopes and the pinned Maven profile withou
   ])
 })
 
-test('repository pins OWASP Dependency-Check and ships an empty, schema-valid risk register', async () => {
+test('repository pins OWASP Dependency-Check and ships the exact current Medium risk entry', async () => {
   const pom = await readFile(new URL('../../backend/pom.xml', import.meta.url), 'utf8')
   const register = JSON.parse(await readFile(new URL('../../config/security/dependency-risk-register.json', import.meta.url), 'utf8'))
   assert.match(pom, /<owasp-dependency-check\.version>12\.2\.2<\/owasp-dependency-check\.version>/)
@@ -696,7 +696,17 @@ test('repository pins OWASP Dependency-Check and ships an empty, schema-valid ri
   assert.match(pom, /<version>\$\{owasp-dependency-check\.version\}<\/version>/)
   assert.match(pom, /<nvdApiKeyEnvironmentVariable>NVD_API_KEY<\/nvdApiKeyEnvironmentVariable>/)
   assert.doesNotThrow(() => validateRiskRegister(register, { now: NOW }))
-  assert.deepEqual(register.entries, [])
+  assert.deepEqual(register.entries, [{
+    ecosystem: 'pnpm',
+    scope: 'build',
+    component: 'vue-template-compiler',
+    version: '2.7.16',
+    advisory: 'GHSA-g3ch-rx76-35fx',
+    conclusion: '该依赖仅由 vue-tsc 在本地类型检查阶段解析仓库内受控的 Vue 源码，不进入 H5 运行产物，也不处理终端用户提交的模板。',
+    mitigation: '保持类型检查输入仅来自受信任仓库，禁止对外提供模板编译入口；跟踪 vue-tsc 升级并在兼容 TypeScript 后移除登记。',
+    owner: 'frontend-maintainer',
+    dueDate: '2026-08-05',
+  }])
 })
 
 test('repository pins the pnpm 11 toolchain and keeps security overrides in pnpm workspace config', async () => {

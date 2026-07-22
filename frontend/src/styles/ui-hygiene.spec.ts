@@ -9,13 +9,35 @@ function readProjectFile(path: string) {
 }
 
 describe('frontend dependency and Sass hygiene', () => {
-  it('keeps Vite on a security-patched 5.2.x compatible with the uni-app plugin', () => {
+  it('pins the audited Vite and Vitest toolchain', () => {
     const pkg = JSON.parse(readProjectFile('package.json')) as {
       devDependencies: Record<string, string>
     }
 
-    // CVE-2024-45811 修复版本 5.2.14，与 @dcloudio/vite-plugin-uni 的 peerDep 5.2.8 同属 5.2.x 补丁序列
-    expect(pkg.devDependencies.vite).toBe('5.2.14')
+    expect(pkg.devDependencies.vite).toBe('6.4.3')
+    expect(pkg.devDependencies.vitest).toBe('3.2.6')
+    expect(pkg.devDependencies['@vitest/coverage-v8']).toBe('3.2.6')
+  })
+
+  it('keeps security overrides narrowly scoped and auditable', () => {
+    const workspace = readProjectFile('pnpm-workspace.yaml')
+
+    for (const override of [
+      'vite: 6.4.3',
+      "'@dcloudio/vite-plugin-uni>@vitejs/plugin-legacy': 6.1.1",
+      "'@dcloudio/vite-plugin-uni>@vitejs/plugin-vue-jsx': 4.2.0",
+      'ws: 8.21.0',
+      'adm-zip: 0.6.0',
+      "'@babel/core': 7.29.7",
+      'express: 4.22.2',
+      'path-to-regexp: 0.1.13',
+      'qs: 6.15.2',
+      'immutable: 5.1.8',
+      "'minimatch@9.0.9>brace-expansion': 2.1.2",
+      "'minimatch@10.2.5>brace-expansion': 5.0.7",
+    ]) {
+      expect(workspace).toContain(`  ${override}`)
+    }
   })
 
   it('uses Sass module syntax for project-authored global styles', () => {

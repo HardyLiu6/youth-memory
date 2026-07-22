@@ -1,4 +1,16 @@
 {
   "schemaVersion": 1,
-  "entries": []
+  "entries": [
+    {
+      "ecosystem": "pnpm",
+      "scope": "build",
+      "component": "vue-template-compiler",
+      "version": "2.7.16",
+      "advisory": "GHSA-g3ch-rx76-35fx",
+      "conclusion": "该依赖仅由 vue-tsc 在本地类型检查阶段解析仓库内受控的 Vue 源码，不进入 H5 运行产物，也不处理终端用户提交的模板。",
+      "mitigation": "保持类型检查输入仅来自受信任仓库，禁止对外提供模板编译入口；跟踪 vue-tsc 升级并在兼容 TypeScript 后移除登记。",
+      "owner": "frontend-maintainer",
+      "dueDate": "2026-08-05"
+    }
+  ]
 }
