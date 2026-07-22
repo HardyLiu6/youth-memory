@@ -66,7 +66,7 @@
         </view>
         <view class="hero-sub">把大学存档，把未来连起来。</view>
         <view class="hero-copy">
-          保存毕业合影、班级回忆和城市近况。让可信同学在未来仍能温和地找到彼此——成员可信，城市级展示，隐私默认保护。
+          保存个人资料、城市近况和联系偏好。让可信同学在未来仍能温和地找到彼此——成员可信，城市级展示，隐私默认保护。
         </view>
         <view class="hero-actions">
           <view class="btn-hero primary" role="link" tabindex="0" @tap="goLogin" @keydown.enter.prevent="goLogin" @keydown.space.prevent="goLogin">登录档案馆</view>
@@ -334,7 +334,7 @@ const bgDots = [
 const dataCells = [
   { count: 248, unit: '', label: '已验证同学', desc: '经过邀请与审核的\n可信成员' },
   { count: 31, unit: '', label: '覆盖城市', desc: '从北到南\n城市级定位' },
-  { count: 1420, unit: '', label: '毕业回忆', desc: '文字与照片\n共同书写' },
+  { count: 1420, unit: '', label: '同学示例', desc: '静态展示\n并非实时成员' },
   { count: 86, unit: '%', label: '资料完整度', desc: '同学们认真\n维护着彼此' },
 ]
 
