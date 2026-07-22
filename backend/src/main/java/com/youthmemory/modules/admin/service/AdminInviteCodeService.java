@@ -113,15 +113,16 @@ public class AdminInviteCodeService {
      */
     @Transactional
     public void disable(
-            UUID actorId, UUID inviteId, AdminInviteCodeDisableRequest request, String actorIp) {
+        UUID actorId, UUID inviteId, AdminInviteCodeDisableRequest request, String actorIp) {
         currentUserService.requireAdmin(actorId);
-        admissionRateLimiter.checkAdminWrite(actorId);
         requireDisableAction(request.action());
+        String reason = AdminGovernanceReasonPolicy.require("DISABLE", request.reason());
+        admissionRateLimiter.checkAdminWrite(actorId);
         if (!inviteCodeGovernanceService.disable(inviteId, actorId)) {
             throw new BusinessException(ApiResultCode.CONFLICT, "邀请码状态已变更，请刷新后重试");
         }
         adminAuditService.append(
-                actorId, actorIp, TARGET_TYPE, inviteId, "INVITE_DISABLE", request.reason());
+                actorId, actorIp, TARGET_TYPE, inviteId, "INVITE_DISABLE", reason);
     }
 
     /**

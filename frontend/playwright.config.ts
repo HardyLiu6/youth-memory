@@ -26,7 +26,7 @@ export default defineConfig({
     video: 'retain-on-failure',
   },
   webServer: {
-    command: 'CI=1 pnpm dev:h5',
+    command: 'CI=1 pnpm build:h5 && pnpm exec vite preview --host 127.0.0.1 --port 5173 --strictPort --outDir dist/build/h5',
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

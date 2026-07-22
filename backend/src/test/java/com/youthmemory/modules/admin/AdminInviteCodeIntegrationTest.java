@@ -128,7 +128,7 @@ class AdminInviteCodeIntegrationTest {
         ResponseEntity<Map> collection = exchange(
                 "/api/v1/admin/invite-codes",
                 HttpMethod.PATCH,
-                Map.of("id", "00000000-0000-0000-0000-000000000512", "action", "DISABLE"),
+                Map.of("id", "00000000-0000-0000-0000-000000000512", "action", "DISABLE", "reason", "重复"),
                 "invite-admin@example.com",
                 Map.class);
 

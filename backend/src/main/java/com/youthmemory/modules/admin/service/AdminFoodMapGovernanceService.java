@@ -94,9 +94,10 @@ public class AdminFoodMapGovernanceService {
 
     private void transitionAuthorized(
             UUID actorId, UUID profileId, AdminFoodMapActionRequest request, String actorIp) {
-        admissionRateLimiter.checkAdminWrite(actorId);
         FoodMapGovernanceAction action = parseAction(request.action());
-        String reason = adminAuditService.sanitizeReasonSummary(request.reason());
+        String reason = AdminGovernanceReasonPolicy.require(action.name(), request.reason());
+        admissionRateLimiter.checkAdminWrite(actorId);
+        reason = adminAuditService.sanitizeReasonSummary(reason);
         if (!foodMapGovernanceService.transitionProfile(profileId, actorId, action)) {
             throw new BusinessException(ApiResultCode.CONFLICT, "地图资料状态已变更，请刷新后重试");
         }

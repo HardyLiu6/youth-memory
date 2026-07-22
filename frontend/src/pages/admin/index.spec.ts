@@ -279,6 +279,22 @@ describe('admin mounted page actions', () => {
   })
 
   it.each([
+    ['user', 'DISABLE'],
+    ['invite', 'DISABLE'],
+    ['food-map', 'HIDE'],
+    ['media', 'DELETE'],
+  ] as const)('marks destructive %s %s dialogs as requiring a reason', async (kind, action) => {
+    const mounted = mountAdminActions()
+    await flushPromises()
+
+    mounted.actions.openGovernanceDialog(kind, UUID, action)
+    expect(mounted.actions.reasonRequired.value).toBe(true)
+    mounted.actions.dialog.reason = '   '
+    await mounted.actions.confirmGovernance()
+    expect(mounted.state.mutation.error).toBe('请填写操作原因')
+  })
+
+  it.each([
     ['invite', 'DISABLE', 'disableInviteCode'],
     ['food-map', 'RESTORE', 'patchFoodMapProfile'],
     ['media', 'DELETE', 'patchMediaAsset'],
@@ -494,6 +510,7 @@ describe('admin production page structure', () => {
     expect(source).toContain('@keydown="onGovernanceDialogKeydown"')
     expect(source).toContain('@keydown="onInviteDialogKeydown"')
     expect(source).toContain("'#governance-reason textarea'")
+    expect(source).toContain("actions.reasonRequired.value ? '#governance-reason textarea'")
     expect(source).toContain('@click="onGovernanceOverlayClick"')
     expect(source).toContain('@click="onInviteOverlayClick"')
   })

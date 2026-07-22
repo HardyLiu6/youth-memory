@@ -137,6 +137,18 @@ class AdminUserGovernanceServiceTest {
     }
 
     @Test
+    void disableRequiresReasonBeforeAnyWriteSideEffect() {
+        assertThatThrownBy(() -> service.patchUser(ACTOR_ID, USER_ID,
+                new AdminUserActionRequest(null, "DISABLE", "   "), "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("请填写操作原因");
+
+        verify(admissionRateLimiter, never()).checkAdminWrite(any());
+        verify(userGovernanceService, never()).transitionUser(any(), any(), any(), any());
+        verify(adminAuditService, never()).append(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void blankAuditFiltersAndPagesAreNormalized() {
         when(adminAuditLogRepository.page(null, null, null, 1, 20)).thenReturn(new Page<>(1, 20, 0));
 

@@ -160,6 +160,16 @@ class AdminInviteCodeServiceTest {
         verify(adminAuditService, never()).append(any(), any(), any(), any(), any(), any());
     }
 
+    @Test
+    void disableRequiresReasonBeforeAnyWriteSideEffect() {
+        assertThatThrownBy(() -> service.disable(ADMIN_ID, INVITE_ID,
+                new AdminInviteCodeDisableRequest(null, "DISABLE", "   "), "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("请填写操作原因");
+
+        verifyNoWriteSideEffects();
+    }
+
     private void verifyNoWriteSideEffects() {
         verify(admissionRateLimiter, never()).checkAdminWrite(any());
         verify(inviteCodeGovernanceService, never()).disable(any(), any());

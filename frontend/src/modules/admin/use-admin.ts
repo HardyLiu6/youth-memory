@@ -24,6 +24,7 @@ const DEFAULT_PAGE_SIZE = 20
 const MAX_REASON_LENGTH = 200
 const MAX_INVITE_USES = 1000
 const MAX_INVITE_NOTE_LENGTH = 128
+const REASON_REQUIRED_ACTIONS = new Set(['REJECT', 'DISABLE', 'HIDE', 'DELETE'])
 
 type UserFilters = { status: AccountStatus | '' }
 type InviteCodeFilters = { disabled: boolean | '' }
@@ -104,6 +105,10 @@ function normalizeReason(reason: string | undefined, required: boolean): string 
     throw new AdminValidationError(`操作原因不能超过 ${MAX_REASON_LENGTH} 个字符`)
   }
   return normalized || undefined
+}
+
+function isReasonRequired(action: string): boolean {
+  return REASON_REQUIRED_ACTIONS.has(action)
 }
 
 function normalizeInviteCreatePayload(
@@ -445,7 +450,7 @@ export function useAdmin() {
     return runMutation(
       `user:${userId}:${action}`,
       () => {
-        const normalizedReason = normalizeReason(reason, action === 'REJECT')
+        const normalizedReason = normalizeReason(reason, isReasonRequired(action))
         return () => adminApi.patchUser(userId, {
           action,
           ...(normalizedReason ? { reason: normalizedReason } : {}),
@@ -459,7 +464,7 @@ export function useAdmin() {
     return runMutation(
       `invite:${inviteId}:DISABLE`,
       () => {
-        const normalizedReason = normalizeReason(reason, false)
+        const normalizedReason = normalizeReason(reason, isReasonRequired('DISABLE'))
         return () => adminApi.disableInviteCode(inviteId, {
           action: 'DISABLE',
           ...(normalizedReason ? { reason: normalizedReason } : {}),
@@ -473,7 +478,7 @@ export function useAdmin() {
     return runMutation(
       `food-map:${profileId}:${action}`,
       () => {
-        const normalizedReason = normalizeReason(reason, false)
+        const normalizedReason = normalizeReason(reason, isReasonRequired(action))
         return () => adminApi.patchFoodMapProfile(profileId, {
           action,
           ...(normalizedReason ? { reason: normalizedReason } : {}),
@@ -487,7 +492,7 @@ export function useAdmin() {
     return runMutation(
       `media:${assetId}:DELETE`,
       () => {
-        const normalizedReason = normalizeReason(reason, false)
+        const normalizedReason = normalizeReason(reason, isReasonRequired('DELETE'))
         return () => adminApi.patchMediaAsset(assetId, {
           action: 'DELETE',
           ...(normalizedReason ? { reason: normalizedReason } : {}),

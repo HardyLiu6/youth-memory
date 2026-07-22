@@ -309,26 +309,31 @@ describe('useAdmin', () => {
     expect(admin.mutation.loading).toBe(false)
   })
 
-  it('requires a non-blank reason only when rejecting a user', async () => {
+  it('requires a non-blank reason when rejecting a user', async () => {
     const admin = useAdmin()
     await expect(admin.reviewUser(UUID, 'REJECT', '   ')).rejects.toBeInstanceOf(AdminValidationError)
     expect(admin.mutation.error).toBe('请填写操作原因')
   })
 
-  it('omits blank optional reasons for disable, map governance, and media delete', async () => {
+  it.each([
+    ['DISABLE', (admin: ReturnType<typeof useAdmin>) => admin.reviewUser(UUID, 'DISABLE', '   ')],
+    ['invite disable', (admin: ReturnType<typeof useAdmin>) => admin.disableInviteCode(UUID, '   ')],
+    ['map hide', (admin: ReturnType<typeof useAdmin>) => admin.governFoodMapProfile(UUID, 'HIDE', '   ')],
+    ['media delete', (admin: ReturnType<typeof useAdmin>) => admin.deleteMediaAsset(UUID, '   ')],
+  ] as const)('requires a non-blank reason for destructive %s governance actions', async (_label, operation) => {
+    const admin = useAdmin()
+    await expect(operation(admin)).rejects.toBeInstanceOf(AdminValidationError)
+    expect(admin.mutation.error).toBe('请填写操作原因')
+  })
+
+  it('omits blank optional reasons for reversible governance actions', async () => {
     const admin = useAdmin()
 
-    await admin.reviewUser(UUID, 'DISABLE', '   ')
-    await admin.disableInviteCode(UUID, '   ')
-    await admin.governFoodMapProfile(UUID, 'HIDE', '   ')
+    await admin.reviewUser(UUID, 'ENABLE', '   ')
     await admin.governFoodMapProfile(UUID, 'RESTORE', '   ')
-    await admin.deleteMediaAsset(UUID, '   ')
 
-    expect(adminApi.patchUser).toHaveBeenCalledWith(UUID, { action: 'DISABLE' })
-    expect(adminApi.disableInviteCode).toHaveBeenCalledWith(UUID, { action: 'DISABLE' })
-    expect(adminApi.patchFoodMapProfile).toHaveBeenNthCalledWith(1, UUID, { action: 'HIDE' })
-    expect(adminApi.patchFoodMapProfile).toHaveBeenNthCalledWith(2, UUID, { action: 'RESTORE' })
-    expect(adminApi.patchMediaAsset).toHaveBeenCalledWith(UUID, { action: 'DELETE' })
+    expect(adminApi.patchUser).toHaveBeenCalledWith(UUID, { action: 'ENABLE' })
+    expect(adminApi.patchFoodMapProfile).toHaveBeenCalledWith(UUID, { action: 'RESTORE' })
   })
 
   it('rejects reasons over the backend 200-character limit but permits reasonless restore actions', async () => {
@@ -366,7 +371,7 @@ describe('useAdmin', () => {
     )
     const admin = useAdmin()
     const older = admin.reviewUser(UUID, 'APPROVE')
-    const latest = admin.deleteMediaAsset('22222222-2222-4222-8222-222222222222')
+    const latest = admin.deleteMediaAsset('22222222-2222-4222-8222-222222222222', '媒体违规')
 
     rejectLatest(new ApiError(40900, '最新操作失败', 409))
     await latest
@@ -387,7 +392,7 @@ describe('useAdmin', () => {
     const admin = useAdmin()
     const older = admin.reviewUser(UUID, 'APPROVE')
 
-    await expect(admin.deleteMediaAsset('22222222-2222-4222-8222-222222222222')).resolves.toBe(true)
+    await expect(admin.deleteMediaAsset('22222222-2222-4222-8222-222222222222', '媒体违规')).resolves.toBe(true)
     rejectOlder(new ApiError(50000, '旧操作失败', 500))
     await older
 
@@ -405,7 +410,7 @@ describe('useAdmin', () => {
     )
     const admin = useAdmin()
     const older = admin.reviewUser(UUID, 'APPROVE')
-    await admin.deleteMediaAsset('22222222-2222-4222-8222-222222222222')
+    await admin.deleteMediaAsset('22222222-2222-4222-8222-222222222222', '媒体违规')
 
     const duplicate = admin.reviewUser(UUID, 'APPROVE')
     expect(admin.mutation.error).toBe('最新操作失败')
@@ -467,7 +472,7 @@ describe('useAdmin', () => {
       () => new Promise<null>((resolve) => { finishNew = () => resolve(null) }),
     )
     const admin = useAdmin()
-    await admin.deleteMediaAsset(UUID)
+    await admin.deleteMediaAsset(UUID, '媒体违规')
     expect(admin.mutation.error).toBe('上一次操作失败')
 
     const next = admin.reviewUser(UUID, 'APPROVE')

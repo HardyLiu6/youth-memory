@@ -75,10 +75,22 @@ class AdminMediaGovernanceServiceTest {
         when(mediaGovernanceService.scheduleDeletion(ASSET_ID)).thenReturn(false);
 
         assertThatThrownBy(() -> service.delete(ACTOR_ID, ASSET_ID,
-                new AdminMediaActionRequest(null, "DELETE", null), "127.0.0.1"))
+                new AdminMediaActionRequest(null, "DELETE", "重复操作"), "127.0.0.1"))
                 .isInstanceOf(BusinessException.class)
                 .extracting(error -> ((BusinessException) error).getResultCode())
                 .isEqualTo(ApiResultCode.CONFLICT);
+        verify(adminAuditService, never()).append(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void deleteRequiresReasonBeforeAnyWriteSideEffect() {
+        assertThatThrownBy(() -> service.delete(ACTOR_ID, ASSET_ID,
+                new AdminMediaActionRequest(null, "DELETE", "   "), "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("请填写操作原因");
+
+        verify(admissionRateLimiter, never()).checkAdminWrite(any());
+        verify(mediaGovernanceService, never()).scheduleDeletion(any());
         verify(adminAuditService, never()).append(any(), any(), any(), any(), any(), any());
     }
 }

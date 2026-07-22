@@ -177,10 +177,9 @@ public class AdminUserGovernanceService {
 
     private void transition(UUID actorId, UUID userId, AdminUserActionRequest request, String actorIp) {
         currentUserService.requireAdmin(actorId);
-        admissionRateLimiter.checkAdminWrite(actorId);
         UserGovernanceAction action = parseAction(request.action());
-        String reason = normalizeReason(request.reason());
-        validateReason(action, reason);
+        String reason = AdminGovernanceReasonPolicy.require(action.name(), request.reason());
+        admissionRateLimiter.checkAdminWrite(actorId);
         if (action == UserGovernanceAction.DISABLE && actorId.equals(userId)) {
             throw new BusinessException(ApiResultCode.BAD_REQUEST, "管理员不能禁用自己");
         }
@@ -217,16 +216,6 @@ public class AdminUserGovernanceService {
             return UUID.fromString(value);
         } catch (IllegalArgumentException exception) {
             throw new BusinessException(ApiResultCode.BAD_REQUEST, message);
-        }
-    }
-
-    private static String normalizeReason(String reason) {
-        return reason == null ? "" : reason.trim();
-    }
-
-    private static void validateReason(UserGovernanceAction action, String reason) {
-        if (action == UserGovernanceAction.REJECT && reason.isBlank()) {
-            throw new BusinessException(ApiResultCode.BAD_REQUEST, "拒绝审核必须填写原因");
         }
     }
 

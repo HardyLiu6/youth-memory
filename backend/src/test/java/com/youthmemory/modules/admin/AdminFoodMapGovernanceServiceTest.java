@@ -119,6 +119,18 @@ class AdminFoodMapGovernanceServiceTest {
     }
 
     @Test
+    void hideRequiresReasonBeforeAnyWriteSideEffect() {
+        assertThatThrownBy(() -> service.patchProfile(ACTOR_ID, PROFILE_ID,
+                new AdminFoodMapActionRequest(null, "HIDE", "   "), "127.0.0.1"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("请填写操作原因");
+
+        verify(admissionRateLimiter, never()).checkAdminWrite(any());
+        verify(foodMapGovernanceService, never()).transitionProfile(any(), any(), any());
+        verify(adminAuditService, never()).append(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void listParsesStatusAndRejectsUnsupportedStatus() {
         service.listProfiles(ACTOR_ID, " normal ", 1, 20);
 
@@ -153,7 +165,7 @@ class AdminFoodMapGovernanceServiceTest {
                 .when(admissionRateLimiter).checkAdminWrite(ACTOR_ID);
 
         assertThatThrownBy(() -> service.patchProfile(ACTOR_ID, PROFILE_ID,
-                new AdminFoodMapActionRequest(null, "HIDE", null), "127.0.0.1"))
+                new AdminFoodMapActionRequest(null, "HIDE", "限流测试"), "127.0.0.1"))
                 .isInstanceOf(BusinessException.class)
                 .extracting(error -> ((BusinessException) error).getResultCode())
                 .isEqualTo(ApiResultCode.TOO_MANY_REQUESTS);

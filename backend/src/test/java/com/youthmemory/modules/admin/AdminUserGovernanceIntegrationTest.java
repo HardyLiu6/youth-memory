@@ -272,12 +272,12 @@ class AdminUserGovernanceIntegrationTest {
     }
 
     @Test
-    void disableReasonIsOptionalAndSuccessfulTransitionWritesExactlyOneAuditRecord() {
+    void disableReasonIsRequiredAndSuccessfulTransitionWritesExactlyOneAuditRecord() {
         HttpHeaders adminHeaders = bearerHeaders("admin@example.com");
 
         ResponseEntity<Map> response = patchUser(
                 ACTIVE_USER_ID,
-                Map.of("action", "DISABLE"),
+                Map.of("action", "DISABLE", "reason", "异常联系行为"),
                 adminHeaders);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -291,7 +291,7 @@ class AdminUserGovernanceIntegrationTest {
                 ACTIVE_USER_ID.toString());
         assertThat(audit.get("ACTOR_IP")).isNotNull();
         assertThat(audit.get("ACTOR_IP")).isEqualTo("127.0.0.0/24");
-        assertThat(audit.get("REASON_SUMMARY")).isNull();
+        assertThat(audit.get("REASON_SUMMARY")).isEqualTo("异常联系行为");
         assertThat(auditCount(ACTIVE_USER_ID)).isEqualTo(1);
     }
 
@@ -408,9 +408,7 @@ class AdminUserGovernanceIntegrationTest {
     void rejectionReasonAndAuditSummaryAreBoundedAndDoNotStoreSecrets() {
         HttpHeaders adminHeaders = bearerHeaders("admin@example.com");
         String reason = "请核对 pending2@example.com password=super-secret 微信号 lin_memory_2026 "
-                + "QQ: 12345678 邀请码是 INVITE-SECRET 密码为 another-secret "
-                + "URL: ftp://private.example.com/asset 链接为 //cdn.example.com/token "
-                + "请查看 ftp://raw.example.com/private " + "资料".repeat(120);
+                + "邀请码是 INVITE-SECRET URL: ftp://private.example.com/asset";
 
         ResponseEntity<Map> response = patchUser(
                 SECOND_PENDING_USER_ID,
@@ -432,24 +430,16 @@ class AdminUserGovernanceIntegrationTest {
                         "pending2@example.com",
                         "super-secret",
                         "lin_memory_2026",
-                        "12345678",
                         "INVITE-SECRET",
-                        "another-secret",
-                        "ftp://private.example.com/asset",
-                        "//cdn.example.com/token",
-                        "ftp://raw.example.com/private");
+                        "ftp://private.example.com/asset");
         assertThat((String) stored.get("REASON_SUMMARY"))
                 .hasSizeLessThanOrEqualTo(200)
                 .doesNotContain(
                         "pending2@example.com",
                         "super-secret",
                         "lin_memory_2026",
-                        "12345678",
                         "INVITE-SECRET",
-                        "another-secret",
-                        "ftp://private.example.com/asset",
-                        "//cdn.example.com/token",
-                        "ftp://raw.example.com/private");
+                        "ftp://private.example.com/asset");
     }
 
     @Test

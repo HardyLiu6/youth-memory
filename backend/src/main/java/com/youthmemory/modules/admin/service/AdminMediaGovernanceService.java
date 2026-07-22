@@ -94,8 +94,9 @@ public class AdminMediaGovernanceService {
 
     private void deleteAuthorized(UUID actorId, UUID assetId, AdminMediaActionRequest request, String actorIp) {
         requireDeleteAction(request.action());
+        String reason = AdminGovernanceReasonPolicy.require("DELETE", request.reason());
         admissionRateLimiter.checkAdminWrite(actorId);
-        String reason = adminAuditService.sanitizeReasonSummary(request.reason());
+        reason = adminAuditService.sanitizeReasonSummary(reason);
         if (!mediaGovernanceService.scheduleDeletion(assetId)) {
             throw new BusinessException(ApiResultCode.CONFLICT, "媒体状态已变更，请刷新后重试");
         }

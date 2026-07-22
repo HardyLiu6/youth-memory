@@ -572,7 +572,7 @@ async function openGovernanceDialog(
   }
   await a11y.focusDialog(
     'governance-dialog',
-    action === 'REJECT' ? '#governance-reason textarea' : '#governance-confirm',
+    actions.reasonRequired.value ? '#governance-reason textarea' : '#governance-confirm',
   )
 }
 

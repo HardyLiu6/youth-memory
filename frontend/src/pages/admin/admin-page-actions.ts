@@ -25,11 +25,11 @@ interface AdminPageActionsDependencies {
 const DIALOG_COPY: Record<GovernanceAction, { title: string; content: string }> = {
   APPROVE: { title: '确认通过审核', content: '通过后，该账号将获得成员访问权限。' },
   REJECT: { title: '确认拒绝申请', content: '请填写明确原因，便于申请人补充资料。' },
-  DISABLE: { title: '确认停用', content: '停用后，对应账号或邀请码将无法继续使用。' },
+  DISABLE: { title: '确认停用', content: '停用后，对应账号或邀请码将无法继续使用，请填写停用原因。' },
   ENABLE: { title: '确认恢复账号', content: '恢复后，该账号可重新访问成员功能。' },
-  HIDE: { title: '确认隐藏地图资料', content: '隐藏后，该资料不再出现在城市聚合与成员列表。' },
+  HIDE: { title: '确认隐藏地图资料', content: '隐藏后，该资料不再出现在城市聚合与成员列表，请填写隐藏原因。' },
   RESTORE: { title: '确认恢复地图资料', content: '恢复治理状态不会替用户开启个人展示。' },
-  DELETE: { title: '确认删除媒体', content: '删除后，媒体文件将不可继续使用。' },
+  DELETE: { title: '确认删除媒体', content: '删除后，媒体文件将不可继续使用，请填写删除原因。' },
 }
 
 /** 后台用户状态唯一允许的治理动作。 */
@@ -68,7 +68,7 @@ export function useAdminPageActions(dependencies: AdminPageActionsDependencies) 
     const state = currentState.value
     return state.loaded && !state.loading && !state.error && state.items.length === 0
   })
-  const reasonRequired = computed(() => dialog.action === 'REJECT')
+  const reasonRequired = computed(() => ['REJECT', 'DISABLE', 'HIDE', 'DELETE'].includes(dialog.action))
 
   function isActive(expected: number): boolean {
     return !disposed && generation === expected

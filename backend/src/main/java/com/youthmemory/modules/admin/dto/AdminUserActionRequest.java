@@ -1,6 +1,7 @@
 package com.youthmemory.modules.admin.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /**
  * 后台用户治理动作请求。
@@ -16,7 +17,7 @@ public record AdminUserActionRequest(
         @NotBlank(message = "操作类型不能为空")
         String action,
 
-        String reason) {
+        @Size(max = 200, message = "操作原因长度不能超过 200 个字符") String reason) {
 
     /**
      * 规范化文本入参的首尾空白。
