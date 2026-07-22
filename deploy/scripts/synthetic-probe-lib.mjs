@@ -110,8 +110,18 @@ export function validateLoginEnvelope(body) {
 }
 
 export function validateHealthPayload(body) {
-  assertExactKeys(body, ['status'])
+  const hasGroups = body !== null && typeof body === 'object' && !Array.isArray(body)
+    && Object.hasOwn(body, 'groups')
+  assertExactKeys(body, hasGroups ? ['status', 'groups'] : ['status'])
   if (body.status !== 'UP') throw new ProbeFailure(FAILURE_CLASSES.MALFORMED_RESPONSE)
+  if (hasGroups && (!Array.isArray(body.groups)
+      || body.groups.length !== 2
+      || !body.groups.every(group => typeof group === 'string')
+      || new Set(body.groups).size !== 2
+      || !body.groups.includes('liveness')
+      || !body.groups.includes('readiness'))) {
+    throw new ProbeFailure(FAILURE_CLASSES.MALFORMED_RESPONSE)
+  }
   return { status: 'UP' }
 }
 

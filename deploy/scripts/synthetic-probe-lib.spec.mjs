@@ -123,6 +123,32 @@ test('validates exact login, health and city response contracts', () => {
   )
 })
 
+test('accepts only the two exact Spring Boot health response shapes', () => {
+  for (const payload of [
+    { status: 'UP' },
+    { status: 'UP', groups: ['liveness', 'readiness'] },
+    { status: 'UP', groups: ['readiness', 'liveness'] },
+  ]) {
+    assert.deepEqual(validateHealthPayload(payload), { status: 'UP' })
+  }
+
+  for (const payload of [
+    { status: 'DOWN', groups: ['liveness', 'readiness'] },
+    { status: 'UP', groups: 'liveness,readiness' },
+    { status: 'UP', groups: [] },
+    { status: 'UP', groups: ['liveness'] },
+    { status: 'UP', groups: ['liveness', 'readiness', 'startup'] },
+    { status: 'UP', groups: ['liveness', 'liveness'] },
+    { status: 'UP', groups: ['liveness', 1] },
+    { status: 'UP', groups: ['liveness', 'readiness'], details: {} },
+  ]) {
+    assert.throws(
+      () => validateHealthPayload(payload),
+      error => error.failureClass === FAILURE_CLASSES.MALFORMED_RESPONSE,
+    )
+  }
+})
+
 test('accepts only real backend LocalDateTime and OffsetDateTime calendar values', () => {
   for (const timestamp of [
     'July 18, 2026 16:00:00',
@@ -211,7 +237,10 @@ test('real probe sequence logs in, checks health and calls the authenticated rea
       accessToken: 'header.payload.signature',
       expiresAt: '2026-07-18T18:00:00+08:00',
     })),
-    response(200, { status: 'UP' }, 'application/vnd.spring-boot.actuator.v3+json'),
+    response(200, {
+      status: 'UP',
+      groups: ['liveness', 'readiness'],
+    }, 'application/vnd.spring-boot.actuator.v3+json'),
     response(200, envelope([city()])),
   ])
 
@@ -239,7 +268,10 @@ test('real probe sequence logs in, checks health and calls the authenticated rea
   ])
   assert.equal(calls[2].init.headers.authorization, 'Bearer header.payload.signature')
   assert.ok(calls.every(call => call.init.cache === 'no-store'))
-  assert.doesNotMatch(JSON.stringify(report), /synthetic@example|not-recorded|header\.payload|frontend\.invalid|backend\.invalid/u)
+  assert.doesNotMatch(
+    JSON.stringify(report),
+    /synthetic@example|not-recorded|header\.payload|frontend\.invalid|backend\.invalid|liveness|readiness/u,
+  )
 })
 
 test('401 and 5xx produce fixed failure classes and never echo upstream bodies', async () => {
