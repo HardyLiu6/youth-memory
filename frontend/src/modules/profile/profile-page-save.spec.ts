@@ -3,8 +3,11 @@ import {
   createProfilePageSaveController,
   executeProfilePageSave,
   getProfileFoodMapVisibilityState,
+  normalizeFoodMapTransientFields,
   prepareProfilePageFoodMapSave,
 } from './profile-page-save'
+import * as profilePageSave from './profile-page-save'
+import { countDirtyFields, toDirtySnapshot } from './dirty-state'
 import type {
   ContactDraftInput,
 } from './profile-contract'
@@ -200,6 +203,244 @@ describe('profile page food-map privacy adapter', () => {
   })
 })
 
+describe('profile page selective baselines', () => {
+  it('normalizes transient food-map confirmations before rebuilding a baseline', () => {
+    const normalize = profilePageSave.normalizeFoodMapTransientFields
+    expect(normalize).toBeTypeOf('function')
+    if (typeof normalize !== 'function') return
+    const current = toDirtySnapshot({
+      'food.consent': true,
+      'food.locationConfirmed': true,
+      'food.message': '',
+    })
+
+    const normalized = normalize(current)
+
+    expect(normalized['food.consent']).toBe('false')
+    expect(normalized['food.locationConfirmed']).toBe('false')
+    expect(normalized['food.message']).toBe(current['food.message'])
+  })
+
+  it('maps server null and empty map fields to explicit empty form values', () => {
+    const patch = profilePageSave.buildProfileFoodMapFormPatch
+    expect(patch).toBeTypeOf('function')
+    if (typeof patch !== 'function') return
+
+    const mapped = patch({
+      ...existingMapProfile,
+      cityCode: null,
+      availabilityStatus: null,
+      locationText: '',
+      message: null,
+      foodTags: [],
+    })
+
+    expect(mapped).toEqual({
+      cityCode: null,
+      locationPrecision: 'CITY',
+      locationText: '',
+      locationLat: '',
+      locationLng: '',
+      availabilityStatus: 'OPEN_TO_MEET',
+      foodTags: [],
+      message: '',
+      visible: true,
+    })
+  })
+
+  it('maps server coordinates to form strings and clears them for city-level profiles', () => {
+    const patch = profilePageSave.buildProfileFoodMapFormPatch
+    expect(patch).toBeTypeOf('function')
+    if (typeof patch !== 'function') return
+
+    const precise = patch({
+      ...existingMapProfile,
+      locationPrecision: 'PRECISE',
+      locationLat: 31.2304,
+      locationLng: 121.4737,
+    })
+    expect(precise.locationLat).toBe('31.2304')
+    expect(precise.locationLng).toBe('121.4737')
+
+    const city = patch({
+      ...existingMapProfile,
+      locationPrecision: 'CITY',
+      locationLat: 31.2304,
+      locationLng: 121.4737,
+    })
+    expect(city.locationLat).toBe('')
+    expect(city.locationLng).toBe('')
+  })
+
+  it('returns an empty address for a null city without fabricating a default location', () => {
+    const buildAddress = profilePageSave.buildProfileFoodMapAddressPatch
+    expect(buildAddress).toBeTypeOf('function')
+    if (typeof buildAddress !== 'function') return
+
+    const empty = buildAddress(null, () => ({
+      province: '上海市', provinceCode: '310000', city: '上海', cityCode: '310100',
+      cityAdcode: '310100', district: '浦东新区', districtCode: '310115',
+    }))
+
+    expect(empty).toEqual({
+      province: '', provinceCode: '', city: '', cityCode: '',
+      cityAdcode: '', district: '', districtCode: '',
+    })
+
+    const mapped = buildAddress('310100', cityCode => ({
+      province: '上海市', provinceCode: '310000', city: '上海', cityCode,
+      cityAdcode: '310100', district: '浦东新区', districtCode: '310115',
+    }))
+    expect(mapped.cityCode).toBe('310100')
+    expect(mapped.province).toBe('上海市')
+  })
+
+  it('ignores transient map confirmations when deciding whether a hide is mixed with other edits', () => {
+    const merge = profilePageSave.mergeDirtyBaselineAfterFoodMapHide
+    expect(merge).toBeTypeOf('function')
+    if (typeof merge !== 'function') return
+
+    const baseline = normalizeFoodMapTransientFields(toDirtySnapshot({
+      'food.visible': true,
+      'food.consent': false,
+      'food.locationConfirmed': false,
+      'food.message': '旧留言',
+    }))
+    const current = normalizeFoodMapTransientFields(toDirtySnapshot({
+      'food.visible': false,
+      'food.consent': true,
+      'food.locationConfirmed': true,
+      'food.message': '旧留言',
+    }))
+
+    const merged = merge(baseline, current)
+
+    expect(countDirtyFields(current, merged)).toBe(0)
+  })
+
+  it('commits profile, contacts and visibility while preserving other map edits after hide', () => {
+    const merge = profilePageSave.mergeDirtyBaselineAfterFoodMapHide
+    expect(merge).toBeTypeOf('function')
+    if (typeof merge !== 'function') return
+    const baseline = toDirtySnapshot({
+      'form.nickname': '旧昵称',
+      contacts: [{ maskedValue: 'old****' }],
+      'food.message': '旧留言',
+      'food.tags': ['COFFEE'],
+      'food.visible': true,
+    })
+    const current = toDirtySnapshot({
+      'form.nickname': '新昵称',
+      contacts: [{ maskedValue: 'new****' }],
+      'food.message': '新留言',
+      'food.tags': ['HOT_POT'],
+      'food.visible': false,
+    })
+
+    const merged = merge(baseline, current)
+
+    expect(merged['form.nickname']).toBe(current['form.nickname'])
+    expect(merged.contacts).toBe(current.contacts)
+    expect(merged['food.visible']).toBe(current['food.visible'])
+    expect(merged['food.message']).toBe(baseline['food.message'])
+    expect(merged['food.tags']).toBe(baseline['food.tags'])
+    expect(countDirtyFields(current, merged)).toBe(2)
+  })
+
+  it('commits a retried server map fill without clearing profile or contact edits', () => {
+    const merge = profilePageSave.mergeDirtyBaselineAfterFoodMapReload
+    expect(merge).toBeTypeOf('function')
+    if (typeof merge !== 'function') return
+    const baseline = toDirtySnapshot({
+      'form.nickname': '旧昵称',
+      contacts: [{ value: '' }],
+      'food.message': '加载前默认留言',
+      'food.tags': ['COFFEE'],
+      'food.visible': true,
+    })
+    const current = toDirtySnapshot({
+      'form.nickname': '用户编辑后的昵称',
+      contacts: [{ value: '用户编辑后的联系方式' }],
+      'food.message': '服务端地图留言',
+      'food.tags': ['HOT_POT'],
+      'food.visible': false,
+    })
+
+    const merged = merge(baseline, current)
+
+    expect(merged['form.nickname']).toBe(baseline['form.nickname'])
+    expect(merged.contacts).toBe(baseline.contacts)
+    expect(merged['food.message']).toBe(current['food.message'])
+    expect(merged['food.tags']).toBe(current['food.tags'])
+    expect(merged['food.visible']).toBe(current['food.visible'])
+    expect(countDirtyFields(current, merged)).toBe(2)
+  })
+})
+
+describe('profile page food-map dependency controller', () => {
+  it('gates saving through failure and retry without overwriting profile or contact edits', async () => {
+    const createController = profilePageSave.createProfileFoodMapDependenciesController
+    expect(createController).toBeTypeOf('function')
+    if (typeof createController !== 'function') return
+
+    let shouldFail = true
+    let loadedOptions: FoodMapOptions | null = null
+    let loadedCities: CityCatalogItem[] = []
+    let loadedMapProfile: MyFoodMapProfile | null = null
+    let dependencyError = ''
+    let profileEdit = '用户编辑后的昵称'
+    let contactEdit = '用户编辑后的联系方式'
+    let appliedMapMessage = ''
+    let mapBaselineCommits = 0
+    const loadOptions = vi.fn(async () => {
+      loadedOptions = shouldFail ? null : mapOptions
+      dependencyError = shouldFail ? '暂时无法加载地图选项，请稍后重试' : ''
+    })
+    const loadCities = vi.fn(async () => {
+      loadedCities = shouldFail ? [] : [mapCity]
+    })
+    const loadMapProfile = vi.fn(async () => {
+      loadedMapProfile = shouldFail ? null : existingMapProfile
+    })
+    const controller = createController({
+      loadOptions,
+      loadCities,
+      loadProfile: loadMapProfile,
+      getOptions: () => loadedOptions,
+      getCities: () => loadedCities,
+      getProfile: () => loadedMapProfile,
+      getError: () => dependencyError,
+      applyProfile: profile => { appliedMapMessage = profile.message || '' },
+      commitFoodMapBaseline: () => { mapBaselineCommits += 1 },
+    })
+
+    const failedLoad = controller.load()
+    expect(controller.loading.value).toBe(true)
+    expect(controller.canSave.value).toBe(false)
+    await expect(failedLoad).resolves.toBe(false)
+    expect(controller.ready.value).toBe(false)
+    expect(controller.canSave.value).toBe(false)
+    expect(controller.error.value).toBe('暂时无法加载地图选项，请稍后重试')
+
+    profileEdit = '重试前继续编辑的昵称'
+    contactEdit = '重试前继续编辑的联系方式'
+    shouldFail = false
+    await expect(controller.retry()).resolves.toBe(true)
+
+    expect(loadOptions).toHaveBeenCalledTimes(2)
+    expect(loadCities).toHaveBeenCalledTimes(2)
+    expect(loadMapProfile).toHaveBeenCalledTimes(2)
+    expect(controller.loading.value).toBe(false)
+    expect(controller.ready.value).toBe(true)
+    expect(controller.canSave.value).toBe(true)
+    expect(controller.error.value).toBe('')
+    expect(appliedMapMessage).toBe('周末有空')
+    expect(mapBaselineCommits).toBe(1)
+    expect(profileEdit).toBe('重试前继续编辑的昵称')
+    expect(contactEdit).toBe('重试前继续编辑的联系方式')
+  })
+})
+
 function createHarness(options: {
   contactsChanged?: boolean
   profileSaved?: boolean
@@ -211,15 +452,18 @@ function createHarness(options: {
   >
   foodMapSaved?: boolean
   hideFoodMap?: boolean
+  hideHasOtherFoodMapEdits?: boolean
 } = {}) {
   const initialContact = options.contactsChanged === false
     ? { ...plaintextDraft, value: '' }
     : { ...plaintextDraft }
   const pageContacts: ContactDraftInput[] = [initialContact]
   let baselineVersion = 0
+  let partialBaselineVersion = 0
   let successCount = 0
   let failureCount = 0
   const successStates: boolean[] = []
+  const partialSuccessMessages: string[] = []
   let submissionCurrent = true
   let liveNickname: string | null = profileForm.nickname
   const submittedFoodMapPayload = { ...foodMapPayload, foodTags: [...foodMapPayload.foodTags] }
@@ -260,6 +504,9 @@ function createHarness(options: {
     get successCount() {
       return successCount
     },
+    get partialBaselineVersion() {
+      return partialBaselineVersion
+    },
     get failureCount() {
       return failureCount
     },
@@ -267,6 +514,7 @@ function createHarness(options: {
       return liveNickname
     },
     successStates,
+    partialSuccessMessages,
     saveProfileAndContacts,
     saveFoodMapProfile,
     hideFoodMapProfile,
@@ -289,6 +537,7 @@ function createHarness(options: {
       saveProfileAndContacts,
       foodMapPayload: options.hideFoodMap ? undefined : submittedFoodMapPayload,
       hideFoodMap: options.hideFoodMap,
+      hideHasOtherFoodMapEdits: options.hideHasOtherFoodMapEdits,
       saveFoodMapProfile,
       hideFoodMapProfile,
       isSubmissionCurrent: () => submissionCurrent,
@@ -297,9 +546,15 @@ function createHarness(options: {
       resetBaseline: () => {
         baselineVersion += 1
       },
+      resetBaselineAfterHide: () => {
+        partialBaselineVersion += 1
+      },
       showSuccess: (hasNewChanges: boolean) => {
         successStates.push(hasNewChanges)
         successCount += 1
+      },
+      showPartialSuccess: (message: string) => {
+        partialSuccessMessages.push(message)
       },
       showFailure: () => {
         failureCount += 1
@@ -385,6 +640,23 @@ describe('executeProfilePageSave', () => {
     await expect(harness.run()).resolves.toBe(true)
     expect(harness.hideFoodMapProfile).toHaveBeenCalledOnce()
     expect(harness.saveFoodMapProfile).not.toHaveBeenCalled()
+    expect(harness.baselineVersion).toBe(1)
+    expect(harness.partialSuccessMessages).toEqual([])
+  })
+
+  it('commits profile and contacts while preserving other map edits after a mixed hide', async () => {
+    const harness = createHarness({ hideFoodMap: true, hideHasOtherFoodMapEdits: true })
+
+    await expect(harness.run()).resolves.toBe(true)
+    expect(harness.hideFoodMapProfile).toHaveBeenCalledOnce()
+    expect(harness.saveFoodMapProfile).not.toHaveBeenCalled()
+    expect(harness.replaceContactsWithSavedMasks).toHaveBeenCalledWith(savedContacts)
+    expect(harness.baselineVersion).toBe(0)
+    expect(harness.partialBaselineVersion).toBe(1)
+    expect(harness.successCount).toBe(0)
+    expect(harness.partialSuccessMessages).toEqual([
+      '展示已关闭，其他地图修改尚未保存',
+    ])
   })
 
   it('commits masked contacts, clears plaintext, updates the baseline and reports success only after all stages succeed', async () => {

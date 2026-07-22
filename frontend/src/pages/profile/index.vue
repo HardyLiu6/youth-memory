@@ -20,17 +20,35 @@
         </view>
         <button
           class="tb-btn primary"
-          :class="{ loading: saveController.saving.value }"
-          :disabled="saveController.saving.value"
-          :aria-disabled="saveController.saving.value"
-          :aria-busy="saveController.saving.value"
+          :class="{ loading: saveController.saving.value || foodMapDependencies.loading.value }"
+          :disabled="saveController.saving.value || !foodMapDependencies.canSave.value"
+          :aria-disabled="saveController.saving.value || !foodMapDependencies.canSave.value"
+          :aria-busy="saveController.saving.value || foodMapDependencies.loading.value"
           @tap.stop="saveAll"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
-          <text>{{ saveController.saving.value ? '保存中…' : '保存资料' }}</text>
+          <text>{{ foodMapDependencies.loading.value ? '加载中…' : foodMapDependencies.error.value ? '地图资料未就绪' : saveController.saving.value ? '保存中…' : '保存资料' }}</text>
         </button>
       </view>
     </nav>
+
+    <view
+      v-if="foodMapDependencies.loading.value"
+      class="foodmap-global-status"
+      role="status"
+      aria-live="polite"
+    >
+      <text>正在加载地图资料，加载完成后即可保存个人中心修改</text>
+    </view>
+    <view
+      v-else-if="foodMapDependencies.error.value"
+      class="foodmap-global-status error"
+      role="alert"
+      aria-live="assertive"
+    >
+      <text>{{ foodMapDependencies.error.value ? '地图资料加载失败，请重试' : '' }}</text>
+      <button class="foodmap-global-retry" @tap="retryFoodMapDependencies">重新加载地图资料</button>
+    </view>
 
     <view class="profile-center-shell">
       <aside class="sidebar">
@@ -296,7 +314,17 @@
 
           <section v-show="activePane === 'foodmap'" class="pane active" data-pane="foodmap">
             <YmScrollPanel class="pane-scroll">
-              <view class="form-grid">
+              <view v-if="foodMapDependencies.loading.value" class="foodmap-dependency-state">
+                <text class="foodmap-dependency-title">正在加载蹭饭资料…</text>
+                <text class="foodmap-dependency-desc">地图选项、开放城市和当前展示状态加载完成后即可编辑保存</text>
+              </view>
+              <view v-else-if="foodMapDependencies.error.value" class="foodmap-dependency-state error">
+                <text class="foodmap-dependency-title">暂时无法加载蹭饭资料</text>
+                <text class="foodmap-dependency-desc">{{ foodMapDependencies.error.value }}</text>
+                <button class="foodmap-retry-btn" @tap="retryFoodMapDependencies">重新加载</button>
+              </view>
+              <template v-else>
+                <view class="form-grid">
                 <view class="fg-item fg-full">
                   <view class="fg-label">居住地址 <text class="vis-hint" :class="{ on: foodMapVisibilityState.publiclyVisible }">{{ foodMapModerationHidden ? '治理隐藏' : foodMapVisibilityState.label }}</text></view>
                   <YmAddressCascade :model-value="addressValue" @update:model-value="onAddressChange" />
@@ -347,11 +375,12 @@
                     <view class="switch green" :class="{ on: foodForm.visible }" @tap="toggleFoodMapVisibility" />
                   </view>
                 </view>
-              </view>
-              <view class="privacy-confirm" @tap="foodForm.consent = !foodForm.consent; markDirty()">
-                <text class="ck" :class="{ on: foodForm.consent }">✓</text>
-                <text>我已阅读并确认当前蹭饭地图隐私说明（版本 {{ foodMapMod.options.value?.privacyPolicyVersion }}）：{{ foodMapMod.options.value?.privacyPolicyText }}</text>
-              </view>
+                </view>
+                <view class="privacy-confirm" @tap="foodForm.consent = !foodForm.consent; markDirty()">
+                  <text class="ck" :class="{ on: foodForm.consent }">✓</text>
+                  <text>我已阅读并确认当前蹭饭地图隐私说明（版本 {{ foodMapMod.options.value?.privacyPolicyVersion }}）：{{ foodMapMod.options.value?.privacyPolicyText }}</text>
+                </view>
+              </template>
             </YmScrollPanel>
           </section>
 
@@ -571,9 +600,15 @@ import {
   type ContactKind,
 } from '@/modules/profile/profile-contract'
 import {
+  createProfileFoodMapDependenciesController,
   createProfilePageSaveController,
+  buildProfileFoodMapAddressPatch,
+  buildProfileFoodMapFormPatch,
   executeProfilePageSave,
   getProfileFoodMapVisibilityState,
+  mergeDirtyBaselineAfterFoodMapHide,
+  mergeDirtyBaselineAfterFoodMapReload,
+  normalizeFoodMapTransientFields,
   prepareProfilePageFoodMapSave,
 } from '@/modules/profile/profile-page-save'
 import { useActivePageAccess } from '@/modules/auth/page-access'
@@ -597,6 +632,7 @@ import type {
   CurrentStatus,
   FoodTag,
   LocationPrecision,
+  MyFoodMapProfile,
   MyProfile,
   UserContact,
 } from '@/types'
@@ -952,9 +988,6 @@ const completion = computed(() => {
 })
 const visibleContacts = computed(() => contacts.filter((item) => item.visible))
 const foodTagLabels = computed(() => foodForm.tags.map((tag) => FOOD_TAG_CONFIG[tag]?.label || tag))
-const foodMapDependenciesReady = computed(() => foodMapMod.cityCatalogLoaded.value
-  && foodMapMod.options.value !== null
-  && foodMapMod.myProfile.value !== null)
 const foodMapModerationHidden = computed(() => foodMapMod.myProfile.value?.moderationStatus === 'HIDDEN')
 const foodMapVisibilityState = computed(() => getProfileFoodMapVisibilityState(
   foodMapMod.myProfile.value,
@@ -1402,7 +1435,72 @@ function buildDirtySource(): Record<string, unknown> {
 }
 
 function resetDirtyBaseline() {
-  dirtyBaseline.value = currentDirtySnapshot.value
+  foodForm.consent = false
+  foodForm.locationConfirmed = false
+  dirtyBaseline.value = normalizeFoodMapTransientFields(currentDirtySnapshot.value)
+}
+
+function applyFoodMapProfile(foodProfile: MyFoodMapProfile) {
+  const patch = buildProfileFoodMapFormPatch(foodProfile)
+  const addressPatch = buildProfileFoodMapAddressPatch(
+    patch.cityCode,
+    cityCode => {
+      const address = findAddressByCityCode(cityCode, patch.locationText || undefined)
+      return {
+        province: address.province,
+        provinceCode: address.provinceCode ?? '',
+        city: address.city,
+        cityCode: address.cityCode,
+        cityAdcode: address.cityAdcode ?? '',
+        district: address.district,
+        districtCode: address.districtCode ?? '',
+      }
+    },
+  )
+  if (patch.cityCode) applyAddress(addressPatch, false)
+  else {
+    foodForm.province = addressPatch.province
+    foodForm.provinceCode = addressPatch.provinceCode
+    foodForm.city = addressPatch.city
+    foodForm.cityCode = addressPatch.cityCode
+    foodForm.cityAdcode = addressPatch.cityAdcode
+    foodForm.district = addressPatch.district
+    foodForm.districtCode = addressPatch.districtCode
+  }
+  foodForm.locationPrecision = patch.locationPrecision
+  foodForm.locationText = patch.locationText
+  foodForm.lat = patch.locationLat
+  foodForm.lng = patch.locationLng
+  foodForm.status = patch.availabilityStatus
+  foodForm.tags = patch.foodTags
+  foodForm.message = patch.message
+  foodForm.visible = patch.visible
+  foodForm.consent = false
+  foodForm.locationConfirmed = false
+}
+
+const foodMapDependencies = createProfileFoodMapDependenciesController({
+  loadOptions: () => foodMapMod.loadOptions(),
+  loadCities: () => foodMapMod.loadCityCatalog(),
+  loadProfile: () => foodMapMod.loadMyProfile(),
+  getOptions: () => foodMapMod.options.value,
+  getCities: () => foodMapMod.cityCatalog.value,
+  getProfile: () => foodMapMod.myProfile.value,
+  getError: () => foodMapMod.optionsError.value
+    || foodMapMod.cityCatalogError.value
+    || foodMapMod.myProfileError.value,
+  applyProfile: applyFoodMapProfile,
+  commitFoodMapBaseline: () => {
+    dirtyBaseline.value = mergeDirtyBaselineAfterFoodMapReload(
+      normalizeFoodMapTransientFields(dirtyBaseline.value || currentDirtySnapshot.value),
+      normalizeFoodMapTransientFields(currentDirtySnapshot.value),
+    )
+  },
+})
+const foodMapDependenciesReady = foodMapDependencies.ready
+
+function retryFoodMapDependencies() {
+  return foodMapDependencies.retry()
 }
 
 async function executeSaveAll() {
@@ -1459,6 +1557,16 @@ async function executeSaveAll() {
     contactsChanged: contactsChanged.value,
     foodMapSave,
   }
+  const normalizedSubmissionDirty = normalizeFoodMapTransientFields(submissionSnapshot.dirty)
+  const normalizedBaselineDirty = dirtyBaseline.value
+    ? normalizeFoodMapTransientFields(dirtyBaseline.value)
+    : null
+  const hideHasOtherFoodMapEdits = submissionSnapshot.foodMapSave.action === 'hide'
+    && normalizedBaselineDirty !== null
+    && countDirtyFields(
+      normalizedSubmissionDirty,
+      mergeDirtyBaselineAfterFoodMapHide(normalizedBaselineDirty, normalizedSubmissionDirty),
+    ) > 0
 
   return executeProfilePageSave({
     profileForm: submissionSnapshot.profileForm,
@@ -1469,6 +1577,7 @@ async function executeSaveAll() {
       ? submissionSnapshot.foodMapSave.payload
       : undefined,
     hideFoodMap: submissionSnapshot.foodMapSave.action === 'hide',
+    hideHasOtherFoodMapEdits,
     saveFoodMapProfile: foodMapMod.saveMyProfile,
     hideFoodMapProfile: foodMapMod.hideMyProfile,
     isSubmissionCurrent: () => countDirtyFields(
@@ -1483,10 +1592,19 @@ async function executeSaveAll() {
       foodForm.lat = ''
       resetDirtyBaseline()
     },
+    resetBaselineAfterHide: () => {
+      foodForm.consent = false
+      foodForm.locationConfirmed = false
+      dirtyBaseline.value = mergeDirtyBaselineAfterFoodMapHide(
+        normalizeFoodMapTransientFields(dirtyBaseline.value || currentDirtySnapshot.value),
+        normalizeFoodMapTransientFields(currentDirtySnapshot.value),
+      )
+    },
     showSuccess: (hasNewChanges) => uni.showToast({
       title: hasNewChanges ? '本次内容已保存，新的修改尚未保存' : '保存成功',
       icon: hasNewChanges ? 'none' : 'success',
     }),
+    showPartialSuccess: title => uni.showToast({ title, icon: 'none' }),
     showFailure: () => uni.showToast({
       title: profileMod.error.value || foodMapMod.myProfileError.value || '部分内容保存失败，请检查后重试',
       icon: 'none',
@@ -1522,38 +1640,15 @@ async function loadProfilePage() {
     activePane.value = tab as PaneKey
   }
 
-  await Promise.all([
-    profileMod.loadProfile(),
-    foodMapMod.loadCityCatalog(),
-    foodMapMod.loadOptions(),
-    foodMapMod.loadMyProfile(),
-  ])
+  const foodMapLoading = foodMapDependencies.load()
+  await profileMod.loadProfile()
   const profile = profileMod.profile.value
   if (profile) {
     applyProfileFields(profile)
   }
   replaceContactsWithSavedMasks(profile?.contacts ?? [])
-
-  const foodProfile = foodMapMod.myProfile.value
-  if (foodProfile) {
-    applyAddress(findAddressByCityCode(
-      foodProfile.cityCode || foodForm.cityCode,
-      foodProfile.locationText ?? undefined,
-    ), false)
-    foodForm.locationPrecision = foodProfile.locationPrecision || foodForm.locationPrecision
-    foodForm.locationText = foodProfile.locationText || foodForm.locationText
-    if (foodForm.locationPrecision === 'DISTRICT' && !foodForm.locationText) {
-      foodForm.locationText = foodForm.district
-    }
-    foodForm.status = foodProfile.availabilityStatus || foodForm.status
-    foodForm.tags = [...foodProfile.foodTags]
-    foodForm.message = foodProfile.message || foodForm.message
-    foodForm.visible = foodProfile.visible
-    foodForm.consent = false
-    foodForm.locationConfirmed = false
-  }
-
   resetDirtyBaseline()
+  await foodMapLoading
 }
 
 onMounted(async () => {
@@ -1728,6 +1823,16 @@ button.tb-btn::after { border: 0; }
 @keyframes paneIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .pane-scroll { flex: 1; overflow-y: auto; padding: 22px 24px; box-sizing: border-box; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; align-content: start; }
+.foodmap-dependency-state { min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; border: 1px solid var(--ym-border-faint); border-radius: 14px; background: var(--ym-bg-soft); text-align: center; box-sizing: border-box; }
+.foodmap-dependency-state.error { background: rgba(196, 111, 63, 0.05); border-color: rgba(196, 111, 63, 0.18); }
+.foodmap-dependency-title { font-family: var(--display); font-size: 15px; font-weight: 700; color: var(--ym-text-main); }
+.foodmap-dependency-desc { max-width: 420px; font-size: 11px; line-height: 1.6; color: var(--ym-text-sub); }
+.foodmap-retry-btn { width: auto; min-height: 36px; margin: 6px 0 0; padding: 8px 16px; border: 0; border-radius: 10px; background: var(--ym-primary); color: #fff; font-family: var(--sans); font-size: 12px; font-weight: 600; line-height: normal; cursor: pointer; }
+.foodmap-retry-btn::after { border: 0; }
+.foodmap-global-status { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 10px 24px 0; padding: 9px 14px; border: 1px solid rgba(79, 111, 143, 0.18); border-radius: 10px; background: rgba(79, 111, 143, 0.07); color: var(--ym-campus-blue); font-size: 11px; line-height: 1.5; }
+.foodmap-global-status.error { border-color: rgba(196, 111, 63, 0.22); background: rgba(196, 111, 63, 0.07); color: var(--ym-film); }
+.foodmap-global-retry { width: auto; min-height: 30px; margin: 0; padding: 5px 11px; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; font-family: var(--sans); font-size: 11px; font-weight: 600; line-height: normal; cursor: pointer; }
+.foodmap-global-retry::after { border: 0; }
 .fg-full { grid-column: 1 / -1; }
 .fg-item { display: flex; flex-direction: column; gap: 6px; }
 .fg-label { display: flex; align-items: center; justify-content: space-between; font-size: 10px; font-weight: 700; color: var(--ym-text-light); letter-spacing: 0.05em; text-transform: uppercase; }

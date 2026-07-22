@@ -1,11 +1,16 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { buildFoodMapProfilePayload, type FoodMapProfileDraft } from '@/modules/food-map/profile-privacy'
+import { hasValidFoodMapOptions } from '@/modules/food-map/options'
 import type { ContactDraftInput } from './profile-contract'
+import type { DirtySnapshot } from './dirty-state'
 import type { SaveProfileAndContactsResult } from './use-profile'
 import type {
+  AvailabilityStatus,
   CityCatalogItem,
   CurrentStatus,
+  FoodTag,
   FoodMapOptions,
+  LocationPrecision,
   MyProfile,
   MyFoodMapProfile,
   UpdateFoodMapProfilePayload,
@@ -36,6 +41,111 @@ export interface ProfileFoodMapVisibilityState {
   publiclyVisible: boolean
   label: string
   description: string
+}
+
+export const PROFILE_FOOD_MAP_HIDE_PARTIAL_MESSAGE = '展示已关闭，其他地图修改尚未保存'
+
+export interface ProfileFoodMapAddressPatch {
+  province: string
+  provinceCode: string
+  city: string
+  cityCode: string
+  cityAdcode: string
+  district: string
+  districtCode: string
+}
+
+/** 将服务端城市值转换为表单地址；缺失城市必须保持为空，不回退到演示默认值。 */
+export function buildProfileFoodMapAddressPatch(
+  cityCode: string | null,
+  resolveAddress: (cityCode: string) => ProfileFoodMapAddressPatch,
+): ProfileFoodMapAddressPatch {
+  if (!cityCode) {
+    return {
+      province: '',
+      provinceCode: '',
+      city: '',
+      cityCode: '',
+      cityAdcode: '',
+      district: '',
+      districtCode: '',
+    }
+  }
+  return resolveAddress(cityCode)
+}
+
+/** 将服务端地图资料转换为表单字段，保留服务端的空值语义。 */
+export function buildProfileFoodMapFormPatch(profile: MyFoodMapProfile): {
+  cityCode: string | null
+  locationPrecision: LocationPrecision
+  locationText: string
+  locationLat: string
+  locationLng: string
+  availabilityStatus: AvailabilityStatus
+  foodTags: FoodTag[]
+  message: string
+  visible: boolean
+} {
+  return {
+    cityCode: profile.cityCode,
+    locationPrecision: profile.locationPrecision,
+    locationText: profile.locationText ?? '',
+    locationLat: profile.locationPrecision === 'CITY' || profile.locationLat === null
+      ? ''
+      : String(profile.locationLat),
+    locationLng: profile.locationPrecision === 'CITY' || profile.locationLng === null
+      ? ''
+      : String(profile.locationLng),
+    availabilityStatus: profile.availabilityStatus ?? 'OPEN_TO_MEET',
+    foodTags: [...profile.foodTags],
+    message: profile.message ?? '',
+    visible: profile.visible,
+  }
+}
+
+/** 保存成功后清除仅用于本次确认的地图表单字段，避免产生永久 dirty。 */
+export function normalizeFoodMapTransientFields(snapshot: DirtySnapshot): DirtySnapshot {
+  const normalized = { ...snapshot }
+  if (Object.prototype.hasOwnProperty.call(normalized, 'food.consent')) {
+    normalized['food.consent'] = 'false'
+  }
+  if (Object.prototype.hasOwnProperty.call(normalized, 'food.locationConfirmed')) {
+    normalized['food.locationConfirmed'] = 'false'
+  }
+  return normalized
+}
+
+/** 提交非地图字段和关闭状态，同时让其他地图字段继续相对旧基线保持 dirty。 */
+export function mergeDirtyBaselineAfterFoodMapHide(
+  baseline: DirtySnapshot,
+  current: DirtySnapshot,
+): DirtySnapshot {
+  const merged = { ...current }
+  const foodKeys = new Set(
+    [...Object.keys(baseline), ...Object.keys(current)]
+      .filter(key => key.startsWith('food.') && key !== 'food.visible'),
+  )
+  for (const key of foodKeys) {
+    if (Object.prototype.hasOwnProperty.call(baseline, key)) merged[key] = baseline[key]
+    else delete merged[key]
+  }
+  return merged
+}
+
+/** 将重试成功后的服务端地图回填写入 baseline，同时保留其他模块原有 baseline。 */
+export function mergeDirtyBaselineAfterFoodMapReload(
+  baseline: DirtySnapshot,
+  current: DirtySnapshot,
+): DirtySnapshot {
+  const merged = { ...baseline }
+  const foodKeys = new Set(
+    [...Object.keys(baseline), ...Object.keys(current)].filter(key => key.startsWith('food.')),
+  )
+  for (const key of foodKeys) {
+    if (Object.prototype.hasOwnProperty.call(current, key)) merged[key] = current[key]
+    else delete merged[key]
+  }
+  return merged
 }
 
 /** 区分用户展示意愿与管理员治理后的实际公开状态。 */
@@ -80,13 +190,16 @@ export interface ProfilePageSaveOptions {
   ) => Promise<SaveProfileAndContactsResult>
   foodMapPayload?: UpdateFoodMapProfilePayload
   hideFoodMap?: boolean
+  hideHasOtherFoodMapEdits?: boolean
   saveFoodMapProfile: (payload: UpdateFoodMapProfilePayload) => Promise<boolean>
   hideFoodMapProfile?: () => Promise<boolean>
   isSubmissionCurrent: () => boolean
   syncProfileFields: (profile: MyProfile) => void
   replaceContactsWithSavedMasks: (contacts: UserContact[]) => void
   resetBaseline: () => void
+  resetBaselineAfterHide?: () => void
   showSuccess: (hasNewChanges: boolean) => void
+  showPartialSuccess?: (message: string) => void
   showFailure: () => void
 }
 
@@ -133,13 +246,21 @@ export async function executeProfilePageSave(
       : false
   if (foodMapSaved) {
     const hasNewChanges = !options.isSubmissionCurrent()
+    const hasOtherMapEditsAfterHide = Boolean(
+      options.hideFoodMap && options.hideHasOtherFoodMapEdits,
+    )
     if (!hasNewChanges) {
       if (options.contactsChanged) {
         options.replaceContactsWithSavedMasks(profileResult.profile.contacts)
       }
-      options.resetBaseline()
+      if (hasOtherMapEditsAfterHide) options.resetBaselineAfterHide?.()
+      else options.resetBaseline()
     }
-    options.showSuccess(hasNewChanges)
+    if (hasOtherMapEditsAfterHide) {
+      options.showPartialSuccess?.(PROFILE_FOOD_MAP_HIDE_PARTIAL_MESSAGE)
+    } else {
+      options.showSuccess(hasNewChanges)
+    }
     return true
   }
 
@@ -150,6 +271,63 @@ export async function executeProfilePageSave(
 export interface ProfilePageSaveController {
   saving: ReturnType<typeof ref<boolean>>
   save: () => Promise<boolean>
+}
+
+export interface ProfileFoodMapDependenciesControllerOptions {
+  loadOptions: () => Promise<void>
+  loadCities: () => Promise<void>
+  loadProfile: () => Promise<void>
+  getOptions: () => FoodMapOptions | null
+  getCities: () => CityCatalogItem[]
+  getProfile: () => MyFoodMapProfile | null
+  getError: () => string
+  applyProfile: (profile: MyFoodMapProfile) => void
+  commitFoodMapBaseline: () => void
+}
+
+/** 只编排个人中心的地图三依赖，不接触个人资料和联系方式草稿。 */
+export function createProfileFoodMapDependenciesController(
+  options: ProfileFoodMapDependenciesControllerOptions,
+) {
+  const loading = ref(false)
+  const ready = ref(false)
+  const error = ref('')
+  const canSave = computed(() => ready.value && !loading.value)
+  let inFlight: Promise<boolean> | null = null
+
+  function load(): Promise<boolean> {
+    if (inFlight) return inFlight
+    loading.value = true
+    ready.value = false
+    error.value = ''
+    const operation = (async () => {
+      try {
+        await Promise.all([options.loadOptions(), options.loadCities(), options.loadProfile()])
+        const loadedOptions = options.getOptions()
+        const cities = options.getCities()
+        const profile = options.getProfile()
+        if (!hasValidFoodMapOptions(loadedOptions) || cities.length === 0 || !profile) {
+          error.value = options.getError() || '暂时无法加载蹭饭资料，请稍后重试'
+          return false
+        }
+        options.applyProfile(profile)
+        options.commitFoodMapBaseline()
+        ready.value = true
+        return true
+      } catch {
+        error.value = options.getError() || '暂时无法加载蹭饭资料，请稍后重试'
+        return false
+      } finally {
+        loading.value = false
+      }
+    })().finally(() => {
+      if (inFlight === operation) inFlight = null
+    })
+    inFlight = operation
+    return operation
+  }
+
+  return { loading, ready, error, canSave, load, retry: load }
 }
 
 /** 为整条资料保存流程提供单一的并发锁和保存状态。 */
