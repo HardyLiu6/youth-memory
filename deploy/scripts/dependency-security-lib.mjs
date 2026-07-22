@@ -22,7 +22,8 @@ function requiredText(value, label) {
 
 function isoTimestamp(value, label) {
   const input = requiredText(value, label)
-  const milliseconds = Date.parse(input)
+  const normalizedInput = /[+-]\d{2}$/u.test(input) ? `${input}:00` : input
+  const milliseconds = Date.parse(normalizedInput)
   if (!Number.isFinite(milliseconds)) throw new Error(`${label} must be a valid timestamp`)
   return new Date(milliseconds).toISOString()
 }
@@ -32,6 +33,13 @@ function score(value, label) {
     throw new Error(`${label} must be a CVSS score from 0 to 10`)
   }
   return value
+}
+
+function dependencyCheckScore(value, label) {
+  const normalized = typeof value === 'string' && /^(?:\d+(?:\.\d+)?|\.\d+)$/u.test(value.trim())
+    ? Number(value.trim())
+    : value
+  return score(normalized, label)
 }
 
 function severity(value) {
@@ -297,26 +305,69 @@ export function normalizePnpmAuditReport(report, {
   }
 }
 
-function parseMavenPurl(value) {
-  const match = String(value ?? '').match(/^pkg:maven\/([^/]+)\/([^@]+)@([^?#]+)(?:[?#].*)?$/u)
-  if (!match) return null
+function decodedPurlSegment(value) {
   try {
-    return {
-      component: `${decodeURIComponent(match[1])}:${decodeURIComponent(match[2])}`,
-      version: decodeURIComponent(match[3]),
-    }
+    const decoded = decodeURIComponent(value)
+    return decoded.length > 0 && !/[\u0000-\u001f\u007f/@?#]/u.test(decoded) ? decoded : null
   } catch {
     return null
   }
 }
 
+function parseMavenPurl(value) {
+  const match = String(value ?? '').match(/^pkg:maven\/([^/]+)\/([^@]+)@([^?#]+)(?:[?#].*)?$/u)
+  if (!match) return null
+  const namespace = decodedPurlSegment(match[1])
+  const name = decodedPurlSegment(match[2])
+  const version = decodedPurlSegment(match[3])
+  return namespace && name && version ? { component: `${namespace}:${name}`, version } : null
+}
+
+function parseJavascriptPurl(value) {
+  const match = String(value ?? '').match(/^pkg:javascript\/([^/@?#]+)@([^/?#]+)(?:[?#].*)?$/u)
+  if (!match) return null
+  const component = decodedPurlSegment(match[1])
+  const version = decodedPurlSegment(match[2])
+  return component && version ? { component, version } : null
+}
+
 function dependencyPackage(dependency) {
   const packages = Array.isArray(dependency?.packages)
-    ? dependency.packages.map((candidate) => parseMavenPurl(candidate?.id)).filter(Boolean)
+    ? dependency.packages
+      .map((candidate) => parseMavenPurl(candidate?.id) ?? parseJavascriptPurl(candidate?.id))
+      .filter(Boolean)
     : []
   const unique = [...new Map(packages.map((candidate) => [`${candidate.component}@${candidate.version}`, candidate])).values()]
-  if (unique.length !== 1) throw new Error('Dependency-Check dependency does not have one exact Maven package version')
+  if (unique.length !== 1) {
+    throw new Error('Dependency-Check dependency does not have one exact Maven or JavaScript package version')
+  }
   return unique[0]
+}
+
+const CVSS_V3_METRICS = [
+  ['attackVector', 'AV', { NETWORK: 'N', ADJACENT_NETWORK: 'A', LOCAL: 'L', PHYSICAL: 'P' }],
+  ['attackComplexity', 'AC', { LOW: 'L', HIGH: 'H' }],
+  ['privilegesRequired', 'PR', { NONE: 'N', LOW: 'L', HIGH: 'H' }],
+  ['userInteraction', 'UI', { NONE: 'N', REQUIRED: 'R' }],
+  ['scope', 'S', { UNCHANGED: 'U', CHANGED: 'C' }],
+  ['confidentialityImpact', 'C', { NONE: 'N', LOW: 'L', HIGH: 'H' }],
+  ['integrityImpact', 'I', { NONE: 'N', LOW: 'L', HIGH: 'H' }],
+  ['availabilityImpact', 'A', { NONE: 'N', LOW: 'L', HIGH: 'H' }],
+]
+
+function dependencyCheckCvssV3Vector(cvss) {
+  if (typeof cvss?.vectorString === 'string' && cvss.vectorString.trim().length > 0) {
+    return cvss.vectorString
+  }
+  const version = String(cvss?.version ?? '').trim()
+  if (!['3.0', '3.1'].includes(version)) return cvss?.vectorString
+  const metrics = []
+  for (const [field, abbreviation, values] of CVSS_V3_METRICS) {
+    const mapped = values[cvss?.[field]]
+    if (!mapped) return cvss?.vectorString
+    metrics.push(`${abbreviation}:${mapped}`)
+  }
+  return `CVSS:${version}/${metrics.join('/')}`
 }
 
 /** Normalize OWASP Dependency-Check JSON without retaining local paths, hashes or descriptions. */
@@ -340,6 +391,9 @@ export function normalizeDependencyCheckReport(report, { rawEvidence } = {}) {
     const packageIdentity = dependencyPackage(dependency)
     for (const vulnerability of vulnerabilities) {
       const cvss = vulnerability?.cvssv4 ?? vulnerability?.cvssv3 ?? vulnerability?.cvssv2
+      const cvssVector = cvss === vulnerability?.cvssv3
+        ? dependencyCheckCvssV3Vector(cvss)
+        : cvss?.vectorString
       const knownExploited = vulnerability?.knownExploitedVulnerability === true
         || isRecord(vulnerability?.knownExploitedVulnerability)
       findings.push(normalizedFinding({
@@ -349,10 +403,12 @@ export function normalizeDependencyCheckReport(report, { rawEvidence } = {}) {
         advisory: vulnerability?.name,
         advisoryUrl: vulnerability?.references?.find((reference) => /^https?:\/\//u.test(reference?.url ?? ''))?.url,
         findingSeverity: vulnerability?.severity,
-        cvssScore: cvss?.baseScore,
-        cvssVector: cvss?.vectorString,
+        cvssScore: dependencyCheckScore(cvss?.baseScore, 'finding CVSS score'),
+        cvssVector,
         exploitabilityStatus: knownExploited ? 'KNOWN_EXPLOITED' : 'UNKNOWN',
-        exploitabilityScore: cvss?.exploitabilityScore ?? null,
+        exploitabilityScore: cvss?.exploitabilityScore === null || cvss?.exploitabilityScore === undefined
+          ? null
+          : dependencyCheckScore(cvss.exploitabilityScore, 'finding exploitability score'),
         exploitabilityEvidence: knownExploited
           ? 'OWASP Dependency-Check known exploited vulnerability flag'
           : 'OWASP Dependency-Check CVSS',
