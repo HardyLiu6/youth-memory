@@ -41,7 +41,12 @@ import org.springframework.util.LinkedMultiValueMap;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"debug=false", "app.admin.bootstrap.enabled=false", "app.admission.login-minute-limit=100"})
+        properties = {
+            "debug=false",
+            "app.admin.bootstrap.enabled=false",
+            "app.admission.login-minute-limit=100",
+            "spring.datasource.hikari.transaction-isolation=TRANSACTION_REPEATABLE_READ"
+        })
 class UserAvatarLifecyclePostgresIntegrationTest extends PostgresTestContainerSupport {
     private static final UUID OWNER_ID = UUID.fromString("73000000-0000-0000-0000-000000000001");
     private static final UUID VIEWER_ID = UUID.fromString("73000000-0000-0000-0000-000000000002");

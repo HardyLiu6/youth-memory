@@ -12,6 +12,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -53,7 +54,7 @@ public class UserLifecycleService {
      * @return 安全的头像媒体响应
      * @author LJD
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public MediaUploadResponse uploadAvatar(UUID userId, byte[] bytes, String filename, String contentType) {
         currentUsers.requireActive(userId);
         UserAvatarBinding binding = users.lockActiveAvatarBinding(userId)
