@@ -163,6 +163,31 @@ describe('profile page food-map privacy adapter', () => {
     )).toEqual({ ok: true, action: 'hide' })
   })
 
+  it('keeps false-to-false edits on the complete update path', () => {
+    expect(prepareProfilePageFoodMapSave(
+      {
+        ...mapDraft,
+        cityCode: '310100',
+        foodTags: ['HOT_POT'],
+        message: '更新后的地图留言',
+        visible: false,
+      },
+      { ...existingMapProfile, visible: false },
+      mapOptions,
+      [mapCity],
+      false,
+    )).toEqual({
+      ok: true,
+      action: 'update',
+      payload: expect.objectContaining({
+        cityCode: '310100',
+        foodTags: ['HOT_POT'],
+        message: '更新后的地图留言',
+        visible: false,
+      }),
+    })
+  })
+
   it('marks administrator-hidden intent as not publicly visible', () => {
     expect(getProfileFoodMapVisibilityState(
       { ...existingMapProfile, visible: true, moderationStatus: 'HIDDEN' },

@@ -26,7 +26,7 @@ export function prepareProfilePageFoodMapSave(
   cities: CityCatalogItem[],
   consentChecked: boolean,
 ): ProfilePageFoodMapSavePreparation {
-  if (baseline?.cityCode && !draft.visible) return { ok: true, action: 'hide' }
+  if (baseline?.visible === true && draft.visible === false) return { ok: true, action: 'hide' }
   const built = buildFoodMapProfilePayload(draft, baseline, options, cities, consentChecked)
   if (!built.ok) return built
   return { ok: true, action: 'update', payload: built.payload }
