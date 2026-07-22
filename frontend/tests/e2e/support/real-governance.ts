@@ -254,6 +254,9 @@ export async function governanceMutation(
   await card.getByRole('button', { name: buttonName, exact: true }).click()
   const dialog = page.locator('#governance-dialog')
   await expect(dialog).toBeVisible()
+  if (['REJECT', 'DISABLE', 'HIDE', 'DELETE'].includes(action)) {
+    await dialog.locator('#governance-reason textarea').fill('真实联调治理验证')
+  }
   await dialog.locator('#governance-confirm').click()
   const response = await responsePromise
   expect(response.status()).toBe(200)

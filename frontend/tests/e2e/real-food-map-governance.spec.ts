@@ -621,6 +621,9 @@ async function governMapProfile(
   await card.getByRole('button', { name: action === 'HIDE' ? '治理隐藏' : '恢复治理状态' }).click()
   const dialog = adminPage.locator('#governance-dialog')
   await expect(dialog).toBeVisible()
+  if (action === 'HIDE') {
+    await dialog.locator('#governance-reason textarea').fill('真实联调治理验证')
+  }
   await dialog.locator('#governance-confirm').click()
   const response = await mutationResponse
   const mutationStatus = response.status()
