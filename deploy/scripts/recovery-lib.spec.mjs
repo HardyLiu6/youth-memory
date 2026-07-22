@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test, { after } from 'node:test'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
+import { spawnSync } from 'node:child_process'
 
 import {
   RECOVERY_APPLICATION_KEYS,
@@ -408,6 +409,53 @@ test('pinned mc transfer script covers four buckets, metadata manifest and priva
   assert.match(script, /--preserve/)
   assert.match(script, /chmod 600/)
   assert.doesNotMatch(script, /echo .*MINIO_(?:ACCESS_KEY|SECRET_KEY)/)
+  assert.doesNotMatch(script, /\bgrep\b/)
+  assert.match(script, /mc stat --json/)
+})
+
+test('marker shell path accepts only the fixed mc single JSON missing record and fails closed otherwise', async () => {
+  const root = await makeRoot()
+  const bin = join(root, 'bin')
+  await mkdir(bin)
+  const fakeMc = join(bin, 'mc')
+  await writeFile(fakeMc, `#!/bin/sh
+case "\${MC_TEST_MODE:-}" in
+  present) exit 0 ;;
+  missing) printf '%s\\n' '{"status":"error","error":{"message":"Unable to stat \`recovery/youth-memory-temp/recovery-post-backup-marker\`.","cause":{"message":"Object does not exist","error":{}},"type":"fatal"}}' >&2; exit 1 ;;
+  invalid_access) printf '%s\\n%s\\n' '{"status":"error","error":{"message":"Unable to list folder.","cause":{"message":"The Access Key Id you provided does not exist in our records.","error":{"Code":"InvalidAccessKeyId"}},"type":"fatal"}}' '{"status":"error","error":{"message":"Unable to stat \`recovery/youth-memory-temp/recovery-post-backup-marker\`.","cause":{"message":"Object does not exist","error":{}},"type":"fatal"}}' >&2; exit 1 ;;
+  network) printf '%s\\n%s\\n' '{"status":"error","error":{"message":"dial tcp: connection refused","type":"fatal"}}' '{"status":"error","error":{"message":"Unable to stat \`recovery/youth-memory-temp/recovery-post-backup-marker\`.","cause":{"message":"Object does not exist","error":{}},"type":"fatal"}}' >&2; exit 1 ;;
+  trailing) printf '%s\\n%s\\n' '{"status":"error","error":{"message":"Unable to stat \`recovery/youth-memory-temp/recovery-post-backup-marker\`.","cause":{"message":"Object does not exist","error":{}},"type":"fatal"}}' 'tail' >&2; exit 1 ;;
+  blank_line) printf '%s\\n\\n' '{"status":"error","error":{"message":"Unable to stat \`recovery/youth-memory-temp/recovery-post-backup-marker\`.","cause":{"message":"Object does not exist","error":{}},"type":"fatal"}}' >&2; exit 1 ;;
+  extra_field) printf '%s\\n' '{"status":"error","error":{"message":"Unable to stat \`recovery/youth-memory-temp/recovery-post-backup-marker\`.","cause":{"message":"Object does not exist","error":{}},"type":"fatal"},"extra":true}' >&2; exit 1 ;;
+  malicious) printf '%s\\n' '{"status":"error","error":{"message":"Unable to stat \`recovery/youth-memory-temp/recovery-post-backup-marker\`.","cause":{"message":"InvalidAccessKeyId: Object does not exist","error":{}},"type":"fatal"}}' >&2; exit 1 ;;
+  malformed) printf '%s\\n' '{"status":"error","error":' >&2; exit 1 ;;
+  denied) printf '%s\\n' '{"status":"error","error":{"cause":{"error":{"Code":"AccessDenied"}}}}' >&2; exit 1 ;;
+esac
+`, { mode: 0o700 })
+  await chmod(fakeMc, 0o700)
+  const script = new URL('../minio/recovery-transfer.sh', import.meta.url)
+  const invoke = (mode) => spawnSync('/bin/sh', [script.pathname, 'marker-exists', '/backup'], {
+    encoding: 'utf8',
+    env: {
+      PATH: bin,
+      MC_TEST_MODE: mode,
+      MINIO_ACCESS_KEY: 'test-access',
+      MINIO_SECRET_KEY: 'test-secret',
+    },
+  })
+  const missing = invoke('missing')
+  assert.equal(missing.status, 0)
+  assert.equal(missing.stdout.trim(), 'ABSENT')
+  assert.equal(missing.stderr, '')
+  const present = invoke('present')
+  assert.equal(present.status, 0)
+  assert.equal(present.stdout.trim(), 'PRESENT')
+  for (const mode of ['invalid_access', 'network', 'trailing', 'blank_line', 'extra_field', 'malicious', 'malformed', 'denied']) {
+    const rejected = invoke(mode)
+    assert.notEqual(rejected.status, 0)
+    assert.equal(rejected.stdout, '')
+    assert.equal(rejected.stderr, '')
+  }
 })
 
 const RECOVERY_BUCKET_NAMES = [

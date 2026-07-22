@@ -61,16 +61,29 @@ elif [ "${action}" = 'marker-put' ]; then
   mc cp --quiet --attr 'Content-Type=text/plain' "${marker}" 'recovery/youth-memory-temp/recovery-post-backup-marker'
   rm -f "${marker}"
 else
-  marker_error='/tmp/recovery-marker-error'
-  if mc stat 'recovery/youth-memory-temp/recovery-post-backup-marker' >/dev/null 2>"${marker_error}"; then
+  marker_target='recovery/youth-memory-temp/recovery-post-backup-marker'
+  marker_capture_end='__YM_RECOVERY_MC_CAPTURE_END__'
+  marker_missing_record='{"status":"error","error":{"message":"Unable to stat `recovery/youth-memory-temp/recovery-post-backup-marker`.","cause":{"message":"Object does not exist","error":{}},"type":"fatal"}}'
+  marker_output=''
+  if marker_output="$(
+    marker_status=0
+    mc stat --json "${marker_target}" 2>&1 || marker_status=$?
+    printf '%s' "${marker_capture_end}"
+    exit "${marker_status}"
+  )"; then
     printf '%s\n' 'PRESENT'
-  elif grep -Eqi 'NoSuch(Key|Object)|does not exist|not found' "${marker_error}"; then
-    printf '%s\n' 'ABSENT'
   else
-    rm -f "${marker_error}"
-    exit 1
+    marker_expected_output="${marker_missing_record}
+${marker_capture_end}"
+    if [ "${marker_output}" = "${marker_expected_output}" ]; then
+      printf '%s\n' 'ABSENT'
+    else
+      unset marker_target marker_capture_end marker_missing_record marker_output marker_expected_output
+      exit 1
+    fi
   fi
-  rm -f "${marker_error}"
+  unset marker_target marker_capture_end marker_missing_record marker_output
+  unset marker_expected_output 2>/dev/null || true
 fi
 
 unset MC_HOST_recovery MINIO_ACCESS_KEY MINIO_SECRET_KEY
