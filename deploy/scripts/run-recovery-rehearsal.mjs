@@ -37,6 +37,8 @@ import {
   assertQuiesced,
   assertRecoveryObjectives,
   assertRestoredObjectExport,
+  canonicalizeObjectInventoryRecords,
+  canonicalizeObjectMetadataRecords,
   cleanupRecoveryRuns,
   createRecoveryWorkspace,
   hashCanonical,
@@ -490,7 +492,7 @@ async function createJointManifest(backupDirectory, sourceSnapshot) {
   const objectFiles = await hashFileTree(join(backupDirectory, 'objects'))
   if (objectFiles.length !== sourceSnapshot.objectCount) throw new Error('Backed-up object count differs from source')
   const objectInventorySha256 = hashCanonical(objectFiles)
-  const metadataEvidence = await hashMetadataManifest(join(backupDirectory, 'metadata.jsonl'))
+  const metadataEvidence = await hashMetadataManifest(join(backupDirectory, 'metadata.jsonl'), objectFiles)
   if (metadataEvidence.count !== objectFiles.length) throw new Error('Backup metadata count differs from object content')
   const manifest = {
     schemaVersion: 1,
@@ -538,13 +540,16 @@ async function verifyTargetObjectExport(owned, sourceBackupDirectory, expectedMa
     ].sort()
     if (JSON.stringify(Object.keys(privateManifest).sort()) !== JSON.stringify(privateManifestKeys)
         || privateManifest.schemaVersion !== 1) throw new Error('Joint backup manifest schema drifted')
-    const targetMetadata = await hashMetadataManifest(join(exportDirectory, 'metadata.jsonl'))
+    const targetObjectFiles = await hashFileTree(join(exportDirectory, 'objects'))
+    const targetMetadata = await hashMetadataManifest(
+      join(exportDirectory, 'metadata.jsonl'), targetObjectFiles, { allowMcAttrs: true },
+    )
     const result = assertRestoredObjectExport({
       objectFiles: privateManifest.objectFiles,
       metadataSha256: privateManifest.metadataSha256,
       metadataCount: privateManifest.metadataCount,
     }, {
-      objectFiles: await hashFileTree(join(exportDirectory, 'objects')),
+      objectFiles: targetObjectFiles,
       metadataSha256: targetMetadata.sha256,
       metadataCount: targetMetadata.count,
     })
@@ -587,7 +592,15 @@ async function minioInventory(owned) {
   const records = lines(await readFile(join(backupDirectory, 'diagnostics', `${label}-inventory.jsonl`), 'utf8')).sort()
   const metadata = lines(await readFile(join(backupDirectory, 'diagnostics', `${label}-metadata.jsonl`), 'utf8')).sort()
   if (records.length !== metadata.length) throw new Error('MinIO inventory and metadata counts differ')
-  return { count: records.length, fingerprint: hashCanonical({ records, metadata }) }
+  const canonicalRecords = canonicalizeObjectInventoryRecords(records)
+  const identities = canonicalRecords.map(({ path, size }) => ({ path, size }))
+  const canonicalMetadata = canonicalizeObjectMetadataRecords(metadata, identities, {
+    allowMcAttrs: owned.role === 'target',
+  })
+  return {
+    count: canonicalRecords.length,
+    fingerprint: hashCanonical({ records: canonicalRecords, metadata: canonicalMetadata }),
+  }
 }
 
 async function minioMarkerPresent(owned) {
@@ -765,17 +778,16 @@ async function hashFile(path) {
   return hash.digest('hex')
 }
 
-async function hashMetadataManifest(path) {
+async function hashMetadataManifest(path, objectFiles, options) {
   const stat = await lstat(path)
   if (!stat.isFile() || stat.size > 64 * 1024 * 1024) {
     throw new Error('Recovery metadata manifest exceeded its bounded size')
   }
   const records = lines(await readFile(path, 'utf8')).sort()
   if (records.length > 10_000) throw new Error('Recovery metadata manifest exceeded its object bound')
-  for (const record of records) {
-    try { JSON.parse(record) } catch { throw new Error('Recovery metadata manifest contains malformed JSON') }
-  }
-  return { sha256: hashText(records.join('\n')), count: records.length }
+  const identities = objectFiles.map(({ path: objectPath, size }) => ({ path: objectPath, size }))
+  const canonicalRecords = canonicalizeObjectMetadataRecords(records, identities, options)
+  return { sha256: hashCanonical(canonicalRecords), count: canonicalRecords.length }
 }
 
 function hashText(text) {

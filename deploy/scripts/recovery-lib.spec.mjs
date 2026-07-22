@@ -17,6 +17,8 @@ import {
   assertP0PrivacyEvidence,
   assertRestoredObjectExport,
   buildRecoveryCommandPlan,
+  canonicalizeObjectInventoryRecords,
+  canonicalizeObjectMetadataRecords,
   cleanupRecoveryRuns,
   createRecoveryWorkspace,
   executeRecoveryWorkflow,
@@ -143,6 +145,114 @@ test('restored object export compares sorted key, size, content hash and metadat
   assert.throws(() => assertRestoredObjectExport(expected, {
     ...expected, objectFiles: Array.from({ length: 10_001 }, (_, index) => ({ path: `x/${index}`, size: 0, sha256: '1'.repeat(64) })),
   }), /bound/i)
+})
+
+test('restored metadata canonicalization ignores only mc transport fields and fails closed', () => {
+  const canonicalize = canonicalizeObjectMetadataRecords
+  const objectFiles = [
+    { path: 'youth-memory-avatar/avatars/member.png', size: 70, sha256: '1'.repeat(64) },
+  ]
+  const identities = objectFiles.map(({ path, size }) => ({ path, size }))
+  const sourceRecord = {
+    status: 'success', name: 'member.png', lastModified: '2026-07-22T02:02:48Z', size: 70,
+    etag: 'e2f45903fe7bfffebcdae893b57f7b23', type: 'file',
+    metadata: { 'Content-Type': 'image/png', 'X-Amz-Meta-Album': 'graduation' },
+    checksum: { CRC32C: 'Tby7uQ==' },
+  }
+  const restoredRecord = {
+    status: 'success', name: 'member.png', lastModified: '2026-07-22T02:02:53.229351566Z', size: 70,
+    etag: '0123456789abcdef0123456789abcdef-2', type: 'file',
+    metadata: {
+      'content-type': 'image/png', 'x-amz-meta-album': 'graduation',
+      'X-Amz-Meta-Mc-Attrs': 'atime:1/gid:1000/mode:33152/mtime:2/uid:1000',
+    },
+  }
+  const sourceCanonical = canonicalize([JSON.stringify(sourceRecord)], identities)
+  const restoredCanonical = canonicalize([JSON.stringify(restoredRecord)], identities, { allowMcAttrs: true })
+  assert.deepEqual(restoredCanonical, sourceCanonical)
+  const expected = {
+    objectFiles, metadataSha256: hashCanonical(sourceCanonical), metadataCount: 1,
+  }
+  assert.doesNotThrow(() => assertRestoredObjectExport(expected, {
+    objectFiles: [...objectFiles], metadataSha256: hashCanonical(restoredCanonical), metadataCount: 1,
+  }))
+  for (const metadata of [
+    { ...restoredRecord.metadata, 'content-type': 'image/jpeg' },
+    { ...restoredRecord.metadata, 'x-amz-meta-album': 'changed' },
+  ]) {
+    const changed = canonicalize([JSON.stringify({ ...restoredRecord, metadata })], identities, { allowMcAttrs: true })
+    assert.throws(() => assertRestoredObjectExport(expected, {
+      objectFiles: [...objectFiles], metadataSha256: hashCanonical(changed), metadataCount: 1,
+    }), /metadata.*drift/i)
+  }
+  for (const records of [
+    ['{"status":'],
+    [JSON.stringify({ ...sourceRecord, unexpected: true })],
+    [JSON.stringify({ ...sourceRecord, metadata: [] })],
+    [JSON.stringify({ ...sourceRecord, lastModified: 'not-a-timestamp' })],
+    [JSON.stringify({ ...sourceRecord, checksum: 'CRC32C' })],
+  ]) assert.throws(() => canonicalize(records, identities), /metadata|record|schema/i)
+  assert.throws(() => canonicalize([JSON.stringify({
+    ...sourceRecord,
+    metadata: { ...sourceRecord.metadata, 'X-Amz-Meta-Mc-Attrs': 'uid:1000' },
+  })], identities), /mc-attrs|metadata|header/i)
+  for (const metadata of [
+    { 'X-Amz-Meta-Album': 'graduation' },
+    { 'Content-Type': 'image/png', 'content-type': 'image/png' },
+    JSON.parse('{"Content-Type":"image/png","__proto__":"unsafe"}'),
+    { 'Content-Type': 'image/png', 'X-Amz-Meta-Album': 'line1\r\nline2' },
+  ]) assert.throws(() => canonicalize([
+    JSON.stringify({ ...sourceRecord, metadata }),
+  ], identities), /metadata|header|content-type|ambiguous|unsafe/i)
+  assert.throws(() => canonicalize([JSON.stringify({
+    ...restoredRecord,
+    metadata: {
+      'Content-Type': 'image/png',
+      'X-Amz-Meta-Mc-Attrs': 'uid:1000',
+      'x-amz-meta-mc-attrs': 'uid:1000',
+    },
+  })], identities, { allowMcAttrs: true }), /ambiguous|metadata|header/i)
+  for (const path of [
+    '../member.png', 'bucket/./member.png', 'bucket\\member.png', 'bucket/member\u0000.png',
+    'bucket/cafe\u0301.png', `bucket/${'a'.repeat(257)}`,
+  ]) assert.throws(() => canonicalize([JSON.stringify(sourceRecord)], [
+    { path, size: 70 },
+  ]), /identity|path|basename|unsafe/i)
+  assert.throws(() => canonicalize([JSON.stringify(sourceRecord)], [
+    ...identities, { path: 'youth-memory-site/archive/other.png', size: 70 },
+  ]), /count|cover|metadata/i)
+  assert.throws(() => canonicalize([
+    JSON.stringify(sourceRecord), JSON.stringify(sourceRecord),
+  ], [
+    ...identities,
+    { path: 'youth-memory-site/archive/member.png', size: 70 },
+  ]), /basename|duplicate|ambiguous/i)
+})
+
+test('object inventory canonicalization binds bucket and key while ignoring validated service fields', () => {
+  const canonicalize = canonicalizeObjectInventoryRecords
+  const source = {
+    status: 'success', type: 'file', lastModified: '2026-07-22T02:02:48.959Z', size: 70,
+    key: 'avatars/member.png', etag: 'e2f45903fe7bfffebcdae893b57f7b23',
+    url: 'http://minio:9000/youth-memory-avatar/', versionOrdinal: 1, storageClass: 'STANDARD',
+  }
+  const target = {
+    ...source, lastModified: '2026-07-22T02:02:53.229Z',
+    etag: '0123456789abcdef0123456789abcdef-2',
+    versionOrdinal: 7,
+  }
+  assert.deepEqual(canonicalize([JSON.stringify(source)]), canonicalize([JSON.stringify(target)]))
+  assert.notDeepEqual(canonicalize([JSON.stringify(source)]), canonicalize([
+    JSON.stringify({ ...target, storageClass: 'GLACIER' }),
+  ]))
+  for (const record of [
+    '{"status":',
+    JSON.stringify({ ...source, unexpected: true }),
+    JSON.stringify({ ...source, url: 'http://user:secret@minio/youth-memory-avatar/' }),
+    JSON.stringify({ ...source, url: 'https://minio.internal/youth-memory-avatar/' }),
+    JSON.stringify({ ...source, key: '../member.png' }),
+    JSON.stringify({ ...source, storageClass: '' }),
+  ]) assert.throws(() => canonicalize([record]), /inventory|record|schema|path|url/i)
 })
 
 test('bounded child wait terminates, escalates and rejects exactly once on timeout', async () => {
@@ -387,6 +497,8 @@ test('CLI is a real same-SHA two-run orchestrator and never shells secrets throu
   assert.match(cli, /assertP0PrivacyEvidence/)
   assert.match(cli, /verifyTargetObjectExport/)
   assert.match(cli, /assertRestoredObjectExport/)
+  assert.match(cli, /canonicalizeObjectInventoryRecords/)
+  assert.match(cli, /canonicalizeObjectMetadataRecords/)
   assert.match(cli, /waitForBoundedChild/)
   assert.match(cli, /phaseTimeoutMs/)
   assert.doesNotMatch(cli, /privacy:\s*true/)

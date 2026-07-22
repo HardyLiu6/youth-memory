@@ -190,6 +190,166 @@ export function assertRestoredObjectExport(expected, actual, {
   }
 }
 
+export function canonicalizeObjectMetadataRecords(records, objectIdentities, options = {}) {
+  if (Object.keys(options).some((key) => key !== 'allowMcAttrs')
+      || (Object.hasOwn(options, 'allowMcAttrs') && typeof options.allowMcAttrs !== 'boolean')) {
+    throw new Error('Recovery metadata canonicalization options are invalid')
+  }
+  const allowMcAttrs = options.allowMcAttrs === true
+  if (!Array.isArray(records) || !Array.isArray(objectIdentities)
+      || records.length > 10_000 || records.length !== objectIdentities.length) {
+    throw new Error('Recovery metadata record count is invalid')
+  }
+  const objectsByBasename = new Map()
+  for (const identity of objectIdentities) {
+    requireExact(identity, ['path', 'size'], 'Recovery metadata object identity')
+    if (!validObjectPath(identity.path)
+        || !Number.isSafeInteger(identity.size) || identity.size < 0) {
+      throw new Error('Recovery metadata object identity is invalid')
+    }
+    const basename = identity.path.split('/').at(-1)
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(basename)) {
+      throw new Error('Recovery metadata basename is unsafe')
+    }
+    if (objectsByBasename.has(basename)) {
+      throw new Error('Recovery metadata basename is ambiguous')
+    }
+    objectsByBasename.set(basename, identity)
+  }
+  const seenPaths = new Set()
+  const canonicalRecords = records.map((text) => {
+    if (typeof text !== 'string' || text.length === 0) throw new Error('Recovery metadata record is invalid')
+    let record
+    try { record = JSON.parse(text) } catch { throw new Error('Recovery metadata record contains malformed JSON') }
+    const required = ['status', 'name', 'size', 'etag', 'type', 'metadata']
+    const optional = ['lastModified', 'checksum']
+    const keys = Object.keys(record ?? {})
+    if (!required.every((key) => keys.includes(key))
+        || keys.some((key) => !required.includes(key) && !optional.includes(key))) {
+      throw new Error('Recovery metadata record schema is not the strict whitelist')
+    }
+    const identity = objectsByBasename.get(record.name)
+    if (record.status !== 'success' || record.type !== 'file' || !identity
+        || record.size !== identity.size || seenPaths.has(identity.path)
+        || typeof record.etag !== 'string' || !/^[0-9a-f]{32}(?:-[1-9][0-9]*)?$/i.test(record.etag)) {
+      throw new Error('Recovery metadata record does not match one object')
+    }
+    if (Object.hasOwn(record, 'lastModified') && !validMcTimestamp(record.lastModified)) {
+      throw new Error('Recovery metadata lastModified is invalid')
+    }
+    if (Object.hasOwn(record, 'checksum')) validateIgnoredChecksum(record.checksum)
+    if (!record.metadata || typeof record.metadata !== 'object' || Array.isArray(record.metadata)) {
+      throw new Error('Recovery metadata headers are invalid')
+    }
+    const normalizedMetadata = new Map()
+    const seenMetadataKeys = new Set()
+    let metadataBytes = 0
+    for (const [key, value] of Object.entries(record.metadata)) {
+      if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,128}$/.test(key)
+          || typeof value !== 'string' || value.length > 8 * 1024
+          || /[\u0000-\u001f\u007f]/.test(value)) {
+        throw new Error('Recovery metadata header is unsafe')
+      }
+      const normalizedKey = key.toLowerCase()
+      if (seenMetadataKeys.has(normalizedKey)) {
+        throw new Error('Recovery metadata header is ambiguous')
+      }
+      seenMetadataKeys.add(normalizedKey)
+      if (['__proto__', 'prototype', 'constructor'].includes(normalizedKey)) {
+        throw new Error('Recovery metadata header is unsafe')
+      }
+      if (normalizedKey === 'x-amz-meta-mc-attrs') {
+        if (!allowMcAttrs) throw new Error('Recovery source metadata contains internal mc-attrs')
+        continue
+      }
+      metadataBytes += Buffer.byteLength(normalizedKey) + Buffer.byteLength(value)
+      if (normalizedMetadata.size >= 64 || metadataBytes > 64 * 1024) {
+        throw new Error('Recovery metadata headers exceeded their bound')
+      }
+      normalizedMetadata.set(normalizedKey, value)
+    }
+    const contentType = normalizedMetadata.get('content-type')
+    if (typeof contentType !== 'string'
+        || !/^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+(?:\s*;\s*[^;\r\n]+)*$/.test(contentType)) {
+      throw new Error('Recovery metadata content-type is invalid')
+    }
+    seenPaths.add(identity.path)
+    return {
+      path: identity.path,
+      size: identity.size,
+      metadata: [...normalizedMetadata.entries()].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0),
+    }
+  })
+  if (seenPaths.size !== objectIdentities.length) throw new Error('Recovery metadata records do not cover every object')
+  return canonicalRecords.sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0)
+}
+
+export function canonicalizeObjectInventoryRecords(records) {
+  if (!Array.isArray(records) || records.length > 10_000) {
+    throw new Error('Recovery inventory record count is invalid')
+  }
+  const paths = new Set()
+  return records.map((text) => {
+    if (typeof text !== 'string' || text.length === 0) throw new Error('Recovery inventory record is invalid')
+    let record
+    try { record = JSON.parse(text) } catch { throw new Error('Recovery inventory record contains malformed JSON') }
+    requireExact(record, [
+      'status', 'type', 'lastModified', 'size', 'key', 'etag', 'url', 'versionOrdinal', 'storageClass',
+    ], 'Recovery inventory record')
+    if (record.status !== 'success' || record.type !== 'file' || !validMcTimestamp(record.lastModified)
+        || !Number.isSafeInteger(record.size) || record.size < 0
+        || typeof record.etag !== 'string' || !/^[0-9a-f]{32}(?:-[1-9][0-9]*)?$/i.test(record.etag)
+        || !Number.isSafeInteger(record.versionOrdinal) || record.versionOrdinal < 1
+        || typeof record.storageClass !== 'string' || !/^[A-Z0-9_-]{1,64}$/.test(record.storageClass)
+        || !validObjectPath(record.key)
+        || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(record.key.split('/').at(-1))) {
+      throw new Error('Recovery inventory record is invalid')
+    }
+    let url
+    try { url = new URL(record.url) } catch { throw new Error('Recovery inventory URL is invalid') }
+    let bucket
+    try { bucket = decodeURIComponent(url.pathname.slice(1, -1)) } catch { throw new Error('Recovery inventory URL is invalid') }
+    if (url.origin !== 'http://minio:9000' || url.username || url.password
+        || url.search || url.hash || url.pathname !== `/${bucket}/` || !RECOVERY_BUCKETS.includes(bucket)) {
+      throw new Error('Recovery inventory URL is invalid')
+    }
+    const path = `${bucket}/${record.key}`
+    if (paths.has(path)) throw new Error('Recovery inventory path is duplicated')
+    paths.add(path)
+    return { path, size: record.size, storageClass: record.storageClass }
+  }).sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0)
+}
+
+function validObjectPath(path) {
+  return typeof path === 'string' && path.length > 0 && path.length <= 1024
+    && path === path.normalize('NFC') && !path.startsWith('/') && !path.includes('\\')
+    && !/[\u0000-\u001f\u007f]/.test(path)
+    && path.split('/').every((part) => part !== '' && part !== '.' && part !== '..')
+}
+
+function validMcTimestamp(value) {
+  if (typeof value !== 'string') return false
+  const match = value.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z$/)
+  if (!match) return false
+  const milliseconds = (match[2] ?? '').padEnd(3, '0').slice(0, 3)
+  const normalized = `${match[1]}.${milliseconds}Z`
+  const parsed = Date.parse(normalized)
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === normalized
+}
+
+function validateIgnoredChecksum(checksum) {
+  if (!checksum || typeof checksum !== 'object' || Array.isArray(checksum)
+      || Object.keys(checksum).length === 0 || Object.keys(checksum).length > 8) {
+    throw new Error('Recovery metadata checksum is invalid')
+  }
+  for (const [key, value] of Object.entries(checksum)) {
+    if (!/^[A-Z0-9-]{1,32}$/.test(key) || typeof value !== 'string'
+        || value.length === 0 || value.length > 256 || /[\u0000-\u001f\u007f]/.test(value)) {
+      throw new Error('Recovery metadata checksum is invalid')
+    }
+  }
+}
+
 export function waitForBoundedChild(child, {
   timeoutMs,
   killGraceMs = 2_000,
