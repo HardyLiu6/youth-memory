@@ -144,7 +144,7 @@ try {
 
   phase = 'START_TARGET_INFRA'
   await capture('docker', composeArguments(target.state, [
-    'up', '-d', '--wait', '--wait-timeout', '180', 'postgres', 'minio', 'minio-init', 'mailpit',
+    'up', '-d', '--wait', '--wait-timeout', '180', 'postgres', 'minio', 'mailpit',
   ]), target.processEnvironment)
 
   phase = 'RESTORE_POSTGRES'

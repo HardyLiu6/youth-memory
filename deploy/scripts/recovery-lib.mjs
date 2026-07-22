@@ -87,7 +87,7 @@ export function buildRecoveryCommandPlan({ source, target, backupDirectory, sour
     command('CREATE_POST_BACKUP_MARKER', 'controlled-marker', ['database-and-object']),
     command('CAPTURE_SIMULATED_FAILURE', 'clock', ['utc-now']),
     command('STOP_SOURCE_INFRA', 'docker', compose(source, ['stop', 'postgres', 'minio', 'minio-init', 'mailpit'])),
-    command('START_TARGET_INFRA', 'docker', compose(target, ['up', '-d', '--wait', 'postgres', 'minio', 'minio-init', 'mailpit'])),
+    command('START_TARGET_INFRA', 'docker', compose(target, ['up', '-d', '--wait', 'postgres', 'minio', 'mailpit'])),
     command('RESTORE_POSTGRES', 'pg_restore', ['--clean', '--if-exists', '--no-owner', '--no-privileges', join(backupDirectory, 'postgres.dump')]),
     command('RESTORE_MINIO', 'minio-mc-pinned', ['restore-four-private-buckets', backupDirectory]),
     command('TAG_IMMUTABLE_IMAGES', 'docker', ['tag-by-image-id', sourceImageIds.backend, sourceImageIds.frontend]),
