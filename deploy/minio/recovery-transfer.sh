@@ -31,7 +31,8 @@ if [ "${action}" = 'backup' ]; then
     mc mirror --quiet --overwrite --preserve "recovery/${bucket}" "${backup_root}/objects/${bucket}"
     mc find "recovery/${bucket}" --exec "mc stat --json {}" >> "${metadata_file}"
   done
-  find "${backup_root}" -type f -exec chmod 600 {} \;
+  # umask keeps the container-created tree private; the host orchestrator
+  # recursively normalizes backup file modes after this transfer succeeds.
 elif [ "${action}" = 'restore' ]; then
   test -f "${metadata_file}"
   for bucket in ${buckets}; do
