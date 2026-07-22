@@ -298,7 +298,7 @@
             <YmScrollPanel class="pane-scroll">
               <view class="form-grid">
                 <view class="fg-item fg-full">
-                  <view class="fg-label">居住地址 <text class="vis-hint on">地图可见</text></view>
+                  <view class="fg-label">居住地址 <text class="vis-hint" :class="{ on: foodMapVisibilityState.publiclyVisible }">{{ foodMapModerationHidden ? '治理隐藏' : foodMapVisibilityState.label }}</text></view>
                   <YmAddressCascade :model-value="addressValue" @update:model-value="onAddressChange" />
                   <view class="precision-row">
                     <view class="precision-seg">
@@ -342,15 +342,15 @@
                   <view class="vis-row">
                     <view class="vl">
                       <view class="vi film"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg></view>
-                      <view><text class="vt">在蹭饭地图展示我的城市</text><text class="vd">关闭后立即从地图聚合与成员列表移除</text></view>
+                      <view><text class="vt">在蹭饭地图展示我的城市</text><text class="vd">{{ foodMapVisibilityState.description }}</text></view>
                     </view>
-                    <view class="switch green" :class="{ on: foodForm.visible }" @tap="foodForm.visible = !foodForm.visible; markDirty()" />
+                    <view class="switch green" :class="{ on: foodForm.visible }" @tap="toggleFoodMapVisibility" />
                   </view>
                 </view>
               </view>
               <view class="privacy-confirm" @tap="foodForm.consent = !foodForm.consent; markDirty()">
                 <text class="ck" :class="{ on: foodForm.consent }">✓</text>
-                <text>我已确认：位置仅聚合到城市级，不会暴露精确住址或实时定位。其他已验证同学可在我所在城市看到我，并按我的约饭状态发起联系。</text>
+                <text>我已阅读并确认当前蹭饭地图隐私说明（版本 {{ foodMapMod.options.value?.privacyPolicyVersion }}）：{{ foodMapMod.options.value?.privacyPolicyText }}</text>
               </view>
             </YmScrollPanel>
           </section>
@@ -573,11 +573,14 @@ import {
 import {
   createProfilePageSaveController,
   executeProfilePageSave,
+  getProfileFoodMapVisibilityState,
+  prepareProfilePageFoodMapSave,
 } from '@/modules/profile/profile-page-save'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useProfile } from '@/modules/profile/use-profile'
 import { chooseAndReplaceAvatar } from '@/modules/profile/choose-avatar'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
+import type { FoodMapProfileDraft } from '@/modules/food-map/profile-privacy'
 import { resolveLocatedCityCode } from '@/pages/food-map/profile-runtime'
 import { useAuthStore } from '@/stores/auth'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
@@ -678,7 +681,8 @@ const foodForm = reactive({
   tags: ['COFFEE', 'HOT_POT', 'CITY_WALK'] as FoodTag[],
   message: '新到上海，周末常在浦东。咖啡和火锅都欢迎，提前一天说一声就好。',
   visible: true,
-  consent: true,
+  consent: false,
+  locationConfirmed: false,
 })
 const MAX_FOOD_TAGS = 5
 
@@ -948,6 +952,14 @@ const completion = computed(() => {
 })
 const visibleContacts = computed(() => contacts.filter((item) => item.visible))
 const foodTagLabels = computed(() => foodForm.tags.map((tag) => FOOD_TAG_CONFIG[tag]?.label || tag))
+const foodMapDependenciesReady = computed(() => foodMapMod.cityCatalogLoaded.value
+  && foodMapMod.options.value !== null
+  && foodMapMod.myProfile.value !== null)
+const foodMapModerationHidden = computed(() => foodMapMod.myProfile.value?.moderationStatus === 'HIDDEN')
+const foodMapVisibilityState = computed(() => getProfileFoodMapVisibilityState(
+  foodMapMod.myProfile.value,
+  foodForm.visible,
+))
 const precisionLabel = computed(() => precisionOptions.find((item) => item.value === foodForm.locationPrecision)?.label || '城市级')
 const locationSummary = computed(() => {
   if (foodForm.locationPrecision === 'CITY') return `${foodForm.city} · 城市中心点（不暴露精确位置）`
@@ -1084,6 +1096,10 @@ function onStatusPick(event: any) {
 }
 
 function onAddressChange(value: AddressCascadeValue) {
+  foodForm.locationConfirmed = false
+  foodForm.consent = false
+  foodForm.lng = ''
+  foodForm.lat = ''
   if (!applyAddress(value)) return
   locationAssistMessage.value = ''
   locationAssistTone.value = 'idle'
@@ -1113,6 +1129,8 @@ function applyAddress(value: AddressCascadeValue, syncProfileCity = true): boole
 
 function setPrecision(value: LocationPrecision) {
   foodForm.locationPrecision = value
+  foodForm.locationConfirmed = false
+  foodForm.consent = false
   locationAssistMessage.value = ''
   if (value === 'CITY') {
     foodForm.locationText = ''
@@ -1172,6 +1190,9 @@ async function useCurrentLocation() {
       foodForm.lat = ''
     }
 
+    foodForm.locationConfirmed = false
+    foodForm.consent = false
+
     locationAssistTone.value = 'success'
     locationAssistMessage.value = foodForm.locationPrecision === 'PRECISE'
       ? '已按当前位置放置标记点，可切回城市级隐藏精确坐标'
@@ -1199,6 +1220,12 @@ function toggleTag(value: FoodTag) {
   } else {
     uni.showToast({ title: '最多选择 5 个标签', icon: 'none' })
   }
+  markDirty()
+}
+
+function toggleFoodMapVisibility() {
+  foodForm.visible = !foodForm.visible
+  foodForm.consent = false
   markDirty()
 }
 
@@ -1263,6 +1290,8 @@ function applyPickedPoint(x: number, y: number, label: string) {
   pickedPoint.lat = lat.toFixed(4)
   pickedPoint.label = label
   foodForm.locationText = label
+  foodForm.locationConfirmed = false
+  foodForm.consent = false
 }
 
 function clearPickedPoint() {
@@ -1270,6 +1299,8 @@ function clearPickedPoint() {
   pickedPoint.lng = ''
   pickedPoint.lat = ''
   foodForm.locationText = ''
+  foodForm.locationConfirmed = false
+  foodForm.consent = false
 }
 
 function confirmPickedPoint() {
@@ -1279,6 +1310,8 @@ function confirmPickedPoint() {
   }
   foodForm.lng = pickedPoint.lng
   foodForm.lat = pickedPoint.lat
+  foodForm.locationConfirmed = true
+  foodForm.consent = false
   mapPickerOpen.value = false
   markDirty()
 }
@@ -1357,6 +1390,7 @@ function buildDirtySource(): Record<string, unknown> {
     'food.lat': foodForm.lat,
     'food.lng': foodForm.lng,
     'food.locationPrecision': foodForm.locationPrecision,
+    'food.locationConfirmed': foodForm.locationConfirmed,
     'food.locationText': foodForm.locationText,
     'food.message': foodForm.message,
     'food.province': foodForm.province,
@@ -1372,6 +1406,16 @@ function resetDirtyBaseline() {
 }
 
 async function executeSaveAll() {
+  const baselineFoodMapProfile = foodMapMod.myProfile.value
+  const currentFoodMapOptions = foodMapMod.options.value
+  if (!foodMapDependenciesReady.value || !baselineFoodMapProfile || !currentFoodMapOptions) {
+    const dependencyError = foodMapMod.optionsError.value
+      || foodMapMod.cityCatalogError.value
+      || foodMapMod.myProfileError.value
+      || '蹭饭资料尚未加载完成'
+    uni.showToast({ title: dependencyError, icon: 'none' })
+    return false
+  }
   const controlledFoodMapCityCode = resolveLocatedCityCode(
     addressValue.value,
     foodMapMod.cityCatalog.value,
@@ -1382,33 +1426,38 @@ async function executeSaveAll() {
     uni.showToast({ title: locationAssistMessage.value, icon: 'none' })
     return false
   }
+  const foodMapDraft: FoodMapProfileDraft = {
+    cityCode: controlledFoodMapCityCode,
+    locationPrecision: foodForm.locationPrecision,
+    locationLng: foodForm.lng ? Number(foodForm.lng) : undefined,
+    locationLat: foodForm.lat ? Number(foodForm.lat) : undefined,
+    locationText: foodForm.locationPrecision === 'CITY'
+      ? undefined
+      : (foodForm.locationText || undefined),
+    locationConfirmed: foodForm.locationConfirmed,
+    availabilityStatus: foodForm.status,
+    foodTags: [...foodForm.tags],
+    message: foodForm.message,
+    visible: foodForm.visible,
+  }
+  const foodMapSave = prepareProfilePageFoodMapSave(
+    foodMapDraft,
+    baselineFoodMapProfile,
+    currentFoodMapOptions,
+    foodMapMod.cityCatalog.value,
+    foodForm.consent,
+  )
+  if (!foodMapSave.ok) {
+    uni.showToast({ title: foodMapSave.error, icon: 'none' })
+    return false
+  }
+
   const submissionSnapshot = {
     dirty: { ...currentDirtySnapshot.value },
     profileForm: { ...form },
     contactDrafts: contacts.map((contact) => ({ ...toContactSnapshotItem(contact) })),
     contactsChanged: contactsChanged.value,
-    consent: foodForm.consent,
-    foodMapPayload: {
-      cityCode: controlledFoodMapCityCode,
-      locationPrecision: foodForm.locationPrecision,
-      locationLng: foodForm.lng ? Number(foodForm.lng) : undefined,
-      locationLat: foodForm.lat ? Number(foodForm.lat) : undefined,
-      locationText: foodForm.locationPrecision === 'CITY'
-        ? undefined
-        : foodForm.locationPrecision === 'DISTRICT'
-          ? (foodForm.locationText || foodForm.district)
-          : (foodForm.locationText || undefined),
-      availabilityStatus: foodForm.status,
-      foodTags: [...foodForm.tags],
-      message: foodForm.message,
-      visible: foodForm.visible,
-      privacyPolicyVersion: 'v2',
-    },
-  }
-
-  if (!submissionSnapshot.consent && submissionSnapshot.foodMapPayload.visible) {
-    uni.showToast({ title: '请先确认隐私声明', icon: 'none' })
-    return false
+    foodMapSave,
   }
 
   return executeProfilePageSave({
@@ -1416,15 +1465,24 @@ async function executeSaveAll() {
     contactDrafts: submissionSnapshot.contactDrafts,
     contactsChanged: submissionSnapshot.contactsChanged,
     saveProfileAndContacts: profileMod.saveProfileAndContacts,
-    foodMapPayload: submissionSnapshot.foodMapPayload,
+    foodMapPayload: submissionSnapshot.foodMapSave.action === 'update'
+      ? submissionSnapshot.foodMapSave.payload
+      : undefined,
+    hideFoodMap: submissionSnapshot.foodMapSave.action === 'hide',
     saveFoodMapProfile: foodMapMod.saveMyProfile,
+    hideFoodMapProfile: foodMapMod.hideMyProfile,
     isSubmissionCurrent: () => countDirtyFields(
       currentDirtySnapshot.value,
       submissionSnapshot.dirty,
     ) === 0,
     syncProfileFields: applyProfileFields,
     replaceContactsWithSavedMasks,
-    resetBaseline: resetDirtyBaseline,
+    resetBaseline: () => {
+      foodForm.locationConfirmed = false
+      foodForm.lng = ''
+      foodForm.lat = ''
+      resetDirtyBaseline()
+    },
     showSuccess: (hasNewChanges) => uni.showToast({
       title: hasNewChanges ? '本次内容已保存，新的修改尚未保存' : '保存成功',
       icon: hasNewChanges ? 'none' : 'success',
@@ -1467,6 +1525,8 @@ async function loadProfilePage() {
   await Promise.all([
     profileMod.loadProfile(),
     foodMapMod.loadCityCatalog(),
+    foodMapMod.loadOptions(),
+    foodMapMod.loadMyProfile(),
   ])
   const profile = profileMod.profile.value
   if (profile) {
@@ -1474,7 +1534,6 @@ async function loadProfilePage() {
   }
   replaceContactsWithSavedMasks(profile?.contacts ?? [])
 
-  await foodMapMod.loadMyProfile()
   const foodProfile = foodMapMod.myProfile.value
   if (foodProfile) {
     applyAddress(findAddressByCityCode(
@@ -1490,6 +1549,8 @@ async function loadProfilePage() {
     foodForm.tags = [...foodProfile.foodTags]
     foodForm.message = foodProfile.message || foodForm.message
     foodForm.visible = foodProfile.visible
+    foodForm.consent = false
+    foodForm.locationConfirmed = false
   }
 
   resetDirtyBaseline()

@@ -150,15 +150,32 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('@tap.stop="saveAll"')
     expect(pageSource).toContain('const submissionSnapshot = {')
     expect(pageSource).toContain('dirty: { ...currentDirtySnapshot.value }')
-    expect(pageSource).toContain('foodMapPayload: {')
+    expect(pageSource).toContain('const foodMapDraft: FoodMapProfileDraft = {')
     expect(pageSource).toContain('foodTags: [...foodForm.tags]')
-    expect(pageSource).toContain('foodMapPayload: submissionSnapshot.foodMapPayload')
+    expect(pageSource).toContain("submissionSnapshot.foodMapSave.action === 'update'")
     expect(pageSource).toContain('isSubmissionCurrent: () => countDirtyFields(')
     expect(pageSource).toContain("'本次内容已保存，新的修改尚未保存'")
     expect(pageSource).toContain('foodMapMod.loadCityCatalog()')
     expect(pageSource).toContain('resolveLocatedCityCode(value, foodMapMod.cityCatalog.value)')
     expect(pageSource).toContain('当前城市暂未开放，请重新选择')
     expect(pageSource).toContain('cityCode: controlledFoodMapCityCode,')
+  })
+
+  it('routes food-map saving through the shared dependency and privacy gate', () => {
+    expect(pageSource).toContain('prepareProfilePageFoodMapSave(')
+    expect(pageSource).toContain('foodMapMod.loadOptions()')
+    expect(pageSource).toContain('foodMapDependenciesReady')
+    expect(pageSource).toContain('locationConfirmed: false')
+    expect(pageSource).toContain('foodForm.locationConfirmed = true')
+    expect(pageSource).toContain('foodMapMod.options.value')
+    expect(pageSource).toContain('foodMapMod.hideMyProfile')
+    expect(pageSource).not.toContain("privacyPolicyVersion: 'v2'")
+  })
+
+  it('does not present an administrator-hidden map profile as publicly visible', () => {
+    expect(pageSource).toContain("foodMapMod.myProfile.value?.moderationStatus === 'HIDDEN'")
+    expect(pageSource).toContain('foodMapVisibilityState.description')
+    expect(pageSource).toContain('治理隐藏')
   })
 
   it('uploads one compressed avatar without treating its temporary path as unsaved profile data', () => {

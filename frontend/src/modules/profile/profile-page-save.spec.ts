@@ -2,16 +2,22 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   createProfilePageSaveController,
   executeProfilePageSave,
+  getProfileFoodMapVisibilityState,
+  prepareProfilePageFoodMapSave,
 } from './profile-page-save'
 import type {
   ContactDraftInput,
 } from './profile-contract'
 import type {
+  CityCatalogItem,
   UpdateMyProfilePayload,
+  FoodMapOptions,
+  MyFoodMapProfile,
   MyProfile,
   UpdateFoodMapProfilePayload,
   UserContact,
 } from '@/types'
+import type { FoodMapProfileDraft } from '@/modules/food-map/profile-privacy'
 
 const profileForm = {
   nickname: '小林',
@@ -82,6 +88,93 @@ const foodMapPayload: UpdateFoodMapProfilePayload = {
   privacyPolicyVersion: 'v2',
 }
 
+const mapCity: CityCatalogItem = {
+  cityCode: '310100', cityName: '上海', provinceName: '上海市',
+  provinceAdcode: '310000', cityAdcode: '310100', longitude: 121.47, latitude: 31.23,
+}
+const mapOptions: FoodMapOptions = {
+  availabilityStatuses: ['OPEN_TO_MEET', 'LIMITED_AVAILABILITY', 'PASSING_BY'],
+  foodTags: [
+    'COFFEE', 'MILK_TEA', 'HOT_POT', 'BBQ',
+    'CANTEEN_MEMORY', 'CITY_WALK', 'WEEKEND_MEAL', 'OTHER',
+  ],
+  privacyPolicyVersion: 'policy-current',
+  privacyPolicyText: '当前地图隐私说明',
+}
+const existingMapProfile: MyFoodMapProfile = {
+  cityCode: '310100', locationLat: null, locationLng: null, locationText: null,
+  locationPrecision: 'CITY', availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE'],
+  message: '周末有空', visible: true, moderationStatus: 'NORMAL',
+  privacyPolicyVersion: 'policy-current', privacyConfirmedAt: null, updatedAt: null,
+}
+const mapDraft: FoodMapProfileDraft = {
+  cityCode: '310100', locationLat: 31.23, locationLng: 121.47,
+  locationText: '上海市浦东新区', locationPrecision: 'CITY', locationConfirmed: true,
+  availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE'], message: '周末有空', visible: true,
+}
+
+describe('profile page food-map privacy adapter', () => {
+  it('strips coordinates from CITY and submits the current backend policy version', () => {
+    expect(prepareProfilePageFoodMapSave(
+      mapDraft, existingMapProfile, mapOptions, [mapCity], false,
+    )).toEqual({
+      ok: true,
+      action: 'update',
+      payload: expect.objectContaining({
+        locationPrecision: 'CITY',
+        locationLat: undefined,
+        locationLng: undefined,
+        locationText: undefined,
+        privacyPolicyVersion: 'policy-current',
+      }),
+    })
+  })
+
+  it.each(['DISTRICT', 'PRECISE'] as const)(
+    'rejects %s coordinates until the user explicitly confirms this location',
+    (locationPrecision) => {
+      expect(prepareProfilePageFoodMapSave(
+        { ...mapDraft, locationPrecision, locationConfirmed: false },
+        existingMapProfile,
+        mapOptions,
+        [mapCity],
+        true,
+      )).toEqual({ ok: false, error: '请先选择并确认本次位置' })
+    },
+  )
+
+  it('requires consent when visibility changes from false to true', () => {
+    expect(prepareProfilePageFoodMapSave(
+      { ...mapDraft, visible: true },
+      { ...existingMapProfile, visible: false },
+      mapOptions,
+      [mapCity],
+      false,
+    )).toEqual({ ok: false, error: '请确认蹭饭地图隐私说明' })
+  })
+
+  it('uses the dedicated hide action without requiring historical precise coordinates', () => {
+    expect(prepareProfilePageFoodMapSave(
+      { ...mapDraft, locationPrecision: 'PRECISE', locationConfirmed: false, visible: false },
+      { ...existingMapProfile, locationPrecision: 'PRECISE', visible: true },
+      mapOptions,
+      [mapCity],
+      false,
+    )).toEqual({ ok: true, action: 'hide' })
+  })
+
+  it('marks administrator-hidden intent as not publicly visible', () => {
+    expect(getProfileFoodMapVisibilityState(
+      { ...existingMapProfile, visible: true, moderationStatus: 'HIDDEN' },
+      true,
+    )).toEqual({
+      publiclyVisible: false,
+      label: '治理隐藏',
+      description: '管理员隐藏期间不会公开展示；此开关仅保留你的个人意愿',
+    })
+  })
+})
+
 function createHarness(options: {
   contactsChanged?: boolean
   profileSaved?: boolean
@@ -92,6 +185,7 @@ function createHarness(options: {
     | { ok: false; profilePersisted: boolean; profile?: MyProfile }
   >
   foodMapSaved?: boolean
+  hideFoodMap?: boolean
 } = {}) {
   const initialContact = options.contactsChanged === false
     ? { ...plaintextDraft, value: '' }
@@ -119,6 +213,7 @@ function createHarness(options: {
   const saveFoodMapProfile = vi.fn(async (_payload: UpdateFoodMapProfilePayload) => (
     options.foodMapSaved ?? true
   ))
+  const hideFoodMapProfile = vi.fn(async () => options.foodMapSaved ?? true)
   const replaceContactsWithSavedMasks = vi.fn((contacts: UserContact[]) => {
     pageContacts.splice(0, pageContacts.length, ...contacts.map((contact) => ({
       type: 'wechat' as const,
@@ -149,6 +244,7 @@ function createHarness(options: {
     successStates,
     saveProfileAndContacts,
     saveFoodMapProfile,
+    hideFoodMapProfile,
     replaceContactsWithSavedMasks,
     syncProfileFields,
     foodMapPayload: submittedFoodMapPayload,
@@ -166,8 +262,10 @@ function createHarness(options: {
       contactDrafts: pageContacts.map((contact) => ({ ...contact })),
       contactsChanged: options.contactsChanged ?? true,
       saveProfileAndContacts,
-      foodMapPayload: submittedFoodMapPayload,
+      foodMapPayload: options.hideFoodMap ? undefined : submittedFoodMapPayload,
+      hideFoodMap: options.hideFoodMap,
       saveFoodMapProfile,
+      hideFoodMapProfile,
       isSubmissionCurrent: () => submissionCurrent,
       syncProfileFields,
       replaceContactsWithSavedMasks,
@@ -254,6 +352,14 @@ describe('executeProfilePageSave', () => {
     expect(harness.baselineVersion).toBe(0)
     expect(harness.successCount).toBe(0)
     expect(harness.failureCount).toBe(1)
+  })
+
+  it('uses the dedicated hide operation without submitting a full location payload', async () => {
+    const harness = createHarness({ hideFoodMap: true })
+
+    await expect(harness.run()).resolves.toBe(true)
+    expect(harness.hideFoodMapProfile).toHaveBeenCalledOnce()
+    expect(harness.saveFoodMapProfile).not.toHaveBeenCalled()
   })
 
   it('commits masked contacts, clears plaintext, updates the baseline and reports success only after all stages succeed', async () => {

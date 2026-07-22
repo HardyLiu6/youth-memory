@@ -416,6 +416,25 @@ export function useFoodMap() {
     }
   }
 
+  async function hideMyProfile(): Promise<boolean> {
+    if (myProfileSaving.value) return false
+    const generation = ++profileGeneration
+    myProfileSaving.value = true
+    myProfileError.value = ''
+    try {
+      const result = await foodMapApi.updateMyVisibility(false)
+      if (generation === profileGeneration) myProfile.value = result
+      return true
+    } catch (error) {
+      if (generation === profileGeneration) {
+        myProfileError.value = errorMessage(error, '关闭地图展示失败')
+      }
+      return false
+    } finally {
+      myProfileSaving.value = false
+    }
+  }
+
   function setViewMode(mode: 'map' | 'list') {
     viewMode.value = mode
   }
@@ -431,7 +450,8 @@ export function useFoodMap() {
     loadMembers, loadMoreMembers, selectedCity, selectedMemberRegion, selectCity,
     selectMemberRegion, clearSelectedCity,
     keywordFilter, statusFilter, tagFilter, setStatusFilter, setTagFilter,
-    myProfile, myProfileLoading, myProfileSaving, myProfileError, loadMyProfile, saveMyProfile,
+    myProfile, myProfileLoading, myProfileSaving, myProfileError,
+    loadMyProfile, saveMyProfile, hideMyProfile,
     cityCatalog, cityCatalogLoading, cityCatalogLoaded, cityCatalogError, loadCityCatalog,
     options, optionsLoading, optionsError, loadOptions,
     viewMode, mapAvailable, setViewMode, setMapUnavailable,

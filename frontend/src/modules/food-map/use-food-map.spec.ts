@@ -17,6 +17,7 @@ vi.mock('@/api', () => ({
     listMembers: vi.fn(),
     getMyProfile: vi.fn(),
     updateMyProfile: vi.fn(),
+    updateMyVisibility: vi.fn(),
     getOptions: vi.fn(),
   },
   userApi: {
@@ -620,6 +621,19 @@ describe('useFoodMap composable', () => {
   })
 
   describe('saveMyProfile', () => {
+    it('closes visibility through the dedicated endpoint without resubmitting location data', async () => {
+      const hiddenProfile = { visible: false, locationPrecision: 'PRECISE' } as never
+      vi.mocked(foodMapApi.updateMyVisibility).mockResolvedValue(hiddenProfile)
+
+      const map = useFoodMap()
+      const result = await map.hideMyProfile()
+
+      expect(result).toBe(true)
+      expect(foodMapApi.updateMyVisibility).toHaveBeenCalledWith(false)
+      expect(foodMapApi.updateMyProfile).not.toHaveBeenCalled()
+      expect(map.myProfile.value).toEqual(hiddenProfile)
+    })
+
     it('should save profile successfully and return true', async () => {
       const mockProfile = { visible: true } as never
       vi.mocked(foodMapApi.updateMyProfile).mockResolvedValue(mockProfile)

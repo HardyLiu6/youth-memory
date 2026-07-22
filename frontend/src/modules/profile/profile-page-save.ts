@@ -1,13 +1,59 @@
 import { ref } from 'vue'
+import { buildFoodMapProfilePayload, type FoodMapProfileDraft } from '@/modules/food-map/profile-privacy'
 import type { ContactDraftInput } from './profile-contract'
 import type { SaveProfileAndContactsResult } from './use-profile'
 import type {
+  CityCatalogItem,
   CurrentStatus,
+  FoodMapOptions,
   MyProfile,
+  MyFoodMapProfile,
   UpdateFoodMapProfilePayload,
   UpdateMyProfilePayload,
   UserContact,
 } from '@/types'
+
+export type ProfilePageFoodMapSavePreparation =
+  | { ok: true, action: 'hide' }
+  | { ok: true, action: 'update', payload: UpdateFoodMapProfilePayload }
+  | { ok: false, error: string }
+
+/** 个人中心地图保存适配入口；payload 与 consent 由两个页面共享的 helper 裁决。 */
+export function prepareProfilePageFoodMapSave(
+  draft: FoodMapProfileDraft,
+  baseline: MyFoodMapProfile | null,
+  options: FoodMapOptions,
+  cities: CityCatalogItem[],
+  consentChecked: boolean,
+): ProfilePageFoodMapSavePreparation {
+  if (baseline?.cityCode && !draft.visible) return { ok: true, action: 'hide' }
+  const built = buildFoodMapProfilePayload(draft, baseline, options, cities, consentChecked)
+  if (!built.ok) return built
+  return { ok: true, action: 'update', payload: built.payload }
+}
+
+export interface ProfileFoodMapVisibilityState {
+  publiclyVisible: boolean
+  label: string
+  description: string
+}
+
+/** 区分用户展示意愿与管理员治理后的实际公开状态。 */
+export function getProfileFoodMapVisibilityState(
+  profile: MyFoodMapProfile | null,
+  visibleIntent: boolean,
+): ProfileFoodMapVisibilityState {
+  if (profile?.moderationStatus === 'HIDDEN') {
+    return {
+      publiclyVisible: false,
+      label: '治理隐藏',
+      description: '管理员隐藏期间不会公开展示；此开关仅保留你的个人意愿',
+    }
+  }
+  return visibleIntent
+    ? { publiclyVisible: true, label: '地图可见', description: '关闭后立即从地图聚合与成员列表移除' }
+    : { publiclyVisible: false, label: '未展示', description: '开启后将按所选位置精度加入地图展示' }
+}
 
 /** 个人中心资料表单中属于后端资料 PUT 的字段。 */
 export interface ProfilePageForm {
@@ -32,8 +78,10 @@ export interface ProfilePageSaveOptions {
     profile: UpdateMyProfilePayload,
     contacts?: ContactDraftInput[],
   ) => Promise<SaveProfileAndContactsResult>
-  foodMapPayload: UpdateFoodMapProfilePayload
+  foodMapPayload?: UpdateFoodMapProfilePayload
+  hideFoodMap?: boolean
   saveFoodMapProfile: (payload: UpdateFoodMapProfilePayload) => Promise<boolean>
+  hideFoodMapProfile?: () => Promise<boolean>
   isSubmissionCurrent: () => boolean
   syncProfileFields: (profile: MyProfile) => void
   replaceContactsWithSavedMasks: (contacts: UserContact[]) => void
@@ -62,10 +110,9 @@ export async function executeProfilePageSave(
   const contactDrafts = options.contactsChanged
     ? options.contactDrafts.map((contact) => ({ ...contact }))
     : undefined
-  const foodMapPayload = {
-    ...options.foodMapPayload,
-    foodTags: [...options.foodMapPayload.foodTags],
-  }
+  const foodMapPayload = options.foodMapPayload
+    ? { ...options.foodMapPayload, foodTags: [...options.foodMapPayload.foodTags] }
+    : undefined
   const profileResult = await options.saveProfileAndContacts(profilePayload, contactDrafts)
   if (!profileResult.ok) {
     if (
@@ -79,7 +126,11 @@ export async function executeProfilePageSave(
     return false
   }
 
-  const foodMapSaved = await options.saveFoodMapProfile(foodMapPayload)
+  const foodMapSaved = options.hideFoodMap
+    ? await options.hideFoodMapProfile?.() ?? false
+    : foodMapPayload
+      ? await options.saveFoodMapProfile(foodMapPayload)
+      : false
   if (foodMapSaved) {
     const hasNewChanges = !options.isSubmissionCurrent()
     if (!hasNewChanges) {
