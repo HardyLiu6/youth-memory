@@ -382,6 +382,7 @@ async function observeSuccessfulCommit(
 async function performUnifiedProfileSave(
   page: Page,
   hooks: UnifiedProfileSaveHooks = {},
+  includeFoodMap = false,
 ): Promise<void> {
   const responsePromises = [
     observeSuccessfulCommit(apiResponse(page, '/api/v1/users/me', 'PUT'), hooks.onRealNameCommitted),
@@ -389,17 +390,17 @@ async function performUnifiedProfileSave(
       apiResponse(page, '/api/v1/users/me/contacts', 'PUT'),
       hooks.onContactsCommitted,
     ),
-    apiResponse(page, '/api/v1/food-map/me', 'PUT'),
   ]
+  if (includeFoodMap) responsePromises.push(apiResponse(page, '/api/v1/food-map/me', 'PUT'))
   const action = page.locator('.tb-btn.primary').click({ timeout: 10_000 })
   const settled = await Promise.allSettled([...responsePromises, action])
   if (settled.some(result => result.status === 'rejected')) {
     throw new Error('统一资料保存请求未完整收敛')
   }
-  const statuses = settled.slice(0, 3).map(result => (
+  const statuses = settled.slice(0, responsePromises.length).map(result => (
     result.status === 'fulfilled' ? (result.value as Response).status() : null
   ))
-  expect(statuses).toEqual([200, 200, 200])
+  expect(statuses).toEqual(includeFoodMap ? [200, 200, 200] : [200, 200])
   await expect(page.locator('.tb-btn.primary')).toHaveAttribute('aria-busy', 'false')
   await expect(page.locator('.tb-btn.primary')).not.toBeDisabled()
 }

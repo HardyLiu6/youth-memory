@@ -1518,33 +1518,45 @@ async function executeSaveAll() {
     addressValue.value,
     foodMapMod.cityCatalog.value,
   )
-  if (!controlledFoodMapCityCode) {
+  const hasUncommittedFoodMapEdits = dirtyBaseline.value
+    ? Object.keys(currentDirtySnapshot.value).some(key => (
+      key.startsWith('food.') && currentDirtySnapshot.value[key] !== dirtyBaseline.value?.[key]
+    ))
+    : true
+  const canSkipEmptyFoodMap = !controlledFoodMapCityCode
+    && !baselineFoodMapProfile.cityCode
+    && !hasUncommittedFoodMapEdits
+  if (!controlledFoodMapCityCode && !canSkipEmptyFoodMap) {
     locationAssistTone.value = 'error'
     locationAssistMessage.value = '当前城市暂未开放，请重新选择'
     uni.showToast({ title: locationAssistMessage.value, icon: 'none' })
     return false
   }
-  const foodMapDraft: FoodMapProfileDraft = {
-    cityCode: controlledFoodMapCityCode,
-    locationPrecision: foodForm.locationPrecision,
-    locationLng: foodForm.lng ? Number(foodForm.lng) : undefined,
-    locationLat: foodForm.lat ? Number(foodForm.lat) : undefined,
-    locationText: foodForm.locationPrecision === 'CITY'
-      ? undefined
-      : (foodForm.locationText || undefined),
-    locationConfirmed: foodForm.locationConfirmed,
-    availabilityStatus: foodForm.status,
-    foodTags: [...foodForm.tags],
-    message: foodForm.message,
-    visible: foodForm.visible,
-  }
-  const foodMapSave = prepareProfilePageFoodMapSave(
-    foodMapDraft,
-    baselineFoodMapProfile,
-    currentFoodMapOptions,
-    foodMapMod.cityCatalog.value,
-    foodForm.consent,
-  )
+  const foodMapSave = canSkipEmptyFoodMap
+    ? { ok: true as const, action: 'skip' as const }
+    : (() => {
+      const foodMapDraft: FoodMapProfileDraft = {
+        cityCode: controlledFoodMapCityCode,
+        locationPrecision: foodForm.locationPrecision,
+        locationLng: foodForm.lng ? Number(foodForm.lng) : undefined,
+        locationLat: foodForm.lat ? Number(foodForm.lat) : undefined,
+        locationText: foodForm.locationPrecision === 'CITY'
+          ? undefined
+          : (foodForm.locationText || undefined),
+        locationConfirmed: foodForm.locationConfirmed,
+        availabilityStatus: foodForm.status,
+        foodTags: [...foodForm.tags],
+        message: foodForm.message,
+        visible: foodForm.visible,
+      }
+      return prepareProfilePageFoodMapSave(
+        foodMapDraft,
+        baselineFoodMapProfile,
+        currentFoodMapOptions,
+        foodMapMod.cityCatalog.value,
+        foodForm.consent,
+      )
+    })()
   if (!foodMapSave.ok) {
     uni.showToast({ title: foodMapSave.error, icon: 'none' })
     return false

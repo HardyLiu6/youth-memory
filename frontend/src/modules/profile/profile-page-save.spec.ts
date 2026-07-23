@@ -452,6 +452,7 @@ function createHarness(options: {
   >
   foodMapSaved?: boolean
   hideFoodMap?: boolean
+  skipFoodMap?: boolean
   hideHasOtherFoodMapEdits?: boolean
 } = {}) {
   const initialContact = options.contactsChanged === false
@@ -535,7 +536,7 @@ function createHarness(options: {
       contactDrafts: pageContacts.map((contact) => ({ ...contact })),
       contactsChanged: options.contactsChanged ?? true,
       saveProfileAndContacts,
-      foodMapPayload: options.hideFoodMap ? undefined : submittedFoodMapPayload,
+      foodMapPayload: options.hideFoodMap || options.skipFoodMap ? undefined : submittedFoodMapPayload,
       hideFoodMap: options.hideFoodMap,
       hideHasOtherFoodMapEdits: options.hideHasOtherFoodMapEdits,
       saveFoodMapProfile,
@@ -562,6 +563,16 @@ function createHarness(options: {
     }),
   }
 }
+
+it('个人资料无地图资料时仍可保存个人资料和联系方式', async () => {
+  const harness = createHarness({ skipFoodMap: true })
+
+  expect(await harness.run()).toBe(true)
+  expect(harness.saveProfileAndContacts).toHaveBeenCalledTimes(1)
+  expect(harness.saveFoodMapProfile).not.toHaveBeenCalled()
+  expect(harness.successCount).toBe(1)
+  expect(harness.failureCount).toBe(0)
+})
 
 describe('executeProfilePageSave', () => {
   it('constructs and sends the exact complete eleven-field profile payload', async () => {

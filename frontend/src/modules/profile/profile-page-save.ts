@@ -19,6 +19,7 @@ import type {
 } from '@/types'
 
 export type ProfilePageFoodMapSavePreparation =
+  | { ok: true, action: 'skip' }
   | { ok: true, action: 'hide' }
   | { ok: true, action: 'update', payload: UpdateFoodMapProfilePayload }
   | { ok: false, error: string }
@@ -243,7 +244,7 @@ export async function executeProfilePageSave(
     ? await options.hideFoodMapProfile?.() ?? false
     : foodMapPayload
       ? await options.saveFoodMapProfile(foodMapPayload)
-      : false
+      : true
   if (foodMapSaved) {
     const hasNewChanges = !options.isSubmissionCurrent()
     const hasOtherMapEditsAfterHide = Boolean(
