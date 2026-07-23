@@ -9,7 +9,7 @@ function readProjectFile(path: string) {
 }
 
 describe('frontend dependency and Sass hygiene', () => {
-  it('pins the audited Vite and Vitest toolchain', () => {
+  it('pins the audited Vite, Vitest and Vue type-checking toolchain', () => {
     const pkg = JSON.parse(readProjectFile('package.json')) as {
       devDependencies: Record<string, string>
     }
@@ -17,6 +17,12 @@ describe('frontend dependency and Sass hygiene', () => {
     expect(pkg.devDependencies.vite).toBe('6.4.3')
     expect(pkg.devDependencies.vitest).toBe('3.2.6')
     expect(pkg.devDependencies['@vitest/coverage-v8']).toBe('3.2.6')
+    expect(pkg.devDependencies['@vue/tsconfig']).toBe('0.7.0')
+    expect(pkg.devDependencies['vue-tsc']).toBe('2.2.12')
+    expect(pkg.devDependencies.typescript).toBe('5.8.3')
+
+    const tsconfig = readProjectFile('tsconfig.json')
+    expect(tsconfig).not.toContain('"ignoreDeprecations"')
   })
 
   it('keeps security overrides narrowly scoped and auditable', () => {
@@ -24,6 +30,7 @@ describe('frontend dependency and Sass hygiene', () => {
 
     for (const override of [
       'vite: 6.4.3',
+      'postcss: 8.5.12',
       "'@dcloudio/vite-plugin-uni>@vitejs/plugin-legacy': 6.1.1",
       "'@dcloudio/vite-plugin-uni>@vitejs/plugin-vue-jsx': 4.2.0",
       'ws: 8.21.0',

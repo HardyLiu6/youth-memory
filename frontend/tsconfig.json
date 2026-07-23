@@ -5,7 +5,6 @@
     "baseUrl": ".",
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true,
-    "ignoreDeprecations": "6.0",
     "paths": {
       "@/*": ["./src/*"]
     },

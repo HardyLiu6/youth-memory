@@ -909,7 +909,7 @@ test('scanner plan uses separate pnpm scopes and the pinned Maven profile withou
   ])
 })
 
-test('repository pins OWASP Dependency-Check and ships the exact current Medium risk entry', async () => {
+test('repository pins OWASP Dependency-Check and has no stale frontend Medium risk entry', async () => {
   const pom = await readFile(new URL('../../backend/pom.xml', import.meta.url), 'utf8')
   const register = JSON.parse(await readFile(new URL('../../config/security/dependency-risk-register.json', import.meta.url), 'utf8'))
   const suppressions = await readFile(new URL('../../config/security/dependency-check-suppressions.xml', import.meta.url), 'utf8')
@@ -931,17 +931,14 @@ test('repository pins OWASP Dependency-Check and ships the exact current Medium 
   assert.match(suppressions, /CVE-2026-53914/)
   assert.match(suppressions, /CVE-2020-29582/)
   assert.doesNotThrow(() => validateRiskRegister(register, { now: NOW }))
-  assert.deepEqual(register.entries, [{
-    ecosystem: 'pnpm',
-    scope: 'build',
-    component: 'vue-template-compiler',
-    version: '2.7.16',
-    advisory: 'GHSA-g3ch-rx76-35fx',
-    conclusion: '该依赖仅由 vue-tsc 在本地类型检查阶段解析仓库内受控的 Vue 源码，不进入 H5 运行产物，也不处理终端用户提交的模板。',
-    mitigation: '保持类型检查输入仅来自受信任仓库，禁止对外提供模板编译入口；跟踪 vue-tsc 升级并在兼容 TypeScript 后移除登记。',
-    owner: 'frontend-maintainer',
-    dueDate: '2026-08-05',
-  }])
+  assert.deepEqual(register.entries, [])
+})
+
+test('repository lockfile contains the fixed PostCSS and no legacy Vue template compiler', async () => {
+  const lockfile = await readFile(new URL('../../frontend/pnpm-lock.yaml', import.meta.url), 'utf8')
+  assert.match(lockfile, /postcss@8\.5\.12/)
+  assert.doesNotMatch(lockfile, /postcss@8\.5\.10/)
+  assert.doesNotMatch(lockfile, /vue-template-compiler/)
 })
 
 test('repository pins the pnpm 11 toolchain and keeps security overrides in pnpm workspace config', async () => {
@@ -964,7 +961,7 @@ test('repository pins the pnpm 11 toolchain and keeps security overrides in pnpm
   assert.match(ide, /node_22\.x/)
 })
 
-test('supply-chain guide documents the executable gate, fail-closed semantics and exact Medium register', async () => {
+test('supply-chain guide documents the executable gate and fail-closed semantics', async () => {
   const guide = await readFile(new URL('../../docs/依赖与供应链安全.md', import.meta.url), 'utf8')
   const cli = await readFile(new URL('./run-dependency-security.mjs', import.meta.url), 'utf8')
   assert.match(guide, /run-dependency-security\.mjs/)
@@ -992,6 +989,7 @@ test('supply-chain guide documents the executable gate, fail-closed semantics an
   assert.match(guide, /pnpm\s*11\.15\.1/is)
   assert.match(guide, /packageManager.*pnpm --version.*一致/is)
   assert.match(guide, /敏感|凭据|令牌/)
+  assert.doesNotMatch(guide, /vue-template-compiler@2\.7\.16/)
   assert.doesNotMatch(cli, /--risk-register/)
 })
 
