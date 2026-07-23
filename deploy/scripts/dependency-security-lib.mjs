@@ -425,25 +425,30 @@ function dependencyCheckCvss(vulnerability) {
   }
 }
 
-function dependencyCheckReportCvss(vulnerabilities) {
+function dependencyCheckReportCvss(report) {
   const byAlias = new Map()
-  for (const vulnerability of vulnerabilities) {
-    const cvss = dependencyCheckCvss(vulnerability)
-    if (!cvss) continue
-    for (const alias of dependencyCheckAliases(vulnerability)) {
-      const previous = byAlias.get(alias)
-      if (!previous || cvss.cvssScore > previous.cvssScore) byAlias.set(alias, cvss)
+  for (const dependency of report?.dependencies ?? []) {
+    const vulnerabilities = dependency?.vulnerabilities ?? []
+    if (!Array.isArray(vulnerabilities)) throw new Error('Dependency-Check vulnerabilities are malformed')
+    for (const vulnerability of vulnerabilities) {
+      const cvss = dependencyCheckCvss(vulnerability)
+      if (!cvss) continue
+      for (const alias of dependencyCheckAliases(vulnerability)) {
+        const previous = byAlias.get(alias)
+        if (!previous || cvss.cvssScore > previous.cvss.cvssScore) {
+          byAlias.set(alias, { cvss, source: vulnerability })
+        }
+      }
     }
   }
   return byAlias
 }
 
-function dependencyCheckMissingGithubAdvisories(report) {
+function dependencyCheckMissingGithubAdvisories(report, reportCvss = dependencyCheckReportCvss(report)) {
   const ids = new Set()
   for (const dependency of report?.dependencies ?? []) {
     const vulnerabilities = dependency?.vulnerabilities ?? []
     if (!Array.isArray(vulnerabilities)) throw new Error('Dependency-Check vulnerabilities are malformed')
-    const reportCvss = dependencyCheckReportCvss(vulnerabilities)
     for (const vulnerability of vulnerabilities) {
       if (dependencyCheckCvss(vulnerability)) continue
       const aliases = dependencyCheckAliases(vulnerability)
@@ -473,7 +478,8 @@ export function normalizeDependencyCheckReport(report, { rawEvidence, officialAd
   if (report.scanInfo.engineVersion !== OWASP_DEPENDENCY_CHECK_VERSION) {
     throw new Error(`OWASP Dependency-Check engine version must be exactly ${OWASP_DEPENDENCY_CHECK_VERSION}`)
   }
-  const requiredOfficialAdvisories = dependencyCheckMissingGithubAdvisories(report)
+  const reportCvss = dependencyCheckReportCvss(report)
+  const requiredOfficialAdvisories = dependencyCheckMissingGithubAdvisories(report, reportCvss)
   const officialDetails = officialAdvisories === undefined
     ? (requiredOfficialAdvisories.length === 0 ? new Map() : null)
     : normalizeOfficialAdvisories(
@@ -488,12 +494,12 @@ export function normalizeDependencyCheckReport(report, { rawEvidence, officialAd
     if (!Array.isArray(vulnerabilities)) throw new Error('Dependency-Check vulnerabilities are malformed')
     if (vulnerabilities.length === 0) continue
     const packageIdentity = dependencyPackage(dependency)
-    const reportCvss = dependencyCheckReportCvss(vulnerabilities)
     for (const vulnerability of vulnerabilities) {
       const embeddedCvss = dependencyCheckCvss(vulnerability)
       const aliases = dependencyCheckAliases(vulnerability)
-      const aliasCvss = [...aliases].map((alias) => reportCvss.get(alias)).filter(Boolean)
-        .sort((left, right) => right.cvssScore - left.cvssScore)[0]
+      const aliasEvidence = [...aliases].map((alias) => reportCvss.get(alias)).filter(Boolean)
+        .sort((left, right) => right.cvss.cvssScore - left.cvss.cvssScore)[0]
+      const aliasCvss = aliasEvidence?.cvss
       const ghsaIds = [...aliases].map((alias) => canonicalGhsa(alias)).filter(Boolean)
       const officialDetail = ghsaIds.length === 1 ? officialDetails?.get(ghsaIds[0]) : null
       const cvss = embeddedCvss ?? aliasCvss ?? (officialDetail ? {

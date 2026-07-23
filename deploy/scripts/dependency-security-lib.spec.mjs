@@ -459,6 +459,47 @@ test('OWASP parser reuses CVSS from an alias of the same vulnerability in the sa
   assert.match(aliasFinding.exploitability.evidence, /same.*report|alias/i)
 })
 
+test('OWASP parser reuses the highest alias CVSS across dependency records in one report', () => {
+  const report = dependencyCheck()
+  const scored = report.dependencies[0].vulnerabilities[0]
+  report.dependencies[0].packages = [{ id: 'pkg:javascript/DOMPurify@3.3.2' }]
+  scored.references.push({
+    url: 'https://github.com/advisories/GHSA-crss-1234-5678',
+  })
+  report.dependencies.push({
+    fileName: 'stronger-bundle.js',
+    packages: [{ id: 'pkg:javascript/DOMPurify@3.3.2' }],
+    vulnerabilities: [{
+      ...structuredClone(scored),
+      cvssv3: {
+        ...structuredClone(scored.cvssv3),
+        baseScore: 8.1,
+        vectorString: 'CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H',
+      },
+    }],
+  }, {
+    fileName: 'second-bundle.js',
+    packages: [{ id: 'pkg:javascript/DOMPurify@3.3.2' }],
+    vulnerabilities: [{
+      source: 'RETIREJS',
+      name: 'GHSA-crss-1234-5678',
+      severity: 'medium',
+      references: [{
+        url: 'https://github.com/advisories/GHSA-crss-1234-5678',
+      }],
+    }],
+  })
+
+  const scan = normalizeDependencyCheckReport(report)
+  const aliasFinding = scan.findings.find(({ advisory }) => advisory === 'GHSA-crss-1234-5678')
+
+  assert.equal(scan.findings.length, 3)
+  assert.equal(aliasFinding.severity, 'HIGH')
+  assert.equal(aliasFinding.cvssScore, 8.1)
+  assert.equal(aliasFinding.cvssVector, 'CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H')
+  assert.match(aliasFinding.exploitability.evidence, /same.*report|alias/i)
+})
+
 test('OWASP parser uses exact official GHSA CVSS evidence without mapping severity to a score', () => {
   const report = dependencyCheck({ severity: 'MEDIUM', advisoryId: 'CVE-2026-41238' })
   delete report.dependencies[0].vulnerabilities[0].cvssv3
