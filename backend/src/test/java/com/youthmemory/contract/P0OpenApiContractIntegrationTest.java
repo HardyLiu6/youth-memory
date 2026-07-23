@@ -2,6 +2,7 @@ package com.youthmemory.contract;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -331,6 +332,28 @@ class P0OpenApiContractIntegrationTest {
                 StandardOpenOption.TRUNCATE_EXISTING,
                 StandardOpenOption.WRITE);
         assertThat(Files.size(output)).isGreaterThan(0);
+    }
+
+    /**
+     * Swagger UI 必须解析到 POM 固定的 WebJar，避免安全升级后静态资源路径仍指向旧版本。
+     *
+     * @throws Exception 无法读取 Swagger UI 静态资源时抛出
+     * @author LJD
+     */
+    @Test
+    void servesSwaggerUiAssetsAndOpenApiFromPatchedWebjar() throws Exception {
+        mockMvc.perform(get("/swagger-ui/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Swagger UI")));
+        mockMvc.perform(get("/swagger-ui/swagger-ui-bundle.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("SwaggerUIBundle")));
+        mockMvc.perform(get("/swagger-ui/swagger-ui.css"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(".swagger-ui")));
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("\"openapi\"")));
     }
 
     private JsonNode apiDocs() throws Exception {

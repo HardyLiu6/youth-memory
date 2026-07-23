@@ -20,6 +20,10 @@ mybatis-plus:
   global-config:
     banner: false
 
+springdoc:
+  swagger-ui:
+    version: 5.32.6
+
 app:
   media:
     endpoint: ${MINIO_ENDPOINT:http://localhost:9000}

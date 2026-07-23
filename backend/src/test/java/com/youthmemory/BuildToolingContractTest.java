@@ -8,6 +8,8 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathFactory;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.config.YamlMapFactoryBean;
+import org.springframework.core.io.FileSystemResource;
 import org.w3c.dom.Document;
 
 class BuildToolingContractTest {
@@ -23,7 +25,7 @@ class BuildToolingContractTest {
     }
 
     @Test
-    void swaggerUiUsesAuditablePatchedDirectDependency() throws Exception {
+    void swaggerUiUsesAuditablePatchedDirectDependencyAndMatchingRuntimeVersion() throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
         Document pom = factory.newDocumentBuilder().parse(Path.of("pom.xml").toFile());
@@ -43,5 +45,22 @@ class BuildToolingContractTest {
 
         assertThat(version).isEqualTo("5.32.6");
         assertThat(directDependencyCount).isEqualTo(1D);
+        assertThat(swaggerUiRuntimeVersion(Path.of("src", "main", "resources", "application.yml")))
+                .isEqualTo(version);
+        assertThat(swaggerUiRuntimeVersion(Path.of("src", "test", "resources", "application.yml")))
+                .isEqualTo(version);
+    }
+
+    private String swaggerUiRuntimeVersion(Path applicationConfig) {
+        YamlMapFactoryBean yaml = new YamlMapFactoryBean();
+        yaml.setResources(new FileSystemResource(applicationConfig));
+        var root = yaml.getObject();
+
+        assertThat(root).as("YAML config %s must be readable", applicationConfig).isNotNull();
+        assertThat(root.get("springdoc")).isInstanceOf(java.util.Map.class);
+        var springdoc = (java.util.Map<?, ?>) root.get("springdoc");
+        assertThat(springdoc.get("swagger-ui")).isInstanceOf(java.util.Map.class);
+        var swaggerUi = (java.util.Map<?, ?>) springdoc.get("swagger-ui");
+        return String.valueOf(swaggerUi.get("version"));
     }
 }
