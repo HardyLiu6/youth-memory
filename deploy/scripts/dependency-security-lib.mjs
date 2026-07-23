@@ -155,6 +155,42 @@ function canonicalGhsa(value) {
   return match ? `GHSA-${match[1].toLowerCase()}-${match[2].toLowerCase()}-${match[3].toLowerCase()}` : null
 }
 
+function canonicalCve(value) {
+  const match = String(value ?? '').trim().match(/^CVE-(\d{4})-(\d{4,})$/iu)
+  return match ? `CVE-${match[1]}-${match[2]}` : null
+}
+
+function advisoryIdentityFromUrl(value) {
+  if (typeof value !== 'string') return null
+  let parsed
+  try {
+    parsed = new URL(value)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null
+  if (parsed.hostname === 'github.com') {
+    const match = parsed.pathname.match(/(?:^\/advisories\/|\/security\/advisories\/)(GHSA-[A-Za-z0-9-]+)\/?$/iu)
+    return canonicalGhsa(match?.[1])
+  }
+  if (parsed.hostname === 'nvd.nist.gov') {
+    const match = parsed.pathname.match(/^\/vuln\/detail\/(CVE-\d{4}-\d{4,})\/?$/iu)
+    return canonicalCve(match?.[1])
+  }
+  return null
+}
+
+function dependencyCheckAliases(vulnerability) {
+  const aliases = new Set()
+  const name = canonicalGhsa(vulnerability?.name) ?? canonicalCve(vulnerability?.name)
+  if (name) aliases.add(name)
+  for (const reference of vulnerability?.references ?? []) {
+    const identity = advisoryIdentityFromUrl(reference?.url)
+    if (identity) aliases.add(identity)
+  }
+  return aliases
+}
+
 function normalizeOfficialAdvisories(entries, expectedAdvisories, requiredAdvisories) {
   if (!Array.isArray(entries)) throw new Error('official GHSA evidence is missing')
   const details = new Map()
@@ -370,8 +406,64 @@ function dependencyCheckCvssV3Vector(cvss) {
   return `CVSS:${version}/${metrics.join('/')}`
 }
 
+function dependencyCheckCvss(vulnerability) {
+  const cvss = vulnerability?.cvssv4 ?? vulnerability?.cvssv3 ?? vulnerability?.cvssv2
+  if (!cvss) return null
+  const cvssVector = cvss === vulnerability?.cvssv3
+    ? dependencyCheckCvssV3Vector(cvss)
+    : cvss.vectorString
+  try {
+    return {
+      cvssScore: dependencyCheckScore(cvss.baseScore, 'finding CVSS score'),
+      cvssVector: requiredText(cvssVector, 'finding CVSS vector'),
+      exploitabilityScore: cvss.exploitabilityScore === null || cvss.exploitabilityScore === undefined
+        ? null
+        : dependencyCheckScore(cvss.exploitabilityScore, 'finding exploitability score'),
+    }
+  } catch {
+    return null
+  }
+}
+
+function dependencyCheckReportCvss(vulnerabilities) {
+  const byAlias = new Map()
+  for (const vulnerability of vulnerabilities) {
+    const cvss = dependencyCheckCvss(vulnerability)
+    if (!cvss) continue
+    for (const alias of dependencyCheckAliases(vulnerability)) {
+      const previous = byAlias.get(alias)
+      if (!previous || cvss.cvssScore > previous.cvssScore) byAlias.set(alias, cvss)
+    }
+  }
+  return byAlias
+}
+
+function dependencyCheckMissingGithubAdvisories(report) {
+  const ids = new Set()
+  for (const dependency of report?.dependencies ?? []) {
+    const vulnerabilities = dependency?.vulnerabilities ?? []
+    if (!Array.isArray(vulnerabilities)) throw new Error('Dependency-Check vulnerabilities are malformed')
+    const reportCvss = dependencyCheckReportCvss(vulnerabilities)
+    for (const vulnerability of vulnerabilities) {
+      if (dependencyCheckCvss(vulnerability)) continue
+      const aliases = dependencyCheckAliases(vulnerability)
+      if ([...aliases].some((alias) => reportCvss.has(alias))) continue
+      const ghsaIds = [...aliases].map((alias) => canonicalGhsa(alias)).filter(Boolean)
+      if (ghsaIds.length !== 1) {
+        throw new Error('Dependency-Check finding without CVSS needs one exact GHSA reference')
+      }
+      ids.add(ghsaIds[0])
+    }
+  }
+  return [...ids]
+}
+
+export function missingDependencyCheckGithubAdvisories(report) {
+  return dependencyCheckMissingGithubAdvisories(report)
+}
+
 /** Normalize OWASP Dependency-Check JSON without retaining local paths, hashes or descriptions. */
-export function normalizeDependencyCheckReport(report, { rawEvidence } = {}) {
+export function normalizeDependencyCheckReport(report, { rawEvidence, officialAdvisories } = {}) {
   if (!isRecord(report) || !isRecord(report.scanInfo)) {
     throw new Error('OWASP Dependency-Check report is malformed')
   }
@@ -381,19 +473,40 @@ export function normalizeDependencyCheckReport(report, { rawEvidence } = {}) {
   if (report.scanInfo.engineVersion !== OWASP_DEPENDENCY_CHECK_VERSION) {
     throw new Error(`OWASP Dependency-Check engine version must be exactly ${OWASP_DEPENDENCY_CHECK_VERSION}`)
   }
-  const database = scanDatabaseSummary(report.scanInfo.dataSource)
-  const reportScanner = scanner('OWASP Dependency-Check', report.scanInfo.engineVersion)
+  const requiredOfficialAdvisories = dependencyCheckMissingGithubAdvisories(report)
+  const officialDetails = officialAdvisories === undefined
+    ? (requiredOfficialAdvisories.length === 0 ? new Map() : null)
+    : normalizeOfficialAdvisories(
+      officialAdvisories,
+      requiredOfficialAdvisories,
+      requiredOfficialAdvisories,
+    )
+  const enrichmentTimestamps = []
   const findings = []
   for (const dependency of report.dependencies) {
     const vulnerabilities = dependency?.vulnerabilities ?? []
     if (!Array.isArray(vulnerabilities)) throw new Error('Dependency-Check vulnerabilities are malformed')
     if (vulnerabilities.length === 0) continue
     const packageIdentity = dependencyPackage(dependency)
+    const reportCvss = dependencyCheckReportCvss(vulnerabilities)
     for (const vulnerability of vulnerabilities) {
-      const cvss = vulnerability?.cvssv4 ?? vulnerability?.cvssv3 ?? vulnerability?.cvssv2
-      const cvssVector = cvss === vulnerability?.cvssv3
-        ? dependencyCheckCvssV3Vector(cvss)
-        : cvss?.vectorString
+      const embeddedCvss = dependencyCheckCvss(vulnerability)
+      const aliases = dependencyCheckAliases(vulnerability)
+      const aliasCvss = [...aliases].map((alias) => reportCvss.get(alias)).filter(Boolean)
+        .sort((left, right) => right.cvssScore - left.cvssScore)[0]
+      const ghsaIds = [...aliases].map((alias) => canonicalGhsa(alias)).filter(Boolean)
+      const officialDetail = ghsaIds.length === 1 ? officialDetails?.get(ghsaIds[0]) : null
+      const cvss = embeddedCvss ?? aliasCvss ?? (officialDetail ? {
+        cvssScore: officialDetail.cvssScore,
+        cvssVector: officialDetail.cvssVector,
+        exploitabilityScore: null,
+      } : null)
+      if (!cvss) {
+        throw new Error('Dependency-Check finding lacks exact CVSS evidence')
+      }
+      if (officialDetail && !embeddedCvss && !aliasCvss) {
+        enrichmentTimestamps.push(officialDetail.apiFetchedAt)
+      }
       const knownExploited = vulnerability?.knownExploitedVulnerability === true
         || isRecord(vulnerability?.knownExploitedVulnerability)
       findings.push(normalizedFinding({
@@ -401,25 +514,49 @@ export function normalizeDependencyCheckReport(report, { rawEvidence } = {}) {
         scope: 'backend',
         ...packageIdentity,
         advisory: vulnerability?.name,
-        advisoryUrl: vulnerability?.references?.find((reference) => /^https?:\/\//u.test(reference?.url ?? ''))?.url,
+        advisoryUrl: officialDetail?.url
+          ?? vulnerability?.references?.find((reference) => /^https?:\/\//u.test(reference?.url ?? ''))?.url,
         findingSeverity: vulnerability?.severity,
-        cvssScore: dependencyCheckScore(cvss?.baseScore, 'finding CVSS score'),
-        cvssVector,
+        cvssScore: cvss.cvssScore,
+        cvssVector: cvss.cvssVector,
         exploitabilityStatus: knownExploited ? 'KNOWN_EXPLOITED' : 'UNKNOWN',
-        exploitabilityScore: cvss?.exploitabilityScore === null || cvss?.exploitabilityScore === undefined
-          ? null
-          : dependencyCheckScore(cvss.exploitabilityScore, 'finding exploitability score'),
+        exploitabilityScore: cvss.exploitabilityScore,
         exploitabilityEvidence: knownExploited
           ? 'OWASP Dependency-Check known exploited vulnerability flag'
-          : 'OWASP Dependency-Check CVSS',
+          : embeddedCvss
+            ? 'OWASP Dependency-Check CVSS'
+            : aliasCvss
+              ? 'OWASP Dependency-Check same-report alias CVSS'
+              : 'GitHub Security Advisory API',
       }))
     }
   }
+  const usedEnrichment = enrichmentTimestamps.length > 0
+  const database = scanDatabaseSummary([
+    ...report.scanInfo.dataSource,
+    ...(usedEnrichment ? [{
+      name: 'GitHub Security Advisory API',
+      updatedAt: [...new Set(enrichmentTimestamps)].sort()[0],
+    }] : []),
+  ])
   return {
     status: 'PASS',
     ecosystem: 'maven',
     scope: 'backend',
-    scanner: reportScanner,
+    scanner: scanner(
+      usedEnrichment ? 'OWASP Dependency-Check + GitHub Security Advisory API' : 'OWASP Dependency-Check',
+      report.scanInfo.engineVersion,
+    ),
+    ...(usedEnrichment ? {
+      enrichmentScanner: scanner('GitHub Security Advisory API', '2022-11-28'),
+      advisoryEvidence: [...officialDetails.values()].map((detail) => ({
+        id: detail.id,
+        apiFetchedAt: detail.apiFetchedAt,
+        querySha256: detail.querySha256,
+        responseSha256: detail.responseSha256,
+        rateLimit: { ...detail.rateLimit },
+      })),
+    } : {}),
     ...(rawEvidence ? { rawEvidence: normalizedRawEvidence(rawEvidence) } : {}),
     ...database,
     findings: sortFindings(findings),
@@ -713,7 +850,7 @@ export function buildDependencyScannerPlan({
         '-Dformats=JSON',
         '-DfailBuildOnCVSS=11',
         '-DprettyPrint=true',
-        `-DoutputDirectory=${path.join(rawDirectory, 'dependency-check')}`,
+        `-Dodc.outputDirectory=${path.join(rawDirectory, 'dependency-check')}`,
       ],
       cwd: repositoryRoot,
       output: path.join(rawDirectory, 'dependency-check', 'dependency-check-report.json'),

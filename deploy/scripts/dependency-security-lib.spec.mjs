@@ -80,6 +80,13 @@ async function createDependencyFixture(prefix) {
   return root
 }
 
+function dependencyCheckOutputDirectory(args) {
+  assert.equal(args.some((argument) => argument.startsWith('-DoutputDirectory=')), false)
+  const argument = args.find((value) => value.startsWith('-Dodc.outputDirectory='))
+  assert.ok(argument, 'Dependency-Check must receive -Dodc.outputDirectory')
+  return argument.slice('-Dodc.outputDirectory='.length)
+}
+
 function successfulScannerRunner({ pnpmVersion = '11.15.1', onAudit = async () => {} } = {}) {
   let auditIndex = 0
   return async (command, args) => {
@@ -91,7 +98,7 @@ function successfulScannerRunner({ pnpmVersion = '11.15.1', onAudit = async () =
       auditIndex += 1
       return { exitCode: 0, stdout: JSON.stringify(emptyPnpmAudit()) }
     }
-    const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
+    const directory = dependencyCheckOutputDirectory(args)
     await mkdir(directory, { recursive: true })
     await writeFile(join(directory, 'dependency-check-report.json'), JSON.stringify(emptyDependencyCheck()))
     return { exitCode: 0, stdout: '' }
@@ -426,6 +433,67 @@ test('OWASP Dependency-Check captures scanner, every database timestamp and exac
   })
 })
 
+test('OWASP parser reuses CVSS from an alias of the same vulnerability in the same official report', () => {
+  const report = dependencyCheck()
+  const scored = report.dependencies[0].vulnerabilities[0]
+  scored.references.push({
+    url: 'https://github.com/advisories/GHSA-same-1234-5678',
+  })
+  const aliasWithoutCvss = {
+    source: 'RETIREJS',
+    name: 'GHSA-same-1234-5678',
+    severity: 'medium',
+    references: [{
+      url: 'https://github.com/advisories/GHSA-same-1234-5678',
+    }],
+  }
+  report.dependencies[0].vulnerabilities.push(aliasWithoutCvss)
+
+  const scan = normalizeDependencyCheckReport(report)
+  const aliasFinding = scan.findings.find(({ advisory }) => advisory === 'GHSA-same-1234-5678')
+
+  assert.equal(scan.findings.length, 2)
+  assert.equal(aliasFinding.severity, 'MEDIUM')
+  assert.equal(aliasFinding.cvssScore, 3.1)
+  assert.equal(aliasFinding.cvssVector, scored.cvssv3.vectorString)
+  assert.match(aliasFinding.exploitability.evidence, /same.*report|alias/i)
+})
+
+test('OWASP parser uses exact official GHSA CVSS evidence without mapping severity to a score', () => {
+  const report = dependencyCheck({ severity: 'MEDIUM', advisoryId: 'CVE-2026-41238' })
+  delete report.dependencies[0].vulnerabilities[0].cvssv3
+  report.dependencies[0].vulnerabilities[0].references = [{
+    url: 'https://github.com/cure53/DOMPurify/security/advisories/GHSA-v9jr-rg53-9pgp',
+  }]
+  const evidence = officialGhsaEvidence([{
+    ...officialGhsaEvidence()[0],
+    id: 'GHSA-v9jr-rg53-9pgp',
+    url: 'https://github.com/advisories/GHSA-v9jr-rg53-9pgp',
+    cvssScore: 6.1,
+    cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N',
+  }])
+
+  const scan = normalizeDependencyCheckReport(report, { officialAdvisories: evidence })
+
+  assert.equal(scan.findings[0].advisory, 'CVE-2026-41238')
+  assert.equal(scan.findings[0].severity, 'MEDIUM')
+  assert.equal(scan.findings[0].cvssScore, 6.1)
+  assert.equal(scan.findings[0].exploitability.score, null)
+  assert.equal(scan.findings[0].exploitability.evidence, 'GitHub Security Advisory API')
+  assert.equal(scan.scanner.name, 'OWASP Dependency-Check + GitHub Security Advisory API')
+  assert.equal(scan.advisoryEvidence[0].id, 'GHSA-v9jr-rg53-9pgp')
+})
+
+test('OWASP parser fails closed when a finding has neither report CVSS nor exact official GHSA evidence', () => {
+  const report = dependencyCheck({ severity: 'MEDIUM', advisoryId: 'CVE-2026-41238' })
+  delete report.dependencies[0].vulnerabilities[0].cvssv3
+  report.dependencies[0].vulnerabilities[0].references = [{
+    url: 'https://github.com/cure53/DOMPurify/security/advisories/GHSA-v9jr-rg53-9pgp',
+  }]
+
+  assert.throws(() => normalizeDependencyCheckReport(report), /CVSS|GHSA|official|evidence/i)
+})
+
 test('OWASP parser fails closed when dependency inventory or database metadata is absent', () => {
   for (const report of [
     {},
@@ -668,7 +736,7 @@ test('scanner plan uses separate pnpm scopes and the pinned Maven profile withou
         '-f', '/repo/backend/pom.xml', '-Pdependency-security',
         'org.owasp:dependency-check-maven:check',
         '-Dformats=JSON', '-DfailBuildOnCVSS=11', '-DprettyPrint=true',
-        '-DoutputDirectory=/raw/dependency-check',
+        '-Dodc.outputDirectory=/raw/dependency-check',
       ],
       cwd: '/repo', output: '/raw/dependency-check/dependency-check-report.json',
       evidenceCommand: 'mvn dependency-check:check --format JSON',
@@ -805,7 +873,7 @@ test('CLI orchestration writes a candidate-bound PASS report from three real sca
         if (command === 'pnpm' && args[0] === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
         if (command === 'pnpm') return { exitCode: 1, stdout: JSON.stringify(newPnpmAudit({ severity: 'low' })) }
         if (command === 'mvn') {
-          const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
+          const directory = dependencyCheckOutputDirectory(args)
           await mkdir(directory, { recursive: true })
           await writeFile(join(directory, 'dependency-check-report.json'), JSON.stringify(emptyDependencyCheck()))
           return { exitCode: 0, stdout: '' }
@@ -842,6 +910,36 @@ test('CLI orchestration writes a candidate-bound PASS report from three real sca
       ['pnpm', ['audit', '--dev', '--json']],
       ['mvn', ['-f', join(root, 'backend', 'pom.xml'), '-Pdependency-security']],
     ])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('CLI evaluates database freshness only after every scanner has completed', async () => {
+  const root = await createDependencyFixture('ym-dependency-evaluation-clock-')
+  const instants = [
+    '2026-07-18T12:00:00Z',
+    '2026-07-18T12:01:00Z',
+    '2026-07-18T12:02:00Z',
+    '2026-07-18T12:03:00Z',
+  ]
+  try {
+    const report = await runDependencySecurity({
+      repositoryRoot: root,
+      candidateSha: SHA,
+      outputFile: join(root, '.artifacts', 'dependency-security', 'sec-03.json'),
+      now: () => new Date(instants.shift()),
+      commandRunner: successfulScannerRunner(),
+    })
+
+    assert.equal(report.status, 'PASS')
+    assert.equal(report.generatedAt, '2026-07-18T12:03:00.000Z')
+    for (const scan of report.scans) {
+      for (const source of scan.databaseSources) {
+        assert.ok(Date.parse(source.updatedAt) <= Date.parse(report.generatedAt))
+      }
+    }
+    assert.equal(instants.length, 0)
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -1006,7 +1104,7 @@ test('CLI detects candidate HEAD or clean-state drift across the scan', async ()
   }
 })
 
-test('CLI writes NOT_RUN when new pnpm JSON needs GHSA evidence but GITHUB_TOKEN is missing', async () => {
+test('CLI fetches public GHSA evidence without GITHUB_TOKEN or an Authorization header', async () => {
   const root = await mkdtemp(join(tmpdir(), 'ym-dependency-missing-token-'))
   try {
     await mkdir(join(root, 'frontend'), { recursive: true })
@@ -1018,26 +1116,83 @@ test('CLI writes NOT_RUN when new pnpm JSON needs GHSA evidence but GITHUB_TOKEN
     await writeFile(join(root, 'backend', 'pom.xml'), '<project/>\n')
     await writeFile(join(root, 'config', 'security', 'dependency-risk-register.json'), '{"schemaVersion":1,"entries":[]}')
     const outputFile = join(root, '.artifacts', 'dependency-security', 'sec-03.json')
+    const fetchCalls = []
     const report = await runDependencySecurity({
       repositoryRoot: root,
       candidateSha: SHA,
       outputFile,
       githubToken: '',
+      fetchImpl: async (url, options) => {
+        fetchCalls.push([url, options])
+        return githubApiResponse(url.split('/').at(-1))
+      },
       now: () => new Date(NOW),
       maxDatabaseAgeHours: 24,
       commandRunner: async (command, args) => {
         if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
         if (command === 'pnpm') return { exitCode: 1, stdout: JSON.stringify(newPnpmAudit({ severity: 'low' })) }
-        const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
+        const directory = dependencyCheckOutputDirectory(args)
         await mkdir(directory, { recursive: true })
         await writeFile(join(directory, 'dependency-check-report.json'), JSON.stringify(emptyDependencyCheck()))
         return { exitCode: 0, stdout: '' }
       },
     })
-    assert.equal(report.status, 'NOT_RUN')
-    assert.equal(report.result.counts, null)
+    assert.equal(report.status, 'PASS')
+    assert.equal(report.result.counts.LOW, 2)
+    assert.equal(fetchCalls.length, 2)
+    for (const [, options] of fetchCalls) {
+      assert.equal(Object.hasOwn(options.headers, 'Authorization'), false)
+    }
     assert.doesNotMatch(JSON.stringify(report), /GITHUB_TOKEN|Bearer|token/i)
-    assert.equal(JSON.parse(await readFile(outputFile, 'utf8')).status, 'NOT_RUN')
+    assert.equal(JSON.parse(await readFile(outputFile, 'utf8')).status, 'PASS')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('CLI enriches a Dependency-Check finding from its exact public GHSA reference', async () => {
+  const root = await createDependencyFixture('ym-dependency-maven-ghsa-')
+  const missingCvss = dependencyCheck({ severity: 'MEDIUM', advisoryId: 'CVE-2026-41238' })
+  delete missingCvss.dependencies[0].vulnerabilities[0].cvssv3
+  missingCvss.dependencies[0].vulnerabilities[0].references = [{
+    url: 'https://github.com/cure53/DOMPurify/security/advisories/GHSA-v9jr-rg53-9pgp',
+  }]
+  try {
+    const fetchCalls = []
+    const report = await runDependencySecurity({
+      repositoryRoot: root,
+      candidateSha: SHA,
+      outputFile: join(root, '.artifacts', 'dependency-security', 'sec-03.json'),
+      githubToken: '',
+      now: () => new Date(NOW),
+      fetchImpl: async (url, options) => {
+        fetchCalls.push([url, options])
+        return githubApiResponse('GHSA-v9jr-rg53-9pgp', {
+          score: 6.1,
+          vector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N',
+        })
+      },
+      commandRunner: async (command, args) => {
+        if (command === 'pnpm' && args.at(-1) === '--version') {
+          return { exitCode: 0, stdout: '11.15.1\n' }
+        }
+        if (command === 'pnpm') return { exitCode: 0, stdout: JSON.stringify(emptyPnpmAudit()) }
+        const directory = dependencyCheckOutputDirectory(args)
+        await mkdir(directory, { recursive: true })
+        await writeFile(join(directory, 'dependency-check-report.json'), JSON.stringify(missingCvss))
+        return { exitCode: 0, stdout: '' }
+      },
+    })
+
+    const backend = report.scans.find(({ ecosystem }) => ecosystem === 'maven')
+    assert.equal(report.status, 'FAIL')
+    assert.equal(backend.status, 'PASS')
+    assert.equal(backend.findings[0].severity, 'MEDIUM')
+    assert.equal(backend.findings[0].cvssScore, 6.1)
+    assert.equal(backend.advisoryEvidence[0].id, 'GHSA-v9jr-rg53-9pgp')
+    assert.equal(fetchCalls.length, 1)
+    assert.equal(Object.hasOwn(fetchCalls[0][1].headers, 'Authorization'), false)
+    assert.match(report.result.reasons.join('\n'), /Medium.*risk-register/i)
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -1065,7 +1220,7 @@ test('pnpm audit accepts only normal audit exit codes and never persists abnorma
         commandRunner: async (command, args) => {
           if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
           if (command === 'pnpm') return { exitCode, stdout: JSON.stringify(emptyPnpmAudit()) }
-          const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
+          const directory = dependencyCheckOutputDirectory(args)
           await mkdir(directory, { recursive: true })
           await writeFile(join(directory, 'dependency-check-report.json'), JSON.stringify(emptyDependencyCheck()))
           return { exitCode: 0, stdout: '' }
@@ -1095,7 +1250,7 @@ test('CLI fails closed on GHSA network failure, exhausted rate limit and non-off
     const commandRunner = async (command, args) => {
       if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
       if (command === 'pnpm') return { exitCode: 1, stdout: JSON.stringify(newPnpmAudit({ severity: 'low' })) }
-      const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
+      const directory = dependencyCheckOutputDirectory(args)
       await mkdir(directory, { recursive: true })
       await writeFile(join(directory, 'dependency-check-report.json'), JSON.stringify(emptyDependencyCheck()))
       return { exitCode: 0, stdout: '' }
@@ -1104,6 +1259,7 @@ test('CLI fails closed on GHSA network failure, exhausted rate limit and non-off
       async () => { throw new Error('network detail containing a secret must not survive') },
       async () => githubApiResponse('GHSA-new1-2345-6789', { remaining: '0' }),
       async () => githubApiResponse('GHSA-new1-2345-6789', { url: 'https://example.invalid/advisory' }),
+      async () => githubApiResponse('GHSA-new1-2345-6789', { score: null, vector: null }),
     ]
     for (const [index, fetchImpl] of fetchImplementations.entries()) {
       const outputFile = join(root, '.artifacts', 'dependency-security', `sec-03-${index}.json`)
@@ -1145,7 +1301,7 @@ test('GHSA enrichment refuses more than 100 advisories before issuing any reques
       commandRunner: async (command, args) => {
         if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
         if (command === 'pnpm') return { exitCode: 1, stdout: JSON.stringify(manyNewPnpmAdvisories(101)) }
-        const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
+        const directory = dependencyCheckOutputDirectory(args)
         await mkdir(directory, { recursive: true })
         await writeFile(join(directory, 'dependency-check-report.json'), JSON.stringify(emptyDependencyCheck()))
         return { exitCode: 0, stdout: '' }
@@ -1187,7 +1343,7 @@ test('GHSA enrichment applies one bounded total timeout across both frontend sco
       commandRunner: async (command, args) => {
         if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
         if (command === 'pnpm') return { exitCode: 1, stdout: JSON.stringify(newPnpmAudit({ severity: 'low' })) }
-        const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
+        const directory = dependencyCheckOutputDirectory(args)
         await mkdir(directory, { recursive: true })
         await writeFile(join(directory, 'dependency-check-report.json'), JSON.stringify(emptyDependencyCheck()))
         return { exitCode: 0, stdout: '' }
@@ -1242,7 +1398,7 @@ test('GHSA response bodies are streamed and rejected once they exceed 5 MiB', as
       commandRunner: async (command, args) => {
         if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
         if (command === 'pnpm') return { exitCode: 1, stdout: JSON.stringify(newPnpmAudit({ severity: 'low' })) }
-        const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
+        const directory = dependencyCheckOutputDirectory(args)
         await mkdir(directory, { recursive: true })
         await writeFile(join(directory, 'dependency-check-report.json'), JSON.stringify(emptyDependencyCheck()))
         return { exitCode: 0, stdout: '' }
@@ -1278,7 +1434,7 @@ test('CLI rejects stale or symlinked Maven raw reports instead of reusing eviden
         commandRunner: async (command, args) => {
           if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
           if (command === 'pnpm') return { exitCode: 0, stdout: JSON.stringify(emptyPnpmAudit()) }
-          const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
+          const directory = dependencyCheckOutputDirectory(args)
           await mkdir(directory, { recursive: true })
           const reportFile = join(directory, 'dependency-check-report.json')
           if (mode === 'symlink') await symlink(externalReport, reportFile)
@@ -1491,7 +1647,7 @@ test('malformed, error and token-bearing pnpm stdout never reaches the raw evide
         commandRunner: async (command, args) => {
           if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
           if (command === 'pnpm') return { exitCode: 1, stdout: pnpmStdout }
-          const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
+          const directory = dependencyCheckOutputDirectory(args)
           await mkdir(directory, { recursive: true })
           await writeFile(join(directory, 'dependency-check-report.json'), JSON.stringify(emptyDependencyCheck()))
           return { exitCode: 0, stdout: '' }
@@ -1531,7 +1687,7 @@ test('an exact NVD API key in Maven raw evidence is deleted and makes the scan N
       commandRunner: async (command, args) => {
         if (command === 'pnpm' && args.at(-1) === '--version') return { exitCode: 0, stdout: '11.15.1\n' }
         if (command === 'pnpm') return { exitCode: 0, stdout: JSON.stringify(emptyPnpmAudit()) }
-        const directory = args.find((argument) => argument.startsWith('-DoutputDirectory=')).split('=')[1]
+        const directory = dependencyCheckOutputDirectory(args)
         await mkdir(directory, { recursive: true })
         const mavenReport = { ...emptyDependencyCheck(), debugNvdKey: canary }
         await writeFile(join(directory, 'dependency-check-report.json'), JSON.stringify(mavenReport))

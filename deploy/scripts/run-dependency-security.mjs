@@ -12,6 +12,7 @@ import {
   createDependencySecurityReport,
   createNotRunScan,
   evaluateDependencySecurity,
+  missingDependencyCheckGithubAdvisories,
   normalizeContainerScan,
   normalizeDependencyCheckReport,
   normalizePnpmAuditReport,
@@ -254,7 +255,6 @@ export async function runDependencySecurity({
   const candidateInputs = await loadCandidateInputs({
     repositoryRoot: root, candidateSha, candidateBlobReader,
   })
-  const generatedAt = now().toISOString()
   const packageJsonBytes = candidateInputs.get('packageJson').bytes
   const expectedPnpmVersion = declaredPnpmVersion(parseJson(packageJsonBytes.toString('utf8')))
   const rawDirectory = await createPrivateRawDirectory(outputFile)
@@ -301,7 +301,7 @@ export async function runDependencySecurity({
       }
       const parsed = parseJson(result.stdout)
       const completedAt = now().toISOString()
-      const officialAdvisories = await fetchMissingGithubAdvisories(parsed, {
+      const officialAdvisories = await fetchMissingPnpmGithubAdvisories(parsed, {
         fetchImpl, githubToken, now, budget: githubBudget,
       })
       const normalized = normalizePnpmAuditReport(parsed, {
@@ -349,7 +349,13 @@ export async function runDependencySecurity({
     }
     await chmod(backendPlan.output, 0o600)
     const completedAt = now().toISOString()
-    scans.push(normalizeDependencyCheckReport(parseJson(rawReport.toString('utf8')), {
+    const parsedReport = parseJson(rawReport.toString('utf8'))
+    const officialAdvisories = await fetchGithubAdvisories(
+      missingDependencyCheckGithubAdvisories(parsedReport),
+      { fetchImpl, githubToken, now, budget: githubBudget },
+    )
+    scans.push(normalizeDependencyCheckReport(parsedReport, {
+      officialAdvisories,
       rawEvidence: {
         sha256: createHash('sha256').update(rawReport).digest('hex'),
         generatedAt: completedAt,
@@ -377,6 +383,7 @@ export async function runDependencySecurity({
   } catch {
     riskRegister = { schemaVersion: 0, entries: [] }
   }
+  const generatedAt = now().toISOString()
   const evaluation = evaluateDependencySecurity({
     scans,
     riskRegister,
@@ -444,16 +451,20 @@ function missingGithubAdvisories(report) {
   return [...new Set(ids)]
 }
 
-async function fetchMissingGithubAdvisories(report, { fetchImpl, githubToken, now, budget }) {
+async function fetchMissingPnpmGithubAdvisories(report, options) {
   const ids = missingGithubAdvisories(report)
+  return fetchGithubAdvisories(ids, options)
+}
+
+async function fetchGithubAdvisories(ids, { fetchImpl, githubToken, now, budget }) {
   if (ids.length === 0) return undefined
   const combinedAdvisories = new Set([...budget.advisoryIds, ...ids])
   if (combinedAdvisories.size > MAX_GHSA_ADVISORIES) {
     throw new Error('too many GHSA advisories to enrich safely')
   }
   budget.advisoryIds = combinedAdvisories
-  if (typeof fetchImpl !== 'function' || typeof githubToken !== 'string' || githubToken.length === 0) {
-    throw new Error('GITHUB_TOKEN and fetch are required for official GHSA evidence')
+  if (typeof fetchImpl !== 'function' || typeof githubToken !== 'string') {
+    throw new Error('fetch and an optional string GITHUB_TOKEN are required for official GHSA evidence')
   }
   if (budget.startedAt === null) budget.startedAt = Date.now()
   const evidence = []
@@ -462,15 +473,16 @@ async function fetchMissingGithubAdvisories(report, { fetchImpl, githubToken, no
     if (remainingMilliseconds <= 0) throw new Error('GitHub Advisory API total timeout was exceeded')
     const apiUrl = `https://api.github.com/advisories/${id}`
     const queryDescriptor = `GET\n${apiUrl}\nAccept:${GITHUB_ACCEPT}\nX-GitHub-Api-Version:${GITHUB_API_VERSION}\n`
+    const headers = {
+      Accept: GITHUB_ACCEPT,
+      'X-GitHub-Api-Version': GITHUB_API_VERSION,
+      'User-Agent': 'youth-memory-dependency-security-gate',
+    }
+    if (githubToken.length > 0) headers.Authorization = `Bearer ${githubToken}`
     const response = await fetchImpl(apiUrl, {
       method: 'GET',
       redirect: 'error',
-      headers: {
-        Accept: GITHUB_ACCEPT,
-        Authorization: `Bearer ${githubToken}`,
-        'X-GitHub-Api-Version': GITHUB_API_VERSION,
-        'User-Agent': 'youth-memory-dependency-security-gate',
-      },
+      headers,
       signal: AbortSignal.timeout(Math.max(1, Math.min(budget.requestTimeoutMs, remainingMilliseconds))),
     })
     if (response?.status !== 200 || response?.url !== apiUrl
@@ -493,17 +505,23 @@ async function fetchMissingGithubAdvisories(report, { fetchImpl, githubToken, no
         || advisory.html_url !== `https://github.com/advisories/${id}`) {
       throw new Error('GitHub Advisory API advisory identity is mismatched')
     }
-    const cvssScore = advisory.cvss?.score
-    const cvssVector = advisory.cvss?.vector_string
-    if (!Number.isFinite(cvssScore) || cvssScore < 0 || cvssScore > 10
-        || typeof cvssVector !== 'string' || cvssVector.trim().length === 0) {
+    const cvssCandidates = [
+      advisory.cvss,
+      advisory.cvss_severities?.cvss_v3,
+      advisory.cvss_severities?.cvss_v4,
+    ].filter((candidate) => Number.isFinite(candidate?.score)
+      && candidate.score >= 0 && candidate.score <= 10
+      && typeof candidate.vector_string === 'string' && candidate.vector_string.trim().length > 0)
+      .sort((left, right) => right.score - left.score)
+    const strongestCvss = cvssCandidates[0]
+    if (!strongestCvss) {
       throw new Error('GitHub Advisory API CVSS evidence is incomplete')
     }
     evidence.push({
       id,
       url: advisory.html_url,
-      cvssScore,
-      cvssVector,
+      cvssScore: strongestCvss.score,
+      cvssVector: strongestCvss.vector_string,
       apiFetchedAt: now().toISOString(),
       querySha256: sha256Text(queryDescriptor),
       responseSha256: sha256Text(raw),
