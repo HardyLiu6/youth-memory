@@ -10,6 +10,7 @@ import { promisify } from 'node:util'
 import {
   ACCEPTANCE_ENVIRONMENT_KEYS,
   ACCEPTANCE_PROJECT_PATTERN,
+  REGISTRY_PREFLIGHT_RETRY_DELAYS_MS,
   assertCleanStatus,
   assertDistinctPorts,
   assertDockerfileBaseImagesMultiArch,
@@ -252,7 +253,7 @@ test('Dockerfile image preflight fails after three transient registry EOF attemp
   const root = await registryPreflightFixture()
   let calls = 0
   const delays = []
-  const error = new Error('docker buildx imagetools inspect failed: unexpected EOF')
+  const error = new Error('docker buildx imagetools inspect failed for https://registry-1.docker.io/v2/: unexpected EOF')
 
   await assert.rejects(assertDockerfileBaseImagesMultiArch({
     runtimeContext: root.runtimeContext,
@@ -265,6 +266,56 @@ test('Dockerfile image preflight fails after three transient registry EOF attemp
 
   assert.equal(calls, 3)
   assert.deepEqual(delays, [1, 2])
+})
+
+test('Dockerfile image preflight does not retry local Docker, context or buildx plugin failures', async () => {
+  const root = await registryPreflightFixture()
+  for (const failure of [
+    { message: 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?', code: 'ECONNREFUSED' },
+    { message: 'docker context "desktop-linux" is unavailable: connection refused', code: 'ECONNREFUSED' },
+    { message: "docker: 'buildx' is not a docker command while requesting https://registry-1.docker.io/v2/", code: 'ECONNREFUSED' },
+    { message: 'unknown command: buildx while requesting https://registry-1.docker.io/v2/', code: 'ECONNREFUSED' },
+    { message: 'exec: docker-buildx: executable file not found while requesting https://registry-1.docker.io/v2/', code: 'ECONNREFUSED' },
+    { message: 'failed to find buildx plugin while requesting https://registry-1.docker.io/v2/', code: 'ECONNREFUSED' },
+  ]) {
+    let calls = 0
+    let retries = 0
+    const error = Object.assign(new Error(failure.message), failure)
+    await assert.rejects(assertDockerfileBaseImagesMultiArch({
+      runtimeContext: root.runtimeContext,
+      commandRunner: async () => {
+        calls += 1
+        throw error
+      },
+      retryDelay: async () => { retries += 1 },
+    }), /Docker|context|buildx|plugin/i)
+    assert.equal(calls, 1)
+    assert.equal(retries, 0)
+  }
+})
+
+test('Dockerfile image preflight retries registry-scoped connection failures and has fixed retry delays', async () => {
+  const root = await registryPreflightFixture()
+  let calls = 0
+  const delays = []
+  const error = Object.assign(
+    new Error('failed to request https://registry-1.docker.io/v2/: connection refused'),
+    { code: 'ECONNREFUSED' },
+  )
+
+  await assert.doesNotReject(assertDockerfileBaseImagesMultiArch({
+    runtimeContext: root.runtimeContext,
+    commandRunner: async () => {
+      calls += 1
+      if (calls === 1) throw error
+      return { stdout: root.rawManifest }
+    },
+    retryDelay: async (attempt) => { delays.push(attempt) },
+  }))
+
+  assert.deepEqual(REGISTRY_PREFLIGHT_RETRY_DELAYS_MS, [250, 500])
+  assert.equal(calls, 5)
+  assert.deepEqual(delays, [1])
 })
 
 test('Dockerfile image preflight does not retry permanent registry or manifest validation failures', async () => {

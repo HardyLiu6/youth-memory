@@ -49,7 +49,10 @@ const GIT_OBJECT_FORMATS = Object.freeze({ sha1: 40, sha256: 64 })
 const STATE_SCHEMA_VERSION = 4
 const MINIMUM_DOCKER_COMPOSE_VERSION = [2, 24, 4]
 const REGISTRY_PREFLIGHT_MAX_ATTEMPTS = 3
-const REGISTRY_PREFLIGHT_RETRY_DELAYS_MS = [250, 500]
+export const REGISTRY_PREFLIGHT_RETRY_DELAYS_MS = Object.freeze([250, 500])
+const RETRYABLE_REGISTRY_NETWORK_CODES = new Set([
+  'ECONNABORTED', 'ECONNREFUSED', 'ECONNRESET', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT',
+])
 const PORT_NAMES = ['postgres', 'minio', 'minioConsole', 'mailpitSmtp', 'mailpitHttp', 'backend', 'frontend']
 const ENVIRONMENT_PORT_NAMES = {
   postgres: 'ACCEPTANCE_POSTGRES_PORT',
@@ -191,14 +194,20 @@ async function inspectRegistryImageIndexWithRetry({ image, commandRunner, retryD
 }
 
 function isRetryableRegistryPreflightError(error) {
-  const code = typeof error?.code === 'string' ? error.code.toUpperCase() : ''
-  if (new Set(['ECONNABORTED', 'ECONNREFUSED', 'ECONNRESET', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT']).has(code)) {
-    return true
-  }
   const details = [error?.message, error?.stderr]
     .map((value) => Buffer.isBuffer(value) ? value.toString('utf8') : String(value ?? ''))
     .join('\n')
     .toLowerCase()
+  if (/(?:cannot connect to (?:the )?docker daemon|docker daemon|docker context|docker:\s*['"]?buildx['"]?\s+is not a docker command|unknown command:\s*buildx|exec:\s*docker-buildx|buildx plugin|failed to find buildx|docker cli plugin)/.test(details)) {
+    return false
+  }
+  if (!/(?:registry-1\.docker\.io|(?:auth|registry)\.docker\.io|docker\.io\/(?:v2|token)|docker hub|(?:oauth|anonymous|bearer) token)/.test(details)) {
+    return false
+  }
+  const code = typeof error?.code === 'string' ? error.code.toUpperCase() : ''
+  if (RETRYABLE_REGISTRY_NETWORK_CODES.has(code)) {
+    return true
+  }
   return /\b(?:unexpected\s+)?eof\b/.test(details)
     || /\b(?:connection reset|connection refused|network is unreachable|no route to host)\b/.test(details)
     || /\b(?:i\/o|tls handshake|client) timeout\b/.test(details)
