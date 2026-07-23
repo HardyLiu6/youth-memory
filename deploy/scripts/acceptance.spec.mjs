@@ -318,6 +318,39 @@ test('Dockerfile image preflight retries registry-scoped connection failures and
   assert.deepEqual(delays, [1])
 })
 
+test('Dockerfile image preflight retries Docker Hub 429 and 5xx responses before completing every image', async () => {
+  const root = await registryPreflightFixture()
+  const expectedTags = [
+    'maven:3.9',
+    'maven:3.9',
+    'eclipse-temurin:21',
+    'node:22',
+    'nginx:1.27',
+  ]
+  for (const stderr of [
+    'Get "https://registry-1.docker.io/v2/": 429 Too Many Requests',
+    'failed to fetch oauth token: Get "https://auth.docker.io/token": 503 Service Unavailable',
+  ]) {
+    const tags = []
+    const delays = []
+    await assert.doesNotReject(assertDockerfileBaseImagesMultiArch({
+      runtimeContext: root.runtimeContext,
+      commandRunner: async (_command, args) => {
+        tags.push(args.at(-1))
+        if (tags.length === 1) {
+          const error = new Error('docker buildx imagetools inspect failed')
+          error.stderr = stderr
+          throw error
+        }
+        return { stdout: root.rawManifest }
+      },
+      retryDelay: async (attempt) => { delays.push(attempt) },
+    }))
+    assert.deepEqual(tags, expectedTags)
+    assert.deepEqual(delays, [1])
+  }
+})
+
 test('Dockerfile image preflight does not retry permanent registry or manifest validation failures', async () => {
   const root = await registryPreflightFixture()
   let unauthorizedCalls = 0
