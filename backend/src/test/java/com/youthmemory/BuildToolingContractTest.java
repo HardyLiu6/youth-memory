@@ -4,7 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.xpath.XPathConstants;
+import javax.xml.xpath.XPathFactory;
 import org.junit.jupiter.api.Test;
+import org.w3c.dom.Document;
 
 class BuildToolingContractTest {
 
@@ -16,5 +20,28 @@ class BuildToolingContractTest {
         assertThat(pom).contains("-javaagent:${settings.localRepository}/org/mockito/mockito-core/");
         assertThat(pom).contains("/mockito-core-${mockito.version}.jar");
         assertThat(pom).contains("-Xshare:off");
+    }
+
+    @Test
+    void swaggerUiUsesAuditablePatchedDirectDependency() throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        Document pom = factory.newDocumentBuilder().parse(Path.of("pom.xml").toFile());
+        var xpath = XPathFactory.newInstance().newXPath();
+
+        String version = xpath.evaluate(
+                "string(/*[local-name()='project']/*[local-name()='properties']"
+                        + "/*[local-name()='swagger-ui.version'])",
+                pom);
+        Double directDependencyCount = (Double) xpath.evaluate(
+                "count(/*[local-name()='project']/*[local-name()='dependencies']"
+                        + "/*[local-name()='dependency'][*[local-name()='groupId']='org.webjars'"
+                        + " and *[local-name()='artifactId']='swagger-ui'"
+                        + " and *[local-name()='version']='${swagger-ui.version}'])",
+                pom,
+                XPathConstants.NUMBER);
+
+        assertThat(version).isEqualTo("5.32.6");
+        assertThat(directDependencyCount).isEqualTo(1D);
     }
 }
