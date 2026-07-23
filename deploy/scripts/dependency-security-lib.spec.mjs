@@ -406,6 +406,13 @@ test('official enrichment can never downgrade an embedded Critical CVSS score', 
   })
   assert.equal(scan.findings[0].cvssScore, 9.8)
   assert.equal(scan.findings[0].severity, 'CRITICAL')
+  assert.equal(scan.findings[0].exploitability.evidence, 'pnpm registry advisory')
+  assert.equal(scan.scanner.name, 'pnpm audit')
+  assert.equal(scan.enrichmentScanner, undefined)
+  assert.equal(scan.advisoryEvidence, undefined)
+  assert.deepEqual(scan.databaseSources, [
+    { name: 'pnpm registry live advisory response', updatedAt: NOW },
+  ])
 })
 
 test('OWASP Dependency-Check captures scanner, every database timestamp and exact Maven package version', () => {
@@ -431,6 +438,112 @@ test('OWASP Dependency-Check captures scanner, every database timestamp and exac
     cvssVector: 'CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N',
     exploitability: { status: 'UNKNOWN', score: 2.8, evidence: 'OWASP Dependency-Check CVSS' },
   })
+})
+
+test('OWASP parser selects the highest complete CVSS candidate as one score-vector-exploitability group', () => {
+  const report = dependencyCheck({ severity: 'LOW' })
+  const vulnerability = report.dependencies[0].vulnerabilities[0]
+  vulnerability.cvssv4 = {
+    baseScore: 5,
+    exploitabilityScore: 1.1,
+    vectorString: 'CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:P/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N',
+  }
+  vulnerability.cvssv3 = {
+    baseScore: 9.8,
+    exploitabilityScore: 3.9,
+    vectorString: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H',
+  }
+
+  const finding = normalizeDependencyCheckReport(report).findings[0]
+
+  assert.equal(finding.severity, 'CRITICAL')
+  assert.equal(finding.cvssScore, 9.8)
+  assert.equal(finding.cvssVector, vulnerability.cvssv3.vectorString)
+  assert.equal(finding.exploitability.score, 3.9)
+})
+
+test('OWASP parser ignores a malformed newer CVSS candidate when an older candidate is complete', () => {
+  const report = dependencyCheck({ severity: 'LOW' })
+  const vulnerability = report.dependencies[0].vulnerabilities[0]
+  vulnerability.cvssv4 = {
+    baseScore: 10,
+    exploitabilityScore: 4,
+    vectorString: '',
+  }
+  vulnerability.cvssv3 = {
+    baseScore: 8.1,
+    exploitabilityScore: 2.2,
+    vectorString: 'CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H',
+  }
+
+  const finding = normalizeDependencyCheckReport(report).findings[0]
+
+  assert.equal(finding.severity, 'HIGH')
+  assert.equal(finding.cvssScore, 8.1)
+  assert.equal(finding.cvssVector, vulnerability.cvssv3.vectorString)
+  assert.equal(finding.exploitability.score, 2.2)
+})
+
+test('OWASP parser breaks equal-score CVSS ties by preferring the newest complete version', () => {
+  const report = dependencyCheck({ severity: 'LOW' })
+  const vulnerability = report.dependencies[0].vulnerabilities[0]
+  vulnerability.cvssv4 = {
+    baseScore: 8.1,
+    exploitabilityScore: 2.1,
+    vectorString: 'CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N',
+  }
+  vulnerability.cvssv3 = {
+    baseScore: 8.1,
+    exploitabilityScore: 2.2,
+    vectorString: 'CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H',
+  }
+
+  const finding = normalizeDependencyCheckReport(report).findings[0]
+
+  assert.equal(finding.cvssScore, 8.1)
+  assert.equal(finding.cvssVector, vulnerability.cvssv4.vectorString)
+  assert.equal(finding.exploitability.score, 2.1)
+})
+
+test('a lower CVSS v4 cannot hide a Critical CVSS v3 behind a Medium risk entry', () => {
+  const report = dependencyCheck({ severity: 'LOW' })
+  const vulnerability = report.dependencies[0].vulnerabilities[0]
+  vulnerability.cvssv4 = {
+    baseScore: 5,
+    exploitabilityScore: 1.1,
+    vectorString: 'CVSS:4.0/AV:L/AC:H/AT:P/PR:H/UI:P/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N',
+  }
+  vulnerability.cvssv3 = {
+    baseScore: 9.8,
+    exploitabilityScore: 3.9,
+    vectorString: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H',
+  }
+  const production = normalizePnpmAuditReport(emptyPnpmAudit(), {
+    scope: 'production', scannerVersion: '11.15.1', completedAt: NOW,
+  })
+  const build = normalizePnpmAuditReport(emptyPnpmAudit(), {
+    scope: 'build', scannerVersion: '11.15.1', completedAt: NOW,
+  })
+  const backend = normalizeDependencyCheckReport(report)
+  const result = evaluateDependencySecurity({
+    scans: [production, build, backend],
+    riskRegister: {
+      schemaVersion: 1,
+      entries: [mediumRisk({
+        ecosystem: 'maven',
+        scope: 'backend',
+        component: 'com.example:example-backend',
+        version: '2.3.4',
+        advisory: 'CVE-2026-2000',
+      })],
+    },
+    now: NOW,
+    maxDatabaseAgeHours: 24,
+  })
+
+  assert.equal(result.status, 'FAIL')
+  assert.equal(result.counts.CRITICAL, 1)
+  assert.match(result.reasons.join('\n'), /Critical|High/)
 })
 
 test('OWASP parser reuses CVSS from an alias of the same vulnerability in the same official report', () => {

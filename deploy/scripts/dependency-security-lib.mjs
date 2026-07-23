@@ -278,7 +278,7 @@ export function normalizePnpmAuditReport(report, {
       needsOfficialEvidence,
     )
   const findings = []
-  let usedEnrichment = false
+  const usedOfficialDetails = new Map()
   const enrichmentTimestamps = []
   for (const { advisory, advisoryIdentity } of advisories) {
     const canonicalIdentity = canonicalGhsa(advisoryIdentity)
@@ -290,28 +290,29 @@ export function normalizePnpmAuditReport(report, {
       if (!hasEmbeddedCvss && !detail) {
         throw new Error('new pnpm audit JSON requires exact official GHSA CVSS evidence')
       }
-      if (detail) {
-        usedEnrichment = true
+      const useOfficialCvss = detail && (!hasEmbeddedCvss || detail.cvssScore > advisory.cvss.score)
+      if (useOfficialCvss) {
+        usedOfficialDetails.set(detail.id, detail)
         enrichmentTimestamps.push(detail.apiFetchedAt)
       }
-      const useOfficialCvss = detail && (!hasEmbeddedCvss || detail.cvssScore > advisory.cvss.score)
       findings.push(normalizedFinding({
         ecosystem: 'pnpm',
         scope,
         component: advisory.module_name,
         version: finding?.version,
-        advisory: detail?.id ?? advisoryIdentity,
-        advisoryUrl: detail?.url ?? advisory.url,
+        advisory: useOfficialCvss ? detail.id : advisoryIdentity,
+        advisoryUrl: useOfficialCvss ? detail.url : advisory.url,
         findingSeverity: advisory.severity,
         cvssScore: useOfficialCvss ? detail.cvssScore : advisory.cvss?.score,
         cvssVector: useOfficialCvss ? detail.cvssVector : advisory.cvss?.vectorString,
         exploitabilityStatus: 'UNKNOWN',
         exploitabilityScore: null,
-        exploitabilityEvidence: detail ? 'GitHub Security Advisory API' : 'pnpm registry advisory',
+        exploitabilityEvidence: useOfficialCvss ? 'GitHub Security Advisory API' : 'pnpm registry advisory',
       }))
     }
   }
 
+  const usedEnrichment = usedOfficialDetails.size > 0
   const completed = isoTimestamp(completedAt, 'pnpm live advisory response timestamp')
   const database = scanDatabaseSummary([
     { name: 'pnpm registry live advisory response', updatedAt: completed },
@@ -327,7 +328,7 @@ export function normalizePnpmAuditReport(report, {
     scanner: scanner(usedEnrichment ? 'pnpm audit + GitHub Security Advisory API' : 'pnpm audit', scannerVersion),
     ...(usedEnrichment ? {
       enrichmentScanner: scanner('GitHub Security Advisory API', '2022-11-28'),
-      advisoryEvidence: [...officialDetails.values()].map((detail) => ({
+      advisoryEvidence: [...usedOfficialDetails.values()].map((detail) => ({
         id: detail.id,
         apiFetchedAt: detail.apiFetchedAt,
         querySha256: detail.querySha256,
@@ -407,21 +408,34 @@ function dependencyCheckCvssV3Vector(cvss) {
 }
 
 function dependencyCheckCvss(vulnerability) {
-  const cvss = vulnerability?.cvssv4 ?? vulnerability?.cvssv3 ?? vulnerability?.cvssv2
-  if (!cvss) return null
-  const cvssVector = cvss === vulnerability?.cvssv3
-    ? dependencyCheckCvssV3Vector(cvss)
-    : cvss.vectorString
-  try {
-    return {
-      cvssScore: dependencyCheckScore(cvss.baseScore, 'finding CVSS score'),
-      cvssVector: requiredText(cvssVector, 'finding CVSS vector'),
-      exploitabilityScore: cvss.exploitabilityScore === null || cvss.exploitabilityScore === undefined
-        ? null
-        : dependencyCheckScore(cvss.exploitabilityScore, 'finding exploitability score'),
+  const candidates = [
+    { cvss: vulnerability?.cvssv4, versionRank: 4 },
+    { cvss: vulnerability?.cvssv3, versionRank: 3 },
+    { cvss: vulnerability?.cvssv2, versionRank: 2 },
+  ].flatMap(({ cvss, versionRank }) => {
+    if (!cvss) return []
+    const cvssVector = cvss === vulnerability?.cvssv3
+      ? dependencyCheckCvssV3Vector(cvss)
+      : cvss.vectorString
+    try {
+      return [{
+        cvssScore: dependencyCheckScore(cvss.baseScore, 'finding CVSS score'),
+        cvssVector: requiredText(cvssVector, 'finding CVSS vector'),
+        exploitabilityScore: cvss.exploitabilityScore === null || cvss.exploitabilityScore === undefined
+          ? null
+          : dependencyCheckScore(cvss.exploitabilityScore, 'finding exploitability score'),
+        versionRank,
+      }]
+    } catch {
+      return []
     }
-  } catch {
-    return null
+  }).sort((left, right) => right.cvssScore - left.cvssScore || right.versionRank - left.versionRank)
+  const strongest = candidates[0]
+  if (!strongest) return null
+  return {
+    cvssScore: strongest.cvssScore,
+    cvssVector: strongest.cvssVector,
+    exploitabilityScore: strongest.exploitabilityScore,
   }
 }
 
