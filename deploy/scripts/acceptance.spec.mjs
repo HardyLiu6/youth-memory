@@ -225,6 +225,94 @@ test('Dockerfile image preflight inspects mutable tags and binds their raw regis
   }), /manifest|index|empty/i)
 })
 
+test('Dockerfile image preflight retries a bounded number of transient registry EOF failures', async () => {
+  const root = await registryPreflightFixture()
+  let calls = 0
+  const delays = []
+
+  await assert.doesNotReject(assertDockerfileBaseImagesMultiArch({
+    runtimeContext: root.runtimeContext,
+    commandRunner: async () => {
+      calls += 1
+      if (calls <= 2) {
+        const error = new Error('docker buildx imagetools inspect failed')
+        error.stderr = 'failed to fetch oauth token: unexpected EOF'
+        throw error
+      }
+      return { stdout: root.rawManifest }
+    },
+    retryDelay: async (attempt) => { delays.push(attempt) },
+  }))
+
+  assert.equal(calls, 6)
+  assert.deepEqual(delays, [1, 2])
+})
+
+test('Dockerfile image preflight fails after three transient registry EOF attempts', async () => {
+  const root = await registryPreflightFixture()
+  let calls = 0
+  const delays = []
+  const error = new Error('docker buildx imagetools inspect failed: unexpected EOF')
+
+  await assert.rejects(assertDockerfileBaseImagesMultiArch({
+    runtimeContext: root.runtimeContext,
+    commandRunner: async () => {
+      calls += 1
+      throw error
+    },
+    retryDelay: async (attempt) => { delays.push(attempt) },
+  }), /EOF/i)
+
+  assert.equal(calls, 3)
+  assert.deepEqual(delays, [1, 2])
+})
+
+test('Dockerfile image preflight does not retry permanent registry or manifest validation failures', async () => {
+  const root = await registryPreflightFixture()
+  let unauthorizedCalls = 0
+  const unauthorizedError = new Error('docker buildx imagetools inspect failed: 401 Unauthorized')
+  unauthorizedError.stderr = 'failed to authorize: 401 Unauthorized'
+
+  await assert.rejects(assertDockerfileBaseImagesMultiArch({
+    runtimeContext: root.runtimeContext,
+    commandRunner: async () => {
+      unauthorizedCalls += 1
+      throw unauthorizedError
+    },
+    retryDelay: async () => { throw new Error('permanent errors must not delay') },
+  }), /authorize|Unauthorized/i)
+  assert.equal(unauthorizedCalls, 1)
+
+  for (const invalidManifest of [
+    Buffer.from('{not-json'),
+    Buffer.from(JSON.stringify({
+      schemaVersion: 2,
+      mediaType: 'application/vnd.oci.image.manifest.v1+json',
+      config: {},
+      layers: [],
+    })),
+    Buffer.from(JSON.stringify({
+      schemaVersion: 2,
+      mediaType: 'application/vnd.oci.image.index.v1+json',
+      manifests: [
+        { digest: `sha256:${'3'.repeat(64)}`, platform: { os: 'linux', architecture: 'amd64' } },
+      ],
+    })),
+    Buffer.concat([root.rawManifest, Buffer.from('\n')]),
+  ]) {
+    let manifestCalls = 0
+    await assert.rejects(assertDockerfileBaseImagesMultiArch({
+      runtimeContext: root.runtimeContext,
+      commandRunner: async () => {
+        manifestCalls += 1
+        return { stdout: invalidManifest }
+      },
+      retryDelay: async () => { throw new Error('invalid manifests must not delay') },
+    }), /manifest|index|JSON|digest/i)
+    assert.equal(manifestCalls, 1)
+  }
+})
+
 test('run, state and environment paths reject intermediate symlinks and external realpaths', async () => {
   const root = await temporaryRepository()
   const candidateSha = 'abcdef0123456789abcdef0123456789abcdef01'
@@ -895,6 +983,35 @@ test('up rejects dirty state and resource reuse before build', async () => {
   assert.match(library, /volume/)
   assert.match(library, /container/)
 })
+
+async function registryPreflightFixture() {
+  const runtimeContext = trackTemporaryPath(join(
+    tmpdir(),
+    `ym-acceptance-registry-${process.pid}-${crypto.randomUUID()}`,
+  ))
+  await mkdir(join(runtimeContext, 'backend'), { recursive: true })
+  await mkdir(join(runtimeContext, 'frontend'), { recursive: true })
+  const rawManifest = Buffer.from(JSON.stringify({
+    schemaVersion: 2,
+    mediaType: 'application/vnd.oci.image.index.v1+json',
+    manifests: [
+      { digest: `sha256:${'3'.repeat(64)}`, platform: { os: 'linux', architecture: 'amd64' } },
+      { digest: `sha256:${'4'.repeat(64)}`, platform: { os: 'linux', architecture: 'arm64', variant: 'v8' } },
+    ],
+  }))
+  const digest = createHash('sha256').update(rawManifest).digest('hex')
+  await writeFile(join(runtimeContext, 'backend', 'Dockerfile'), [
+    `FROM maven:3.9@sha256:${digest} AS build`,
+    `FROM eclipse-temurin:21@sha256:${digest}`,
+    '',
+  ].join('\n'))
+  await writeFile(join(runtimeContext, 'frontend', 'Dockerfile'), [
+    `FROM node:22@sha256:${digest} AS build`,
+    `FROM nginx:1.27@sha256:${digest}`,
+    '',
+  ].join('\n'))
+  return { runtimeContext, rawManifest }
+}
 
 async function temporaryRepository() {
   const root = trackTemporaryPath(join(tmpdir(), `ym-acceptance-contract-${process.pid}-${crypto.randomUUID()}`))

@@ -48,6 +48,8 @@ export const ACCEPTANCE_ENVIRONMENT_KEYS = Object.freeze([
 const GIT_OBJECT_FORMATS = Object.freeze({ sha1: 40, sha256: 64 })
 const STATE_SCHEMA_VERSION = 4
 const MINIMUM_DOCKER_COMPOSE_VERSION = [2, 24, 4]
+const REGISTRY_PREFLIGHT_MAX_ATTEMPTS = 3
+const REGISTRY_PREFLIGHT_RETRY_DELAYS_MS = [250, 500]
 const PORT_NAMES = ['postgres', 'minio', 'minioConsole', 'mailpitSmtp', 'mailpitHttp', 'backend', 'frontend']
 const ENVIRONMENT_PORT_NAMES = {
   postgres: 'ACCEPTANCE_POSTGRES_PORT',
@@ -150,6 +152,7 @@ export function validateMultiArchitectureImageIndex({ rawManifest, pinnedDigest 
 export async function assertDockerfileBaseImagesMultiArch({
   runtimeContext,
   commandRunner = execFileAsync,
+  retryDelay = waitForRegistryPreflightRetry,
 }) {
   const baseImages = []
   for (const relativeDockerfile of [join('backend', 'Dockerfile'), join('frontend', 'Dockerfile')]) {
@@ -166,13 +169,46 @@ export async function assertDockerfileBaseImagesMultiArch({
   if (baseImages.length === 0) throw new Error('No Dockerfile base images were found for registry preflight')
 
   for (const image of baseImages) {
-    const { stdout } = await commandRunner(
-      'docker',
-      ['buildx', 'imagetools', 'inspect', '--raw', image.tag],
-      { encoding: null, maxBuffer: 20 * 1024 * 1024 },
-    )
+    const { stdout } = await inspectRegistryImageIndexWithRetry({ image, commandRunner, retryDelay })
     validateMultiArchitectureImageIndex({ rawManifest: stdout, pinnedDigest: image.pinnedDigest })
   }
+}
+
+async function inspectRegistryImageIndexWithRetry({ image, commandRunner, retryDelay }) {
+  for (let attempt = 1; attempt <= REGISTRY_PREFLIGHT_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      return await commandRunner(
+        'docker',
+        ['buildx', 'imagetools', 'inspect', '--raw', image.tag],
+        { encoding: null, maxBuffer: 20 * 1024 * 1024 },
+      )
+    } catch (error) {
+      if (attempt === REGISTRY_PREFLIGHT_MAX_ATTEMPTS || !isRetryableRegistryPreflightError(error)) throw error
+      await retryDelay(attempt)
+    }
+  }
+  throw new Error('Registry image preflight retry attempts were exhausted')
+}
+
+function isRetryableRegistryPreflightError(error) {
+  const code = typeof error?.code === 'string' ? error.code.toUpperCase() : ''
+  if (new Set(['ECONNABORTED', 'ECONNREFUSED', 'ECONNRESET', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT']).has(code)) {
+    return true
+  }
+  const details = [error?.message, error?.stderr]
+    .map((value) => Buffer.isBuffer(value) ? value.toString('utf8') : String(value ?? ''))
+    .join('\n')
+    .toLowerCase()
+  return /\b(?:unexpected\s+)?eof\b/.test(details)
+    || /\b(?:connection reset|connection refused|network is unreachable|no route to host)\b/.test(details)
+    || /\b(?:i\/o|tls handshake|client) timeout\b/.test(details)
+    || /\btemporary failure(?: in name resolution)?\b/.test(details)
+    || /\b(?:429|500|502|503|504)\b/.test(details)
+}
+
+function waitForRegistryPreflightRetry(attempt) {
+  const delay = REGISTRY_PREFLIGHT_RETRY_DELAYS_MS[attempt - 1]
+  return new Promise((resolveWait) => setTimeout(resolveWait, delay))
 }
 
 export function validateAcceptancePortBindings(ports, environment) {
