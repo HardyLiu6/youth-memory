@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Properties;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathFactory;
@@ -43,12 +44,29 @@ class BuildToolingContractTest {
                 pom,
                 XPathConstants.NUMBER);
 
-        assertThat(version).isEqualTo("5.32.6");
+        assertThat(version).isEqualTo("5.32.11");
         assertThat(directDependencyCount).isEqualTo(1D);
         assertThat(swaggerUiRuntimeVersion(Path.of("src", "main", "resources", "application.yml")))
                 .isEqualTo(version);
         assertThat(swaggerUiRuntimeVersion(Path.of("src", "test", "resources", "application.yml")))
                 .isEqualTo(version);
+    }
+
+    @Test
+    void resolvedSwaggerUiWebJarMatchesPatchedRuntimeVersion() throws Exception {
+        var classLoader = BuildToolingContractTest.class.getClassLoader();
+        try (var metadata = classLoader.getResourceAsStream(
+                "META-INF/maven/org.webjars/swagger-ui/pom.properties")) {
+            assertThat(metadata).as("resolved Swagger UI WebJar metadata").isNotNull();
+            var properties = new Properties();
+            properties.load(metadata);
+            assertThat(properties.getProperty("version")).isEqualTo("5.32.11");
+        }
+
+        assertThat(classLoader.getResource(
+                        "META-INF/resources/webjars/swagger-ui/5.32.11/swagger-ui-bundle.js"))
+                .as("patched Swagger UI runtime bundle")
+                .isNotNull();
     }
 
     private String swaggerUiRuntimeVersion(Path applicationConfig) {
