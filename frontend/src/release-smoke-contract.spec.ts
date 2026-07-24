@@ -12,12 +12,21 @@ import {
   releaseSmokeWebServerAddress,
 } from '../tests/release/release-smoke-matrix'
 import {
+  hasRuntimeTouchCapability,
   releaseSmokeEnvironment,
   unauthenticatedColdStartProbe,
   waitForApi,
 } from '../tests/release/support/release-smoke'
 
 describe('release smoke browser matrix contract', () => {
+  it('recognizes WebKit touch events even when maxTouchPoints is zero', () => {
+    expect(hasRuntimeTouchCapability(0, true)).toBe(true)
+  })
+
+  it('keeps desktop runtimes without touch points or touch events non-touch', () => {
+    expect(hasRuntimeTouchCapability(0, false)).toBe(false)
+  })
+
   it('names desktop and emulated mobile projects without claiming physical devices', () => {
     expect(RELEASE_SMOKE_PROJECTS.map(project => project.name)).toEqual([
       'chromium-desktop',

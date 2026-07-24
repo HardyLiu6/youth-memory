@@ -11,6 +11,13 @@ export function releaseSmokeEnvironment(name: 'E2E_ADMIN_EMAIL' | 'E2E_ADMIN_PAS
   return value
 }
 
+export function hasRuntimeTouchCapability(
+  maxTouchPoints: number,
+  touchEventAvailable: boolean,
+): boolean {
+  return maxTouchPoints > 0 || touchEventAvailable
+}
+
 export async function assertPageFixtureDeviceContract(page: Page, testInfo: TestInfo): Promise<void> {
   const expected = expectedRuntimeDeviceContract(testInfo.project.name)
   expect(testInfo.project.use.browserName).toBe(expected.browserName)
@@ -19,10 +26,12 @@ export async function assertPageFixtureDeviceContract(page: Page, testInfo: Test
   expect(viewport?.width).toBe(expected.viewportWidth)
 
   const runtime = await page.evaluate(() => ({
-    hasTouch: navigator.maxTouchPoints > 0,
+    maxTouchPoints: navigator.maxTouchPoints,
+    touchEventAvailable: 'ontouchstart' in window,
     mobileUserAgent: /Android|iPhone|Mobile/u.test(navigator.userAgent),
   }))
-  expect(runtime.hasTouch).toBe(expected.hasTouch)
+  expect(hasRuntimeTouchCapability(runtime.maxTouchPoints, runtime.touchEventAvailable))
+    .toBe(expected.hasTouch)
   expect(runtime.mobileUserAgent).toBe(expected.isMobile)
 }
 
