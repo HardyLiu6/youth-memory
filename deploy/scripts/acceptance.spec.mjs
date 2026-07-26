@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { chmod, lstat, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -953,6 +954,316 @@ test('business baseline and synthetic transition judgments enforce exact P0 coun
   const missing = { ...baseline }
   delete missing.adminAuditLogs
   assert.throws(() => validateEmptyBusinessBaseline(missing), /count|schema/i)
+})
+
+test('acceptance E2E bridge maps only browser controls from the validated state snapshot', async () => {
+  const bridge = await import('./run-acceptance-e2e.mjs')
+  assert.equal(typeof bridge.buildAcceptanceE2eEnvironment, 'function')
+  assert.equal(typeof bridge.resolveLoopbackBaseUrl, 'function')
+  const validatedEnvironment = Object.freeze({
+    E2E_ADMIN_EMAIL: 'acceptance-admin@example.invalid',
+    E2E_ADMIN_PASSWORD: 'acceptance-password',
+    POSTGRES_PASSWORD: 'database-secret',
+    MINIO_ACCESS_KEY: 'object-store-access',
+    MINIO_SECRET_KEY: 'object-store-secret',
+    JWT_SECRET: 'jwt-secret',
+  })
+  const state = {
+    ports: { backend: 32106, mailpitHttp: 32105 },
+    validatedEnvironment,
+  }
+  const environment = bridge.buildAcceptanceE2eEnvironment({
+    processEnvironment: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      TMPDIR: '/tmp',
+      LANG: 'C.UTF-8',
+      LC_ALL: 'C.UTF-8',
+      TZ: 'Asia/Shanghai',
+      CI: '0',
+      E2E_BASE_URL: 'http://attacker.invalid:9000',
+      E2E_API_BASE_URL: 'http://attacker.invalid:9001/api/v1',
+      E2E_MAILPIT_URL: 'http://attacker.invalid:9002',
+      E2E_ADMIN_EMAIL: 'attacker@example.invalid',
+      E2E_ADMIN_PASSWORD: 'attacker-password',
+      API_PROXY_TARGET: 'http://attacker.invalid:9003',
+      VITE_API_BASE_URL: 'http://attacker.invalid:9004/api/v1',
+      VITE_API_PROXY_TARGET: 'http://attacker.invalid:9005',
+      POSTGRES_PASSWORD: 'parent-database-secret',
+      MINIO_ACCESS_KEY: 'parent-object-store-access',
+      MINIO_SECRET_KEY: 'parent-object-store-secret',
+      JWT_SECRET: 'parent-jwt-secret',
+      DATABASE_URL: 'postgresql://database-secret',
+      AWS_SECRET_ACCESS_KEY: 'aws-secret',
+      GH_TOKEN: 'github-token',
+      UNKNOWN_TOKEN: 'unknown-token',
+      APP_SECRET: 'application-secret',
+      NODE_OPTIONS: '--import=/tmp/attacker.mjs',
+      PLAYWRIGHT_BROWSERS_PATH: '/tmp/attacker-browsers',
+      PLAYWRIGHT_UNKNOWN_CONTROL: 'attacker-control',
+      VITE_UNKNOWN_CONTROL: 'attacker-vite-control',
+      UNKNOWN_ENVIRONMENT_KEY: 'unknown-value',
+    },
+    state,
+    baseUrl: 'http://127.0.0.1:43174',
+  })
+
+  assert.deepEqual(environment, {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    TMPDIR: '/tmp',
+    LANG: 'C.UTF-8',
+    LC_ALL: 'C.UTF-8',
+    TZ: 'Asia/Shanghai',
+    CI: '1',
+    E2E_ADMIN_EMAIL: validatedEnvironment.E2E_ADMIN_EMAIL,
+    E2E_ADMIN_PASSWORD: validatedEnvironment.E2E_ADMIN_PASSWORD,
+    E2E_MAILPIT_URL: 'http://127.0.0.1:32105',
+    API_PROXY_TARGET: 'http://127.0.0.1:32106',
+    E2E_BASE_URL: 'http://127.0.0.1:43174',
+  })
+  for (const forbidden of [
+    'E2E_API_BASE_URL',
+    'VITE_API_BASE_URL',
+    'VITE_API_PROXY_TARGET',
+    'POSTGRES_PASSWORD',
+    'MINIO_ACCESS_KEY',
+    'MINIO_SECRET_KEY',
+    'JWT_SECRET',
+    'DATABASE_URL',
+    'AWS_SECRET_ACCESS_KEY',
+    'GH_TOKEN',
+    'UNKNOWN_TOKEN',
+    'APP_SECRET',
+    'NODE_OPTIONS',
+    'PLAYWRIGHT_BROWSERS_PATH',
+    'PLAYWRIGHT_UNKNOWN_CONTROL',
+    'VITE_UNKNOWN_CONTROL',
+    'UNKNOWN_ENVIRONMENT_KEY',
+  ]) assert.equal(Object.hasOwn(environment, forbidden), false, forbidden)
+  await assert.doesNotReject(execFileAsync('pnpm', ['--version'], { env: environment, encoding: 'utf8' }))
+})
+
+test('acceptance E2E bridge rejects non-canonical or non-loopback browser base URLs', async () => {
+  const { resolveLoopbackBaseUrl } = await import('./run-acceptance-e2e.mjs')
+  assert.equal(resolveLoopbackBaseUrl(undefined), 'http://127.0.0.1:5174')
+  assert.equal(resolveLoopbackBaseUrl('http://127.0.0.1:43174'), 'http://127.0.0.1:43174')
+  for (const candidate of [
+    'https://127.0.0.1:43174',
+    'http://example.com:43174',
+    'http://user:password@127.0.0.1:43174',
+    'http://127.0.0.1:43174/path',
+    'http://127.0.0.1:43174?query=1',
+    'http://127.0.0.1:43174#fragment',
+    'http://127.0.0.1',
+    'http://127.0.0.1:0',
+    'http://127.0.0.1:65536',
+  ]) assert.throws(() => resolveLoopbackBaseUrl(candidate), /loopback|base URL|port/i)
+})
+
+test('acceptance E2E entrypoint exposes help and binds owned current-HEAD runtime before spawn', async () => {
+  const bridge = await import('./run-acceptance-e2e.mjs')
+  assert.equal(typeof bridge.assertAcceptanceE2eCandidateIntegrity, 'function')
+  assert.equal(typeof bridge.runBoundAcceptanceE2e, 'function')
+  const state = { candidateSha: 'a'.repeat(40) }
+  const events = []
+  let guardRound = 0
+  const candidateChecker = async (ownedState) => {
+    guardRound += 1
+    const round = guardRound === 1 ? 'pre' : 'post'
+    await bridge.assertAcceptanceE2eCandidateIntegrity(ownedState, {
+      repositoryRoot: '/owned/repository',
+      cleanWorktree: async () => { events.push(`${round}:clean`) },
+      readCandidateSha: async () => {
+        events.push(`${round}:head`)
+        return ownedState.candidateSha
+      },
+      runtimeIntegrity: async () => { events.push(`${round}:runtime`) },
+    })
+  }
+  const result = await bridge.runBoundAcceptanceE2e({
+    state,
+    environment: { PATH: '/trusted/bin' },
+    candidateChecker,
+    childRunner: async () => {
+      events.push('spawn')
+      events.push('child-exit-9')
+      return { code: 9, signal: null }
+    },
+  })
+  events.push('propagate-exit')
+  assert.deepEqual(result, { code: 9, signal: null })
+  assert.deepEqual(events, [
+    'pre:clean', 'pre:head', 'pre:runtime',
+    'spawn', 'child-exit-9',
+    'post:clean', 'post:head', 'post:runtime',
+    'propagate-exit',
+  ])
+  await assert.rejects(bridge.assertAcceptanceE2eCandidateIntegrity(state, {
+    repositoryRoot: '/owned/repository',
+    cleanWorktree: async () => {},
+    readCandidateSha: async () => 'b'.repeat(40),
+    runtimeIntegrity: async () => { throw new Error('runtime check must not run after SHA drift') },
+  }), /candidate|HEAD|SHA/i)
+  let successfulChildGuardCalls = 0
+  await assert.rejects(bridge.runBoundAcceptanceE2e({
+    state,
+    environment: { PATH: '/trusted/bin' },
+    candidateChecker: async () => {
+      successfulChildGuardCalls += 1
+      if (successfulChildGuardCalls === 2) throw new Error('post-child candidate drift')
+    },
+    childRunner: async () => ({ code: 0, signal: null }),
+  }), /post-child candidate drift/)
+  assert.equal(successfulChildGuardCalls, 2)
+
+  const script = new URL('./run-acceptance-e2e.mjs', import.meta.url)
+  const source = await readFile(script, 'utf8')
+  const help = source.indexOf("process.argv.includes('--help')")
+  const stateLoad = source.indexOf('await readOwnedState(')
+  const spawnIndex = source.indexOf("spawn('pnpm'")
+  const boundRun = source.indexOf('await runAcceptanceE2eAndPropagate(')
+  assert.ok(help >= 0 && help < stateLoad)
+  assert.match(source, /console\.log\('Usage:.*--state.*--base-url/s)
+  assert.match(source.slice(stateLoad, boundRun), /requireCurrentHead:\s*true/)
+  assert.ok(stateLoad < boundRun)
+  assert.ok(spawnIndex > boundRun)
+  assert.match(source, /assertCleanWorktree/)
+  assert.match(source, /currentCandidateSha/)
+  assert.match(source, /assertRuntimeContextIntegrity/)
+  assert.match(source, /\['--dir', 'frontend', 'test:e2e'\]/)
+  assert.doesNotMatch(source.slice(spawnIndex), /E2E_ADMIN_PASSWORD/)
+})
+
+test('parent SIGINT, SIGTERM and SIGHUP wait for child and post-check before preserving signal semantics', async () => {
+  const bridge = await import('./run-acceptance-e2e.mjs')
+  assert.equal(typeof bridge.runFrontendE2e, 'function')
+  assert.equal(typeof bridge.runAcceptanceE2eAndPropagate, 'function')
+
+  for (const parentSignal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    const events = []
+    const signalSource = new EventEmitter()
+    const child = new EventEmitter()
+    let forwardedSignals = 0
+    child.kill = (signal) => {
+      forwardedSignals += 1
+      events.push(`forward:${signal}`)
+      queueMicrotask(() => {
+        events.push(`child-settled:${signal}`)
+        child.emit('exit', null, signal)
+      })
+      return true
+    }
+    let candidateChecks = 0
+    const processController = {
+      pid: 12345,
+      exitCode: undefined,
+      kill(pid, signal) {
+        assert.equal(pid, this.pid)
+        for (const candidate of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+          assert.equal(signalSource.listenerCount(candidate), 0)
+        }
+        events.push(`propagate:${signal}`)
+      },
+    }
+    const execution = bridge.runAcceptanceE2eAndPropagate({
+      state: { candidateSha: 'a'.repeat(40) },
+      environment: { PATH: process.env.PATH },
+      candidateChecker: async () => {
+        candidateChecks += 1
+        events.push(candidateChecks === 1 ? 'pre-check' : 'post-check')
+      },
+      signalSource,
+      childRunner: (environment, signalCoordinator) => bridge.runFrontendE2e(environment, {
+        signalCoordinator,
+        spawnChild: () => {
+          events.push('spawn')
+          return child
+        },
+      }),
+      processController,
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    assert.equal(signalSource.emit(parentSignal), true)
+    assert.equal(signalSource.emit(parentSignal), true)
+    await execution
+
+    assert.equal(forwardedSignals, 1)
+    assert.deepEqual(events, [
+      'pre-check',
+      'spawn',
+      `forward:${parentSignal}`,
+      `child-settled:${parentSignal}`,
+      'post-check',
+      `propagate:${parentSignal}`,
+    ])
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+      assert.equal(signalSource.listenerCount(signal), 0)
+    }
+    assert.equal(child.listenerCount('exit'), 0)
+    assert.equal(child.listenerCount('error'), 0)
+  }
+})
+
+test('post-check failure outranks a parent signal and child-owned signal exits keep existing propagation', async () => {
+  const bridge = await import('./run-acceptance-e2e.mjs')
+  const signalSource = new EventEmitter()
+  const child = new EventEmitter()
+  child.kill = (signal) => {
+    queueMicrotask(() => child.emit('exit', null, signal))
+    return true
+  }
+  const propagatedSignals = []
+  const processController = {
+    pid: 12345,
+    exitCode: undefined,
+    kill(_pid, signal) { propagatedSignals.push(signal) },
+  }
+  let candidateChecks = 0
+  const failedPostCheck = bridge.runAcceptanceE2eAndPropagate({
+    state: { candidateSha: 'a'.repeat(40) },
+    environment: { PATH: process.env.PATH },
+    candidateChecker: async () => {
+      candidateChecks += 1
+      if (candidateChecks === 2) throw new Error('post-check candidate drift')
+    },
+    signalSource,
+    childRunner: (environment, signalCoordinator) => bridge.runFrontendE2e(environment, {
+      signalCoordinator,
+      spawnChild: () => child,
+    }),
+    processController,
+  })
+  await Promise.resolve()
+  await Promise.resolve()
+  signalSource.emit('SIGTERM')
+  await assert.rejects(failedPostCheck, /post-check candidate drift/)
+  assert.deepEqual(propagatedSignals, [])
+  assert.equal(signalSource.listenerCount('SIGTERM'), 0)
+
+  candidateChecks = 0
+  await bridge.runAcceptanceE2eAndPropagate({
+    state: { candidateSha: 'a'.repeat(40) },
+    environment: { PATH: process.env.PATH },
+    candidateChecker: async () => { candidateChecks += 1 },
+    childRunner: async () => ({ code: null, signal: 'SIGHUP', parentSignal: undefined }),
+    processController,
+  })
+  assert.equal(candidateChecks, 2)
+  assert.deepEqual(propagatedSignals, ['SIGHUP'])
+})
+
+test('acceptance E2E runbooks document the parent allowlist and two-sided drift rejection', async () => {
+  for (const path of ['../../docs/隔离验收环境.md', '../../frontend/README.md']) {
+    const documentation = await readFile(new URL(path, import.meta.url), 'utf8')
+    assert.match(documentation, /显式白名单.*PATH.*HOME.*TMPDIR.*LANG.*LC_ALL.*TZ/s)
+    assert.match(documentation, /CI=1/)
+    assert.match(documentation, /NODE_OPTIONS.*PLAYWRIGHT_\*.*VITE_\*.*未知/s)
+    assert.match(documentation, /执行前后.*工作树.*HEAD.*运行上下文.*漂移.*失败/s)
+    assert.match(documentation, /SIGINT.*SIGTERM.*SIGHUP.*child.*结算.*post-check.*原信号/s)
+    assert.match(documentation, /post-check.*失败.*优先.*信号/s)
+  }
 })
 
 test('up, verify and down entrypoints expose help before Docker execution', async () => {

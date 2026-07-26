@@ -735,10 +735,11 @@ MAIL_FROM=noreply@example.com
 
 ### 13.4 当前证据边界
 
-- 已实现并可由代码级自动化检查：前后端 DTO/API 接线、认证与账号状态路由、资料/同学录/地图/媒体/后台治理用例、生产业务 API 的演示响应与失败 fallback 隔离、Playwright 夹具与生产业务依赖隔离、类型检查、单元测试、覆盖率、H5 构建和视觉回归。公开首页统计标注为“示例数据”，静态城市/地图点标注为非实时成员数据，画廊使用仓库内受控图片，并有 375/1440 双视口视觉基线和外链图片请求守卫。
-- 当前候选五条真实浏览器 E2E 已在隔离 acceptance 环境贯通 Spring Boot、PostgreSQL、MinIO 与 Mailpit，覆盖准入、资料/同学录、地图、媒体和后台治理/旧 JWT 失效；其中场景 11、12 已由精确审计目标、五读五写后台权限闭包和会话清理断言直接证明。
-- 尚未由当前候选环境完整证明：Docker Compose 与 Testcontainers 真实启动、空库迁移、13 项验收场景逐项归档、Chrome/Android Chrome/iOS Safari 冒烟、20 并发性能基线、备份恢复和发布/回滚演练。
-- 在上述剩余证据全部达到门槛前，项目状态只能描述为“真实业务链路已开始留证、尚未完成 P0 发布验收”，不得宣称“P0 MVP 可交付”。
+- 代码级能力已包括：前后端 DTO/API 接线、认证与账号状态路由、资料/同学录/地图/媒体/后台治理用例、生产业务 API 的演示响应与失败 fallback 隔离、Playwright 夹具与生产业务依赖隔离，以及类型检查、单元测试、覆盖率、H5 构建和视觉回归。仓库还已提供候选 SHA 绑定的隔离 acceptance、固定规格性能基线、合成探测、PostgreSQL/MinIO 联合恢复、统一依赖安全扫描和发布证据校验入口；这些入口存在不等于任何候选已经通过。
+- 仓库已提供五条真实 API E2E 场景及隔离 runner，覆盖准入、资料/同学录、地图、媒体和后台治理/旧 JWT 失效闭环。测试代码和 runner 存在不等于任何候选已经通过；每个候选必须在隔离环境按自身完整 SHA 重跑、归档并复核，不得继承其他提交或历史环境的状态。
+- 每个发布候选必须在同一完整 SHA 上初始化并实际执行门禁。正式结论只读取 `.artifacts/release/<完整 SHA>/manifest.json` 与 `.artifacts/release/<完整 SHA>/gates/<gate-id>/` 下的门禁专属原始证据；源文档、配置、脚本、模板或历史摘要不得作为 `PASS` 替代品。
+- Playwright 的桌面 Chromium、Android Chrome 模拟和 iOS WebKit 模拟只能作为自动化补充，不能替代真实 Chrome 桌面、Android Chrome 和 iOS Safari。实体三端结果按 [P0 首发真实浏览器与真机验收清单](release-evidence/P0首发真实浏览器与真机验收清单.md) 留证；没有同 SHA 的真实设备、版本、步骤、证据和签署时保持 `NOT_RUN`。
+- CNB 必需检查须取得远程流水线的同 SHA 外部结果；DQ-01、DQ-05 须按 [P0 候选缺陷审计清单](release-evidence/P0候选缺陷审计清单.md) 生成候选专属 ledger、回归证据和负责人签署。外部证据未形成时相应项保持 `NOT_RUN`，不得宣称“P0 MVP 可交付”。
 
 ---
 

@@ -109,6 +109,28 @@ test('new evidence manifest is NOT_RUN and never inherits a passing result', asy
   assert.ok(!sha256Evaluation.errors.some(error => error.includes('candidateSha 必须是完整提交号')))
 })
 
+test('formal release workflow keeps the same-SHA summary under ignored artifacts', async () => {
+  const releaseGuide = await readFile(new URL('../../docs/release-evidence/README.md', import.meta.url), 'utf8')
+  const qualityStandard = await readFile(new URL('../../docs/项目质量保证与验收标准.md', import.meta.url), 'utf8')
+  const gitignore = await readFile(new URL('../../.gitignore', import.meta.url), 'utf8')
+  const qualityReleaseSection = qualityStandard.slice(
+    qualityStandard.indexOf('### 10.2 发布候选'),
+    qualityStandard.indexOf('### 10.3 发布证据包最小字段'),
+  )
+
+  for (const document of [releaseGuide, qualityReleaseSection]) {
+    assert.match(document, /--summary-root\s+\.artifacts\/release-summaries/u)
+    assert.match(document, /--summary\s+\.artifacts\/release-summaries\/<完整SHA>\.md/u)
+    assert.match(document, /工作树.*干净|干净.*工作树/su)
+    assert.match(document, /tracked.*summary|受跟踪.*摘要|跟踪摘要/u)
+  }
+  assert.match(gitignore, /^\/\.artifacts\/$/mu)
+  const initialize = qualityReleaseSection.indexOf('--summary-root .artifacts/release-summaries')
+  const acceptance = qualityReleaseSection.indexOf('acceptance 环境')
+  const verify = qualityReleaseSection.indexOf('--summary .artifacts/release-summaries/<完整SHA>.md')
+  assert.ok(initialize >= 0 && initialize < acceptance && acceptance < verify)
+})
+
 test('PASS requires same SHA, environment, zero exit code, evidence file and complete ratio', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'ym-release-evidence-'))
   const candidateSha = 'b'.repeat(40)

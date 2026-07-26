@@ -1,29 +1,35 @@
 # 发布证据目录
 
-本目录只提交发布候选的脱敏摘要，不提交原始日志、截图、令牌、密码、邀请码、验证码、登录邮箱、联系方式、对象 Key 或预签名 URL。原始证据统一写入根目录下已忽略的 `.artifacts/release/<完整提交号>/`。
+本目录只保存模板以及经独立发布动作纳入提交的脱敏摘要，不提交原始日志、截图、令牌、密码、邀请码、验证码、登录邮箱、联系方式、对象 Key 或预签名 URL。同 SHA 正式执行使用的工作摘要与原始证据统一写入根目录下已忽略的 `.artifacts/`。
 
 ## 使用方式
 
-在仓库根目录初始化当前 `HEAD` 的证据骨架：
+正式同 SHA 候选必须保持工作树干净。在仓库根目录初始化当前 `HEAD` 的证据骨架时，把脱敏摘要也写入已忽略目录：
 
 ```bash
 node deploy/scripts/init-release-evidence.mjs \
   --environment acceptance-local \
-  --owner LJD
+  --owner LJD \
+  --summary-root .artifacts/release-summaries
 ```
 
 脚本生成：
 
 - `.artifacts/release/<sha>/manifest.json`：本地结构化清单，默认所有门禁均为 `NOT_RUN`；
-- `docs/release-evidence/<sha>.md`：可提交的脱敏摘要，初始结论也是 `NOT_RUN`。
+- `.artifacts/release-summaries/<完整SHA>.md`：同 SHA 候选的脱敏摘要，初始结论也是 `NOT_RUN`。
+
+初始化器保留 `docs/release-evidence` 作为默认 `summary-root`，供非正式维护场景显式选择；正式流程必须传入上述已忽略目录。若在正式初始化时生成受跟踪摘要，后续 `acceptance-up.mjs` 会因工作树不干净而拒绝候选。受跟踪 summary 不属于同 SHA 正式流程；确需发布时，应把最终脱敏摘要作为候选外附件，或纳入下一次提交并成为新的候选 SHA，绝不能反向证明旧候选。
 
 门禁执行时，将完整命令输出保存到门禁专属目录 `.artifacts/release/<sha>/gates/<gate-id>/`，再人工核对并更新本地 `manifest.json`。每个准备标记 `PASS` 的门禁必须填写目标、实测、`targetMet: true`、命令、退出码 `0` 和至少一个非空的专属原始证据文件相对路径；同一个无关日志不得跨门禁复用。分子与分母表达“本门禁已通过检查数/本门禁应通过检查数”，二者必须是相等的正整数；若目标或实测写成 `x/y`，必须与结构化分子/分母完全一致。`0/13`、`12/13`、`0/0`、只写 `actual: 0` 或只写 `status: PASS` 都不得通过校验。不适用项保持 `NOT_RUN`。未关闭缺陷的计数必须与 `defects.unresolved` 一致；每项需填写 `id`、`severity`、`impact`、`mitigation`、`owner`、`dueAt`，且 S0/S1 必须为零、S2 不得超过 3 项。
 
 完成后验证：
 
 ```bash
-node deploy/scripts/verify-release-evidence.mjs
+node deploy/scripts/verify-release-evidence.mjs \
+  --summary .artifacts/release-summaries/<完整SHA>.md
 ```
+
+执行前将 `<完整SHA>` 替换为当前 `git rev-parse HEAD` 的完整输出，不得使用短提交号。
 
 校验器内置 `docs/项目质量保证与验收标准.md` 的全部 G0/G1 ID：CQ-01~06、DQ-01/05、API-01~05、PF-01~03、ST-04/06、SEC-01~05、UX-01~04。缺少、合并或调换任一条目都不得通过。只有候选提交等于当前 `HEAD`、环境/构建/负责人完整、每项明确达标且有同 SHA 门禁专属原始证据、分子分母完整通过、S0/S1 为零、恢复一致性和回滚信息完整时，校验器才返回 `PASS` 和退出码 `0`。唯一例外是首个正式且合格的固定规格性能基线：PF-03 可使用下述严格 `N/A: FIRST_BASELINE` 结构，不填分子分母且 `targetMet: null`；API-04、PF-01、PF-02 仍必须 `PASS`。其他门禁或其他 N/A 写法都不能通过。否则退出码为 `1`，摘要结论为 `NOT_RUN` 或 `FAIL`。CQ-06 是 H5 构建、后端打包、空库迁移和 Compose 健康四项可重复交付检查；ST-04 仅记录 RPO≤24 小时、RTO≤4 小时，不再误写为空库迁移。
 

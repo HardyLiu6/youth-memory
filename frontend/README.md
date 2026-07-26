@@ -108,18 +108,26 @@ pnpm test:visual
 
 ## 真实成员 E2E
 
-真实 E2E 使用独立配置和 Chromium，不加载视觉测试的路由夹具，也不自行读取或解析仓库 `.env`。仅在可信本地生成的 `.env` 上执行普通 `source`，再用单次命令前缀把 E2E 所需变量传给子进程；未导出的其他数据库、存储和密钥变量不会被 Playwright 或 Vite 继承。
+真实 E2E 使用独立配置和 Chromium，不加载视觉测试的路由夹具，也不自行读取、解析或 `source` acceptance 凭据文件。正式候选必须先按 [`docs/隔离验收环境.md`](../docs/隔离验收环境.md) 启动并验证预置 acceptance 基础设施，再从仓库根目录用所有者状态桥接：
 
 ```bash
-source .env
-E2E_ADMIN_EMAIL="$ADMIN_BOOTSTRAP_EMAIL" \
-E2E_ADMIN_PASSWORD="$ADMIN_BOOTSTRAP_PASSWORD" \
-E2E_MAILPIT_URL=http://127.0.0.1:18025 \
-API_PROXY_TARGET=http://127.0.0.1:8080 \
-pnpm --dir frontend test:e2e
+node deploy/scripts/run-acceptance-e2e.mjs \
+  --state /absolute/path/to/state.json
 ```
 
-运行前须已有真实 PostgreSQL、MinIO、Mailpit 和 backend，且头像、站点、回忆和临时媒体 bucket 已初始化为私有；测试只应在可重置的本地或 acceptance 隔离环境运行。当前五条测试各自创建唯一合成成员且不依赖执行顺序：一条通过浏览器完成管理员登录、一次性邀请码创建、邮箱验证注册、待审核权限隔离、管理员审核与 ACTIVE 仪表盘跳转；第二条从相同真实准入流程开始，验证资料与八类联系方式保存、同学录默认隐藏与主动展示、公开主页脱敏、受控明文查看及服务端时限到期恢复、关闭展示后立即消失；第三条用独立真实成员验证蹭饭地图默认隐藏、城市级隐私确认与精确位置清除、城市聚合/成员筛选分页、仅阻断外部高德 SDK 后的真实城市列表回退，以及用户关闭和管理员隐藏/恢复互不覆盖；第四条使用两个独立普通 ACTIVE 成员，从真实文件选择器上传带 GPS EXIF 的 JPEG，验证服务端重编码净化、私有对象与不超过五分钟的短时授权、头像主动发布和立即关闭、PNG 替换及旧资产撤权，并拒绝伪造 MIME、扩展名错配、假图片、GIF 和超限文件；第五条验证停用邀请码无法注册且响应不可枚举，普通成员页面无法进入后台、五类读取和五类代表性写入均返回 `403/40300` 且 `data=null`，审核/地图隐藏/邀请码停用/账号停用审计只返回白名单字段和脱敏 IP，并验证账号停用后旧 JWT 在下一次 `/auth/me` 返回 `403/40301`、前端清空令牌/过期时间/Pinia 账号，后续无令牌请求返回 `401/40100`，最后恢复验收账号。只有 Mailpit 邮件查询和确定性外部地图 SDK 故障注入属于测试控制面；`/api/v1` 不做路由 mock，也不使用 MinIO 管理凭据直接验证业务结果。失败时不会保留 screenshot、video、trace 或页面可访问性快照，测试也不会输出令牌、密码、邀请码、验证码、完整测试邮箱、位置、联系方式明文、对象键或预签名 URL。
+桥接脚本从 `state.json` 绑定的冻结环境快照中只选择 E2E 管理员、动态 Mailpit URL 和动态 backend 代理目标；不会把 PostgreSQL、MinIO、JWT 等密钥交给 Playwright/Vite，也不会让父进程的 `E2E_API_BASE_URL`、`VITE_API_BASE_URL` 或 `VITE_API_PROXY_TARGET` 污染正式路由。Playwright/Vite 默认监听 `http://127.0.0.1:5174`；端口占用时显式指定空闲端口：
+
+父环境仅按显式白名单继承 `PATH`、`HOME`、`TMPDIR`、`LANG`、`LC_ALL`、`TZ`，并固定设置 `CI=1`；父环境中的 `NODE_OPTIONS`、`PLAYWRIGHT_*`、`VITE_*`、任意 token/secret 和未知键均不传入。桥接在执行前后都依次复核工作树干净、当前 `HEAD` 等于候选 SHA、运行上下文完整；任一漂移都固定失败，子进程退出 `0` 也不能覆盖该结论。
+
+父 wrapper 收到 `SIGINT`、`SIGTERM` 或 `SIGHUP` 时，只记录第一个信号并转发给 child，等待 child 结算、完成 post-check、清理临时监听器后再传播原信号。post-check 失败优先于信号传播，必须以候选漂移失败结束，不能被原信号或 child 自身退出信号覆盖。
+
+```bash
+node deploy/scripts/run-acceptance-e2e.mjs \
+  --state /absolute/path/to/state.json \
+  --base-url http://127.0.0.1:43174
+```
+
+PostgreSQL、MinIO、Mailpit 和 backend 均由外部 acceptance 环境预先提供；`scripts/run-real-e2e.mjs` 本身只启动 Playwright，Playwright 再启动与 `E2E_BASE_URL` 同 host/port 的本地 Vite，浏览器通过 Vite `/api/v1` 代理间接贯通真实 backend。测试只应在可重置的 acceptance 隔离环境运行。当前五条测试各自创建唯一合成成员且不依赖执行顺序：一条通过浏览器完成管理员登录、一次性邀请码创建、邮箱验证注册、待审核权限隔离、管理员审核与 ACTIVE 仪表盘跳转；第二条从相同真实准入流程开始，验证资料与八类联系方式保存、同学录默认隐藏与主动展示、公开主页脱敏、受控明文查看及服务端时限到期恢复、关闭展示后立即消失；第三条用独立真实成员验证蹭饭地图默认隐藏、城市级隐私确认与精确位置清除、城市聚合/成员筛选分页、仅阻断外部高德 SDK 后的真实城市列表回退，以及用户关闭和管理员隐藏/恢复互不覆盖；第四条使用两个独立普通 ACTIVE 成员，从真实文件选择器上传带 GPS EXIF 的 JPEG，验证服务端重编码净化、私有对象与不超过五分钟的短时授权、头像主动发布和立即关闭、PNG 替换及旧资产撤权，并拒绝伪造 MIME、扩展名错配、假图片、GIF 和超限文件；第五条验证停用邀请码无法注册且响应不可枚举，普通成员页面无法进入后台、五类读取和五类代表性写入均返回 `403/40300` 且 `data=null`，审核/地图隐藏/邀请码停用/账号停用审计只返回白名单字段和脱敏 IP，并验证账号停用后旧 JWT 在下一次 `/auth/me` 返回 `403/40301`、前端清空令牌/过期时间/Pinia 账号，后续无令牌请求返回 `401/40100`，最后恢复验收账号。只有 Mailpit 邮件查询和确定性外部地图 SDK 故障注入属于测试控制面；`/api/v1` 不做路由 mock，也不使用 MinIO 管理凭据直接验证业务结果。失败时不会保留 screenshot、video、trace 或页面可访问性快照，测试也不会输出令牌、密码、邀请码、验证码、完整测试邮箱、位置、联系方式明文、对象键或预签名 URL。
 
 ## 约定
 

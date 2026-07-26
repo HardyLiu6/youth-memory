@@ -54,6 +54,42 @@ describe('resolveApiProxyTarget', () => {
 })
 
 describe('E2E web server environment', () => {
+  it('derives the strict local web server URL and command from a dynamic E2E port', async () => {
+    const configModule = await import('./playwright.e2e.config') as Record<string, unknown>
+    const resolver = configModule.resolveE2EWebServer
+
+    expect(resolver).toBeTypeOf('function')
+    if (typeof resolver !== 'function') return
+    const resolved = resolver('http://127.0.0.1:43174') as {
+      baseURL: string
+      command: string
+    }
+
+    expect(resolved.baseURL).toBe('http://127.0.0.1:43174')
+    expect(resolved.command).toContain('--host 127.0.0.1')
+    expect(resolved.command).toContain('--port 43174')
+    expect(resolved.command).toContain('--strictPort')
+  })
+
+  it('rejects remote, credential-bearing and non-origin E2E base URLs', async () => {
+    const configModule = await import('./playwright.e2e.config') as Record<string, unknown>
+    const resolver = configModule.resolveE2EWebServer
+
+    expect(resolver).toBeTypeOf('function')
+    if (typeof resolver !== 'function') return
+    for (const candidate of [
+      'https://127.0.0.1:43174',
+      'http://example.com:43174',
+      'http://user:password@127.0.0.1:43174',
+      'http://127.0.0.1:43174/path',
+      'http://127.0.0.1:43174?query=1',
+      'http://127.0.0.1:43174#fragment',
+      'http://127.0.0.1',
+      'http://127.0.0.1:0',
+      'http://127.0.0.1:65536',
+    ]) expect(() => resolver(candidate)).toThrow(/loopback|base URL|port/i)
+  })
+
   it('removes Playwright control secrets while inheriting the API proxy target', async () => {
     const configModule = await import('./playwright.e2e.config') as Record<string, unknown>
     const command = configModule.E2E_WEB_SERVER_COMMAND
