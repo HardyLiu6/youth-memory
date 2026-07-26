@@ -195,6 +195,7 @@ async function validateEvidencePath(rawPath, artifactsRoot, candidateSha, gateId
     }
     const info = await stat(resolved)
     if (!info.isFile() || info.size <= 0) return '不是非空原始证据文件'
+    if (info.nlink !== 1) return '不得是硬链接（链接计数必须为 1）'
   } catch {
     return '原始证据文件不存在'
   }

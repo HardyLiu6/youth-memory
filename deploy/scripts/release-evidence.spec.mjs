@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rename, symlink, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readFile, rename, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -342,6 +342,17 @@ test('PASS requires same SHA, environment, zero exit code, evidence file and com
   })
   assert.equal(crossGateResult.ok, false)
   assert.ok(crossGateResult.errors.some(error => error.includes('实际文件') && error.includes('门禁专属目录')))
+
+  const crossGateHardLinked = structuredClone(base)
+  const crossGateHardLink = path.join(releaseDir, 'gates', base.gates[0].id, 'cross-gate-hard-link.log')
+  await link(otherGateLog, crossGateHardLink)
+  crossGateHardLinked.gates[0].rawEvidencePaths = [path.relative(root, crossGateHardLink)]
+  const crossGateHardLinkedResult = await evaluateReleaseEvidence(crossGateHardLinked, {
+    expectedSha: candidateSha,
+    artifactsRoot: root,
+  })
+  assert.equal(crossGateHardLinkedResult.ok, false)
+  assert.ok(crossGateHardLinkedResult.errors.some(error => error.includes('硬链接')))
 
   const symlinkedGateRoot = structuredClone(base)
   const originalGateRoot = path.join(releaseDir, 'gates', base.gates[0].id)
