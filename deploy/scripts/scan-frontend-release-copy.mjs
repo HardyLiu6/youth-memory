@@ -17,8 +17,22 @@ const ALWAYS_FORBIDDEN = [
   '后端未就绪',
   '后端接通后',
   '已使用演示数据',
+  'Tweaks',
+  '设计要点',
+  '高德底图加载后替换示意图',
 ]
 const USER_COPY_FORBIDDEN = ['mock', 'fallback', '联调', '调试']
+// 以下三条静态正则是补充防线（AGENTS.md §8.1 规则 6），只针对历史原型代码中确凿出现过的写法，
+// 不能代替组件行为测试；每条规则的误报与等价绕过边界见 scan-frontend-release-copy.spec.mjs。
+// 静态数字徽标：忽略大小写，并容纳 '99+'、'18人' 等以数字开头的字符串字面量；
+// 动态绑定（badge: unreadCount）、布尔开关（badge: true）与模板插值（`${count}`）不命中。
+const STATIC_NUMERIC_BADGE_PATTERN = /\bbadge\s*:\s*(?:(['"`])\d+[^'"`\n]*\1|\d+)(?![\w.])/giu
+// 历史样式哨兵：只匹配原型代码中出现过的两个固定状态戳字面量；扩展文案（如「欢迎约饭啦」）
+// 属于已知绕过——「欢迎约饭」本身是合法业务文案（label/placeholder 场景），放宽匹配会误伤，保持现状。
+const STATIC_BUSINESS_STAMP_PATTERN = /\bstamp\s*:\s*(['"`])(?:欢迎约饭|已授权)\1/gu
+// 历史样式哨兵：按 `ready: true/false` 冒号字面量匹配；`ready = true` 赋值形式属于已知绕过；
+// reactive({ ready: false }) 的运行时初始值也会命中，属于已知误报面（生产源码当前无此写法，见 spec）。
+const STATIC_READINESS_FLAG_PATTERN = /\bready\s*:\s*(?:true|false)\b/gu
 
 /**
  * Scan production Vue and TypeScript sources for release-blocking engineering copy.
@@ -78,6 +92,9 @@ function scanSource(source, relativeFile, absoluteFile) {
   for (const term of ALWAYS_FORBIDDEN) {
     addTermMatches({ source, term, rangeStart: 0, rangeEnd: source.length })
   }
+  addPatternMatches(STATIC_NUMERIC_BADGE_PATTERN, 'static-numeric-badge')
+  addPatternMatches(STATIC_BUSINESS_STAMP_PATTERN, 'static-business-stamp')
+  addPatternMatches(STATIC_READINESS_FLAG_PATTERN, 'static-readiness-flag')
 
   for (const [rangeStart, rangeEnd] of userCopyRanges(source, absoluteFile)) {
     for (const term of USER_COPY_FORBIDDEN) {
@@ -100,6 +117,20 @@ function scanSource(source, relativeFile, absoluteFile) {
       const location = locateIndex(lineStarts, index)
       const key = `${location.line}:${location.column}:${term}`
       if (findings.has(key)) continue
+      findings.set(key, {
+        file: relativeFile,
+        line: location.line,
+        column: location.column,
+        term,
+        excerpt: excerptAt(source, lineStarts, location.line),
+      })
+    }
+  }
+
+  function addPatternMatches(pattern, term) {
+    for (const match of source.matchAll(pattern)) {
+      const location = locateIndex(lineStarts, match.index)
+      const key = `${location.line}:${location.column}:${term}`
       findings.set(key, {
         file: relativeFile,
         line: location.line,
