@@ -1,8 +1,8 @@
 # P0 前端、真实联调与可交付设计
 
-> 状态：方案 A 已批准，等待书面规格复审  
-> 日期：2026-07-14  
-> 适用分支：`feat/p0-frontend-integration`  
+> 状态：方案 A 已批准，书面规格已通过
+> 日期：2026-07-14
+> 适用分支：`feat/p0-frontend-integration`
 > 权威基线：`docs/requirements.md`、`docs/architecture.md`、`docs/database-design.md`、`docs/frontend.md`、`docs/项目质量保证与验收标准.md`
 
 ## 1. 目标与成功定义
@@ -194,4 +194,3 @@ flowchart LR
 - 13 个 P0 场景和全部适用 G0/G1 的逐项证据；
 - 已知缺陷及 S0-S3 等级、绕行、负责人和到期日；
 - 当前遗留问题和下一步建议。
-
