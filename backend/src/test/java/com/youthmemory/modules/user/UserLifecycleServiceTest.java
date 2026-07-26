@@ -129,6 +129,19 @@ class UserLifecycleServiceTest {
     }
 
     @Test
+    void deletionRequestRejectsDisabledOldTokenWithoutSchedulingMedia() {
+        when(users.requestDeletion(USER_ID, USER_ID, NOW.atOffset(ZoneOffset.UTC))).thenReturn(false);
+        when(users.findAccountStatusById(USER_ID)).thenReturn(Optional.of("DISABLED"));
+
+        assertThatThrownBy(() -> service.requestDeletion(USER_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getResultCode())
+                .isEqualTo(ApiResultCode.ACCOUNT_NOT_ACTIVE);
+
+        verify(media, never()).scheduleOwnerMediaDeletion(USER_ID, NOW.atOffset(ZoneOffset.UTC));
+    }
+
+    @Test
     void deletionRequestSchedulesAllOwnedActiveMediaAfterAccountTransition() {
         when(users.requestDeletion(USER_ID, USER_ID, NOW.atOffset(ZoneOffset.UTC))).thenReturn(true);
 

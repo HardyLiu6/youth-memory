@@ -73,7 +73,8 @@ public class UserLifecycleService {
     }
 
     /**
-     * 立即关闭当前账号及其全部用户可见入口；重复申请保持成功语义。
+     * 立即关闭当前可用账号及其全部用户可见入口；DELETED 账号重复申请保持成功语义。
+     * DISABLED 账号不得使用既有令牌发起删除请求。
      * 首次申请会在同一事务内将用户全部 ACTIVE 媒体转为等待删除。
      *
      * @param userId 当前用户主键
@@ -86,8 +87,13 @@ public class UserLifecycleService {
             media.scheduleOwnerMediaDeletion(userId, now);
             return;
         }
-        if (!"DELETED".equals(users.findAccountStatusById(userId).orElse(null))) {
-            throw new BusinessException(ApiResultCode.UNAUTHORIZED);
+        String status = users.findAccountStatusById(userId).orElse(null);
+        if ("DELETED".equals(status)) {
+            return;
         }
+        if ("DISABLED".equals(status)) {
+            throw new BusinessException(ApiResultCode.ACCOUNT_NOT_ACTIVE);
+        }
+        throw new BusinessException(ApiResultCode.UNAUTHORIZED);
     }
 }

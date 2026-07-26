@@ -228,7 +228,8 @@ public class UserRepository {
     }
 
     /**
-     * 将未删除且尚未申请删除的账号原子切换为 DELETED 并关闭全部展示开关。
+     * 将仍可使用且尚未申请删除的账号原子切换为 DELETED 并关闭全部展示开关。
+     * DISABLED 账号必须保持禁用状态，使其既有令牌在下一次请求失效。
      *
      * @param userId 用户主键
      * @param actorId 操作用户主键
@@ -239,7 +240,7 @@ public class UserRepository {
     public boolean requestDeletion(UUID userId, UUID actorId, OffsetDateTime now) {
         return userMapper.update(null, Wrappers.lambdaUpdate(UserEntity.class)
                 .eq(UserEntity::getId, userId)
-                .ne(UserEntity::getAccountStatus, "DELETED")
+                .in(UserEntity::getAccountStatus, "ACTIVE", "PENDING", "REJECTED")
                 .isNull(UserEntity::getDeletedAt)
                 .set(UserEntity::getAccountStatus, "DELETED")
                 .set(UserEntity::getDeletionRequestedAt, now)

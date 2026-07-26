@@ -526,13 +526,13 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 | `POST` | `/api/v1/auth/send-verify-code` | 游客 | 发送邮箱注册验证码；按邮箱限流 |
 | `POST` | `/api/v1/auth/register` | 游客 | 注册为待审核用户（需携带有效邮箱验证码） |
 | `POST` | `/api/v1/auth/login` | 游客 | 登录并返回短期访问令牌 |
-| `GET` | `/api/v1/auth/me` | 已登录 | 返回当前账号状态、角色和可用能力 |
+| `GET` | `/api/v1/auth/me` | `ACTIVE`、`PENDING`、`REJECTED` | 返回当前账号状态、角色和可用能力 |
 | `POST` | `/api/v1/auth/reapply` | `REJECTED` | 更新资料后重新提交审核 |
-| `GET` | `/api/v1/users/me` | 已登录 | 获取我的完整资料与隐私开关 |
-| `PUT` | `/api/v1/users/me` | 已登录 | 更新我的资料和展示设置 |
-| `PUT` | `/api/v1/users/me/contacts` | 已登录 | 完整替换我的联系方式设置；登录邮箱与公开联系方式保持分离 |
-| `POST` | `/api/v1/users/me/avatar` | 已登录 | 上传/替换头像 |
-| `POST` | `/api/v1/users/me/deletion-request` | 已登录 | 立即隐藏账号并提交删除请求 |
+| `GET` | `/api/v1/users/me` | `ACTIVE`、`PENDING`、`REJECTED` | 获取我的完整资料与隐私开关 |
+| `PUT` | `/api/v1/users/me` | `ACTIVE`、`PENDING`、`REJECTED` | 更新我的资料和展示设置 |
+| `PUT` | `/api/v1/users/me/contacts` | `ACTIVE` | 完整替换我的联系方式设置；登录邮箱与公开联系方式保持分离 |
+| `POST` | `/api/v1/users/me/avatar` | `ACTIVE` | 上传/替换头像 |
+| `POST` | `/api/v1/users/me/deletion-request` | `ACTIVE`、`PENDING`、`REJECTED`；`DELETED` 旧令牌重试保持幂等成功 | 立即隐藏账号并提交删除请求 |
 | `GET` | `/api/v1/users` | `ACTIVE` | 同学录；支持 `keyword`、`cityCode`、`currentStatus`、`className`、`graduationYear`、分页 |
 | `GET` | `/api/v1/users/{userId}` | `ACTIVE` | 获取经隐私过滤后的用户详情（联系方式返回脱敏值） |
 | `POST` | `/api/v1/users/{userId}/contacts/reveal` | `ACTIVE` | 查看目标用户某联系方式的明文；校验权限、频率，记录审计日志 |

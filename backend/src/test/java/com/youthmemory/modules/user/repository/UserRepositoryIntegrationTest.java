@@ -79,6 +79,29 @@ class UserRepositoryIntegrationTest {
     }
 
     @Test
+    void requestDeletionCannotReactivateDisabledAccountThroughOldToken() {
+        UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        OffsetDateTime now = OffsetDateTime.parse("2026-07-13T08:00:00Z");
+        jdbcTemplate.update("""
+                UPDATE users
+                SET account_status = 'DISABLED',
+                    disabled_previous_status = 'ACTIVE',
+                    disabled_at = ?
+                WHERE id = ?
+                """, now.minusMinutes(1), userId);
+
+        assertThat(userRepository.requestDeletion(userId, userId, now)).isFalse();
+        assertThat(jdbcTemplate.queryForMap("""
+                SELECT account_status, deletion_requested_at, disabled_previous_status, disabled_at
+                FROM users
+                WHERE id = ?
+                """, userId))
+                .containsEntry("ACCOUNT_STATUS", "DISABLED")
+                .containsEntry("DELETION_REQUESTED_AT", null)
+                .containsEntry("DISABLED_PREVIOUS_STATUS", "ACTIVE");
+    }
+
+    @Test
     void createInitialAdminReturnsFalseWhenEmailBelongsToOrdinaryUserAndKeepsAccountUnchanged() {
         UserEntity candidate = new UserEntity();
         candidate.setId(UUID.randomUUID());
