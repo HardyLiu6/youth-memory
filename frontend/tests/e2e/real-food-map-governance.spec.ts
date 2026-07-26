@@ -459,7 +459,7 @@ async function saveManualLocationProfile(
 
   const expectedText = precision === 'DISTRICT'
     ? `${city.name} ${districtName} 用户确认点`
-    : preciseLabel
+    : `${city.name} ${districtName} ${preciseLabel}`
   const request = record(update.request().postDataJSON())
   const requestLat = typeof request?.locationLat === 'number' ? request.locationLat : Number.NaN
   const requestLng = typeof request?.locationLng === 'number' ? request.locationLng : Number.NaN
@@ -987,7 +987,7 @@ test('真实地图完成默认隐藏、三档位置精度、SDK回退、关闭�
         cityCode: city.code,
         locationLat: preciseLocation.locationLat,
         locationLng: preciseLocation.locationLng,
-        locationText: preciseLabel,
+        locationText: preciseLocation.locationText,
       },
     )).toEqual({ safe: true, targetCount: 1 })
 
