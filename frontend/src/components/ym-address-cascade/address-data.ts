@@ -58,16 +58,6 @@ const MUNICIPALITY_CITY_CODE_BY_PROVINCE: Record<string, string> = {
   '500000': '500100',
 }
 
-export const DEFAULT_ADDRESS_VALUE: AddressCascadeValue = {
-  province: '上海',
-  provinceCode: '310000',
-  city: '上海',
-  cityCode: '310100',
-  cityAdcode: '310100',
-  district: '浦东新区',
-  districtCode: '310115',
-}
-
 export const ADDRESS_CASCADE_OPTIONS: AddressProvinceOption[] = (pcaCode as RawAddressNode[]).map((province) => {
   const provinceAdcode = normalizeAdcode(province.code)
   const provinceLabel = normalizeProvinceLabel(province.name)
@@ -97,7 +87,8 @@ export const ADDRESS_CASCADE_OPTIONS: AddressProvinceOption[] = (pcaCode as RawA
   }
 })
 
-export function findAddressByCityCode(cityCode?: string, districtLabel?: string): AddressCascadeValue {
+/** 受控目录内的城市码解析为级联地址；目录外或缺失的城市码返回 null，调用方必须保持地址为空，不得回退演示默认值。 */
+export function findAddressByCityCode(cityCode?: string, districtLabel?: string): AddressCascadeValue | null {
   const resolvedAdcode = cityCode
     ? CANONICAL_CITY_CODE_BY_LEGACY_CODE[cityCode]
       || MUNICIPALITY_CITY_CODE_BY_PROVINCE[cityCode]
@@ -108,10 +99,7 @@ export function findAddressByCityCode(cityCode?: string, districtLabel?: string)
     for (const city of province.cities) {
       if (city.code !== cityCode && city.adcode !== resolvedAdcode) continue
 
-      const district = city.districts.find((item) => (
-        item.label === districtLabel
-        || item.code === districtLabel
-      )) || city.districts[0]
+      const district = findControlledDistrict(city, districtLabel)
 
       return {
         ...buildAddressValue(province, city, district),
@@ -119,7 +107,51 @@ export function findAddressByCityCode(cityCode?: string, districtLabel?: string)
     }
   }
 
-  return { ...DEFAULT_ADDRESS_VALUE }
+  return null
+}
+
+function findControlledDistrict(
+  city: AddressCityOption,
+  districtLabel?: string,
+): AddressDistrictOption | undefined {
+  const locationText = districtLabel?.trim()
+  if (!locationText) return city.districts[0]
+
+  const exactDistrict = city.districts.find((item) => (
+    item.label === locationText
+    || item.code === locationText
+  ))
+  if (exactDistrict) return exactDistrict
+
+  const containedDistrict = city.districts.find((item) => locationText.includes(item.label))
+  const locationTokens = locationText.split(/[\s·,，、/]+/u).filter(Boolean)
+  const aliasDistrict = containedDistrict
+    ? undefined
+    : city.districts.find((item) => {
+        const alias = districtAlias(item.label)
+        return alias.length >= 2 && locationTokens.includes(alias)
+      })
+  const matchedDistrict = containedDistrict || aliasDistrict
+  const matchedText = containedDistrict?.label
+    || (aliasDistrict ? districtAlias(aliasDistrict.label) : '')
+  if (!matchedDistrict) return city.districts[0]
+
+  const districtIndex = locationText.indexOf(matchedText)
+  const namesAnotherCity = ADDRESS_CASCADE_OPTIONS.some((province) => (
+    province.cities.some((candidate) => (
+      candidate.code !== city.code
+      && candidate.label !== city.label
+      && locationText.indexOf(candidate.label) >= 0
+      && locationText.indexOf(candidate.label) < districtIndex
+    ))
+  ))
+  if (namesAnotherCity) return city.districts[0]
+
+  return matchedDistrict
+}
+
+function districtAlias(label: string): string {
+  return label.replace(/(?:自治县|新区|矿区|林区|区|县|市)$/u, '')
 }
 
 export function findAddressByAdcode(adcode?: string): AddressCascadeValue | null {

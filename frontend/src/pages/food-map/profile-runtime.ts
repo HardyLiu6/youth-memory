@@ -32,6 +32,17 @@ export interface ControlledLocationSelectionInput {
   preciseLabel?: string
 }
 
+export interface ProfileLocationSummaryInput {
+  city: string
+  district: string
+  precision: LocationPrecision
+  locationText: string
+  locationLng: string
+  locationLat: string
+  hasCandidate: boolean
+  locationConfirmed: boolean
+}
+
 interface LocatedAddressValue {
   province: string
   provinceCode?: string
@@ -58,9 +69,11 @@ export function buildControlledLocationSelection(
 ): LocatedPositionInput | null {
   const districtName = input.districtName.trim()
   const preciseLabel = input.preciseLabel?.trim() || ''
-  const formattedAddress = input.precision === 'DISTRICT'
-    ? [input.city.cityName.trim(), districtName, '用户确认点'].filter(Boolean).join(' ')
-    : preciseLabel
+  const formattedAddress = [
+    input.city.cityName.trim(),
+    districtName,
+    input.precision === 'DISTRICT' ? '用户确认点' : preciseLabel,
+  ].filter(Boolean).join(' ')
   const gridValueIsValid = [input.markerColumn, input.markerRow]
     .every(value => Number.isInteger(value) && value >= 0 && value <= 2)
   if (!input.city.cityCode.trim()
@@ -75,6 +88,46 @@ export function buildControlledLocationSelection(
     latitude: Number((input.city.latitude + (1 - input.markerRow) * 0.015).toFixed(7)),
     formattedAddress,
   }
+}
+
+/** 区分本次候选点与服务端既有位置，避免把已保存坐标误报成“待选点”。 */
+export function profileLocationSummary(input: ProfileLocationSummaryInput): string {
+  const city = input.city.trim()
+  if (!city) return '请先选择受支持的城市'
+  if (input.precision === 'CITY') return `${city} · 仅城市级公开（不展示区县或精确位置）`
+
+  const candidateState = input.locationConfirmed ? '已确认' : '待确认'
+  const locationLng = Number(input.locationLng)
+  const locationLat = Number(input.locationLat)
+  const hasPersistedLocation = Boolean(
+    input.locationText.trim()
+    && input.locationLng.trim()
+    && input.locationLat.trim()
+    && isValidCoordinate(locationLng, 73, 136)
+    && isValidCoordinate(locationLat, 3, 54),
+  )
+  if (input.precision === 'DISTRICT') {
+    const district = input.district.trim() || '区级位置'
+    if (input.hasCandidate) {
+      return `${city} · ${district} · 本次候选 · ${candidateState} · 尚未保存（区级位置，不展示门牌号）`
+    }
+    return hasPersistedLocation
+      ? `${city} · ${district} · 已保存区级位置（不展示门牌号）`
+      : `${city} · ${district} · 区级位置待选择（不展示门牌号）`
+  }
+  if (input.hasCandidate) {
+    return `${city} · ${input.locationText.trim() || '精确标记点'} · 本次候选 · ${candidateState} · 尚未保存`
+  }
+  return hasPersistedLocation
+    ? `${city} · 已保存精确标记点（修改位置需重新选点确认）`
+    : `${city} · 精确标记点待选择`
+}
+
+/** 公开预览只说明当前精度的隐私边界，不混入编辑态候选位置。 */
+export function publicLocationPrivacyLabel(precision: LocationPrecision): string {
+  if (precision === 'DISTRICT') return '区级位置 · 不展示门牌号'
+  if (precision === 'PRECISE') return '精确标记点 · 由本人选择并公开'
+  return '城市级位置 · 不展示实时定位'
 }
 
 /** 将定位地址映射回后端受控目录，兼容直辖市行政编码层级差异。 */

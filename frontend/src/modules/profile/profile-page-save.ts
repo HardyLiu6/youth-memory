@@ -24,6 +24,26 @@ export type ProfilePageFoodMapSavePreparation =
   | { ok: true, action: 'update', payload: UpdateFoodMapProfilePayload }
   | { ok: false, error: string }
 
+function isUnchangedFoodMapProfile(
+  draft: FoodMapProfileDraft,
+  baseline: MyFoodMapProfile,
+  privacyPolicyVersion: string,
+): boolean {
+  if (draft.locationPrecision === 'CITY') return false
+  const sameLocation = draft.locationLat === baseline.locationLat
+    && draft.locationLng === baseline.locationLng
+    && (draft.locationText ?? '').trim() === (baseline.locationText ?? '').trim()
+  return draft.cityCode === baseline.cityCode
+    && draft.locationPrecision === baseline.locationPrecision
+    && sameLocation
+    && draft.availabilityStatus === baseline.availabilityStatus
+    && draft.foodTags.length === baseline.foodTags.length
+    && draft.foodTags.every((tag, index) => tag === baseline.foodTags[index])
+    && draft.message.trim() === (baseline.message ?? '').trim()
+    && draft.visible === baseline.visible
+    && baseline.privacyPolicyVersion === privacyPolicyVersion
+}
+
 /** 个人中心地图保存适配入口；payload 与 consent 由两个页面共享的 helper 裁决。 */
 export function prepareProfilePageFoodMapSave(
   draft: FoodMapProfileDraft,
@@ -33,6 +53,9 @@ export function prepareProfilePageFoodMapSave(
   consentChecked: boolean,
 ): ProfilePageFoodMapSavePreparation {
   if (baseline?.visible === true && draft.visible === false) return { ok: true, action: 'hide' }
+  if (baseline && isUnchangedFoodMapProfile(draft, baseline, options.privacyPolicyVersion)) {
+    return { ok: true, action: 'skip' }
+  }
   const built = buildFoodMapProfilePayload(draft, baseline, options, cities, consentChecked)
   if (!built.ok) return built
   return { ok: true, action: 'update', payload: built.payload }
@@ -40,6 +63,8 @@ export function prepareProfilePageFoodMapSave(
 
 export interface ProfileFoodMapVisibilityState {
   publiclyVisible: boolean
+  visibleAfterSave: boolean
+  pending: 'OPEN' | 'CLOSE' | 'NONE'
   label: string
   description: string
 }
@@ -157,13 +182,46 @@ export function getProfileFoodMapVisibilityState(
   if (profile?.moderationStatus === 'HIDDEN') {
     return {
       publiclyVisible: false,
+      visibleAfterSave: false,
+      pending: 'NONE',
       label: '治理隐藏',
       description: '管理员隐藏期间不会公开展示；此开关仅保留你的个人意愿',
     }
   }
-  return visibleIntent
-    ? { publiclyVisible: true, label: '地图可见', description: '关闭后立即从地图聚合与成员列表移除' }
-    : { publiclyVisible: false, label: '未展示', description: '开启后将按所选位置精度加入地图展示' }
+  const publiclyVisible = profile?.visible === true
+  if (publiclyVisible && !visibleIntent) {
+    return {
+      publiclyVisible: true,
+      visibleAfterSave: false,
+      pending: 'CLOSE',
+      label: '待关闭',
+      description: '当前仍在地图公开；保存后才会关闭展示',
+    }
+  }
+  if (!publiclyVisible && visibleIntent) {
+    return {
+      publiclyVisible: false,
+      visibleAfterSave: true,
+      pending: 'OPEN',
+      label: '待开启',
+      description: '当前尚未公开；保存后才会加入地图展示',
+    }
+  }
+  return publiclyVisible
+    ? {
+        publiclyVisible: true,
+        visibleAfterSave: true,
+        pending: 'NONE',
+        label: '地图可见',
+        description: '当前已按所选位置精度公开展示',
+      }
+    : {
+        publiclyVisible: false,
+        visibleAfterSave: false,
+        pending: 'NONE',
+        label: '未展示',
+        description: '当前未在蹭饭地图公开',
+      }
 }
 
 /** 个人中心资料表单中属于后端资料 PUT 的字段。 */

@@ -1,5 +1,5 @@
 <template>
-  <view v-if="accessState === 'active'" class="page" :class="{ 'theme-dark': theme === 'dark' }" :data-accent="cardAccent">
+  <view v-if="accessState === 'active'" class="page" :data-accent="cardAccent">
     <nav class="topbar">
       <view class="tb-l">
         <view class="brand"><text class="mark">档</text><text>青春档案馆</text></view>
@@ -14,17 +14,29 @@
       </view>
       <view class="tb-r">
         <text v-if="dirtyCount > 0" class="dirty"><text class="d" />{{ dirtyCount }} 项未保存</text>
-        <view class="tb-btn ghost" @tap="openPreview">
+        <button
+          id="profile-preview-trigger"
+          type="button"
+          tabindex="0"
+          class="tb-btn ghost profile-preview-trigger"
+          @click="openPreview()"
+          @keydown.enter.prevent.stop="activateProfileControl($event, () => openPreview())"
+          @keydown.space.prevent.stop="activateProfileControl($event, () => openPreview())"
+        >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
           <text>预览公开主页</text>
-        </view>
+        </button>
         <button
-          class="tb-btn primary"
+          type="button"
+          tabindex="0"
+          class="tb-btn primary profile-save-button"
           :class="{ loading: saveController.saving.value || foodMapDependencies.loading.value }"
           :disabled="saveController.saving.value || !foodMapDependencies.canSave.value"
           :aria-disabled="saveController.saving.value || !foodMapDependencies.canSave.value"
           :aria-busy="saveController.saving.value || foodMapDependencies.loading.value"
-          @tap.stop="saveAll"
+          @click.stop="saveAll"
+          @keydown.enter.prevent.stop="activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value)"
+          @keydown.space.prevent.stop="activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value)"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
           <text>{{ foodMapDependencies.loading.value ? '加载中…' : foodMapDependencies.error.value ? '地图资料未就绪' : saveController.saving.value ? '保存中…' : '保存资料' }}</text>
@@ -47,7 +59,7 @@
       aria-live="assertive"
     >
       <text>{{ foodMapDependencies.error.value ? '地图资料加载失败，请重试' : '' }}</text>
-      <button class="foodmap-global-retry" @tap="retryFoodMapDependencies">重新加载地图资料</button>
+      <button type="button" class="foodmap-global-retry" @click="retryFoodMapDependencies">重新加载地图资料</button>
     </view>
 
     <view class="profile-center-shell">
@@ -59,29 +71,40 @@
 
         <view class="nav-group">
           <text class="nav-label">资料模块</text>
-          <view
+          <button
             v-for="item in navItems"
             :key="item.key"
+            type="button"
+            tabindex="0"
             class="nav-item"
             :class="{ on: activePane === item.key }"
             :data-nav="item.key"
-            @tap="setPane(item.key)"
+            :aria-pressed="activePane === item.key"
+            @click="setPane(item.key)"
+            @keydown.enter.prevent.stop="activateProfileControl($event, () => setPane(item.key))"
+            @keydown.space.prevent.stop="activateProfileControl($event, () => setPane(item.key))"
           >
             <view class="nav-ic" :style="{ background: item.background }" v-html="item.icon" />
             <view class="nav-tx"><text class="nav-b">{{ item.label }}</text><text>{{ item.desc }}</text></view>
-            <text class="nav-dot" :class="{ on: item.ready, off: !item.ready }" />
-          </view>
+          </button>
         </view>
 
         <view class="nav-group">
           <text class="nav-label">系统</text>
-          <view class="nav-item settings-entry" @tap="openSettings">
+          <button
+            type="button"
+            tabindex="0"
+            class="nav-item settings-entry"
+            @click="openSettings"
+            @keydown.enter.prevent.stop="activateProfileControl($event, openSettings)"
+            @keydown.space.prevent.stop="activateProfileControl($event, openSettings)"
+          >
             <view class="nav-ic muted">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" /></svg>
             </view>
             <view class="nav-tx"><text class="nav-b">系统设置</text><text>展示 · 隐私 · 账号</text></view>
             <text class="nav-soon">进入</text>
-          </view>
+          </button>
         </view>
 
         <view class="sb-foot">
@@ -116,7 +139,7 @@
             <view class="mh-ic" :style="{ background: activeModule.background }" v-html="activeModule.headIcon" />
             <view><text class="mh-tt">{{ activeModule.label }}</text><text class="mh-ts">{{ activeModule.subtitle }}</text></view>
           </view>
-          <view class="mh-r"><text class="stamp" :class="activeModule.stampClass">{{ activeModule.stamp }}</text></view>
+          <view class="mh-r"><text class="stamp" :class="activeModuleStatusClass">{{ activeModuleStatus }}</text></view>
         </view>
 
         <view class="pane-wrap">
@@ -185,10 +208,20 @@
                           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
                           <text class="tooltip">上传背景</text>
                         </view>
-                        <view class="bc-act-btn primary" title="预览公开主页" @tap="openPreview">
+                        <button
+                          id="profile-card-preview-trigger"
+                          type="button"
+                          tabindex="0"
+                          class="bc-act-btn primary card-preview-trigger"
+                          title="预览公开主页"
+                          aria-label="预览公开主页"
+                          @click="openPreview('profile-card-preview-trigger')"
+                          @keydown.enter.prevent.stop="activateProfileControl($event, () => openPreview('profile-card-preview-trigger'))"
+                          @keydown.space.prevent.stop="activateProfileControl($event, () => openPreview('profile-card-preview-trigger'))"
+                        >
                           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
                           <text class="tooltip">预览公开主页</text>
-                        </view>
+                        </button>
                       </view>
                     </view>
                   </view>
@@ -321,7 +354,7 @@
               <view v-else-if="foodMapDependencies.error.value" class="foodmap-dependency-state error">
                 <text class="foodmap-dependency-title">暂时无法加载蹭饭资料</text>
                 <text class="foodmap-dependency-desc">{{ foodMapDependencies.error.value }}</text>
-                <button class="foodmap-retry-btn" @tap="retryFoodMapDependencies">重新加载</button>
+                <button type="button" class="foodmap-retry-btn" @click="retryFoodMapDependencies">重新加载</button>
               </view>
               <template v-else>
                 <view class="form-grid">
@@ -330,16 +363,49 @@
                   <YmAddressCascade :model-value="addressValue" @update:model-value="onAddressChange" />
                   <view class="precision-row">
                     <view class="precision-seg">
-                      <view v-for="p in precisionOptions" :key="p.value" class="seg-btn" :class="{ on: foodForm.locationPrecision === p.value }" @tap="setPrecision(p.value)">{{ p.label }}</view>
+                      <button
+                        v-for="p in precisionOptions"
+                        :key="p.value"
+                        type="button"
+                        tabindex="0"
+                        class="seg-btn"
+                        :class="{ on: foodForm.locationPrecision === p.value }"
+                        :aria-pressed="foodForm.locationPrecision === p.value"
+                        @click="setPrecision(p.value)"
+                        @keydown.enter.prevent.stop="activateProfileControl($event, () => setPrecision(p.value))"
+                        @keydown.space.prevent.stop="activateProfileControl($event, () => setPrecision(p.value))"
+                      >
+                        {{ p.label }}
+                      </button>
                     </view>
-                    <view class="mp-btn" :class="{ disabled: foodForm.locationPrecision === 'CITY' }" @tap="openMapPicker">
+                    <button
+                      id="profile-map-picker-trigger"
+                      type="button"
+                      tabindex="0"
+                      class="mp-btn"
+                      :disabled="foodForm.locationPrecision === 'CITY'"
+                      :aria-disabled="foodForm.locationPrecision === 'CITY'"
+                      @click="openMapPicker"
+                      @keydown.enter.prevent.stop="activateProfileControl($event, openMapPicker, foodForm.locationPrecision === 'CITY')"
+                      @keydown.space.prevent.stop="activateProfileControl($event, openMapPicker, foodForm.locationPrecision === 'CITY')"
+                    >
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>
                       <text>地图选点</text>
-                    </view>
-                    <view class="mp-btn locate-btn" :class="{ loading: locatingAddress }" @tap="useCurrentLocation">
+                    </button>
+                    <button
+                      type="button"
+                      tabindex="0"
+                      class="mp-btn locate-btn"
+                      :class="{ loading: locatingAddress }"
+                      :disabled="locatingAddress"
+                      :aria-busy="locatingAddress"
+                      @click="useCurrentLocation"
+                      @keydown.enter.prevent.stop="activateProfileControl($event, useCurrentLocation, locatingAddress)"
+                      @keydown.space.prevent.stop="activateProfileControl($event, useCurrentLocation, locatingAddress)"
+                    >
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M19.07 4.93l-2.12 2.12M7.05 16.95l-2.12 2.12" /></svg>
                       <text>{{ locatingAddress ? '定位中' : '使用当前位置' }}</text>
-                    </view>
+                    </button>
                   </view>
                   <view class="mp-result"><text class="mp-tag">{{ precisionLabel }}</text><text>{{ locationSummary }}</text></view>
                   <view v-if="locationAssistMessage" class="location-assist-note" :class="locationAssistTone">
@@ -350,16 +416,40 @@
                 <view class="fg-item fg-full">
                   <view class="fg-label">约饭状态</view>
                   <view class="opt-grid">
-                    <view v-for="s in availabilityOptions" :key="s.value" class="opt-card" :class="{ on: foodForm.status === s.value }" @tap="foodForm.status = s.value; markDirty()">
+                    <button
+                      v-for="s in availabilityOptions"
+                      :key="s.value"
+                      type="button"
+                      tabindex="0"
+                      class="opt-card"
+                      :class="{ on: foodForm.status === s.value }"
+                      :aria-pressed="foodForm.status === s.value"
+                      @click="setAvailabilityStatus(s.value)"
+                      @keydown.enter.prevent.stop="activateProfileControl($event, () => setAvailabilityStatus(s.value))"
+                      @keydown.space.prevent.stop="activateProfileControl($event, () => setAvailabilityStatus(s.value))"
+                    >
                       <view class="oi" :style="{ background: s.color }" v-html="s.icon" />
                       <text class="ol">{{ s.label }}</text><text class="od">{{ s.desc }}</text>
-                    </view>
+                    </button>
                   </view>
                 </view>
                 <view class="fg-item fg-full">
                   <view class="fg-label">标签（最多选 5 个）</view>
                   <view class="tag-pool">
-                    <text v-for="tag in allTags" :key="tag.value" class="tag-opt" :class="{ on: foodForm.tags.includes(tag.value) }" @tap="toggleTag(tag.value)">{{ tag.label }}</text>
+                    <button
+                      v-for="tag in allTags"
+                      :key="tag.value"
+                      type="button"
+                      tabindex="0"
+                      class="tag-opt"
+                      :class="{ on: foodForm.tags.includes(tag.value) }"
+                      :aria-pressed="foodForm.tags.includes(tag.value)"
+                      @click="toggleTag(tag.value)"
+                      @keydown.enter.prevent.stop="activateProfileControl($event, () => toggleTag(tag.value))"
+                      @keydown.space.prevent.stop="activateProfileControl($event, () => toggleTag(tag.value))"
+                    >
+                      {{ tag.label }}
+                    </button>
                   </view>
                 </view>
                 <view class="fg-item fg-full">
@@ -372,14 +462,41 @@
                       <view class="vi film"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg></view>
                       <view><text class="vt">在蹭饭地图展示我的城市</text><text class="vd">{{ foodMapVisibilityState.description }}</text></view>
                     </view>
-                    <view class="switch green" :class="{ on: foodForm.visible }" @tap="toggleFoodMapVisibility" />
+                    <button
+                      type="button"
+                      tabindex="0"
+                      class="switch green food-map-visibility-switch"
+                      :class="{ on: foodForm.visible }"
+                      role="switch"
+                      :aria-checked="foodForm.visible"
+                      aria-label="在蹭饭地图展示我的城市"
+                      @click="toggleFoodMapVisibility"
+                      @keydown.enter.prevent.stop="activateProfileControl($event, toggleFoodMapVisibility)"
+                      @keydown.space.prevent.stop="activateProfileControl($event, toggleFoodMapVisibility)"
+                    />
                   </view>
                 </view>
                 </view>
-                <view class="privacy-confirm" @tap="foodForm.consent = !foodForm.consent; markDirty()">
+                <view
+                  v-if="foodForm.locationPrecision !== 'CITY'"
+                  class="precision-disclosure"
+                  role="note"
+                >
+                  {{ PRECISE_LOCATION_DISCLOSURE }}
+                </view>
+                <button
+                  type="button"
+                  tabindex="0"
+                  class="privacy-confirm food-map-consent-checkbox"
+                  role="checkbox"
+                  :aria-checked="foodForm.consent"
+                  @click="toggleFoodMapConsent"
+                  @keydown.enter.prevent.stop="activateProfileControl($event, toggleFoodMapConsent)"
+                  @keydown.space.prevent.stop="activateProfileControl($event, toggleFoodMapConsent)"
+                >
                   <text class="ck" :class="{ on: foodForm.consent }">✓</text>
                   <text>我已阅读并确认当前蹭饭地图隐私说明（版本 {{ foodMapMod.options.value?.privacyPolicyVersion }}）：{{ foodMapMod.options.value?.privacyPolicyText }}</text>
-                </view>
+                </button>
               </template>
             </YmScrollPanel>
           </section>
@@ -450,16 +567,34 @@
       </main>
     </view>
 
-    <view v-if="previewOpen" class="preview-overlay show" @tap="onPreviewMaskTap">
-      <view class="preview-frame" @tap.stop>
+    <view v-if="previewOpen" class="preview-overlay show" @click.self="closePreview">
+      <view
+        id="profile-preview-dialog"
+        class="preview-frame"
+        role="dialog"
+        aria-modal="true"
+        aria-label="公开主页预览"
+        @click.stop
+        @keydown.tab="handlePreviewDialogTab"
+        @keydown.esc.prevent="handlePreviewDialogEscape"
+      >
         <view class="preview-head">
           <view>
             <text class="ph-title">这是同学看到的公开主页</text>
             <text class="ph-sub">访客视角 · 只读 · 数据为当前编辑内容</text>
           </view>
-          <view class="ph-close" @tap="previewOpen = false">
+          <button
+            id="profile-preview-close"
+            type="button"
+            tabindex="0"
+            class="ph-close"
+            aria-label="关闭公开主页预览"
+            @click="closePreview"
+            @keydown.enter.prevent.stop="activateProfileControl($event, closePreview)"
+            @keydown.space.prevent.stop="activateProfileControl($event, closePreview)"
+          >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12" /></svg>
-          </view>
+          </button>
         </view>
         <view class="preview-body">
           <view class="profile-stage preview-stage">
@@ -474,7 +609,7 @@
                 <view class="hero-info">
                   <view class="name-row">
                     <text class="name">{{ displayName }}</text>
-                    <text class="real-name-badge">{{ maskedRealName }}</text>
+                    <text v-if="form.showRealName && form.realName" class="real-name-badge">{{ maskedRealName }}</text>
                   </view>
                   <view class="bio-row"><text class="bio">"{{ form.bio }}"</text></view>
                   <view class="chips-row">
@@ -501,13 +636,28 @@
                   <view v-for="item in previewInfoRows" :key="item.key" class="kv"><text class="k">{{ item.key }}</text><text class="v">{{ item.value }}</text></view>
                 </view>
               </view>
-              <view class="card detail-card">
-                <view class="dc-head">
-                  <view class="lt"><view class="ic film"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg></view><view><text class="tt">蹭饭资料</text><text class="ts">城市级位置 · 不采集实时定位</text></view></view>
-                  <text class="stamp stamp-open">{{ availabilityLabel }}</text>
+              <view
+                v-if="foodMapVisibilityState.publiclyVisible"
+                class="food-map-preview-public"
+              >
+                <view class="card detail-card">
+                  <view class="dc-head">
+                    <view class="lt"><view class="ic film"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg></view><view><text class="tt">蹭饭资料</text><text class="ts">{{ previewLocationPrivacyLabel }}</text></view></view>
+                    <text class="stamp stamp-open">{{ availabilityLabel }}</text>
+                  </view>
+                  <view class="fm-msg">{{ foodForm.message }}</view>
+                  <view class="tag-grid"><text v-for="tag in foodTagLabels" :key="tag" class="tag">{{ tag }}</text></view>
                 </view>
-                <view class="fm-msg">{{ foodForm.message }}</view>
-                <view class="tag-grid"><text v-for="tag in foodTagLabels" :key="tag" class="tag">{{ tag }}</text></view>
+              </view>
+              <view
+                v-else
+                class="food-map-preview-status"
+                :data-pending="foodMapVisibilityState.pending"
+                :data-visible-after-save="foodMapVisibilityState.visibleAfterSave"
+              >
+                <text class="stamp stamp-blue">{{ foodMapVisibilityState.label }}</text>
+                <text class="food-map-preview-description">{{ foodMapVisibilityState.description }}</text>
+                <text class="food-map-preview-empty">当前没有公开蹭饭详情</text>
               </view>
             </view>
           </view>
@@ -515,59 +665,95 @@
       </view>
     </view>
 
-    <view v-if="mapPickerOpen" class="map-modal open" @tap="mapPickerOpen = false">
-      <view class="map-modal-frame" @tap.stop>
+    <view v-if="mapPickerOpen" class="map-modal open" @click.self="closeMapPicker">
+      <view
+        id="profile-map-picker-dialog"
+        class="map-modal-frame"
+        role="dialog"
+        aria-modal="true"
+        aria-label="选择大致标记点"
+        @click.stop
+        @keydown.tab="handleMapDialogTab"
+        @keydown.esc.prevent="handleMapDialogEscape"
+      >
         <view class="map-modal-head">
-          <view><text class="mm-title">地图选点</text><text class="mm-sub">点击地图放置标记 · 位置由你手动选定，不采集实时定位</text></view>
-          <view class="mm-close" @tap="mapPickerOpen = false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12" /></svg></view>
+          <view><text class="mm-title">选择大致标记点</text><text class="mm-sub">基于受控城市中心手动选择 · 不采集实时定位</text></view>
+          <button
+            id="profile-map-picker-close"
+            type="button"
+            tabindex="0"
+            class="mm-close"
+            aria-label="关闭选点对话框"
+            @click="closeMapPicker"
+            @keydown.enter.prevent.stop="activateProfileControl($event, closeMapPicker)"
+            @keydown.space.prevent.stop="activateProfileControl($event, closeMapPicker)"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12" /></svg>
+          </button>
         </view>
         <view class="map-modal-body">
-          <view class="map-search-input">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4-4" /></svg>
-            <input :value="mapKeyword" placeholder="搜索地点、小区、街道、商圈..." @input="onMapKeywordInput" />
-            <view class="map-search-btn" @tap="searchPlace">搜索</view>
+          <view class="controlled-location-summary">
+            <text class="controlled-location-title">{{ selectedControlledCity?.cityName || '尚未选择城市' }}</text>
+            <text class="controlled-location-desc">{{ foodForm.district || '请先在地址选择器中选择区县' }}</text>
           </view>
-          <view class="map-search-results">
-            <view v-for="place in filteredPlaces" :key="place.name" class="map-search-item" @tap="selectPlace(place)">
-              <view class="msi-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg></view>
-              <view class="msi-tx"><text>{{ place.name }}</text><text>{{ place.addr }}</text></view>
-            </view>
+          <label v-if="foodForm.locationPrecision === 'PRECISE'" class="precise-marker-label">
+            <text>标记点名称</text>
+            <input
+              :value="preciseMarkerLabel"
+              maxlength="80"
+              placeholder="例如：张江人工确认点"
+              @input="onPreciseMarkerLabelInput"
+            />
+          </label>
+          <view class="controlled-location-notice">
+            以下坐标以所选城市中心为基准，由你手动选择，不代表区县中心或实时定位。
           </view>
-          <view class="map-canvas" @tap="placePinFromTap">
-            <text class="map-hint-overlay">点击地图或选择搜索结果选点</text>
-            <svg class="contour" viewBox="0 0 360 300" preserveAspectRatio="none">
-              <g fill="none" stroke="#b89a73" stroke-width="1" opacity=".5">
-                <path d="M-10,80 C60,40 120,90 200,60 C260,38 320,80 380,55" />
-                <path d="M-10,130 C70,95 140,140 220,110 C280,88 340,130 380,108" />
-                <path d="M-10,180 C60,150 130,195 210,165 C280,140 330,185 380,165" />
-                <path d="M-10,230 C80,200 150,245 230,215 C290,193 340,235 380,215" />
-              </g>
-            </svg>
-            <view v-if="pickedPoint.placed" class="map-pin" :style="{ left: `${pickedPoint.x * 100}%`, top: `${pickedPoint.y * 100}%` }">
-              <text class="bub">{{ pickedPoint.label }}</text><text class="dot" />
-            </view>
+          <view class="controlled-marker-grid" role="radiogroup" aria-label="选择大致标记点">
+            <button
+              v-for="marker in markerOptions"
+              :key="marker.id"
+              type="button"
+              tabindex="0"
+              class="controlled-marker-option"
+              :class="{ on: selectedMarkerId === marker.id }"
+              role="radio"
+              :aria-checked="selectedMarkerId === marker.id"
+              :aria-label="marker.label"
+              @click="selectControlledMarker(marker)"
+              @keydown.enter.prevent.stop="activateProfileControl($event, () => selectControlledMarker(marker))"
+              @keydown.space.prevent.stop="activateProfileControl($event, () => selectControlledMarker(marker))"
+            >
+              {{ marker.label }}
+            </button>
           </view>
-          <view class="map-coord"><text>经度 <text>{{ pickedPoint.lng || '—' }}</text> · 纬度 <text>{{ pickedPoint.lat || '—' }}</text></text><text>高德底图加载后替换示意图</text></view>
+          <view class="map-coord">
+            <text>{{ pickedPoint.label || '请选择一个大致标记点' }}</text>
+            <text v-if="pickedPoint.placed">位置坐标仅用于本次保存，不在页面直接展示</text>
+          </view>
         </view>
         <view class="map-modal-foot">
-          <view class="mm-action ghost" @tap="clearPickedPoint">清除选点</view>
-          <view class="mm-action primary" @tap="confirmPickedPoint">确认选点</view>
+          <button
+            type="button"
+            tabindex="0"
+            class="mm-action ghost"
+            @click="clearPickedPoint"
+            @keydown.enter.prevent.stop="activateProfileControl($event, clearPickedPoint)"
+            @keydown.space.prevent.stop="activateProfileControl($event, clearPickedPoint)"
+          >
+            清除选点
+          </button>
+          <button
+            type="button"
+            tabindex="0"
+            class="mm-action primary"
+            @click="confirmPickedPoint"
+            @keydown.enter.prevent.stop="activateProfileControl($event, confirmPickedPoint)"
+            @keydown.space.prevent.stop="activateProfileControl($event, confirmPickedPoint)"
+          >
+            确认选点
+          </button>
         </view>
       </view>
-    </view>
-
-    <view class="tweaks" :class="{ hidden: tweaksHidden }">
-      <view class="tweaks-h"><text class="t">Tweaks</text><view class="x" @tap="tweaksHidden = true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12" /></svg></view></view>
-      <view class="tweaks-body">
-        <view class="tg-group">
-          <text class="tg-label">主题</text>
-          <view class="tg-seg"><view class="tg-btn" :class="{ on: theme === 'light' }" @tap="theme = 'light'">浅色</view><view class="tg-btn" :class="{ on: theme === 'dark' }" @tap="theme = 'dark'">暗色</view></view>
-        </view>
-        <view class="tg-group"><text class="tg-label">设计要点</text><text class="tg-hint">左导航 + 右编辑区；4 个独立模块；个人名片实时预览；字段级可见性留在各模块内；窄屏自动塌缩为顶部横向导航。</text></view>
-      </view>
-    </view>
-    <view class="tg-fab" :class="{ show: tweaksHidden }" @tap="tweaksHidden = false">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" /></svg>
     </view>
   </view>
   <YmPageAccessState
@@ -578,18 +764,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmAddressCascade from '@/components/ym-address-cascade/ym-address-cascade.vue'
 import YmScrollPanel from '@/components/ym-scroll-panel/ym-scroll-panel.vue'
 import {
-  DEFAULT_ADDRESS_VALUE,
   findAddressByCityCode,
   type AddressCascadeValue,
 } from '@/components/ym-address-cascade/address-data'
 import {
   countDirtyFields,
+  hasDirtyFieldsForPrefixes,
   toDirtySnapshot,
   type DirtySnapshot,
 } from '@/modules/profile/dirty-state'
@@ -616,7 +802,24 @@ import { useProfile } from '@/modules/profile/use-profile'
 import { chooseAndReplaceAvatar } from '@/modules/profile/choose-avatar'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import type { FoodMapProfileDraft } from '@/modules/food-map/profile-privacy'
-import { resolveLocatedCityCode } from '@/pages/food-map/profile-runtime'
+import { PRECISE_LOCATION_DISCLOSURE } from '@/pages/food-map/profile-controller'
+import {
+  buildControlledLocationSelection,
+  locationTextForPrecision,
+  profileLocationSummary,
+  publicLocationPrivacyLabel,
+  resolveLocatedCityCode,
+} from '@/pages/food-map/profile-runtime'
+import {
+  createH5ShiftKeyTracker,
+  createDialogFocusController,
+  handleAccessibleActivation,
+  handleDialogEscape,
+  resolveH5ActiveElement,
+  resolveH5FocusableElement,
+  resolveH5FocusableElements,
+  type AccessibleKeyboardEvent,
+} from '@/pages/food-map/profile-accessibility'
 import { useAuthStore } from '@/stores/auth'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import { getStatusLabel } from '@/modules/classmates/config'
@@ -650,13 +853,6 @@ interface ContactDraft extends ContactDraftInput {
   icon: string
 }
 
-interface PlaceOption {
-  name: string
-  addr: string
-  x: number
-  y: number
-}
-
 const profileMod = useProfile()
 const avatarUrl = profileMod.avatarUrl
 const foodMapMod = useFoodMap()
@@ -671,7 +867,6 @@ const {
 })
 
 const activePane = ref<PaneKey>('card')
-const theme = ref<'light' | 'dark'>('light')
 const cardBackground = ref<CardBackground>('grain')
 const cardAccent = ref<CardAccent>('default')
 const avatarShape = ref<AvatarShape>('circle')
@@ -680,12 +875,40 @@ const dirtyBaseline = ref<DirtySnapshot | null>(null)
 const contactBaseline = ref<DirtySnapshot | null>(null)
 const previewOpen = ref(false)
 const mapPickerOpen = ref(false)
-const tweaksHidden = ref(false)
 const contactTypeMenuOpen = ref(false)
-const mapKeyword = ref('')
+const preciseMarkerLabel = ref('')
+const selectedMarkerId = ref('')
 const locatingAddress = ref(false)
 const locationAssistMessage = ref('')
 const locationAssistTone = ref<'idle' | 'success' | 'error'>('idle')
+const PROFILE_PREVIEW_TRIGGER_ID = 'profile-preview-trigger'
+const PROFILE_PREVIEW_CARD_TRIGGER_ID = 'profile-card-preview-trigger'
+const PROFILE_PREVIEW_DIALOG_ID = 'profile-preview-dialog'
+const PROFILE_PREVIEW_CLOSE_ID = 'profile-preview-close'
+const PROFILE_MAP_PICKER_TRIGGER_ID = 'profile-map-picker-trigger'
+const PROFILE_MAP_PICKER_DIALOG_ID = 'profile-map-picker-dialog'
+const PROFILE_MAP_PICKER_CLOSE_ID = 'profile-map-picker-close'
+const h5ShiftKeyTracker = createH5ShiftKeyTracker()
+const previewFocus = createDialogFocusController({
+  setOpen: open => { previewOpen.value = open },
+  nextTick,
+  resolveElement: resolveH5FocusableElement,
+  resolveFocusableElements: () => resolveH5FocusableElements(PROFILE_PREVIEW_DIALOG_ID),
+  resolveActiveElement: resolveH5ActiveElement,
+  resolveShiftKey: h5ShiftKeyTracker.isShiftPressed,
+  entryId: PROFILE_PREVIEW_CLOSE_ID,
+  triggerId: PROFILE_PREVIEW_TRIGGER_ID,
+})
+const mapPickerFocus = createDialogFocusController({
+  setOpen: open => { mapPickerOpen.value = open },
+  nextTick,
+  resolveElement: resolveH5FocusableElement,
+  resolveFocusableElements: () => resolveH5FocusableElements(PROFILE_MAP_PICKER_DIALOG_ID),
+  resolveActiveElement: resolveH5ActiveElement,
+  resolveShiftKey: h5ShiftKeyTracker.isShiftPressed,
+  entryId: PROFILE_MAP_PICKER_CLOSE_ID,
+  triggerId: PROFILE_MAP_PICKER_TRIGGER_ID,
+})
 
 const form = reactive({
   nickname: '',
@@ -702,21 +925,21 @@ const form = reactive({
 })
 
 const foodForm = reactive({
-  province: DEFAULT_ADDRESS_VALUE.province,
-  provinceCode: DEFAULT_ADDRESS_VALUE.provinceCode,
-  city: DEFAULT_ADDRESS_VALUE.city,
-  cityCode: DEFAULT_ADDRESS_VALUE.cityCode,
-  cityAdcode: DEFAULT_ADDRESS_VALUE.cityAdcode,
-  district: DEFAULT_ADDRESS_VALUE.district,
-  districtCode: DEFAULT_ADDRESS_VALUE.districtCode,
+  province: '',
+  provinceCode: '',
+  city: '',
+  cityCode: '',
+  cityAdcode: '',
+  district: '',
+  districtCode: '',
   locationPrecision: 'CITY' as LocationPrecision,
   locationText: '',
   lng: '',
   lat: '',
   status: 'OPEN_TO_MEET' as AvailabilityStatus,
-  tags: ['COFFEE', 'HOT_POT', 'CITY_WALK'] as FoodTag[],
-  message: '新到上海，周末常在浦东。咖啡和火锅都欢迎，提前一天说一声就好。',
-  visible: true,
+  tags: [] as FoodTag[],
+  message: '',
+  visible: false,
   consent: false,
   locationConfirmed: false,
 })
@@ -797,36 +1020,24 @@ const contactTypes: Array<Pick<ContactDraft, 'type' | 'label' | 'color' | 'icon'
 
 const contacts = reactive<ContactDraft[]>([])
 
-const cityNameMap: Record<string, string> = {
-  '310100': '上海',
-  '110100': '北京',
-  '440300': '深圳',
-  '440100': '广州',
-  '330100': '杭州',
-  '510100': '成都',
-  shanghai: '上海',
-  beijing: '北京',
-  shenzhen: '深圳',
-  guangzhou: '广州',
-  hangzhou: '杭州',
-  chengdu: '成都',
-}
-
-const placeOptions: PlaceOption[] = [
-  { name: '复旦大学（邯郸校区）', addr: '上海市杨浦区邯郸路 220 号', x: 0.42, y: 0.3 },
-  { name: '人民广场', addr: '上海市黄浦区人民大道', x: 0.5, y: 0.46 },
-  { name: '陆家嘴', addr: '上海市浦东新区世纪大道', x: 0.66, y: 0.42 },
-  { name: '徐家汇', addr: '上海市徐汇区漕溪北路', x: 0.38, y: 0.62 },
-  { name: '静安寺', addr: '上海市静安区南京西路', x: 0.44, y: 0.52 },
-]
+const markerOptions = [
+  { id: 'north-west', label: '西北点', column: 0 as const, row: 0 as const },
+  { id: 'north', label: '北侧点', column: 1 as const, row: 0 as const },
+  { id: 'north-east', label: '东北点', column: 2 as const, row: 0 as const },
+  { id: 'west', label: '西侧点', column: 0 as const, row: 1 as const },
+  { id: 'center', label: '中心点', column: 1 as const, row: 1 as const },
+  { id: 'east', label: '东侧点', column: 2 as const, row: 1 as const },
+  { id: 'south-west', label: '西南点', column: 0 as const, row: 2 as const },
+  { id: 'south', label: '南侧点', column: 1 as const, row: 2 as const },
+  { id: 'south-east', label: '东南点', column: 2 as const, row: 2 as const },
+] as const
+type MarkerOption = typeof markerOptions[number]
 
 const pickedPoint = reactive({
   placed: false,
-  x: 0.5,
-  y: 0.46,
   lng: '',
   lat: '',
-  label: '我的位置',
+  label: '',
 })
 
 const navItems = [
@@ -835,9 +1046,6 @@ const navItems = [
     label: '个人名片',
     desc: '背景 · 头像 · 自定义',
     subtitle: '编辑名片的背景、头像与其他可自定义设置',
-    stamp: '可自定义',
-    stampClass: 'stamp-primary',
-    ready: true,
     color: 'var(--ym-primary)',
     background: 'linear-gradient(135deg,var(--ym-primary),#6b4423)',
     icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M14 10h5M14 14h5"/></svg>',
@@ -849,9 +1057,6 @@ const navItems = [
     label: '基本资料',
     desc: '昵称 · 班级 · 状态',
     subtitle: '昵称 · 班级 · 专业 · 状态等基础信息',
-    stamp: '编辑中',
-    stampClass: 'stamp-blue',
-    ready: true,
     color: 'var(--ym-campus-blue)',
     background: 'linear-gradient(135deg,var(--ym-campus-blue),#36556f)',
     icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="8" r="3.6"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>',
@@ -863,9 +1068,6 @@ const navItems = [
     label: '蹭饭资料',
     desc: '城市 · 约饭 · 标签',
     subtitle: '城市级位置 · 约饭状态 · 标签 · 留言',
-    stamp: '欢迎约饭',
-    stampClass: 'stamp-open',
-    ready: true,
     color: 'var(--ym-film)',
     background: 'linear-gradient(135deg,var(--ym-film),#a84e24)',
     icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
@@ -877,9 +1079,6 @@ const navItems = [
     label: '联系方式',
     desc: '微信 · 邮箱 · 脱敏',
     subtitle: '微信 · 邮箱 · 默认脱敏 · 访客查看留痕',
-    stamp: '已授权',
-    stampClass: 'stamp-green',
-    ready: false,
     color: 'var(--ym-campus-green)',
     background: 'linear-gradient(135deg,var(--ym-campus-green),#4a6b44)',
     icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 6h16v12H4z"/><path d="M4 6l8 7 8-7"/></svg>',
@@ -967,9 +1166,11 @@ const avatarText = computed(() => displayName.value.charAt(0) || '同')
 const avatarActionBusy = computed(() => avatarSelectionActive.value || profileMod.avatarUploading.value)
 const maskedRealName = computed(() => maskName(form.realName))
 const currentCityName = computed(() => (
-  form.currentCityCode
-    ? cityNameMap[form.currentCityCode] || form.currentCityCode
-    : ''
+  foodMapMod.cityCatalog.value.find(city => city.cityCode === form.currentCityCode)?.cityName
+  || ''
+))
+const selectedControlledCity = computed(() => (
+  foodMapMod.cityCatalog.value.find(city => city.cityCode === foodForm.cityCode) || null
 ))
 const currentStatusLabel = computed(() => getStatusLabel(form.currentStatus ?? undefined) || '请选择')
 const availabilityLabel = computed(() => AVAILABILITY_STATUS_CONFIG[foodForm.status]?.label || '欢迎约饭')
@@ -994,17 +1195,17 @@ const foodMapVisibilityState = computed(() => getProfileFoodMapVisibilityState(
   foodForm.visible,
 ))
 const precisionLabel = computed(() => precisionOptions.find((item) => item.value === foodForm.locationPrecision)?.label || '城市级')
-const locationSummary = computed(() => {
-  if (foodForm.locationPrecision === 'CITY') return `${foodForm.city} · 城市中心点（不暴露精确位置）`
-  if (foodForm.locationPrecision === 'DISTRICT') return `${foodForm.city} · ${foodForm.district || '区级位置'}（不暴露门牌号）`
-  if (pickedPoint.placed) return `${foodForm.city} · ${foodForm.locationText || pickedPoint.label}`
-  return `${foodForm.city} · 待选点`
-})
-const filteredPlaces = computed(() => {
-  const q = mapKeyword.value.trim().toLowerCase()
-  if (!q) return placeOptions
-  return placeOptions.filter((place) => place.name.toLowerCase().includes(q) || place.addr.toLowerCase().includes(q))
-})
+const previewLocationPrivacyLabel = computed(() => publicLocationPrivacyLabel(foodForm.locationPrecision))
+const locationSummary = computed(() => profileLocationSummary({
+  city: foodForm.city,
+  district: foodForm.district,
+  precision: foodForm.locationPrecision,
+  locationText: foodForm.locationText || pickedPoint.label,
+  locationLng: foodForm.lng,
+  locationLat: foodForm.lat,
+  hasCandidate: pickedPoint.placed,
+  locationConfirmed: foodForm.locationConfirmed,
+}))
 const previewInfoRows = computed(() => [
   { key: '昵称', value: displayName.value },
   { key: '真实姓名', value: form.showRealName ? maskedRealName.value : '未公开' },
@@ -1027,6 +1228,44 @@ const contactsChanged = computed(() => (
 const dirtyCount = computed(() => (
   dirtyBaseline.value ? countDirtyFields(currentDirtySnapshot.value, dirtyBaseline.value) : 0
 ))
+const cardModuleDirty = computed(() => Boolean(
+  dirtyBaseline.value
+  && hasDirtyFieldsForPrefixes(currentDirtySnapshot.value, dirtyBaseline.value, ['card.']),
+))
+const infoModuleDirty = computed(() => Boolean(
+  dirtyBaseline.value
+  && hasDirtyFieldsForPrefixes(currentDirtySnapshot.value, dirtyBaseline.value, ['form.']),
+))
+const foodMapModuleDirty = computed(() => Boolean(
+  dirtyBaseline.value
+  && hasDirtyFieldsForPrefixes(currentDirtySnapshot.value, dirtyBaseline.value, ['food.']),
+))
+const persistedFoodMapVisibilityState = computed(() => getProfileFoodMapVisibilityState(
+  foodMapMod.myProfile.value,
+  foodMapMod.myProfile.value?.visible === true,
+))
+const activeModuleStatus = computed(() => {
+  if (activePane.value === 'foodmap') {
+    if (foodMapModuleDirty.value) return '有修改'
+    if (foodMapDependencies.loading.value) return '加载中'
+    if (foodMapDependencies.error.value) return '加载失败'
+    return persistedFoodMapVisibilityState.value.label
+  }
+  if (activePane.value === 'contact') {
+    if (contactsChanged.value) return '有修改'
+    return visibleContacts.value.length > 0 ? `${visibleContacts.value.length} 项公开` : '未公开'
+  }
+  if (activePane.value === 'card') return cardModuleDirty.value ? '有修改' : '可编辑'
+  return infoModuleDirty.value ? '有修改' : '可编辑'
+})
+const activeModuleStatusClass = computed(() => {
+  if (activePane.value === 'foodmap') {
+    if (foodMapModuleDirty.value) return 'stamp-primary'
+    return persistedFoodMapVisibilityState.value.publiclyVisible ? 'stamp-open' : 'stamp-blue'
+  }
+  if (activePane.value === 'contact') return contactsChanged.value ? 'stamp-primary' : visibleContacts.value.length > 0 ? 'stamp-green' : 'stamp-blue'
+  return activePane.value === 'card' ? 'stamp-primary' : 'stamp-blue'
+})
 
 function createContact(type: ContactKind): ContactDraft {
   const meta = contactTypes.find((item) => item.type === type) || contactTypes[contactTypes.length - 1]
@@ -1088,12 +1327,30 @@ function openSettings() {
   navigateToSettings('overview')
 }
 
-function openPreview() {
-  previewOpen.value = true
+function activateProfileControl(
+  event: AccessibleKeyboardEvent,
+  action: () => void | Promise<unknown>,
+  disabled = false,
+) {
+  handleAccessibleActivation(event, () => { void action() }, { disabled })
 }
 
-function onPreviewMaskTap() {
-  previewOpen.value = false
+function openPreview(triggerId?: string) {
+  if (typeof triggerId !== 'string') triggerId = undefined
+  if (triggerId && triggerId !== PROFILE_PREVIEW_CARD_TRIGGER_ID) triggerId = undefined
+  return previewFocus.open(triggerId)
+}
+
+function closePreview() {
+  return previewFocus.close()
+}
+
+function handlePreviewDialogTab(event: AccessibleKeyboardEvent) {
+  return previewFocus.handleTab(event)
+}
+
+async function handlePreviewDialogEscape(event: AccessibleKeyboardEvent) {
+  await handleDialogEscape(event, closePreview)
 }
 
 function setBackground(value: CardBackground) {
@@ -1129,10 +1386,7 @@ function onStatusPick(event: any) {
 }
 
 function onAddressChange(value: AddressCascadeValue) {
-  foodForm.locationConfirmed = false
-  foodForm.consent = false
-  foodForm.lng = ''
-  foodForm.lat = ''
+  resetLocationSelection()
   if (!applyAddress(value)) return
   locationAssistMessage.value = ''
   locationAssistTone.value = 'idle'
@@ -1147,45 +1401,42 @@ function applyAddress(value: AddressCascadeValue, syncProfileCity = true): boole
     return false
   }
   foodForm.province = value.province
-  foodForm.provinceCode = value.provinceCode
+  foodForm.provinceCode = value.provinceCode ?? ''
   foodForm.city = value.city
   foodForm.cityCode = controlledCityCode
-  foodForm.cityAdcode = value.cityAdcode
+  foodForm.cityAdcode = value.cityAdcode ?? ''
   foodForm.district = value.district
-  foodForm.districtCode = value.districtCode
+  foodForm.districtCode = value.districtCode ?? ''
   if (syncProfileCity) form.currentCityCode = controlledCityCode
-  if (foodForm.locationPrecision === 'DISTRICT') {
-    foodForm.locationText = value.district
-  }
   return true
 }
 
 function setPrecision(value: LocationPrecision) {
   foodForm.locationPrecision = value
-  foodForm.locationConfirmed = false
-  foodForm.consent = false
+  resetLocationSelection()
   locationAssistMessage.value = ''
-  if (value === 'CITY') {
-    foodForm.locationText = ''
-    foodForm.lng = ''
-    foodForm.lat = ''
-  }
-  if (value === 'DISTRICT') {
-    foodForm.locationText = foodForm.district
-    foodForm.lng = ''
-    foodForm.lat = ''
-  }
-  if (value === 'PRECISE' && !pickedPoint.placed) {
-    foodForm.locationText = ''
-    foodForm.lng = ''
-    foodForm.lat = ''
-  }
   markDirty()
 }
 
-function openMapPicker() {
+async function openMapPicker() {
   if (foodForm.locationPrecision === 'CITY') return
-  mapPickerOpen.value = true
+  if (!selectedControlledCity.value || !foodForm.district.trim()) {
+    uni.showToast({ title: '请先选择受支持的城市与区县', icon: 'none' })
+    return
+  }
+  await mapPickerFocus.open()
+}
+
+function closeMapPicker() {
+  return mapPickerFocus.close()
+}
+
+function handleMapDialogTab(event: AccessibleKeyboardEvent) {
+  return mapPickerFocus.handleTab(event)
+}
+
+async function handleMapDialogEscape(event: AccessibleKeyboardEvent) {
+  await handleDialogEscape(event, closeMapPicker)
 }
 
 async function useCurrentLocation() {
@@ -1199,24 +1450,22 @@ async function useCurrentLocation() {
     if (!located.address) throw new Error('当前位置不在可选城市目录中')
 
     if (!applyAddress(located.address)) throw new Error('当前位置不在可选城市目录中')
+    resetLocationSelection(false)
     const lng = located.longitude.toFixed(6)
     const lat = located.latitude.toFixed(6)
-    const nearbyLabel = `${located.address.city}${located.address.district ? ` · ${located.address.district}` : ''}附近`
-
-    if (foodForm.locationPrecision === 'PRECISE') {
+    if (foodForm.locationPrecision !== 'CITY') {
+      const nearbyLabel = locationTextForPrecision(foodForm.locationPrecision, {
+        formattedAddress: located.formattedAddress,
+        address: located.address,
+      })
       pickedPoint.placed = true
-      pickedPoint.x = 0.52
-      pickedPoint.y = 0.48
+      selectedMarkerId.value = ''
       pickedPoint.lng = lng
       pickedPoint.lat = lat
       pickedPoint.label = nearbyLabel
       foodForm.locationText = nearbyLabel
       foodForm.lng = lng
       foodForm.lat = lat
-    } else if (foodForm.locationPrecision === 'DISTRICT') {
-      foodForm.locationText = located.address.district
-      foodForm.lng = ''
-      foodForm.lat = ''
     } else {
       foodForm.locationText = ''
       foodForm.lng = ''
@@ -1244,6 +1493,11 @@ function onFoodMessageInput(event: any) {
   markDirty()
 }
 
+function setAvailabilityStatus(value: AvailabilityStatus) {
+  foodForm.status = value
+  markDirty()
+}
+
 function toggleTag(value: FoodTag) {
   const idx = foodForm.tags.indexOf(value)
   if (idx >= 0) {
@@ -1259,6 +1513,11 @@ function toggleTag(value: FoodTag) {
 function toggleFoodMapVisibility() {
   foodForm.visible = !foodForm.visible
   foodForm.consent = false
+  markDirty()
+}
+
+function toggleFoodMapConsent() {
+  foodForm.consent = !foodForm.consent
   markDirty()
 }
 
@@ -1293,50 +1552,66 @@ function removeContact(id: string) {
   markDirty()
 }
 
-function onMapKeywordInput(event: any) {
-  mapKeyword.value = event?.detail?.value || ''
+function onPreciseMarkerLabelInput(event: any) {
+  preciseMarkerLabel.value = event?.detail?.value || ''
+  if (pickedPoint.placed || foodForm.locationConfirmed) resetLocationSelection(false)
 }
 
-function searchPlace() {
-  if (!mapKeyword.value.trim()) {
-    uni.showToast({ title: '请输入地点关键词', icon: 'none' })
+function selectControlledMarker(marker: MarkerOption) {
+  const city = selectedControlledCity.value
+  const districtName = foodForm.district.trim()
+  if (!city || !districtName || foodForm.locationPrecision === 'CITY') {
+    uni.showToast({ title: '请先选择受支持的城市与区县', icon: 'none' })
+    return
   }
-}
-
-function selectPlace(place: PlaceOption) {
-  applyPickedPoint(place.x, place.y, place.name)
-}
-
-function placePinFromTap(event: any) {
-  const x = typeof event?.detail?.x === 'number' ? Math.min(0.9, Math.max(0.1, event.detail.x / 360)) : 0.52
-  const y = typeof event?.detail?.y === 'number' ? Math.min(0.9, Math.max(0.1, event.detail.y / 300)) : 0.48
-  applyPickedPoint(x, y, '我的位置')
-}
-
-function applyPickedPoint(x: number, y: number, label: string) {
-  const lng = 121.4737 + (x - 0.5) * 0.08
-  const lat = 31.2304 - (y - 0.5) * 0.06
+  const selected = buildControlledLocationSelection({
+    city,
+    districtName,
+    precision: foodForm.locationPrecision,
+    markerColumn: marker.column,
+    markerRow: marker.row,
+    preciseLabel: preciseMarkerLabel.value,
+  })
+  if (!selected) {
+    uni.showToast({
+      title: foodForm.locationPrecision === 'PRECISE' ? '请填写标记点名称' : '位置数据无效，请重新选择',
+      icon: 'none',
+    })
+    return
+  }
   pickedPoint.placed = true
-  pickedPoint.x = x
-  pickedPoint.y = y
-  pickedPoint.lng = lng.toFixed(4)
-  pickedPoint.lat = lat.toFixed(4)
-  pickedPoint.label = label
-  foodForm.locationText = label
+  pickedPoint.lng = String(selected.longitude)
+  pickedPoint.lat = String(selected.latitude)
+  pickedPoint.label = selected.formattedAddress
+  selectedMarkerId.value = marker.id
+  foodForm.locationText = selected.formattedAddress
   foodForm.locationConfirmed = false
   foodForm.consent = false
 }
 
 function clearPickedPoint() {
-  pickedPoint.placed = false
-  pickedPoint.lng = ''
-  pickedPoint.lat = ''
+  resetLocationSelection(false)
+}
+
+function resetLocationSelection(clearPreciseLabel = true) {
+  clearLocationCandidateVisuals(clearPreciseLabel)
   foodForm.locationText = ''
+  foodForm.lng = ''
+  foodForm.lat = ''
   foodForm.locationConfirmed = false
   foodForm.consent = false
 }
 
-function confirmPickedPoint() {
+function clearLocationCandidateVisuals(clearPreciseLabel = true) {
+  pickedPoint.placed = false
+  pickedPoint.lng = ''
+  pickedPoint.lat = ''
+  pickedPoint.label = ''
+  selectedMarkerId.value = ''
+  if (clearPreciseLabel) preciseMarkerLabel.value = ''
+}
+
+async function confirmPickedPoint() {
   if (!pickedPoint.placed) {
     uni.showToast({ title: '请先选择位置', icon: 'none' })
     return
@@ -1345,8 +1620,8 @@ function confirmPickedPoint() {
   foodForm.lat = pickedPoint.lat
   foodForm.locationConfirmed = true
   foodForm.consent = false
-  mapPickerOpen.value = false
   markDirty()
+  await closeMapPicker()
 }
 
 async function chooseAvatar() {
@@ -1434,30 +1709,85 @@ function buildDirtySource(): Record<string, unknown> {
   }
 }
 
+// 名片样式（card.*）是本地个性化偏好，后端资料接口不持久化；保存成功后写入版本化本地存储，防止刷新丢失。
+const CARD_STYLE_STORAGE_KEY = 'ym_profile_card_style_v1'
+const CARD_SWITCH_KEYS: CardSwitchKey[] = ['avatar', 'badge', 'bio', 'city', 'year', 'className', 'status']
+
+function isCardAccentValue(value: unknown): value is CardAccent {
+  return accentOptions.some(option => option.value === value)
+}
+
+function isCardBackgroundValue(value: unknown): value is CardBackground {
+  return value === 'custom' || backgroundOptions.some(option => option.value === value)
+}
+
+function isAvatarShapeValue(value: unknown): value is AvatarShape {
+  return value === 'circle' || value === 'squircle'
+}
+
+function persistCardStyle() {
+  try {
+    uni.setStorageSync(CARD_STYLE_STORAGE_KEY, JSON.stringify({
+      accent: cardAccent.value,
+      avatarShape: avatarShape.value,
+      background: cardBackground.value,
+      show: { ...showCard },
+    }))
+  } catch {
+    // 本地偏好写入失败不阻断保存主流程。
+  }
+}
+
+function restoreCardStyle() {
+  let stored: unknown = null
+  try {
+    const raw = uni.getStorageSync(CARD_STYLE_STORAGE_KEY)
+    stored = typeof raw === 'string' && raw ? JSON.parse(raw) : null
+  } catch {
+    stored = null
+  }
+  if (!stored || typeof stored !== 'object') return
+  // 非法存储值逐字段回退默认，避免坏数据破坏名片渲染。
+  const style = stored as Record<string, unknown>
+  if (isCardAccentValue(style.accent)) cardAccent.value = style.accent
+  if (isCardBackgroundValue(style.background)) cardBackground.value = style.background
+  if (isAvatarShapeValue(style.avatarShape)) avatarShape.value = style.avatarShape
+  const show = style.show
+  if (show && typeof show === 'object') {
+    for (const key of CARD_SWITCH_KEYS) {
+      const value = (show as Record<CardSwitchKey, unknown>)[key]
+      if (typeof value === 'boolean') showCard[key] = value
+    }
+  }
+}
+
 function resetDirtyBaseline() {
   foodForm.consent = false
   foodForm.locationConfirmed = false
+  persistCardStyle()
   dirtyBaseline.value = normalizeFoodMapTransientFields(currentDirtySnapshot.value)
 }
 
 function applyFoodMapProfile(foodProfile: MyFoodMapProfile) {
+  clearLocationCandidateVisuals()
   const patch = buildProfileFoodMapFormPatch(foodProfile)
   const addressPatch = buildProfileFoodMapAddressPatch(
     patch.cityCode,
     cityCode => {
+      // 服务端城市码不在受控目录时保持地址为空，不得回填成其他城市。
       const address = findAddressByCityCode(cityCode, patch.locationText || undefined)
       return {
-        province: address.province,
-        provinceCode: address.provinceCode ?? '',
-        city: address.city,
-        cityCode: address.cityCode,
-        cityAdcode: address.cityAdcode ?? '',
-        district: address.district,
-        districtCode: address.districtCode ?? '',
+        province: address?.province ?? '',
+        provinceCode: address?.provinceCode ?? '',
+        city: address?.city ?? '',
+        cityCode: address?.cityCode ?? '',
+        cityAdcode: address?.cityAdcode ?? '',
+        district: address?.district ?? '',
+        districtCode: address?.districtCode ?? '',
       }
     },
   )
-  if (patch.cityCode) applyAddress(addressPatch, false)
+  if (addressPatch.cityCode) applyAddress(addressPatch, false)
   else {
     foodForm.province = addressPatch.province
     foodForm.provinceCode = addressPatch.provinceCode
@@ -1599,14 +1929,12 @@ async function executeSaveAll() {
     syncProfileFields: applyProfileFields,
     replaceContactsWithSavedMasks,
     resetBaseline: () => {
+      clearLocationCandidateVisuals()
       foodForm.locationConfirmed = false
-      foodForm.lng = ''
-      foodForm.lat = ''
       resetDirtyBaseline()
     },
     resetBaselineAfterHide: () => {
       foodForm.consent = false
-      foodForm.locationConfirmed = false
       dirtyBaseline.value = mergeDirtyBaselineAfterFoodMapHide(
         normalizeFoodMapTransientFields(dirtyBaseline.value || currentDirtySnapshot.value),
         normalizeFoodMapTransientFields(currentDirtySnapshot.value),
@@ -1659,12 +1987,17 @@ async function loadProfilePage() {
     applyProfileFields(profile)
   }
   replaceContactsWithSavedMasks(profile?.contacts ?? [])
+  restoreCardStyle()
   resetDirtyBaseline()
   await foodMapLoading
 }
 
 onMounted(async () => {
   await initializePageAccess(loadProfilePage)
+})
+
+onUnmounted(() => {
+  h5ShiftKeyTracker.dispose()
 })
 
 onShow(() => {
@@ -1685,9 +2018,13 @@ onShow(() => {
   --ym-film: #c46f3f;
   --ym-campus-blue: #4f6f8f;
   --ym-campus-green: #6f8b68;
+  /* 强调色文本变体：仅用于文字，保证浅色纸面对比度 ≥ 4.5:1；背景与装饰仍用原强调色 */
+  --ym-film-text: #94451a;
+  --ym-campus-green-text: #4a6345;
   --ym-text-main: #2f2a25;
-  --ym-text-sub: #8a8178;
-  --ym-text-light: #b6aaa0;
+  --ym-text-sub: #665f58;
+  --ym-text-light: #6f675f;
+  --ym-focus-ring: #4f6f8f;
   --ym-border-light: #ebe2d7;
   --ym-border-faint: rgba(139, 94, 60, 0.1);
   --ym-accent: #8b5e3c;
@@ -1709,27 +2046,6 @@ onShow(() => {
 .page[data-accent='blue'] { --ym-accent: #4f6f8f; --ym-accent-light: #e2eaf0; }
 .page[data-accent='green'] { --ym-accent: #6f8b68; --ym-accent-light: #e8efe4; }
 
-.page.theme-dark {
-  --ym-primary: #c79a6e;
-  --ym-primary-soft: #d8b48c;
-  --ym-primary-light: #3a2f24;
-  --ym-bg: #1b1713;
-  --ym-bg-soft: #221d18;
-  --ym-paper: #241f1a;
-  --ym-film: #d98a5c;
-  --ym-campus-blue: #7fa0c0;
-  --ym-campus-green: #94b08c;
-  --ym-text-main: #f2ece2;
-  --ym-text-sub: #a89c8c;
-  --ym-text-light: #6f655a;
-  --ym-border-light: #3a322a;
-  --ym-border-faint: rgba(216, 180, 140, 0.1);
-  background:
-    radial-gradient(50% 35% at 12% 0%, #2a221b 0%, transparent 55%),
-    radial-gradient(40% 45% at 100% 100%, #1f1812 0%, transparent 50%),
-    linear-gradient(165deg, #15110d, #0e0b08);
-}
-
 .topbar {
   height: 56px;
   display: flex;
@@ -1742,24 +2058,23 @@ onShow(() => {
   position: relative;
   z-index: 20;
 }
-.theme-dark .topbar { background: rgba(27, 23, 19, 0.72); }
-.tb-l, .tb-r, .brand, .crumb-back, .tb-btn, .mh-l, .mh-r, .nav-item, .mn-item, .fg-with-switch, .precision-row, .mp-btn, .vis-row, .vl, .ci-head, .ci-type-wrap, .ci-actions, .hf-capsule, .dc-head, .lt, .contact-row, .map-coord, .map-modal-foot, .tweaks-h { display: flex; align-items: center; }
+.tb-l, .tb-r, .brand, .crumb-back, .tb-btn, .mh-l, .mh-r, .nav-item, .mn-item, .fg-with-switch, .precision-row, .mp-btn, .vis-row, .vl, .ci-head, .ci-type-wrap, .ci-actions, .hf-capsule, .dc-head, .lt, .contact-row, .map-coord, .map-modal-foot { display: flex; align-items: center; }
 .tb-l { gap: 16px; }
 .tb-r { gap: 10px; }
 .brand { gap: 9px; font-family: var(--display); font-weight: 700; font-size: 15px; }
 .mark { width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, var(--ym-film), var(--ym-primary)); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 13px; }
 .crumb-back { gap: 6px; font-size: 12px; color: var(--ym-text-sub); padding: 6px 13px; border-radius: 999px; background: rgba(255, 253, 248, 0.55); border: 1px solid var(--ym-border-faint); cursor: pointer; transition: 0.2s; font-weight: 500; }
-.dirty { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ym-film); font-weight: 600; padding: 5px 11px; border-radius: 999px; background: rgba(196, 111, 63, 0.09); border: 1px solid rgba(196, 111, 63, 0.18); }
+.dirty { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ym-film-text); font-weight: 600; padding: 5px 11px; border-radius: 999px; background: rgba(196, 111, 63, 0.09); border: 1px solid rgba(196, 111, 63, 0.18); }
 .dirty .d, .live { width: 7px; height: 7px; border-radius: 50%; background: var(--ym-film); animation: pulse 1.6s infinite; }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-.tb-btn { gap: 6px; font-size: 12px; font-weight: 600; padding: 8px 14px; border-radius: 10px; cursor: pointer; transition: 0.18s; border: 1.2px solid transparent; }
-button.tb-btn { width: auto; margin: 0; line-height: normal; }
+.tb-btn { gap: 6px; min-height: 44px; font-size: 12px; font-weight: 600; padding: 8px 14px; border-radius: 10px; cursor: pointer; transition: 0.18s; border: 1.2px solid transparent; }
+button.tb-btn { width: auto; margin: 0; line-height: normal; box-sizing: border-box; }
 button.tb-btn::after { border: 0; }
 .tb-btn[disabled] { cursor: not-allowed; opacity: 0.65; }
 .tb-btn.loading svg { animation: savePulse 0.9s ease-in-out infinite alternate; }
 @keyframes savePulse { to { opacity: 0.35; } }
 .tb-btn svg { width: 13px; height: 13px; }
-.tb-btn.ghost { background: var(--ym-bg-soft); color: var(--ym-campus-green); border-color: rgba(111, 139, 104, 0.25); }
+.tb-btn.ghost { background: var(--ym-bg-soft); color: var(--ym-campus-green-text); border-color: rgba(111, 139, 104, 0.25); }
 .tb-btn.primary { background: var(--ym-primary); color: #fff; box-shadow: 0 4px 12px -3px rgba(139, 94, 60, 0.4); }
 
 .profile-center-shell {
@@ -1794,7 +2109,9 @@ button.tb-btn::after { border: 0; }
 .cnt { font-family: var(--mono); font-size: 10px; color: var(--ym-primary); background: var(--ym-primary-light); padding: 2px 7px; border-radius: 999px; }
 .nav-group { display: flex; flex-direction: column; gap: 4px; }
 .nav-label { padding: 0 6px; margin: 6px 0 2px; }
-.nav-item { position: relative; gap: 11px; padding: 10px 11px; border-radius: 12px; cursor: pointer; transition: 0.2s; border: 1.2px solid transparent; }
+.nav-item { position: relative; width: 100%; min-height: 44px; margin: 0; gap: 11px; padding: 10px 11px; border-radius: 12px; cursor: pointer; transition: 0.2s; border: 1.2px solid transparent; background: transparent; color: inherit; font-family: var(--sans); line-height: normal; text-align: left; box-sizing: border-box; }
+.nav-item::after { border: 0; }
+.nav-item:focus-visible, .settings-entry:focus-visible { outline: 3px solid var(--ym-focus-ring); outline-offset: 2px; }
 .nav-item.on { background: var(--ym-primary-light); border-color: rgba(139, 94, 60, 0.18); }
 .nav-item.on::before { content: ''; position: absolute; left: -16px; top: 50%; transform: translateY(-50%); width: 3px; height: 22px; border-radius: 0 3px 3px 0; background: var(--ym-primary); }
 .nav-ic { width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0; overflow: hidden; }
@@ -1803,15 +2120,12 @@ button.tb-btn::after { border: 0; }
 .nav-b { font-size: 13px; font-weight: 600; color: var(--ym-text-main); display: block; line-height: 1.2; }
 .nav-tx > text:last-child { font-size: 9.5px; color: var(--ym-text-light); display: block; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav-item.on .nav-b { color: var(--ym-primary); }
-.nav-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-.nav-dot.on { background: var(--ym-campus-green); box-shadow: 0 0 0 2px rgba(111, 139, 104, 0.2); }
-.nav-dot.off { background: var(--ym-text-light); opacity: 0.4; }
 .nav-item.disabled { cursor: not-allowed; opacity: 0.55; }
 .nav-soon { font-size: 8.5px; font-weight: 700; letter-spacing: 0.05em; color: var(--ym-text-light); background: var(--ym-bg-soft); border: 1px dashed var(--ym-border-light); padding: 2px 6px; border-radius: 5px; font-family: var(--mono); flex-shrink: 0; }
 .sb-foot { margin-top: auto; padding: 12px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); border-radius: 12px; }
 .ft-top { display: flex; justify-content: space-between; margin-bottom: 8px; }
 .ft-lab { font-size: 10px; font-weight: 700; color: var(--ym-text-sub); letter-spacing: 0.04em; }
-.ft-val { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--ym-film); }
+.ft-val { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--ym-film-text); }
 .ft-bar { height: 6px; border-radius: 3px; background: var(--ym-border-light); overflow: hidden; }
 .ft-fill { height: 100%; background: linear-gradient(90deg, var(--ym-primary), var(--ym-film)); border-radius: 3px; }
 .ft-hint { font-size: 9.5px; color: var(--ym-text-light); margin-top: 7px; line-height: 1.5; display: block; }
@@ -1825,7 +2139,7 @@ button.tb-btn::after { border: 0; }
 .mh-ts { font-size: 11px; color: var(--ym-text-light); margin-top: 3px; display: block; }
 .stamp { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 5px 11px; border-radius: 8px; border: 1.5px dashed currentColor; transform: rotate(-2deg); background: rgba(255, 253, 248, 0.75); font-family: var(--display); white-space: nowrap; }
 .stamp::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-.stamp-open { color: var(--ym-film); }
+.stamp-open { color: var(--ym-film-text); }
 .stamp-blue { color: var(--ym-campus-blue); }
 .stamp-green { color: var(--ym-campus-green); }
 .stamp-primary { color: var(--ym-primary); }
@@ -1839,17 +2153,17 @@ button.tb-btn::after { border: 0; }
 .foodmap-dependency-state.error { background: rgba(196, 111, 63, 0.05); border-color: rgba(196, 111, 63, 0.18); }
 .foodmap-dependency-title { font-family: var(--display); font-size: 15px; font-weight: 700; color: var(--ym-text-main); }
 .foodmap-dependency-desc { max-width: 420px; font-size: 11px; line-height: 1.6; color: var(--ym-text-sub); }
-.foodmap-retry-btn { width: auto; min-height: 36px; margin: 6px 0 0; padding: 8px 16px; border: 0; border-radius: 10px; background: var(--ym-primary); color: #fff; font-family: var(--sans); font-size: 12px; font-weight: 600; line-height: normal; cursor: pointer; }
+.foodmap-retry-btn { width: auto; min-height: 44px; margin: 6px 0 0; padding: 8px 16px; border: 0; border-radius: 10px; background: var(--ym-primary); color: #fff; font-family: var(--sans); font-size: 12px; font-weight: 600; line-height: normal; cursor: pointer; }
 .foodmap-retry-btn::after { border: 0; }
 .foodmap-global-status { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 10px 24px 0; padding: 9px 14px; border: 1px solid rgba(79, 111, 143, 0.18); border-radius: 10px; background: rgba(79, 111, 143, 0.07); color: var(--ym-campus-blue); font-size: 11px; line-height: 1.5; }
 .foodmap-global-status.error { border-color: rgba(196, 111, 63, 0.22); background: rgba(196, 111, 63, 0.07); color: var(--ym-film); }
-.foodmap-global-retry { width: auto; min-height: 30px; margin: 0; padding: 5px 11px; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; font-family: var(--sans); font-size: 11px; font-weight: 600; line-height: normal; cursor: pointer; }
+.foodmap-global-retry { width: auto; min-height: 44px; margin: 0; padding: 5px 11px; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; font-family: var(--sans); font-size: 11px; font-weight: 600; line-height: normal; cursor: pointer; }
 .foodmap-global-retry::after { border: 0; }
 .fg-full { grid-column: 1 / -1; }
 .fg-item { display: flex; flex-direction: column; gap: 6px; }
 .fg-label { display: flex; align-items: center; justify-content: space-between; font-size: 10px; font-weight: 700; color: var(--ym-text-light); letter-spacing: 0.05em; text-transform: uppercase; }
 .vis-hint { font-size: 9px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ym-text-light); }
-.vis-hint.on { color: var(--ym-campus-green); }
+.vis-hint.on { color: var(--ym-campus-green-text); }
 .fg-input, .fg-select, .fg-textarea { width: 100%; font-family: var(--sans); font-size: 13px; color: var(--ym-text-main); background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); border-radius: 10px; padding: 10px 12px; transition: 0.18s; outline: none; box-sizing: border-box; min-height: 40px; }
 .fg-input:focus, .fg-textarea:focus { border-color: var(--ym-primary); background: var(--ym-paper); box-shadow: 0 0 0 3px rgba(139, 94, 60, 0.08); }
 .fg-input.mono, .mono { font-family: var(--mono); font-size: 12px; }
@@ -1868,20 +2182,23 @@ button.tb-btn::after { border: 0; }
 .avatar-visibility-switch.on { background: transparent; }
 .avatar-visibility-switch.on::before { background: var(--ym-primary); }
 .avatar-visibility-switch.on::after { left: 21.5px; }
-.avatar-visibility-switch:focus-visible { outline: 3px solid rgba(139, 94, 60, 0.28); outline-offset: 1px; }
+.avatar-visibility-switch:focus-visible { outline: 3px solid var(--ym-focus-ring); outline-offset: 2px; }
 .precision-row { margin-top: 10px; gap: 10px; flex-wrap: wrap; }
 .precision-seg { display: inline-flex; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); border-radius: 10px; padding: 3px; }
-.seg-btn { font-size: 11.5px; font-weight: 600; color: var(--ym-text-sub); padding: 7px 13px; border-radius: 7px; cursor: pointer; transition: 0.18s; }
+.seg-btn { width: auto; min-height: 44px; margin: 0; font-size: 11.5px; font-weight: 600; line-height: normal; color: var(--ym-text-sub); background: transparent; border: 0; padding: 7px 13px; border-radius: 7px; cursor: pointer; transition: 0.18s; box-sizing: border-box; }
+.seg-btn::after { border: 0; }
 .seg-btn.on { background: var(--ym-paper); color: var(--ym-primary); box-shadow: 0 1px 3px rgba(55, 42, 28, 0.1); }
-.mp-btn { gap: 6px; font-size: 12px; font-weight: 600; color: var(--ym-primary); background: var(--ym-primary-light); border: 1px solid rgba(139, 94, 60, 0.2); padding: 8px 13px; border-radius: 10px; cursor: pointer; transition: 0.18s; }
-.mp-btn.disabled { opacity: 0.5; cursor: not-allowed; }
-.locate-btn { color: var(--ym-campus-green); background: rgba(91, 125, 91, 0.08); border-color: rgba(91, 125, 91, 0.2); }
+.mp-btn { gap: 6px; min-height: 44px; margin: 0; font-size: 12px; font-weight: 600; line-height: normal; color: var(--ym-primary); background: var(--ym-primary-light); border: 1px solid rgba(139, 94, 60, 0.2); padding: 8px 13px; border-radius: 10px; cursor: pointer; transition: 0.18s; }
+.mp-btn::after { border: 0; }
+.mp-btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+.mp-btn:focus-visible { outline: 3px solid var(--ym-focus-ring); outline-offset: 2px; }
+.locate-btn { color: var(--ym-campus-green-text); background: rgba(91, 125, 91, 0.08); border-color: rgba(91, 125, 91, 0.2); }
 .locate-btn.loading { opacity: 0.72; pointer-events: none; }
 .mp-result { margin-top: 10px; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ym-text-sub); padding: 9px 12px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); border-radius: 10px; }
 .mp-tag { font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--ym-primary); background: var(--ym-primary-light); padding: 3px 8px; border-radius: 999px; text-transform: uppercase; font-family: var(--mono); flex-shrink: 0; }
 .location-assist-note { margin-top: 8px; display: flex; align-items: flex-start; gap: 7px; color: var(--ym-text-sub); font-size: 11px; line-height: 1.5; padding: 8px 10px; border-radius: 10px; background: rgba(91, 125, 91, 0.07); border: 1px solid rgba(91, 125, 91, 0.16); }
 .location-assist-note svg { flex: 0 0 auto; margin-top: 1px; }
-.location-assist-note.success { color: var(--ym-campus-green); }
+.location-assist-note.success { color: var(--ym-campus-green-text); }
 .location-assist-note.error { color: #a9473b; background: rgba(169, 71, 59, 0.07); border-color: rgba(169, 71, 59, 0.16); }
 
 .card-edit { display: flex; flex-direction: column; gap: 22px; align-items: stretch; }
@@ -1915,14 +2232,15 @@ button.tb-btn::after { border: 0; }
 .bc-bio, .bio { font-size: 12.5px; color: var(--ym-text-sub); line-height: 1.65; font-style: italic; display: block; }
 .bc-chips, .chips-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
 .bc-chip, .chip { font-size: 10.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); color: var(--ym-text-sub); }
-.bc-chip.city, .chip.city { color: var(--ym-film); background: rgba(196, 111, 63, 0.07); border-color: rgba(196, 111, 63, 0.16); }
+.bc-chip.city, .chip.city { color: var(--ym-film-text); background: rgba(196, 111, 63, 0.07); border-color: rgba(196, 111, 63, 0.16); }
 .bc-chip.cls, .chip.cls { color: var(--ym-campus-blue); background: rgba(79, 111, 143, 0.07); border-color: rgba(79, 111, 143, 0.15); }
-.bc-chip.status, .chip.status { color: var(--ym-campus-green); background: rgba(111, 139, 104, 0.08); border-color: rgba(111, 139, 104, 0.18); }
+.bc-chip.status, .chip.status { color: var(--ym-campus-green-text); background: rgba(111, 139, 104, 0.08); border-color: rgba(111, 139, 104, 0.18); }
 .bc-actions { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
 .bc-act-btn { width: 44px; height: 44px; border-radius: 14px; background: var(--ym-paper); border: 1.2px solid var(--ym-border-faint); color: var(--ym-text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.22s cubic-bezier(0.22, 0.61, 0.36, 1); position: relative; }
 .avatar-upload-button { min-width: 44px; min-height: 44px; margin: 0; padding: 0; line-height: 1; }
 .avatar-upload-button::after { border: 0; }
-.avatar-upload-button:focus-visible { outline: 3px solid rgba(139, 94, 60, 0.3); outline-offset: 3px; }
+.card-preview-trigger { min-width: 44px; min-height: 44px; margin: 0; padding: 0; line-height: 1; }
+.card-preview-trigger::after { border: 0; }
 .bc-act-btn:hover { color: var(--ym-primary); border-color: var(--ym-primary); transform: translateY(-3px) scale(1.05); box-shadow: 0 8px 20px -4px rgba(139, 94, 60, 0.25); }
 .bc-act-btn.primary { background: var(--ym-primary); color: #fff; border-color: var(--ym-primary); }
 .tooltip { position: absolute; right: calc(100% + 10px); top: 50%; transform: translateY(-50%); font-size: 10.5px; font-weight: 600; color: var(--ym-text-main); background: var(--ym-paper); border: 1px solid var(--ym-border-faint); padding: 5px 10px; border-radius: 8px; white-space: nowrap; opacity: 0; pointer-events: none; transition: 0.2s; box-shadow: 0 4px 14px -4px rgba(55, 42, 28, 0.15); }
@@ -1975,18 +2293,29 @@ button.tb-btn::after { border: 0; }
 .extend-slot > text:last-child { font-size: 10px; color: var(--ym-text-light); margin-top: 3px; display: block; line-height: 1.5; }
 
 .opt-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
-.opt-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 13px 6px; border: 1.2px solid var(--ym-border-faint); border-radius: 12px; cursor: pointer; transition: 0.2s; background: var(--ym-bg-soft); text-align: center; }
+.opt-card { display: flex; width: 100%; min-height: 44px; margin: 0; flex-direction: column; align-items: center; gap: 6px; padding: 13px 6px; border: 1.2px solid var(--ym-border-faint); border-radius: 12px; cursor: pointer; transition: 0.2s; background: var(--ym-bg-soft); text-align: center; line-height: normal; box-sizing: border-box; }
+.opt-card::after { border: 0; }
 .opt-card.on { border-color: var(--ym-primary); background: var(--ym-primary-light); }
 .oi { width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: #fff; overflow: hidden; }
 .ol { font-size: 11.5px; font-weight: 600; }
 .od { font-size: 9px; color: var(--ym-text-light); line-height: 1.3; }
-.tag-opt { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 500; padding: 6px 12px; border-radius: 999px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); color: var(--ym-text-sub); cursor: pointer; transition: 0.18s; }
-.tag-opt.on { background: rgba(196, 111, 63, 0.1); color: var(--ym-film); border-color: rgba(196, 111, 63, 0.25); }
+.tag-opt { display: inline-flex; width: auto; min-height: 44px; margin: 0; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 500; line-height: normal; padding: 6px 12px; border-radius: 999px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); color: var(--ym-text-sub); cursor: pointer; transition: 0.18s; box-sizing: border-box; }
+.tag-opt::after { border: 0; }
+.tag-opt.on { background: rgba(196, 111, 63, 0.1); color: var(--ym-film-text); border-color: rgba(196, 111, 63, 0.25); }
 .tag-opt.on::before { content: '✓'; font-size: 9px; margin-right: 2px; }
+.precision-disclosure { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: rgba(196, 111, 63, 0.08); border: 1px solid rgba(196, 111, 63, 0.18); color: var(--ym-text-main); font-size: 11px; line-height: 1.7; }
 .privacy-confirm { margin-top: 18px; padding: 13px 15px; border-radius: 12px; background: rgba(79, 111, 143, 0.06); border: 1px solid rgba(79, 111, 143, 0.14); display: flex; gap: 10px; align-items: flex-start; font-size: 11px; color: var(--ym-text-sub); line-height: 1.6; }
+.food-map-consent-checkbox { width: 100%; min-height: 44px; margin: 18px 0 0; font-family: var(--sans); text-align: left; box-sizing: border-box; }
+.food-map-consent-checkbox::after { border: 0; }
 .ck { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--ym-campus-blue); flex-shrink: 0; margin-top: 1px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.18s; color: transparent; font-size: 10px; font-weight: 700; }
 .ck.on { background: var(--ym-campus-blue); color: #fff; }
 .vis-row { justify-content: space-between; gap: 14px; padding: 12px 14px; border-radius: 11px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); transition: 0.2s; }
+.food-map-visibility-switch { width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; background: transparent; }
+.food-map-visibility-switch::before { content: ''; position: absolute; left: 4px; top: 11.5px; width: 36px; height: 21px; border-radius: 999px; background: var(--ym-border-light); transition: 0.22s; }
+.food-map-visibility-switch::after { top: 14px; left: 6.5px; border: 0; }
+.food-map-visibility-switch.on { background: transparent; }
+.food-map-visibility-switch.on::before { background: var(--ym-campus-green); }
+.food-map-visibility-switch.on::after { left: 21.5px; }
 .vl { gap: 11px; min-width: 0; }
 .vi { width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .vi.film { background: rgba(196, 111, 63, 0.1); color: var(--ym-film); }
@@ -2003,7 +2332,7 @@ button.tb-btn::after { border: 0; }
 .ci-type-name { font-size: 12px; font-weight: 600; color: var(--ym-text-main); }
 .ci-actions { gap: 10px; flex-shrink: 0; }
 .ci-vis { font-size: 10px; color: var(--ym-text-light); font-weight: 600; }
-.ci-vis.on { color: var(--ym-campus-green); }
+.ci-vis.on { color: var(--ym-campus-green-text); }
 .ci-del { width: 24px; height: 24px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: var(--ym-text-light); cursor: pointer; transition: 0.15s; flex-shrink: 0; }
 .ci-del svg { width: 13px; height: 13px; }
 .contact-saved-value { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; color: var(--ym-text-sub); font-family: var(--mono); font-size: 10px; }
@@ -2028,7 +2357,8 @@ button.tb-btn::after { border: 0; }
 .preview-head, .map-modal-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; background: var(--ym-paper); border-bottom: 1px solid var(--ym-border-faint); }
 .ph-title, .mm-title { font-family: var(--display); font-size: 14px; font-weight: 600; display: block; }
 .ph-sub, .mm-sub { font-size: 10px; color: var(--ym-text-light); font-family: var(--mono); margin-top: 2px; display: block; }
-.ph-close, .mm-close { width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--ym-border-faint); background: var(--ym-bg-soft); display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--ym-text-sub); }
+.ph-close, .mm-close { width: 44px; height: 44px; margin: 0; padding: 0; line-height: normal; border-radius: 9px; border: 1px solid var(--ym-border-faint); background: var(--ym-bg-soft); display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--ym-text-sub); }
+.ph-close::after, .mm-close::after, .mm-action::after { border: 0; }
 .preview-body { flex: 1; overflow-y: auto; padding: 18px 20px; }
 .profile-stage { max-width: 800px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .public-tabs { display: flex; gap: 3px; padding: 5px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 16px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); flex-shrink: 0; }
@@ -2037,6 +2367,11 @@ button.tb-btn::after { border: 0; }
 .preview-detail-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 12px; }
 .card, .detail-card { background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 20px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); }
 .detail-card { padding: 22px 24px; }
+.food-map-preview-public { min-width: 0; }
+.food-map-preview-public .detail-card { height: 100%; box-sizing: border-box; }
+.food-map-preview-status { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; padding: 22px 24px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 20px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); }
+.food-map-preview-description { color: var(--ym-text-main); font-size: 12.5px; line-height: 1.7; }
+.food-map-preview-empty { color: var(--ym-text-light); font-size: 11px; }
 .dc-head { justify-content: space-between; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--ym-border-faint); gap: 12px; }
 .lt { gap: 12px; }
 .ic { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0; }
@@ -2049,46 +2384,47 @@ button.tb-btn::after { border: 0; }
 .kv .k { font-size: 10px; color: var(--ym-text-light); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; width: 76px; flex-shrink: 0; padding-top: 3px; }
 .kv .v { font-size: 13px; color: var(--ym-text-main); font-weight: 500; flex: 1; min-width: 0; word-break: break-word; line-height: 1.5; }
 .fm-msg { padding: 16px 18px; border-radius: 13px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); font-size: 12.5px; line-height: 1.75; color: var(--ym-text-main); font-style: italic; position: relative; margin-bottom: 12px; }
-.tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 500; padding: 5px 12px; border-radius: 999px; background: rgba(196, 111, 63, 0.1); color: var(--ym-film); border: 1px solid rgba(196, 111, 63, 0.2); }
+.tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 500; padding: 5px 12px; border-radius: 999px; background: rgba(196, 111, 63, 0.1); color: var(--ym-film-text); border: 1px solid rgba(196, 111, 63, 0.2); }
 
 .map-modal-frame { max-width: 680px; }
 .map-modal-body { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
-.map-search-input { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 10px; }
-.map-search-input svg { width: 15px; height: 15px; color: var(--ym-text-sub); flex-shrink: 0; }
-.map-search-input input { flex: 1; border: 0; background: transparent; outline: none; font-family: var(--sans); font-size: 12.5px; color: var(--ym-text-main); min-width: 0; }
-.map-search-btn { font-size: 11.5px; font-weight: 600; color: #fff; background: var(--ym-primary); padding: 7px 14px; border-radius: 8px; cursor: pointer; flex-shrink: 0; }
-.map-search-results { max-height: 150px; overflow-y: auto; border: 1px solid var(--ym-border-faint); border-radius: 10px; background: var(--ym-paper); }
-.map-search-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--ym-border-faint); cursor: pointer; transition: 0.15s; }
-.msi-ic { width: 28px; height: 28px; border-radius: 8px; background: var(--ym-primary-light); color: var(--ym-primary); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.msi-ic svg { width: 14px; height: 14px; }
-.msi-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.msi-tx text:first-child { font-size: 12px; font-weight: 600; }
-.msi-tx text:last-child { font-size: 10px; color: var(--ym-text-light); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.map-canvas { position: relative; height: 320px; border-radius: 12px; overflow: hidden; cursor: crosshair; background: radial-gradient(80% 60% at 50% 40%, #f1ead9 0%, #e7dcc6 60%, #ddcfb4 100%); border: 1px solid var(--ym-border-faint); }
-.contour { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.5; pointer-events: none; }
-.map-hint-overlay { position: absolute; left: 12px; top: 12px; font-size: 10px; color: var(--ym-text-sub); background: rgba(255, 253, 248, 0.85); padding: 5px 11px; border-radius: 999px; border: 1px solid var(--ym-border-faint); z-index: 4; pointer-events: none; }
-.map-pin { position: absolute; transform: translate(-50%, -100%); z-index: 5; }
-.map-pin .dot { display: block; width: 18px; height: 18px; border-radius: 50% 50% 50% 2px; background: var(--ym-film); transform: rotate(-45deg); box-shadow: 0 4px 10px rgba(196, 111, 63, 0.4); border: 2px solid #fff; }
-.map-pin .bub { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: #fff; border: 1px solid var(--ym-border-faint); border-radius: 999px; padding: 3px 9px; font-size: 10px; font-weight: 700; color: var(--ym-text-main); white-space: nowrap; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); }
-.map-coord { justify-content: space-between; font-size: 11px; color: var(--ym-text-sub); font-family: var(--mono); }
+.controlled-location-summary { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); border-radius: 11px; }
+.controlled-location-title { font-size: 13px; font-weight: 700; color: var(--ym-text-main); }
+.controlled-location-desc { font-size: 10.5px; color: var(--ym-text-sub); }
+.precise-marker-label { display: flex; flex-direction: column; gap: 7px; font-size: 11.5px; font-weight: 600; color: var(--ym-text-sub); }
+.precise-marker-label input { box-sizing: border-box; width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--ym-border-faint); border-radius: 10px; background: var(--ym-paper); color: var(--ym-text-main); font-family: var(--sans); font-size: 12.5px; }
+.controlled-location-notice { padding: 10px 12px; border-radius: 10px; background: rgba(79, 111, 143, 0.08); color: var(--ym-campus-blue); font-size: 10.5px; line-height: 1.6; }
+.controlled-marker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.controlled-marker-option { box-sizing: border-box; min-height: 44px; margin: 0; padding: 9px 8px; border: 1px solid var(--ym-border-faint); border-radius: 10px; background: var(--ym-bg-soft); color: var(--ym-text-sub); font-family: var(--sans); font-size: 11.5px; font-weight: 600; line-height: 1.3; }
+.controlled-marker-option::after { border: 0; }
+.controlled-marker-option.on { border-color: var(--ym-primary); background: var(--ym-primary-light); color: var(--ym-primary); }
+.map-coord { justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--ym-border-faint); border-radius: 10px; background: var(--ym-paper); font-size: 10.5px; color: var(--ym-text-sub); font-family: var(--mono); }
+.map-coord text:last-child { text-align: right; }
 .map-modal-foot { padding: 12px 20px; background: var(--ym-paper); border-top: 1px solid var(--ym-border-faint); justify-content: flex-end; gap: 10px; flex-shrink: 0; }
-.mm-action { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 9px 16px; border-radius: 10px; cursor: pointer; border: 1.2px solid transparent; }
+.mm-action { display: inline-flex; align-items: center; min-height: 44px; margin: 0; gap: 6px; font-size: 12px; font-weight: 600; line-height: normal; padding: 9px 16px; border-radius: 10px; cursor: pointer; border: 1.2px solid transparent; }
 .mm-action.ghost { background: var(--ym-bg-soft); color: var(--ym-text-sub); border-color: var(--ym-border-faint); }
 .mm-action.primary { background: var(--ym-primary); color: #fff; box-shadow: 0 4px 12px -3px rgba(139, 94, 60, 0.4); }
 
-.tweaks { position: fixed; right: 18px; bottom: 18px; z-index: 60; width: 262px; max-height: calc(100vh - 36px); overflow: auto; background: rgba(255, 253, 248, 0.92); backdrop-filter: blur(20px) saturate(1.6); border: 1px solid var(--ym-border-faint); border-radius: 18px; box-shadow: 0 24px 60px -12px rgba(55, 42, 28, 0.32); transition: transform 0.3s, opacity 0.3s; }
-.tweaks.hidden { transform: translateY(calc(100% + 40px)); opacity: 0; pointer-events: none; }
-.tweaks-h { justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--ym-border-faint); }
-.tweaks-h .t { font-family: var(--display); font-size: 13px; font-weight: 600; }
-.x { width: 22px; height: 22px; border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--ym-text-sub); }
-.tweaks-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 15px; }
-.tg-group { display: flex; flex-direction: column; gap: 7px; }
-.tg-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; background: var(--ym-bg-soft); padding: 4px; border-radius: 10px; border: 1px solid var(--ym-border-faint); }
-.tg-btn { height: 32px; border: none; background: transparent; font-size: 11.5px; font-weight: 600; color: var(--ym-text-sub); border-radius: 7px; cursor: pointer; transition: 0.18s; display: flex; align-items: center; justify-content: center; }
-.tg-btn.on { background: var(--ym-paper); color: var(--ym-primary); box-shadow: 0 1px 3px rgba(55, 42, 28, 0.1); }
-.tg-hint { font-size: 10.5px; color: var(--ym-text-light); line-height: 1.6; }
-.tg-fab { position: fixed; right: 18px; bottom: 18px; z-index: 59; width: 48px; height: 48px; border-radius: 50%; background: var(--ym-primary); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 10px 28px -4px rgba(139, 94, 60, 0.6); transition: 0.2s; opacity: 0; pointer-events: none; }
-.tg-fab.show { opacity: 1; pointer-events: auto; }
+.seg-btn:focus-visible,
+.opt-card:focus-visible,
+.tag-opt:focus-visible,
+.food-map-visibility-switch:focus-visible,
+.food-map-consent-checkbox:focus-visible,
+.profile-save-button:focus-visible,
+.foodmap-retry-btn:focus-visible,
+.foodmap-global-retry:focus-visible,
+.profile-preview-trigger:focus-visible,
+.card-preview-trigger:focus-visible,
+.avatar-upload-button:focus-visible,
+.mp-btn:focus-visible,
+.ph-close:focus-visible,
+.mm-close:focus-visible,
+.mm-action:focus-visible,
+.controlled-marker-option:focus-visible,
+.precise-marker-label input:focus-visible {
+  outline: 3px solid var(--ym-focus-ring);
+  outline-offset: 2px;
+}
 
 @media (max-width: 860px) {
   .page { overflow: auto; }

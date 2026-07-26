@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countDirtyFields, toDirtySnapshot } from './dirty-state'
+import { countDirtyFields, hasDirtyFieldsForPrefixes, toDirtySnapshot } from './dirty-state'
 
 describe('profile dirty state', () => {
   it('counts final field differences instead of interaction times', () => {
@@ -40,5 +40,22 @@ describe('profile dirty state', () => {
 
     expect(countDirtyFields(same, baseline)).toBe(0)
     expect(countDirtyFields(reorderedTags, baseline)).toBe(1)
+  })
+
+  it('attributes dirty fields only to the matching profile module', () => {
+    const baseline = toDirtySnapshot({
+      'form.nickname': '林同学',
+      'card.background': 'grain',
+      'food.visible': false,
+    })
+    const foodChanged = toDirtySnapshot({
+      'form.nickname': '林同学',
+      'card.background': 'grain',
+      'food.visible': true,
+    })
+
+    expect(hasDirtyFieldsForPrefixes(foodChanged, baseline, ['food.'])).toBe(true)
+    expect(hasDirtyFieldsForPrefixes(foodChanged, baseline, ['form.'])).toBe(false)
+    expect(hasDirtyFieldsForPrefixes(foodChanged, baseline, ['card.'])).toBe(false)
   })
 })

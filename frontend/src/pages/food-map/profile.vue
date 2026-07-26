@@ -44,8 +44,8 @@
           :class="['fmp-opt', { on: form.availabilityStatus === status }]"
           v-bind="getSelectableControlA11yState('radio', form.availabilityStatus === status, getAvailabilityLabel(status))"
           @tap="selectAvailability(status)"
-          @keydown.enter.prevent="activateControl($event, () => selectAvailability(status))"
-          @keydown.space.prevent="activateControl($event, () => selectAvailability(status))"
+          @keydown.enter.prevent.stop="activateControl($event, () => selectAvailability(status))"
+          @keydown.space.prevent.stop="activateControl($event, () => selectAvailability(status))"
         >
           <view class="fmp-opt-icon" :style="{ background: getStatusColor(status) }">
             {{ getStatusIcon(status) }}
@@ -70,8 +70,8 @@
           :class="['fmp-chip', { active: form.foodTags.includes(tag) }]"
           v-bind="getSelectableControlA11yState('toggle', form.foodTags.includes(tag), getTagLabel(tag))"
           @tap="toggleTag(tag)"
-          @keydown.enter.prevent="activateControl($event, () => toggleTag(tag))"
-          @keydown.space.prevent="activateControl($event, () => toggleTag(tag))"
+          @keydown.enter.prevent.stop="activateControl($event, () => toggleTag(tag))"
+          @keydown.space.prevent.stop="activateControl($event, () => toggleTag(tag))"
         >
           {{ getTagLabel(tag) }}
         </button>
@@ -103,8 +103,8 @@
           :class="['fmp-chip', { active: form.locationPrecision === precision }]"
           v-bind="getSelectableControlA11yState('radio', form.locationPrecision === precision, precisionLabel(precision))"
           @tap="changePrecision(precision)"
-          @keydown.enter.prevent="activateControl($event, () => changePrecision(precision))"
-          @keydown.space.prevent="activateControl($event, () => changePrecision(precision))"
+          @keydown.enter.prevent.stop="activateControl($event, () => changePrecision(precision))"
+          @keydown.space.prevent.stop="activateControl($event, () => changePrecision(precision))"
         >
           {{ precisionLabel(precision) }}
         </button>
@@ -123,8 +123,8 @@
               :aria-pressed="selectedDistrictCode === district.code"
               :data-district-code="district.code"
               @tap="selectDistrict(district.code)"
-              @keydown.enter.prevent="activateControl($event, () => selectDistrict(district.code))"
-              @keydown.space.prevent="activateControl($event, () => selectDistrict(district.code))"
+              @keydown.enter.prevent.stop="activateControl($event, () => selectDistrict(district.code))"
+              @keydown.space.prevent.stop="activateControl($event, () => selectDistrict(district.code))"
             >
               {{ district.label }}
             </button>
@@ -158,9 +158,9 @@
             :aria-label="marker.label"
             :data-marker-id="marker.id"
             data-location-action="select-controlled-marker"
-            @tap="selectControlledMarker(marker)"
-            @keydown.enter.prevent="activateControl($event, () => selectControlledMarker(marker))"
-            @keydown.space.prevent="activateControl($event, () => selectControlledMarker(marker))"
+            @click="selectControlledMarker(marker)"
+            @keydown.enter.prevent.stop="activateControl($event, () => selectControlledMarker(marker))"
+            @keydown.space.prevent.stop="activateControl($event, () => selectControlledMarker(marker))"
           >
             {{ marker.label }}
           </button>
@@ -171,7 +171,7 @@
             {{ form.locationText || '请主动选择一次位置，再确认用于本次保存' }}
           </view>
         </view>
-        <wd-button size="small" plain tabindex="0" :loading="locating" @click="locateOnceFromPage" @keydown.enter.prevent="activateControl($event, locateOnceFromPage, locating)" @keydown.space.prevent="activateControl($event, locateOnceFromPage, locating)">使用当前位置辅助</wd-button>
+        <wd-button size="small" plain tabindex="0" :loading="locating" @click="locateOnceFromPage" @keydown.enter.prevent.stop="activateControl($event, locateOnceFromPage, locating)" @keydown.space.prevent.stop="activateControl($event, locateOnceFromPage, locating)">使用当前位置辅助</wd-button>
         <wd-button
           v-if="form.locationText && !form.locationConfirmed"
           size="small"
@@ -235,8 +235,8 @@
           :class="['fmp-consent', { on: consentChecked }]"
           v-bind="getSelectableControlA11yState('checkbox', consentChecked, consentCopy)"
           @tap="toggleConsent"
-          @keydown.enter.prevent="activateControl($event, toggleConsent)"
-          @keydown.space.prevent="activateControl($event, toggleConsent)"
+          @keydown.enter.prevent.stop="activateControl($event, toggleConsent)"
+          @keydown.space.prevent.stop="activateControl($event, toggleConsent)"
         >
           <view class="fmp-consent-box" />
           <text>{{ consentCopy }}</text>
@@ -252,8 +252,8 @@
           :disabled="!canSave"
           custom-class="fmp-submit-btn"
           @click="onSave"
-          @keydown.enter.prevent="activateControl($event, onSave, !canSave)"
-          @keydown.space.prevent="activateControl($event, onSave, !canSave)"
+          @keydown.enter.prevent.stop="activateControl($event, onSave, !canSave)"
+          @keydown.space.prevent.stop="activateControl($event, onSave, !canSave)"
         >
           保存资料
         </wd-button>
@@ -264,8 +264,8 @@
           :disabled="!canSave"
           custom-class="fmp-exit-btn"
           @click="onExit"
-          @keydown.enter.prevent="activateControl($event, onExit, !canSave)"
-          @keydown.space.prevent="activateControl($event, onExit, !canSave)"
+          @keydown.enter.prevent.stop="activateControl($event, onExit, !canSave)"
+          @keydown.space.prevent.stop="activateControl($event, onExit, !canSave)"
         >
           退出蹭饭地图
         </wd-button>
@@ -273,7 +273,7 @@
     </template>
 
     <wd-popup v-model="showCityPicker" position="bottom" custom-class="fmp-city-popup" @close="closeCityPicker">
-      <view class="fmp-city-dialog" role="dialog" aria-modal="true" aria-label="选择城市" @keydown.esc.prevent="handleCityDialogEscape">
+      <view id="food-map-city-dialog" class="fmp-city-dialog" role="dialog" aria-modal="true" aria-label="选择城市" @keydown.esc.prevent="handleCityDialogEscape" @keydown.tab="handleCityDialogTab">
         <view class="fmp-city-popup-head">
           <view class="fmp-city-popup-title">选择城市</view>
           <button id="food-map-city-close" type="button" tabindex="0" class="fmp-city-popup-close fmp-control-button" aria-label="关闭城市选择" @tap="closeCityPicker" @keydown.enter.prevent="closeCityPicker" @keydown.space.prevent="closeCityPicker">✕</button>
@@ -289,8 +289,8 @@
             :aria-pressed="form.cityCode === city.cityCode"
             :aria-label="`选择${city.cityName}`"
             @tap="selectCity(city)"
-            @keydown.enter.prevent="activateControl($event, () => selectCity(city))"
-            @keydown.space.prevent="activateControl($event, () => selectCity(city))"
+            @keydown.enter.prevent.stop="activateControl($event, () => selectCity(city))"
+            @keydown.space.prevent.stop="activateControl($event, () => selectCity(city))"
           >
             <view class="fmp-city-popup-name">{{ city.cityName }}</view>
             <view class="fmp-city-popup-province">{{ city.provinceName }}</view>
@@ -307,7 +307,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
 import { foodMapApi } from '@/api'
@@ -336,11 +336,15 @@ import {
   useFoodMapProfilePageActions,
 } from './profile-page-actions'
 import {
+  CITY_DIALOG_ID,
   cityOptionId,
   createCityPickerFocusController,
+  createH5ShiftKeyTracker,
   handleAccessibleActivation,
   handleDialogEscape,
+  resolveH5ActiveElement,
   resolveH5FocusableElement,
+  resolveH5FocusableElements,
   type AccessibleKeyboardEvent,
 } from './profile-accessibility'
 import type { AvailabilityStatus, FoodTag, CityCatalogItem, LocationPrecision } from '@/types'
@@ -428,10 +432,17 @@ watch(
   },
   { immediate: true },
 )
+const h5ShiftKeyTracker = createH5ShiftKeyTracker()
 const cityPickerFocus = createCityPickerFocusController({
   setOpen: (open) => { showCityPicker.value = open },
   nextTick,
   resolveElement: resolveH5FocusableElement,
+  resolveFocusableElements: () => resolveH5FocusableElements(CITY_DIALOG_ID),
+  resolveActiveElement: resolveH5ActiveElement,
+  resolveShiftKey: h5ShiftKeyTracker.isShiftPressed,
+})
+onUnmounted(() => {
+  h5ShiftKeyTracker.dispose()
 })
 const consentCopy = computed(() => form.locationPrecision === 'CITY'
   ? CITY_LOCATION_CONSENT
@@ -529,6 +540,10 @@ async function handleCityDialogEscape(event: AccessibleKeyboardEvent) {
   await handleDialogEscape(event, closeCityPicker)
 }
 
+function handleCityDialogTab(event: AccessibleKeyboardEvent) {
+  return cityPickerFocus.handleTab(event)
+}
+
 async function selectCity(city: CityCatalogItem) {
   form.cityCode = city.cityCode
   selectedMarkerId.value = ''
@@ -601,6 +616,12 @@ function precisionLabel(precision: LocationPrecision): string {
 
 <style lang="scss" scoped>
 .fmp-page {
+  /* 对比度覆写：全局 --ym-text-sub(#8a8178 ≈3.8:1)与 --ym-text-light(#b6aaa0 ≈2.2:1)
+     达不到正文 4.5:1 基线；参照个人中心页在页面根作用域加深辅助文字色。
+     本页提示文字直接落在全局渐变页面背景上（最深合成约 rgb(236,227,212)），
+     故 text-light 取比个人中心更深的 #6b635b，全部真实背景组合实测 ≥4.65:1。 */
+  --ym-text-sub: #665f58;
+  --ym-text-light: #6b635b;
   min-height: 100vh;
   padding: 0 36rpx 48rpx;
 }

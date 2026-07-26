@@ -444,14 +444,6 @@ async function envelopeData(response: Response): Promise<unknown> {
   return record(await response.json())?.data
 }
 
-async function dismissTweaks(page: Page): Promise<void> {
-  const panel = page.locator('.tweaks')
-  if (await panel.count() && !(await panel.evaluate(element => element.classList.contains('hidden')))) {
-    await panel.locator('.tweaks-h .x').click({ timeout: 10_000 })
-  }
-  if (await panel.count()) await expect(panel).toHaveClass(/\bhidden\b/)
-}
-
 async function settleResponseAction(
   responsePromise: Promise<Response>,
   action: Promise<unknown>,
@@ -502,7 +494,6 @@ async function closeProfilePrivacy(
   await page.goto('about:blank')
   const loadResponse = apiResponse(page, '/api/v1/users/me', 'GET')
   expect((await settleResponseAction(loadResponse, page.goto(PROFILE_PATH))).status()).toBe(200)
-  await dismissTweaks(page)
   let changed = false
   await page.locator('[data-nav="info"]').first().click({ timeout: 10_000 })
   const realNameSwitch = page.locator('[data-pane="info"] .fg-with-switch .switch')
@@ -594,7 +585,6 @@ test('真实后端完成默认隐藏、资料联系方式、同学录查看与�
       loadProfileResponse,
       memberPage.goto(PROFILE_PATH),
     )).status()).toBe(200)
-    await dismissTweaks(memberPage)
     hiddenAvatarAssetId = await uploadHiddenAvatar(memberPage)
     await memberPage.locator('[data-nav="info"]').first().click({ timeout: 10_000 })
     const infoPane = memberPage.locator('[data-pane="info"]')
@@ -662,7 +652,6 @@ test('真实后端完成默认隐藏、资料联系方式、同学录查看与�
       republishProfileResponse,
       memberPage.goto(PROFILE_PATH),
     )).status()).toBe(200)
-    await dismissTweaks(memberPage)
     await memberPage.locator('[data-nav="info"]').first().click({ timeout: 10_000 })
     const publishRealNameSwitch = memberPage.locator('[data-pane="info"] .fg-with-switch .switch')
     await expect(publishRealNameSwitch).not.toHaveClass(/\bon\b/)

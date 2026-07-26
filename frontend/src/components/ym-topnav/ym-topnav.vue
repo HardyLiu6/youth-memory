@@ -23,7 +23,6 @@
             @tap="go(link.path)"
           >
             <text>{{ link.text }}</text>
-            <text v-if="link.badge" class="badge">{{ link.badge }}</text>
           </view>
         </view>
       </view>
@@ -44,7 +43,6 @@
 
       <view class="icon-btn" @tap.stop="onNotify">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 01-3.4 0"/></svg>
-        <view class="dot" />
       </view>
 
       <view class="avatar-wrap">
@@ -111,9 +109,9 @@ const props = withDefaults(
 const authStore = useAuthStore()
 
 const links = computed(() => [
-  { key: 'dashboard', text: '主页', path: '/pages/dashboard/index', badge: '' },
-  { key: 'foodmap', text: '蹭饭地图', path: '/pages/food-map/index', badge: '18' },
-  { key: 'classmates', text: '同学录', path: '/pages/classmates/index', badge: '' },
+  { key: 'dashboard', text: '主页', path: '/pages/dashboard/index' },
+  { key: 'foodmap', text: '蹭饭地图', path: '/pages/food-map/index' },
+  { key: 'classmates', text: '同学录', path: '/pages/classmates/index' },
 ])
 
 // 当前组件实例内避免重复请求
@@ -586,19 +584,6 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-.nav-link .badge {
-  font-size: 9px;
-  background: var(--ym-film);
-  color: #fff;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-weight: 700;
-  line-height: 1.4;
-  position: relative;
-  z-index: 1;
-  box-shadow: 0 1px 2px rgba(196, 111, 63, 0.25);
-}
-
 .nav-right {
   display: flex;
   align-items: center;
@@ -667,16 +652,6 @@ onUnmounted(() => {
     color: var(--ym-primary);
   }
 
-  .dot {
-    position: absolute;
-    top: 7px;
-    right: 8px;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--ym-film);
-    border: 1.5px solid var(--ym-bg-soft);
-  }
 }
 
 .avatar-wrap {

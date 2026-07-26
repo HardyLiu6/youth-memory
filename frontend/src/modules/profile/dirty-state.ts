@@ -17,6 +17,18 @@ export function countDirtyFields(current: DirtySnapshot, baseline: DirtySnapshot
   return count
 }
 
+export function hasDirtyFieldsForPrefixes(
+  current: DirtySnapshot,
+  baseline: DirtySnapshot,
+  prefixes: string[],
+): boolean {
+  const keys = new Set([...Object.keys(current), ...Object.keys(baseline)])
+  return [...keys].some(key => (
+    prefixes.some(prefix => key.startsWith(prefix))
+    && current[key] !== baseline[key]
+  ))
+}
+
 function stableSerialize(value: unknown): string {
   return JSON.stringify(normalizeValue(value))
 }

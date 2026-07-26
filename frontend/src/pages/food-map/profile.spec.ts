@@ -21,22 +21,64 @@ import {
   createFoodMapProfileDraft,
   hasValidFoodMapOptions,
   locationTextForPrecision,
+  profileLocationSummary,
+  publicLocationPrivacyLabel,
   needsPrivacyConfirmation,
   resolveLocatedCityCode,
   setLocationPrecision,
 } from './profile-runtime'
 import type { CityCatalogItem, FoodMapOptions, MyFoodMapProfile } from '@/types'
 import type { LocatedAddress } from '@/platform/location'
+import { findAddressByCityCode } from '@/components/ym-address-cascade/address-data'
 import {
   CITY_CLOSE_ID,
+  CITY_DIALOG_ID,
   CITY_TRIGGER_ID,
   cityOptionId,
   createCityPickerFocusController,
+  createDialogFocusController,
   handleAccessibleActivation,
   handleDialogEscape,
+  resolveH5FocusableElements,
 } from './profile-accessibility'
 
 const profileTemplateSource = readFileSync(resolve(__dirname, 'profile.vue'), 'utf8')
+
+function extractOpeningTags(source: string, tagName?: string) {
+  const startPattern = tagName
+    ? new RegExp(`<${tagName}\\b`, 'gu')
+    : /<[A-Za-z][\w-]*\b/gu
+  const tags: string[] = []
+  let match: RegExpExecArray | null
+
+  while ((match = startPattern.exec(source)) !== null) {
+    let quote: '"' | '\'' | null = null
+    for (let index = match.index + match[0].length; index < source.length; index += 1) {
+      const character = source[index]
+      if (quote) {
+        if (character === quote && source[index - 1] !== '\\') quote = null
+        continue
+      }
+      if (character === '"' || character === '\'') {
+        quote = character
+        continue
+      }
+      if (character !== '>') continue
+
+      tags.push(source.slice(match.index, index + 1))
+      startPattern.lastIndex = index + 1
+      break
+    }
+  }
+  return tags
+}
+
+function openingTagForClass(source: string, tagName: string, className: string) {
+  const openingTags = extractOpeningTags(source, tagName)
+  return openingTags.find(tag => (
+    new RegExp(`\\sclass="[^"]*\\b${className}\\b[^"]*"`, 'u').test(tag)
+  )) ?? ''
+}
 
 const city: CityCatalogItem = {
   cityCode: '310100',
@@ -75,7 +117,7 @@ const profile: MyFoodMapProfile = {
 describe('food-map profile payload privacy', () => {
   it.each([
     ['DISTRICT', '', '上海 浦东新区 用户确认点'],
-    ['PRECISE', '张江人工确认点', '张江人工确认点'],
+    ['PRECISE', '张江人工确认点', '上海 浦东新区 张江人工确认点'],
   ] as const)('builds a %s marker only from the controlled city, selected district and user label', (
     precision, preciseLabel, expectedText,
   ) => {
@@ -104,6 +146,139 @@ describe('food-map profile payload privacy', () => {
     expect(west).toMatchObject({ longitude: 121.45, latitude: 31.23 })
     expect(east).toMatchObject({ longitude: 121.49, latitude: 31.23 })
     expect(west?.longitude).not.toBe(east?.longitude)
+  })
+
+  it('round-trips a precise marker through the controlled address cascade without changing district', () => {
+    const selected = buildControlledLocationSelection({
+      city,
+      districtName: '浦东新区',
+      precision: 'PRECISE',
+      markerColumn: 1,
+      markerRow: 1,
+      preciseLabel: '张江人工确认点',
+    })
+
+    expect(selected).not.toBeNull()
+    expect(findAddressByCityCode(selected?.cityCode, selected?.formattedAddress)).toMatchObject({
+      city: '上海',
+      district: '浦东新区',
+      districtCode: '310115',
+    })
+  })
+
+  it.each([
+    {
+      state: 'persisted district location',
+      precision: 'DISTRICT' as const,
+      hasCandidate: false,
+      locationConfirmed: false,
+      expected: ['上海', '浦东新区', '已保存', '区级'],
+      forbidden: ['候选', '待确认', '精确标记点'],
+    },
+    {
+      state: 'unconfirmed district candidate',
+      precision: 'DISTRICT' as const,
+      hasCandidate: true,
+      locationConfirmed: false,
+      expected: ['上海', '浦东新区', '本次候选', '待确认', '尚未保存'],
+      forbidden: ['已保存区级位置'],
+    },
+    {
+      state: 'confirmed district candidate',
+      precision: 'DISTRICT' as const,
+      hasCandidate: true,
+      locationConfirmed: true,
+      expected: ['上海', '浦东新区', '本次候选', '已确认', '尚未保存'],
+      forbidden: ['已保存区级位置', '待确认'],
+    },
+    {
+      state: 'persisted precise location',
+      precision: 'PRECISE' as const,
+      hasCandidate: false,
+      locationConfirmed: false,
+      expected: ['上海', '已保存', '精确标记点', '重新选点确认'],
+      forbidden: ['本次候选', '待确认'],
+    },
+    {
+      state: 'unconfirmed precise candidate',
+      precision: 'PRECISE' as const,
+      hasCandidate: true,
+      locationConfirmed: false,
+      expected: ['上海', '张江人工确认点', '本次候选', '待确认', '尚未保存'],
+      forbidden: ['已保存精确标记点'],
+    },
+    {
+      state: 'confirmed precise candidate',
+      precision: 'PRECISE' as const,
+      hasCandidate: true,
+      locationConfirmed: true,
+      expected: ['上海', '张江人工确认点', '本次候选', '已确认', '尚未保存'],
+      forbidden: ['已保存精确标记点', '待确认'],
+    },
+  ])('distinguishes a $state from the persisted server location', ({
+    precision,
+    hasCandidate,
+    locationConfirmed,
+    expected,
+    forbidden,
+  }) => {
+    const summary = profileLocationSummary({
+      city: '上海',
+      district: '浦东新区',
+      precision,
+      locationText: '上海 浦东新区 张江人工确认点',
+      locationLng: '121.49',
+      locationLat: '31.245',
+      hasCandidate,
+      locationConfirmed,
+    })
+
+    for (const fragment of expected) expect(summary).toContain(fragment)
+    for (const fragment of forbidden) expect(summary).not.toContain(fragment)
+  })
+
+  it('describes CITY as city-only public data rather than a saved or candidate coordinate', () => {
+    const summary = profileLocationSummary({
+      city: '上海',
+      district: '浦东新区',
+      precision: 'CITY',
+      locationText: '服务端不应公开的历史文本',
+      locationLng: '121.49',
+      locationLat: '31.245',
+      hasCandidate: false,
+      locationConfirmed: false,
+    })
+
+    expect(summary).toContain('上海')
+    expect(summary).toContain('仅城市级')
+    expect(summary).not.toMatch(/候选|已保存位置|浦东新区|121\.49|31\.245/u)
+  })
+
+  it.each(['DISTRICT', 'PRECISE'] as const)(
+    'does not describe an empty persisted %s draft as a saved location',
+    (precision) => {
+      const summary = profileLocationSummary({
+        city: '上海',
+        district: '浦东新区',
+        precision,
+        locationText: '',
+        locationLng: '',
+        locationLat: '',
+        hasCandidate: false,
+        locationConfirmed: false,
+      })
+
+      expect(summary).toMatch(/待选择|待确认/u)
+      expect(summary).not.toMatch(/已保存|本次候选/u)
+    },
+  )
+
+  it.each([
+    ['CITY', '城市级位置 · 不展示实时定位'],
+    ['DISTRICT', '区级位置 · 不展示门牌号'],
+    ['PRECISE', '精确标记点 · 由本人选择并公开'],
+  ] as const)('labels %s truthfully in the public preview', (precision, expected) => {
+    expect(publicLocationPrivacyLabel(precision)).toBe(expected)
   })
 
   it('resolves a located municipality back to the backend controlled city code', () => {
@@ -335,18 +510,42 @@ describe('food-map profile page states', () => {
   })
 
   it('wires every production uni-button root for explicit keyboard activation', () => {
+    const activationControls = extractOpeningTags(profileTemplateSource)
+      .filter(tag => tag.includes('activateControl('))
+
     expect(profileTemplateSource.match(/tabindex="0"/gu)?.length || 0).toBeGreaterThanOrEqual(7)
-    expect(profileTemplateSource).toContain('@keydown.enter.prevent')
-    expect(profileTemplateSource).toContain('@keydown.space.prevent')
+    expect(activationControls.length).toBeGreaterThanOrEqual(7)
+    for (const control of activationControls) {
+      expect(control).toContain('@keydown.enter.prevent.stop="activateControl(')
+      expect(control).toContain('@keydown.space.prevent.stop="activateControl(')
+    }
     expect(profileTemplateSource).toContain('role="switch"')
     expect(profileTemplateSource).toContain(':aria-disabled="!canSave"')
   })
 
   it('offers controlled district and marker selection without requiring browser geolocation', () => {
+    const marker = openingTagForClass(profileTemplateSource, 'button', 'fmp-marker-option')
+
     expect(profileTemplateSource).toContain('aria-label="选择区县"')
     expect(profileTemplateSource).toContain('data-location-action="select-controlled-marker"')
     expect(profileTemplateSource).toContain('确认使用本次位置')
-    expect(profileTemplateSource).toContain('selectControlledMarker')
+    expect(marker).toContain('type="button"')
+    expect(marker).toContain('tabindex="0"')
+    expect(marker).toContain('@click="selectControlledMarker(marker)"')
+    expect(marker).toContain(
+      '@keydown.enter.prevent.stop="activateControl($event, () => selectControlledMarker(marker))"',
+    )
+    expect(marker).toContain(
+      '@keydown.space.prevent.stop="activateControl($event, () => selectControlledMarker(marker))"',
+    )
+    expect(marker).not.toContain('@tap=')
+    expect(profileTemplateSource).toMatch(
+      /function activateControl\([\s\S]*?handleAccessibleActivation\([\s\S]*?\{ disabled \},?\s*\)[\s\S]*?\n\}/u,
+    )
+    const activateControlBlock = profileTemplateSource.match(
+      /function activateControl\([\s\S]*?\n\}/u,
+    )?.[0] ?? ''
+    expect(activateControlBlock).not.toContain('selfOnly')
   })
 
   it('invalidates a confirmed precise candidate after its label changes and clears manual highlight before location assist', () => {
@@ -369,16 +568,183 @@ describe('food-map profile page states', () => {
     expect(profileTemplateSource).toContain('cityPickerFocus.open')
     expect(profileTemplateSource).toContain('cityPickerFocus.close')
   })
+
+  it('constrains city dialog Tab and Shift+Tab through the same focus controller', () => {
+    const dialog = openingTagForClass(profileTemplateSource, 'view', 'fmp-city-dialog')
+
+    expect(CITY_DIALOG_ID).toBe('food-map-city-dialog')
+    expect(dialog).toContain(`id="${CITY_DIALOG_ID}"`)
+    expect(dialog).toContain('@keydown.tab="handleCityDialogTab"')
+    expect(profileTemplateSource).toContain(
+      'resolveFocusableElements: () => resolveH5FocusableElements(CITY_DIALOG_ID)',
+    )
+    expect(profileTemplateSource).toContain('resolveActiveElement: resolveH5ActiveElement')
+    expect(profileTemplateSource).toContain('resolveShiftKey: h5ShiftKeyTracker.isShiftPressed')
+    expect(profileTemplateSource).toMatch(
+      /function handleCityDialogTab\([\s\S]*?cityPickerFocus\.handleTab\(event\)/u,
+    )
+    expect(profileTemplateSource).toContain('h5ShiftKeyTracker.dispose()')
+  })
+})
+
+describe('food-map profile text contrast', () => {
+  type Rgb = number[]
+
+  const variablesSource = readFileSync(resolve(__dirname, '../../styles/variables.scss'), 'utf8')
+  const globalSource = readFileSync(resolve(__dirname, '../../styles/global.scss'), 'utf8')
+
+  function hexToRgb(hex: string): Rgb {
+    const value = hex.replace('#', '')
+    return [0, 2, 4].map(index => Number.parseInt(value.slice(index, index + 2), 16))
+  }
+
+  function scssColor(name: string): Rgb {
+    const hex = variablesSource.match(new RegExp(`\\$${name}: (#[0-9a-fA-F]{6});`, 'u'))?.[1]
+    expect(hex, `variables.scss 缺少 $${name}`).toBeTruthy()
+    return hexToRgb(hex || '#000000')
+  }
+
+  function blendOver(top: Rgb, alpha: number, bottom: Rgb): Rgb {
+    return top.map((channel, index) => alpha * channel + (1 - alpha) * bottom[index])
+  }
+
+  function relativeLuminance([red, green, blue]: Rgb): number {
+    const linear = (channel: number) => {
+      const scaled = channel / 255
+      return scaled <= 0.04045 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4
+    }
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+  }
+
+  function contrastRatio(foreground: Rgb, background: Rgb): number {
+    const lighter = Math.max(relativeLuminance(foreground), relativeLuminance(background))
+    const darker = Math.min(relativeLuminance(foreground), relativeLuminance(background))
+    return (lighter + 0.05) / (darker + 0.05)
+  }
+
+  function parseRgbaStops(source: string) {
+    return [...source.matchAll(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/gu)].map(match => ({
+      color: [Number(match[1]), Number(match[2]), Number(match[3])],
+      alpha: Number(match[4]),
+    }))
+  }
+
+  function darkest(candidates: Rgb[]): Rgb {
+    return candidates.reduce((worst, candidate) => (
+      relativeLuminance(candidate) < relativeLuminance(worst) ? candidate : worst
+    ))
+  }
+
+  function globalBackgroundLayers() {
+    return parseRgbaStops(globalSource.match(/\$ym-global-bg:[\s\S]*?;/u)?.[0] || '')
+  }
+
+  /** 页面背景来自 global.scss $ym-global-bg 多层渐变：穷举每层是否覆盖，取最深合成。 */
+  function worstPageBackground(): Rgb {
+    const layers = globalBackgroundLayers()
+    let candidates: Rgb[] = [darkest([scssColor('ym-bg'), scssColor('ym-bg-soft')])]
+    for (let index = layers.length - 1; index >= 0; index -= 1) {
+      const layer = layers[index]
+      candidates = candidates.concat(
+        candidates.map(candidate => blendOver(layer.color, layer.alpha, candidate)),
+      )
+    }
+    return darkest(candidates)
+  }
+
+  const privacyStops = parseRgbaStops(profileTemplateSource.match(/\.fmp-privacy\s*\{[^}]*\}/u)?.[0] || '')
+  const pageStyleBlock = profileTemplateSource.match(/\.fmp-page\s*\{[\s\S]*?\}/u)?.[0] || ''
+  const textSub = pageStyleBlock.match(/--ym-text-sub:\s*(#[0-9a-f]{6});/u)?.[1] || ''
+  const textLight = pageStyleBlock.match(/--ym-text-light:\s*(#[0-9a-f]{6});/u)?.[1] || ''
+
+  it('overrides both auxiliary text variables in the page root scope', () => {
+    expect(textSub).toBeTruthy()
+    expect(textLight).toBeTruthy()
+    expect(privacyStops.length).toBeGreaterThanOrEqual(1)
+    expect(globalBackgroundLayers().length).toBeGreaterThanOrEqual(1)
+  })
+
+  it.each([
+    ['the paper card background', () => scssColor('ym-paper')],
+    ['the worst page gradient composite', () => worstPageBackground()],
+    ['the selected option primary-light background', () => scssColor('ym-primary-light')],
+    ['the worst privacy card gradient composite', () => darkest(
+      privacyStops.map(stop => blendOver(stop.color, stop.alpha, worstPageBackground())),
+    )],
+    ['a white popup background', () => hexToRgb('#ffffff')],
+  ])('keeps both auxiliary text colors at or above 4.5:1 on %s', (_name, resolveBackground) => {
+    const background = resolveBackground()
+    for (const foreground of [textSub, textLight]) {
+      expect(contrastRatio(hexToRgb(foreground), background)).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it.each([
+    ['.fmp-state-desc', 'ym-text-sub'],
+    ['.fmp-section-hint', 'ym-text-light'],
+    ['.fmp-opt-desc', 'ym-text-sub'],
+    ['.fmp-chip', 'ym-text-sub'],
+    ['.fmp-count', 'ym-text-light'],
+    ['.fmp-visible-desc', 'ym-text-sub'],
+    ['.fmp-privacy-body', 'ym-text-sub'],
+    ['.fmp-district-option', 'ym-text-sub'],
+    ['.fmp-marker-option', 'ym-text-sub'],
+  ])('renders %s with the deepened var(--%s)', (selector, variable) => {
+    const pattern = new RegExp(
+      `${selector.replace('.', '\\.')}[^{]*\\{[^}]*color: var\\(--${variable}\\)`,
+      'u',
+    )
+    expect(profileTemplateSource).toMatch(pattern)
+  })
 })
 
 describe('food-map profile keyboard and focus runtime', () => {
-  it.each(['Enter', ' '])('activates %j once and prevents its default keyboard behavior', (key) => {
+  it('activates once when uni normalizes target and currentTarget into equal but distinct objects', () => {
     const action = vi.fn()
-    const event = { key, preventDefault: vi.fn() }
+    const target = { id: 'normalized-uni-button', dataset: { control: 'visibility' } }
+    const currentTarget = { id: 'normalized-uni-button', dataset: { control: 'visibility' } }
+    const event = {
+      key: ' ',
+      target,
+      currentTarget,
+      preventDefault: vi.fn(),
+    }
+    const activateControl = (
+      normalizedEvent: typeof event,
+      normalizedAction: () => void,
+      disabled = false,
+    ) => handleAccessibleActivation(normalizedEvent, normalizedAction, { disabled })
 
-    expect(handleAccessibleActivation(event, action)).toBe(true)
+    expect(target).not.toBe(currentTarget)
+    expect(target).toEqual(currentTarget)
+    expect(activateControl(event, action)).toBe(true)
     expect(event.preventDefault).toHaveBeenCalledTimes(1)
     expect(action).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['Enter', ' '])('activates %j once and prevents its default keyboard behavior', (key) => {
+    const action = vi.fn()
+    const root = {}
+    const event = { key, target: root, currentTarget: root, preventDefault: vi.fn() }
+
+    expect(handleAccessibleActivation(event, action, { selfOnly: true })).toBe(true)
+    expect(event.preventDefault).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores non-activation keys even when they originate at the focusable root', () => {
+    const action = vi.fn()
+    const root = {}
+    const event = {
+      key: 'Escape',
+      target: root,
+      currentTarget: root,
+      preventDefault: vi.fn(),
+    }
+
+    expect(handleAccessibleActivation(event, action, { selfOnly: true })).toBe(false)
+    expect(event.preventDefault).not.toHaveBeenCalled()
+    expect(action).not.toHaveBeenCalled()
   })
 
   it('does not toggle a disabled switch or a key event bubbled from its child control', () => {
@@ -391,6 +757,70 @@ describe('food-map profile keyboard and focus runtime', () => {
     expect(handleAccessibleActivation(disabledEvent, action, { disabled: true, selfOnly: true })).toBe(false)
     expect(handleAccessibleActivation(childEvent, action, { selfOnly: true })).toBe(false)
     expect(action).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Tab from the last control', false, 1, 0],
+    ['Shift+Tab from the first control', true, 0, 1],
+  ] as const)('wraps %s using the actual active element when uni normalizes event.target', (
+    _case,
+    shiftKey,
+    activeIndex,
+    destinationIndex,
+  ) => {
+    const controls = [
+      { id: 'dialog-first', focus: vi.fn() },
+      { id: 'dialog-last', focus: vi.fn() },
+    ]
+    const controller = createDialogFocusController({
+      setOpen: () => {},
+      nextTick: async () => {},
+      resolveElement: () => null,
+      resolveFocusableElements: () => controls,
+      resolveActiveElement: () => controls[activeIndex],
+      entryId: 'dialog-first',
+      triggerId: 'dialog-trigger',
+    })
+    const event = {
+      key: 'Tab',
+      shiftKey,
+      target: { id: controls[activeIndex].id },
+      currentTarget: { id: 'dialog' },
+      preventDefault: vi.fn(),
+    }
+
+    controller.handleTab(event)
+
+    expect(event.preventDefault).toHaveBeenCalledTimes(1)
+    expect(controls[destinationIndex].focus).toHaveBeenCalledTimes(1)
+    expect(controls[activeIndex].focus).not.toHaveBeenCalled()
+  })
+
+  it('wraps to the last control when uni omits shiftKey and the dependency resolves Shift as pressed', () => {
+    const first = { id: 'dialog-first', focus: vi.fn() }
+    const last = { id: 'dialog-last', focus: vi.fn() }
+    const controller = createDialogFocusController({
+      setOpen: () => {},
+      nextTick: async () => {},
+      resolveElement: () => null,
+      resolveFocusableElements: () => [first, last],
+      resolveActiveElement: () => first,
+      resolveShiftKey: () => true,
+      entryId: 'dialog-first',
+      triggerId: 'dialog-trigger',
+    })
+    const event = {
+      key: 'Tab',
+      target: { id: first.id },
+      currentTarget: { id: 'dialog' },
+      preventDefault: vi.fn(),
+    }
+
+    controller.handleTab(event)
+
+    expect(event.preventDefault).toHaveBeenCalledTimes(1)
+    expect(last.focus).toHaveBeenCalledTimes(1)
+    expect(first.focus).not.toHaveBeenCalled()
   })
 
   it('focuses the selected city on open, closes on request and restores the trigger focus', async () => {
@@ -444,6 +874,233 @@ describe('food-map profile keyboard and focus runtime', () => {
     await focus.open('missing')
 
     expect(closeFocus).toHaveBeenCalledTimes(1)
+  })
+
+  it('contains Tab focus at both ends of the city dialog without handling other keys', () => {
+    const first = { focus: vi.fn() }
+    const middle = { focus: vi.fn() }
+    const last = { focus: vi.fn() }
+    const focus = createCityPickerFocusController({
+      setOpen: vi.fn(),
+      nextTick: async () => {},
+      resolveElement: () => null,
+      resolveFocusableElements: () => [first, middle, last],
+    })
+    const forward = { key: 'Tab', target: last, preventDefault: vi.fn() }
+    const backward = {
+      key: 'Tab',
+      shiftKey: true,
+      target: first,
+      preventDefault: vi.fn(),
+    }
+    const inside = { key: 'Tab', target: middle, preventDefault: vi.fn() }
+    const otherKey = { key: 'Escape', target: last, preventDefault: vi.fn() }
+
+    expect(focus.handleTab(forward)).toBe(true)
+    expect(forward.preventDefault).toHaveBeenCalledOnce()
+    expect(first.focus).toHaveBeenCalledOnce()
+
+    expect(focus.handleTab(backward)).toBe(true)
+    expect(backward.preventDefault).toHaveBeenCalledOnce()
+    expect(last.focus).toHaveBeenCalledOnce()
+
+    expect(focus.handleTab(inside)).toBe(false)
+    expect(inside.preventDefault).not.toHaveBeenCalled()
+    expect(focus.handleTab(otherKey)).toBe(false)
+    expect(otherKey.preventDefault).not.toHaveBeenCalled()
+    expect(middle.focus).not.toHaveBeenCalled()
+  })
+
+  it('wraps the city dialog with the tracked active element and Shift state when uni normalizes the event', () => {
+    const first = { focus: vi.fn() }
+    const last = { focus: vi.fn() }
+    const focus = createCityPickerFocusController({
+      setOpen: vi.fn(),
+      nextTick: async () => {},
+      resolveElement: () => null,
+      resolveFocusableElements: () => [first, last],
+      resolveActiveElement: () => first,
+      resolveShiftKey: () => true,
+    })
+    const event = {
+      key: 'Tab',
+      target: { id: 'normalized-city-dialog' },
+      currentTarget: { id: 'normalized-city-dialog' },
+      preventDefault: vi.fn(),
+    }
+
+    expect(focus.handleTab(event)).toBe(true)
+    expect(event.preventDefault).toHaveBeenCalledOnce()
+    expect(last.focus).toHaveBeenCalledOnce()
+    expect(first.focus).not.toHaveBeenCalled()
+  })
+
+  it('leaves city dialog Tab to the browser when no focusable controls resolve', () => {
+    const focus = createCityPickerFocusController({
+      setOpen: vi.fn(),
+      nextTick: async () => {},
+      resolveElement: () => null,
+    })
+    const event = { key: 'Tab', target: {}, preventDefault: vi.fn() }
+
+    expect(focus.handleTab(event)).toBe(false)
+    expect(event.preventDefault).not.toHaveBeenCalled()
+  })
+
+  it('moves focus into a generic dialog and restores its trigger on close', async () => {
+    const focused: string[] = []
+    let open = false
+    const focus = createDialogFocusController({
+      setOpen: value => { open = value },
+      nextTick: async () => {},
+      entryId: 'dialog-close',
+      triggerId: 'dialog-trigger',
+      resolveElement: id => ({ focus: () => focused.push(id) }),
+    })
+
+    await focus.open()
+    expect(open).toBe(true)
+    expect(focused).toEqual(['dialog-close'])
+
+    await focus.close()
+    expect(open).toBe(false)
+    expect(focused).toEqual(['dialog-close', 'dialog-trigger'])
+  })
+
+  it('restores an override trigger for the current open and keeps the default for the next open', async () => {
+    const focused: string[] = []
+    const focus = createDialogFocusController({
+      setOpen: vi.fn(),
+      nextTick: async () => {},
+      entryId: 'dialog-close',
+      triggerId: 'default-trigger',
+      resolveElement: id => ({ focus: () => focused.push(id) }),
+    })
+
+    await focus.open('secondary-trigger')
+    await focus.close()
+    await focus.open()
+    await focus.close()
+
+    expect(focused).toEqual([
+      'dialog-close',
+      'secondary-trigger',
+      'dialog-close',
+      'default-trigger',
+    ])
+  })
+
+  it('routes a generic dialog Escape through its controller close and restores the trigger', async () => {
+    const triggerFocus = vi.fn()
+    const setOpen = vi.fn()
+    const focus = createDialogFocusController({
+      setOpen,
+      nextTick: async () => {},
+      entryId: 'dialog-close',
+      triggerId: 'dialog-trigger',
+      resolveElement: id => id === 'dialog-trigger' ? { focus: triggerFocus } : null,
+    })
+    const event = { key: 'Escape', preventDefault: vi.fn() }
+
+    await expect(handleDialogEscape(event, focus.close)).resolves.toBe(true)
+
+    expect(setOpen).toHaveBeenCalledWith(false)
+    expect(event.preventDefault).toHaveBeenCalledOnce()
+    expect(triggerFocus).toHaveBeenCalledOnce()
+  })
+
+  it('contains Tab focus at both ends of a generic dialog without handling other keys', () => {
+    const first = { focus: vi.fn() }
+    const middle = { focus: vi.fn() }
+    const last = { focus: vi.fn() }
+    const focus = createDialogFocusController({
+      setOpen: vi.fn(),
+      nextTick: async () => {},
+      entryId: 'dialog-close',
+      triggerId: 'dialog-trigger',
+      resolveElement: () => null,
+      resolveFocusableElements: () => [first, middle, last],
+    })
+    const forward = { key: 'Tab', target: last, preventDefault: vi.fn() }
+    const backward = {
+      key: 'Tab',
+      shiftKey: true,
+      target: first,
+      preventDefault: vi.fn(),
+    }
+    const inside = { key: 'Tab', target: middle, preventDefault: vi.fn() }
+    const otherKey = { key: 'Enter', target: last, preventDefault: vi.fn() }
+
+    expect(focus.handleTab(forward)).toBe(true)
+    expect(forward.preventDefault).toHaveBeenCalledOnce()
+    expect(first.focus).toHaveBeenCalledOnce()
+
+    expect(focus.handleTab(backward)).toBe(true)
+    expect(backward.preventDefault).toHaveBeenCalledOnce()
+    expect(last.focus).toHaveBeenCalledOnce()
+
+    expect(focus.handleTab(inside)).toBe(false)
+    expect(inside.preventDefault).not.toHaveBeenCalled()
+    expect(focus.handleTab(otherKey)).toBe(false)
+    expect(otherKey.preventDefault).not.toHaveBeenCalled()
+    expect(middle.focus).not.toHaveBeenCalled()
+  })
+
+  it('returns only explicitly visible and enabled H5 focus targets', () => {
+    const root = document.createElement('div')
+    root.id = 'focus-filter-root'
+    const visibleButton = document.createElement('button')
+    const visibleInput = document.createElement('input')
+    const visibleUniButton = document.createElement('uni-button')
+    visibleUniButton.setAttribute('tabindex', '0')
+    const disabledButton = document.createElement('button')
+    disabledButton.disabled = true
+    const disabledUniButton = document.createElement('uni-button')
+    disabledUniButton.setAttribute('tabindex', '0')
+    disabledUniButton.setAttribute('disabled', '')
+    const ariaDisabledUniButton = document.createElement('uni-button')
+    ariaDisabledUniButton.setAttribute('tabindex', '0')
+    ariaDisabledUniButton.setAttribute('aria-disabled', 'true')
+    const hiddenUniButton = document.createElement('uni-button')
+    hiddenUniButton.setAttribute('tabindex', '0')
+    hiddenUniButton.setAttribute('hidden', '')
+    const ariaHiddenButton = document.createElement('button')
+    ariaHiddenButton.setAttribute('aria-hidden', 'true')
+    const hiddenInput = document.createElement('input')
+    hiddenInput.type = 'hidden'
+    const displayNoneButton = document.createElement('button')
+    displayNoneButton.style.display = 'none'
+    const visibilityHiddenButton = document.createElement('button')
+    visibilityHiddenButton.style.visibility = 'hidden'
+    const hiddenAncestor = document.createElement('div')
+    hiddenAncestor.setAttribute('aria-hidden', 'true')
+    const hiddenDescendant = document.createElement('button')
+    hiddenAncestor.append(hiddenDescendant)
+    root.append(
+      visibleButton,
+      visibleInput,
+      visibleUniButton,
+      disabledButton,
+      disabledUniButton,
+      ariaDisabledUniButton,
+      hiddenUniButton,
+      ariaHiddenButton,
+      hiddenInput,
+      displayNoneButton,
+      visibilityHiddenButton,
+      hiddenAncestor,
+    )
+    document.body.append(root)
+
+    try {
+      expect(resolveH5FocusableElements(root.id)).toEqual([
+        visibleButton,
+        visibleInput,
+        visibleUniButton,
+      ])
+    } finally {
+      root.remove()
+    }
   })
 })
 

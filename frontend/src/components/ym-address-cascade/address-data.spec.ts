@@ -26,7 +26,7 @@ describe('address cascade data', () => {
       district: '雁塔区',
       districtCode: '610113',
     })
-    expect(xianByAdcode.cityCode).toBe('610100')
+    expect(xianByAdcode?.cityCode).toBe('610100')
     expect(wuhan).toMatchObject({
       province: '湖北',
       city: '武汉',
@@ -48,8 +48,57 @@ describe('address cascade data', () => {
       cityAdcode: '310100',
       district: '浦东新区',
     })
-    expect(canonicalShanghai.cityCode).toBe('310100')
-    expect(legacyShanghai.cityCode).toBe('310100')
+    expect(canonicalShanghai?.cityCode).toBe('310100')
+    expect(legacyShanghai?.cityCode).toBe('310100')
+  })
+
+  it('returns null instead of a demo default for city codes outside the controlled catalog', () => {
+    expect(findAddressByCityCode('999999', '虚构区')).toBeNull()
+    expect(findAddressByCityCode('unknown-city')).toBeNull()
+    expect(findAddressByCityCode('')).toBeNull()
+    expect(findAddressByCityCode(undefined, '浦东新区')).toBeNull()
+  })
+
+  it('extracts a controlled district from server location text within the selected city', () => {
+    expect(findAddressByCityCode('310100', '上海市浦东新区张江')).toMatchObject({
+      city: '上海',
+      district: '浦东新区',
+      districtCode: '310115',
+    })
+    expect(findAddressByCityCode('310100', '上海 浦东新区 用户确认点')).toMatchObject({
+      city: '上海',
+      district: '浦东新区',
+      districtCode: '310115',
+    })
+    expect(findAddressByCityCode('310100', '上海 · 浦东')).toMatchObject({
+      city: '上海',
+      district: '浦东新区',
+      districtCode: '310115',
+    })
+  })
+
+  it('does not reuse a same-named district when location text names another controlled city', () => {
+    expect(findAddressByCityCode('610100', '石家庄市长安区用户确认点')).toMatchObject({
+      city: '西安',
+      district: '新城区',
+      districtCode: '610102',
+    })
+  })
+
+  it('does not mistake a street named after another city for cross-city location text', () => {
+    expect(findAddressByCityCode('310100', '上海市浦东新区成都北路')).toMatchObject({
+      city: '上海',
+      district: '浦东新区',
+      districtCode: '310115',
+    })
+  })
+
+  it('does not copy an uncontrolled district label into the cascade value', () => {
+    expect(findAddressByCityCode('310100', '上海市虚构新区用户确认点')).toMatchObject({
+      city: '上海',
+      district: '黄浦区',
+      districtCode: '310101',
+    })
   })
 
   it('resolves reverse-geocoding adcodes back to controlled cascade values', () => {

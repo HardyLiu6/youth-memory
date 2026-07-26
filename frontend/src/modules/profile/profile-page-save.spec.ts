@@ -146,6 +146,69 @@ describe('profile page food-map privacy adapter', () => {
     },
   )
 
+  it.each(['DISTRICT', 'PRECISE'] as const)(
+    'skips an unchanged server-filled %s map profile without asking for location confirmation',
+    (locationPrecision) => {
+      const baseline = {
+        ...existingMapProfile,
+        locationPrecision,
+        locationLat: 31.2304,
+        locationLng: 121.4737,
+        locationText: '上海市浦东新区张江路',
+      }
+      const unchangedDraft = {
+        ...mapDraft,
+        locationPrecision,
+        locationLat: 31.2304,
+        locationLng: 121.4737,
+        locationText: '上海市浦东新区张江路',
+        locationConfirmed: false,
+      }
+
+      expect(prepareProfilePageFoodMapSave(
+        unchangedDraft,
+        baseline,
+        mapOptions,
+        [mapCity],
+        false,
+      )).toEqual({ ok: true, action: 'skip' })
+    },
+  )
+
+  it.each([
+    ['coordinates', { locationLat: 31.2404 }],
+    ['location text', { locationText: '上海市浦东新区金科路' }],
+    ['map message', { message: '地图留言已修改' }],
+  ] as const)(
+    'still requires confirmation when a server-filled precise profile changes its %s',
+    (_field, changedFields) => {
+      const baseline = {
+        ...existingMapProfile,
+        locationPrecision: 'PRECISE' as const,
+        locationLat: 31.2304,
+        locationLng: 121.4737,
+        locationText: '上海市浦东新区张江路',
+      }
+      const changedDraft = {
+        ...mapDraft,
+        locationPrecision: 'PRECISE' as const,
+        locationLat: 31.2304,
+        locationLng: 121.4737,
+        locationText: '上海市浦东新区张江路',
+        locationConfirmed: false,
+        ...changedFields,
+      }
+
+      expect(prepareProfilePageFoodMapSave(
+        changedDraft,
+        baseline,
+        mapOptions,
+        [mapCity],
+        false,
+      )).toEqual({ ok: false, error: '请先选择并确认本次位置' })
+    },
+  )
+
   it('requires consent when visibility changes from false to true', () => {
     expect(prepareProfilePageFoodMapSave(
       { ...mapDraft, visible: true },
@@ -191,16 +254,86 @@ describe('profile page food-map privacy adapter', () => {
     })
   })
 
-  it('marks administrator-hidden intent as not publicly visible', () => {
-    expect(getProfileFoodMapVisibilityState(
-      { ...existingMapProfile, visible: true, moderationStatus: 'HIDDEN' },
-      true,
-    )).toEqual({
-      publiclyVisible: false,
-      label: '治理隐藏',
-      description: '管理员隐藏期间不会公开展示；此开关仅保留你的个人意愿',
-    })
+  it.each([
+    {
+      name: 'keeps a persisted visible profile public while closing is pending',
+      profile: { ...existingMapProfile, visible: true },
+      draftVisible: false,
+      expected: {
+        publiclyVisible: true,
+        visibleAfterSave: false,
+        pending: 'CLOSE',
+        label: '待关闭',
+        description: '当前仍在地图公开；保存后才会关闭展示',
+      },
+    },
+    {
+      name: 'keeps a persisted hidden profile private while opening is pending',
+      profile: { ...existingMapProfile, visible: false },
+      draftVisible: true,
+      expected: {
+        publiclyVisible: false,
+        visibleAfterSave: true,
+        pending: 'OPEN',
+        label: '待开启',
+        description: '当前尚未公开；保存后才会加入地图展示',
+      },
+    },
+    {
+      name: 'keeps a new profile private while its first opening is pending',
+      profile: null,
+      draftVisible: true,
+      expected: {
+        publiclyVisible: false,
+        visibleAfterSave: true,
+        pending: 'OPEN',
+        label: '待开启',
+        description: '当前尚未公开；保存后才会加入地图展示',
+      },
+    },
+    {
+      name: 'reports a persisted visible profile with no pending change',
+      profile: { ...existingMapProfile, visible: true },
+      draftVisible: true,
+      expected: {
+        publiclyVisible: true,
+        visibleAfterSave: true,
+        pending: 'NONE',
+        label: '地图可见',
+        description: '当前已按所选位置精度公开展示',
+      },
+    },
+    {
+      name: 'reports a persisted private profile with no pending change',
+      profile: { ...existingMapProfile, visible: false },
+      draftVisible: false,
+      expected: {
+        publiclyVisible: false,
+        visibleAfterSave: false,
+        pending: 'NONE',
+        label: '未展示',
+        description: '当前未在蹭饭地图公开',
+      },
+    },
+  ] as const)('$name', ({ profile, draftVisible, expected }) => {
+    expect(getProfileFoodMapVisibilityState(profile, draftVisible)).toEqual(expected)
   })
+
+  it.each([false, true])(
+    'keeps an administrator-hidden profile private for draft visible=%s',
+    (draftVisible) => {
+      expect(getProfileFoodMapVisibilityState(
+        { ...existingMapProfile, visible: true, moderationStatus: 'HIDDEN' },
+        draftVisible,
+      )).toEqual({
+        publiclyVisible: false,
+        visibleAfterSave: false,
+        pending: 'NONE',
+        label: '治理隐藏',
+        description: '管理员隐藏期间不会公开展示；此开关仅保留你的个人意愿',
+      })
+    },
+  )
 })
 
 describe('profile page selective baselines', () => {
@@ -452,6 +585,8 @@ function createHarness(options: {
   >
   foodMapSaved?: boolean
   hideFoodMap?: boolean
+  /** 模拟页面未注入 hideFoodMapProfile 依赖，用于覆盖实现里的 `?? false` 兜底分支。 */
+  omitHideFoodMapProfile?: boolean
   skipFoodMap?: boolean
   hideHasOtherFoodMapEdits?: boolean
 } = {}) {
@@ -540,7 +675,7 @@ function createHarness(options: {
       hideFoodMap: options.hideFoodMap,
       hideHasOtherFoodMapEdits: options.hideHasOtherFoodMapEdits,
       saveFoodMapProfile,
-      hideFoodMapProfile,
+      hideFoodMapProfile: options.omitHideFoodMapProfile ? undefined : hideFoodMapProfile,
       isSubmissionCurrent: () => submissionCurrent,
       syncProfileFields,
       replaceContactsWithSavedMasks,
@@ -575,6 +710,84 @@ it('个人资料无地图资料时仍可保存个人资料和联系方式', asyn
 })
 
 describe('executeProfilePageSave', () => {
+  it('keeps server-filled district and precise locations while two non-map saves both skip map PUT', async () => {
+    for (const locationPrecision of ['DISTRICT', 'PRECISE'] as const) {
+      const baseline = {
+        ...existingMapProfile,
+        locationPrecision,
+        locationLat: 31.2304,
+        locationLng: 121.4737,
+        locationText: '上海市浦东新区张江路',
+      }
+      const serverPatch = profilePageSave.buildProfileFoodMapFormPatch(baseline)
+      const liveMapForm = {
+        ...serverPatch,
+        locationConfirmed: false,
+      }
+      const nonMapProfile = {
+        ...profileForm,
+        nickname: `${locationPrecision} 第一次修改`,
+      }
+      const saveProfileAndContacts = vi.fn(async () => ({
+        ok: true as const,
+        profile: savedProfile,
+      }))
+      const saveFoodMapProfile = vi.fn(async () => true)
+
+      const saveNonMapOnly = async () => {
+        const preparation = prepareProfilePageFoodMapSave({
+          cityCode: liveMapForm.cityCode ?? '',
+          locationPrecision: liveMapForm.locationPrecision,
+          locationLat: liveMapForm.locationLat ? Number(liveMapForm.locationLat) : undefined,
+          locationLng: liveMapForm.locationLng ? Number(liveMapForm.locationLng) : undefined,
+          locationText: liveMapForm.locationText,
+          locationConfirmed: liveMapForm.locationConfirmed,
+          availabilityStatus: liveMapForm.availabilityStatus,
+          foodTags: [...liveMapForm.foodTags],
+          message: liveMapForm.message,
+          visible: liveMapForm.visible,
+        }, baseline, mapOptions, [mapCity], false)
+        expect(preparation).toEqual({ ok: true, action: 'skip' })
+        if (!preparation.ok) throw new Error(preparation.error)
+
+        return executeProfilePageSave({
+          profileForm: nonMapProfile,
+          contactDrafts: [],
+          contactsChanged: false,
+          saveProfileAndContacts,
+          foodMapPayload: preparation.action === 'update' ? preparation.payload : undefined,
+          saveFoodMapProfile,
+          isSubmissionCurrent: () => true,
+          syncProfileFields: vi.fn(),
+          replaceContactsWithSavedMasks: vi.fn(),
+          resetBaseline: () => {
+            liveMapForm.locationConfirmed = false
+          },
+          showSuccess: vi.fn(),
+          showFailure: vi.fn(),
+        })
+      }
+
+      await expect(saveNonMapOnly()).resolves.toBe(true)
+      expect(liveMapForm).toMatchObject({
+        locationText: '上海市浦东新区张江路',
+        locationLat: '31.2304',
+        locationLng: '121.4737',
+      })
+
+      nonMapProfile.nickname = `${locationPrecision} 第二次修改`
+      await expect(saveNonMapOnly()).resolves.toBe(true)
+
+      expect(saveProfileAndContacts).toHaveBeenCalledTimes(2)
+      expect(saveFoodMapProfile).not.toHaveBeenCalled()
+      expect(liveMapForm).toMatchObject({
+        locationText: '上海市浦东新区张江路',
+        locationLat: '31.2304',
+        locationLng: '121.4737',
+      })
+    }
+  })
+
   it('constructs and sends the exact complete eleven-field profile payload', async () => {
     const harness = createHarness()
 
@@ -655,6 +868,114 @@ describe('executeProfilePageSave', () => {
     expect(harness.partialSuccessMessages).toEqual([])
   })
 
+  it.each([
+    ['DISTRICT', 31.245, 121.49, '上海市浦东新区'],
+    ['PRECISE', 31.251, 121.501, '上海 浦东新区 张江人工确认点'],
+  ] as const)(
+    'uses only the visibility PATCH when hiding an old server location after confirming a new %s candidate',
+    async (locationPrecision, locationLat, locationLng, locationText) => {
+      const persisted = {
+        ...existingMapProfile,
+        visible: true,
+        locationPrecision: 'PRECISE' as const,
+        locationLat: 31.2304,
+        locationLng: 121.4737,
+        locationText: '上海 浦东新区 旧服务端标记点',
+      }
+      const candidate: FoodMapProfileDraft = {
+        ...mapDraft,
+        visible: false,
+        locationPrecision,
+        locationLat,
+        locationLng,
+        locationText,
+        locationConfirmed: true,
+      }
+      const preparation = prepareProfilePageFoodMapSave(
+        candidate,
+        persisted,
+        mapOptions,
+        [mapCity],
+        true,
+      )
+      expect(preparation).toEqual({ ok: true, action: 'hide' })
+      if (!preparation.ok) throw new Error(preparation.error)
+
+      const oldServerBaseline = normalizeFoodMapTransientFields(toDirtySnapshot({
+        'food.locationPrecision': persisted.locationPrecision,
+        'food.locationLat': persisted.locationLat,
+        'food.locationLng': persisted.locationLng,
+        'food.locationText': persisted.locationText,
+        'food.locationConfirmed': false,
+        'food.consent': false,
+        'food.visible': true,
+      }))
+      const submittedCandidate = normalizeFoodMapTransientFields(toDirtySnapshot({
+        'food.locationPrecision': candidate.locationPrecision,
+        'food.locationLat': candidate.locationLat,
+        'food.locationLng': candidate.locationLng,
+        'food.locationText': candidate.locationText,
+        'food.locationConfirmed': candidate.locationConfirmed,
+        'food.consent': true,
+        'food.visible': candidate.visible,
+      }))
+      const baselineAfterVisibilityPatch = profilePageSave.mergeDirtyBaselineAfterFoodMapHide(
+        oldServerBaseline,
+        submittedCandidate,
+      )
+      const hideHasOtherFoodMapEdits = countDirtyFields(
+        submittedCandidate,
+        baselineAfterVisibilityPatch,
+      ) > 0
+      expect(hideHasOtherFoodMapEdits).toBe(true)
+
+      const saveFoodMapProfile = vi.fn(async () => true)
+      const hideFoodMapProfile = vi.fn(async () => true)
+      const resetBaseline = vi.fn()
+      const resetBaselineAfterHide = vi.fn()
+      const showPartialSuccess = vi.fn()
+
+      await expect(executeProfilePageSave({
+        profileForm,
+        contactDrafts: [],
+        contactsChanged: false,
+        saveProfileAndContacts: vi.fn(async () => ({
+          ok: true as const,
+          profile: savedProfile,
+        })),
+        foodMapPayload: preparation.action === 'update' ? preparation.payload : undefined,
+        hideFoodMap: preparation.action === 'hide',
+        hideHasOtherFoodMapEdits,
+        saveFoodMapProfile,
+        hideFoodMapProfile,
+        isSubmissionCurrent: () => true,
+        syncProfileFields: vi.fn(),
+        replaceContactsWithSavedMasks: vi.fn(),
+        resetBaseline,
+        resetBaselineAfterHide,
+        showSuccess: vi.fn(),
+        showPartialSuccess,
+        showFailure: vi.fn(),
+      })).resolves.toBe(true)
+
+      expect(hideFoodMapProfile).toHaveBeenCalledOnce()
+      expect(saveFoodMapProfile).not.toHaveBeenCalled()
+      expect(resetBaseline).not.toHaveBeenCalled()
+      expect(resetBaselineAfterHide).toHaveBeenCalledOnce()
+      expect(showPartialSuccess).toHaveBeenCalledWith('展示已关闭，其他地图修改尚未保存')
+
+      expect(baselineAfterVisibilityPatch['food.visible']).toBe(submittedCandidate['food.visible'])
+      expect(baselineAfterVisibilityPatch['food.locationLat']).toBe(oldServerBaseline['food.locationLat'])
+      expect(baselineAfterVisibilityPatch['food.locationLng']).toBe(oldServerBaseline['food.locationLng'])
+      expect(baselineAfterVisibilityPatch['food.locationText']).toBe(oldServerBaseline['food.locationText'])
+      expect(submittedCandidate['food.locationLat']).not.toBe(baselineAfterVisibilityPatch['food.locationLat'])
+      expect(submittedCandidate['food.locationLng']).not.toBe(baselineAfterVisibilityPatch['food.locationLng'])
+      expect(submittedCandidate['food.locationText']).not.toBe(baselineAfterVisibilityPatch['food.locationText'])
+      expect(countDirtyFields(submittedCandidate, baselineAfterVisibilityPatch))
+        .toBeGreaterThanOrEqual(3)
+    },
+  )
+
   it('commits profile and contacts while preserving other map edits after a mixed hide', async () => {
     const harness = createHarness({ hideFoodMap: true, hideHasOtherFoodMapEdits: true })
 
@@ -668,6 +989,47 @@ describe('executeProfilePageSave', () => {
     expect(harness.partialSuccessMessages).toEqual([
       '展示已关闭，其他地图修改尚未保存',
     ])
+  })
+
+  it.each([false, true])(
+    '隐藏 PATCH 失败时报告失败并保留未保存候选与 dirty 基线（hideHasOtherFoodMapEdits=%s）',
+    async (hideHasOtherFoodMapEdits) => {
+      const harness = createHarness({
+        hideFoodMap: true,
+        hideHasOtherFoodMapEdits,
+        foodMapSaved: false,
+      })
+
+      await expect(harness.run()).resolves.toBe(false)
+      expect(harness.hideFoodMapProfile).toHaveBeenCalledOnce()
+      expect(harness.saveFoodMapProfile).not.toHaveBeenCalled()
+      expect(harness.failureCount).toBe(1)
+      expect(harness.successCount).toBe(0)
+      // 隐藏失败后不得推进任何基线，也不得发出部分成功提示
+      expect(harness.baselineVersion).toBe(0)
+      expect(harness.partialBaselineVersion).toBe(0)
+      expect(harness.partialSuccessMessages).toEqual([])
+      // 未保存的明文联系方式候选必须原样保留，等待用户重试
+      expect(harness.replaceContactsWithSavedMasks).not.toHaveBeenCalled()
+      expect(harness.pageContacts).toEqual([plaintextDraft])
+    },
+  )
+
+  it('未注入 hideFoodMapProfile 依赖时隐藏保存按失败处理而不是静默成功', async () => {
+    const harness = createHarness({ hideFoodMap: true, omitHideFoodMapProfile: true })
+
+    // 覆盖实现中 `await options.hideFoodMapProfile?.() ?? false` 的兜底分支：
+    // 依赖缺失等同于隐藏未执行，必须走失败路径并保持全部本地状态不动
+    await expect(harness.run()).resolves.toBe(false)
+    expect(harness.hideFoodMapProfile).not.toHaveBeenCalled()
+    expect(harness.saveFoodMapProfile).not.toHaveBeenCalled()
+    expect(harness.failureCount).toBe(1)
+    expect(harness.successCount).toBe(0)
+    expect(harness.baselineVersion).toBe(0)
+    expect(harness.partialBaselineVersion).toBe(0)
+    expect(harness.partialSuccessMessages).toEqual([])
+    expect(harness.replaceContactsWithSavedMasks).not.toHaveBeenCalled()
+    expect(harness.pageContacts).toEqual([plaintextDraft])
   })
 
   it('commits masked contacts, clears plaintext, updates the baseline and reports success only after all stages succeed', async () => {
