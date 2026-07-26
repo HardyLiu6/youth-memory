@@ -843,6 +843,22 @@ onUnmounted(() => {
   }
 }
 
+@media (max-width: 600px) {
+  .brand-tx {
+    display: none;
+  }
+  .nav-center {
+    min-width: 0;
+  }
+  .nav-link {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+  .nav-right {
+    gap: 4px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
