@@ -26,6 +26,9 @@ const NOW = '2026-07-18T12:00:00.000Z'
 const SHA = '0123456789abcdef0123456789abcdef01234567'
 const SHA256_OID = 'a'.repeat(64)
 const OWASP_VERSION = '12.2.2'
+const MINIMUM_SAFE_POSTCSS_VERSION = '8.5.18'
+const MINIMUM_SAFE_BRACE_EXPANSION_VERSION = '5.0.8'
+const COMPATIBLE_MINIMATCH_VERSION = '10.2.5'
 const FRONTEND_PACKAGE_JSON = `${JSON.stringify({
   name: 'youth-memory-frontend',
   private: true,
@@ -47,6 +50,34 @@ function runDependencySecurity(options) {
     candidateBlobReader: options.candidateBlobReader ?? fixtureCandidateBlobReader,
     candidateStateReader: options.candidateStateReader ?? fixtureCandidateStateReader,
   })
+}
+
+function parseTopLevelMapping(source, sectionName) {
+  const values = new Map()
+  let inSection = false
+  for (const line of source.split(/\r?\n/u)) {
+    if (/^\S/u.test(line)) {
+      inSection = line === `${sectionName}:`
+      continue
+    }
+    if (!inSection) continue
+    const entry = /^  ([^:]+):\s+(.+)$/u.exec(line)
+    if (entry) values.set(entry[1].replace(/^['"]|['"]$/gu, ''), entry[2])
+  }
+  return values
+}
+
+function compareNumericSemver(left, right) {
+  const leftParts = left.split('.').map(Number)
+  const rightParts = right.split('.').map(Number)
+  assert.equal(leftParts.length, 3)
+  assert.equal(rightParts.length, 3)
+  assert.ok(leftParts.every(Number.isInteger))
+  assert.ok(rightParts.every(Number.isInteger))
+  for (let index = 0; index < 3; index += 1) {
+    if (leftParts[index] !== rightParts[index]) return leftParts[index] - rightParts[index]
+  }
+  return 0
 }
 
 async function snapshotCandidateBlobReader(repositoryRoot) {
@@ -934,11 +965,72 @@ test('repository pins OWASP Dependency-Check and has no stale frontend Medium ri
   assert.deepEqual(register.entries, [])
 })
 
-test('repository lockfile contains the fixed PostCSS and no legacy Vue template compiler', async () => {
+test('repository resolves PostCSS to one exact version at or above the patched advisory floor', async () => {
+  const workspace = await readFile(new URL('../../frontend/pnpm-workspace.yaml', import.meta.url), 'utf8')
   const lockfile = await readFile(new URL('../../frontend/pnpm-lock.yaml', import.meta.url), 'utf8')
-  assert.match(lockfile, /postcss@8\.5\.12/)
-  assert.doesNotMatch(lockfile, /postcss@8\.5\.10/)
+  const guide = await readFile(new URL('../../docs/依赖与供应链安全.md', import.meta.url), 'utf8')
+  const workspaceVersion = parseTopLevelMapping(workspace, 'overrides').get('postcss')
+  const lockfileOverride = parseTopLevelMapping(lockfile, 'overrides').get('postcss')
+  const lockfileVersions = new Set(
+    [...lockfile.matchAll(/^  postcss@([^:\s]+):$/gmu)].map(match => match[1]),
+  )
+
+  assert.equal(workspaceVersion, '8.5.18')
+  assert.ok(compareNumericSemver(workspaceVersion, MINIMUM_SAFE_POSTCSS_VERSION) >= 0)
+  assert.equal(lockfileOverride, workspaceVersion)
+  assert.deepEqual(lockfileVersions, new Set([workspaceVersion]))
+  assert.doesNotMatch(lockfile, /postcss@8\.5\.(?:1[0-7]|[0-9])\b/u)
   assert.doesNotMatch(lockfile, /vue-template-compiler/)
+  assert.match(
+    guide,
+    /PostCSS.*全局 override.*8\.5\.18.*GHSA-r28c-9q8g-f849.*<=\s*8\.5\.17.*>=\s*8\.5\.18/su,
+  )
+})
+
+test('repository resolves brace-expansion globally to one exact patched version', async () => {
+  const workspace = await readFile(new URL('../../frontend/pnpm-workspace.yaml', import.meta.url), 'utf8')
+  const lockfile = await readFile(new URL('../../frontend/pnpm-lock.yaml', import.meta.url), 'utf8')
+  const guide = await readFile(new URL('../../docs/依赖与供应链安全.md', import.meta.url), 'utf8')
+  const workspaceOverrides = parseTopLevelMapping(workspace, 'overrides')
+  const lockfileOverrides = parseTopLevelMapping(lockfile, 'overrides')
+  const workspaceVersion = workspaceOverrides.get('brace-expansion')
+  const lockfileVersions = new Set(
+    [...lockfile.matchAll(/^  brace-expansion@([^:\s]+):$/gmu)].map(match => match[1]),
+  )
+
+  assert.equal(workspaceVersion, '5.0.8')
+  assert.ok(compareNumericSemver(workspaceVersion, MINIMUM_SAFE_BRACE_EXPANSION_VERSION) >= 0)
+  assert.equal(lockfileOverrides.get('brace-expansion'), workspaceVersion)
+  assert.deepEqual(lockfileVersions, new Set([workspaceVersion]))
+  assert.equal(
+    [...workspaceOverrides.keys()].filter(key => key.endsWith('>brace-expansion')).length,
+    0,
+  )
+  assert.doesNotMatch(lockfile, /brace-expansion@(?:[0-4]\.|5\.0\.[0-7]\b)/u)
+  assert.match(
+    guide,
+    /brace-expansion.*全局 override.*5\.0\.8.*GHSA-mh99-v99m-4gvg.*<=\s*5\.0\.7.*>=\s*5\.0\.8/su,
+  )
+})
+
+test('repository resolves minimatch globally to the brace-expansion named-export consumer', async () => {
+  const workspace = await readFile(new URL('../../frontend/pnpm-workspace.yaml', import.meta.url), 'utf8')
+  const lockfile = await readFile(new URL('../../frontend/pnpm-lock.yaml', import.meta.url), 'utf8')
+  const guide = await readFile(new URL('../../docs/依赖与供应链安全.md', import.meta.url), 'utf8')
+  const workspaceVersion = parseTopLevelMapping(workspace, 'overrides').get('minimatch')
+  const lockfileOverride = parseTopLevelMapping(lockfile, 'overrides').get('minimatch')
+  const lockfileVersions = new Set(
+    [...lockfile.matchAll(/^  minimatch@([^:\s(]+)(?:\([^:]+)?[:']?$/gmu)].map(match => match[1]),
+  )
+
+  assert.equal(workspaceVersion, COMPATIBLE_MINIMATCH_VERSION)
+  assert.equal(lockfileOverride, workspaceVersion)
+  assert.deepEqual(lockfileVersions, new Set([workspaceVersion]))
+  assert.doesNotMatch(lockfile, /minimatch@9\.0\.9\b/u)
+  assert.match(
+    guide,
+    /minimatch.*全局 override.*10\.2\.5.*brace-expansion.*5\.0\.8.*named `expand`/su,
+  )
 })
 
 test('repository pins the pnpm 11 toolchain and keeps security overrides in pnpm workspace config', async () => {

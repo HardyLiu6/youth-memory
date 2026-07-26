@@ -12,8 +12,8 @@ overrides:
   path-to-regexp: 0.1.13
   qs: 6.15.2
   immutable: 5.1.8
-  'minimatch@9.0.9>brace-expansion': 2.1.2
-  'minimatch@10.2.5>brace-expansion': 5.0.7
+  brace-expansion: 5.0.8
+  minimatch: 10.2.5
   '@intlify/core-base': 9.14.5
   '@intlify/devtools-if': 9.14.5
   '@intlify/message-compiler': 9.14.5
@@ -21,7 +21,7 @@ overrides:
   '@intlify/runtime': 9.14.5
   '@intlify/shared': 9.14.5
   '@intlify/vue-devtools': 9.14.5
-  postcss: 8.5.12
+  postcss: 8.5.18
   vite: 6.4.3
   '@dcloudio/vite-plugin-uni>@vitejs/plugin-legacy': 6.1.1
   '@dcloudio/vite-plugin-uni>@vitejs/plugin-vue-jsx': 4.2.0

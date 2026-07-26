@@ -30,7 +30,7 @@ describe('frontend dependency and Sass hygiene', () => {
 
     for (const override of [
       'vite: 6.4.3',
-      'postcss: 8.5.12',
+      'postcss: 8.5.18',
       "'@dcloudio/vite-plugin-uni>@vitejs/plugin-legacy': 6.1.1",
       "'@dcloudio/vite-plugin-uni>@vitejs/plugin-vue-jsx': 4.2.0",
       'ws: 8.21.0',
@@ -40,8 +40,8 @@ describe('frontend dependency and Sass hygiene', () => {
       'path-to-regexp: 0.1.13',
       'qs: 6.15.2',
       'immutable: 5.1.8',
-      "'minimatch@9.0.9>brace-expansion': 2.1.2",
-      "'minimatch@10.2.5>brace-expansion': 5.0.7",
+      'brace-expansion: 5.0.8',
+      'minimatch: 10.2.5',
     ]) {
       expect(workspace).toContain(`  ${override}`)
     }
