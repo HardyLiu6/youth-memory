@@ -107,10 +107,16 @@ function colorToken(name: string) {
 }
 
 function focusVisibleRule(selector: string) {
-  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
-  return pageSource.match(
-    new RegExp(`[^{}]*${escapedSelector}:focus-visible[^{}]*\\{([^{}]*)\\}`, 'u'),
-  )?.[1] ?? ''
+  const selectorIndex = pageSource.indexOf(`${selector}:focus-visible`)
+  if (selectorIndex < 0) return ''
+
+  const openingBraceIndex = pageSource.indexOf('{', selectorIndex)
+  if (openingBraceIndex < 0) return ''
+
+  const closingBraceIndex = pageSource.indexOf('}', openingBraceIndex)
+  if (closingBraceIndex < 0) return ''
+
+  return pageSource.slice(openingBraceIndex + 1, closingBraceIndex)
 }
 
 function sourceBetween(start: string, end: string) {
