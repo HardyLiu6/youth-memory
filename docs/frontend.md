@@ -31,7 +31,8 @@ TailwindCSS / UnoCSS 是样式效率工具，不是 UI 组件库。
 
 | 场景 | 优先使用 |
 |---|---|
-| 按钮、弹窗、表单、输入框、日期选择、Toast、Tab、Card、Tag | Wot Design Uni |
+| 按钮、表单、输入框、日期选择、Tab、Card、Tag | Wot Design Uni |
+| 确认弹窗、轻提示（全局反馈层） | 自定义反馈层 `ym-dialog` / `ym-toast`（经 `modules/feedback` 的 `ymConfirm` / `ymShowModal` / `ymToast` 调用；禁止直接使用 `uni.showModal` / `uni.showToast`） |
 | 文件选择、官方扩展组件、uni-app 生态能力 | uni-ui |
 | flex、margin、padding、gap、font-size、rounded、shadow | UnoCSS |
 | 页面背景、渐变、复杂阴影、特殊卡片、动画、主题变量 | SCSS |

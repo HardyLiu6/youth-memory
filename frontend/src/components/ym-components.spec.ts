@@ -47,6 +47,14 @@ const componentCases = [
     name: 'ym-address-cascade',
     props: ['modelValue'],
   },
+  {
+    name: 'ym-dialog',
+    props: ['visible', 'title', 'content', 'confirmText', 'cancelText', 'tone'],
+  },
+  {
+    name: 'ym-toast',
+    props: ['toasts'],
+  },
 ]
 
 describe('ym business components', () => {

@@ -411,6 +411,7 @@
 import { ref, reactive, computed, type DirectiveBinding } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { useAuth } from '@/modules/auth/use-auth'
+import { ymToast } from '@/modules/feedback/use-feedback'
 import { getAuthErrorMessage } from '@/modules/auth/error-message'
 import { useAuthStore } from '@/stores/auth'
 import { buildReapplyPayload } from './form'
@@ -511,7 +512,7 @@ function onLogin() {
 async function onSendCode() {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regForm.email.trim())) {
     errors.email = '请先填写正确的邮箱'
-    uni.showToast({ title: '请先填写正确的邮箱', icon: 'none' })
+    ymToast({ title: '请先填写正确的邮箱', icon: 'none' })
     return
   }
   await sendVerifyCode({ email: regForm.email.trim().toLowerCase(), purpose: 'REGISTER' })

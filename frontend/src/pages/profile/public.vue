@@ -83,6 +83,7 @@ import { useActivePageAccess } from '@/modules/auth/page-access'
 import { getStatusLabel } from '@/modules/classmates/config'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
 import { usePublicProfile } from '@/modules/profile/use-public-profile'
+import { ymToast } from '@/modules/feedback/use-feedback'
 import { useAuthStore } from '@/stores/auth'
 import { navigateBackOrFallback } from '@/utils/navigation'
 import type { ContactType } from '@/types'
@@ -95,7 +96,7 @@ const { profile, loading, error, avatarUrl, cityName, cityError } = publicProfil
 const authStore = useAuthStore()
 const { accessState, initialize: initializePageAccess, retry: retryPageAccess } = useActivePageAccess(authStore, {
   reLaunch: uni.reLaunch,
-  showToast: uni.showToast,
+  showToast: ymToast,
 })
 
 const displayName = computed(() => profile.value?.nickname || profile.value?.realName || '同学')

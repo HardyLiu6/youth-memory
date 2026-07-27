@@ -1,5 +1,6 @@
 import { getCurrentScope, onScopeDispose, ref } from 'vue'
 import { authApi } from '@/api'
+import { ymToast } from '@/modules/feedback/use-feedback'
 import { getAuthErrorMessage } from '@/modules/auth/error-message'
 import {
   getAccountDestinationUrl,
@@ -60,7 +61,7 @@ export function useAuth() {
         purpose: 'REGISTER',
       })
       startCountdown(60)
-      uni.showToast({ title: '验证码已发送', icon: 'none' })
+      ymToast({ title: '验证码已发送', icon: 'none' })
       return true
     } catch (error) {
       handleError(error)

@@ -118,6 +118,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useProfile } from '@/modules/profile/use-profile'
 import { useAuthStore } from '@/stores/auth'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
+import { ymConfirm, ymToast } from '@/modules/feedback/use-feedback'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAccountLifecycle } from '@/modules/settings/account-lifecycle'
 import { useDirectoryVisibility } from '@/modules/settings/directory-visibility'
@@ -142,7 +143,7 @@ const {
   retry: retryPageAccess,
 } = useActivePageAccess(authStore, {
   reLaunch: uni.reLaunch,
-  showToast: uni.showToast,
+  showToast: ymToast,
 })
 const draft = reactive<SettingsDraft>(loadSettingsDraft())
 const activeSection = ref<SettingsSectionKey>('overview')
@@ -157,15 +158,11 @@ const themeOptions: Array<{ label: string; value: SettingsDraft['theme'] }> = [
 ]
 
 function showConfirm(step: 1 | 2): Promise<boolean> {
-  return new Promise((resolve) => {
-    uni.showModal({
-      title: step === 1 ? '申请删除账号' : '第二次确认',
-      content: step === 1 ? '确定要申请删除当前账号吗？' : '继续后将立即隐藏资料并退出当前账号。',
-      confirmText: step === 1 ? '继续' : '确认删除',
-      confirmColor: '#b44a3a',
-      success: (result) => resolve(Boolean(result.confirm)),
-      fail: () => resolve(false),
-    })
+  return ymConfirm({
+    title: step === 1 ? '申请删除账号' : '第二次确认',
+    content: step === 1 ? '确定要申请删除当前账号吗？' : '继续后将立即隐藏资料并退出当前账号。',
+    confirmText: step === 1 ? '继续' : '确认删除',
+    tone: 'danger',
   })
 }
 
@@ -191,7 +188,13 @@ async function toggleDirectoryVisible() {
   await directorySetting.toggle()
 }
 
-function logout() {
+async function logout() {
+  const confirmed = await ymConfirm({
+    title: '退出登录',
+    content: '确定退出当前账号吗？',
+    confirmText: '退出登录',
+  })
+  if (!confirmed) return
   authStore.logout()
   uni.reLaunch({ url: '/pages/index/index' })
 }

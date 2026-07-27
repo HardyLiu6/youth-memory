@@ -3,9 +3,11 @@ import { createPinia, setActivePinia } from 'pinia'
 import { effectScope } from 'vue'
 import type { AccountStatus, CurrentAccount } from '@/types'
 
-const mockRedirectTo = vi.fn()
-const mockReLaunch = vi.fn()
-const mockShowToast = vi.fn()
+const { mockRedirectTo, mockReLaunch, mockShowToast } = vi.hoisted(() => ({
+  mockRedirectTo: vi.fn(),
+  mockReLaunch: vi.fn(),
+  mockShowToast: vi.fn(),
+}))
 ;(globalThis as Record<string, unknown>).uni = {
   redirectTo: mockRedirectTo,
   reLaunch: mockReLaunch,
@@ -15,6 +17,10 @@ const mockShowToast = vi.fn()
   setStorageSync: () => {},
   removeStorageSync: () => {},
 }
+
+vi.mock('@/modules/feedback/use-feedback', () => ({
+  ymToast: mockShowToast,
+}))
 
 vi.mock('@/utils', () => ({
   getToken: vi.fn(() => null),
