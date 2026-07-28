@@ -211,6 +211,15 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration>
+                    <showWarnings>true</showWarnings>
+                    <failOnWarning>true</failOnWarning>
+                    <compilerArgs>
+                        <arg>-Xlint:all</arg>
+                        <!-- Swagger models expose raw Schema in binary signatures; JDT covers project raw types. -->
+                        <arg>-Xlint:-rawtypes</arg>
+                        <!-- Spring/Jakarta runtime annotations intentionally have no compile-time processor. -->
+                        <arg>-Xlint:-processing</arg>
+                    </compilerArgs>
                     <annotationProcessorPaths>
                         <path>
                             <groupId>org.mapstruct</groupId>

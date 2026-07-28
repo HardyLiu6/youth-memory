@@ -24,6 +24,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * @author LJD
  */
 @Repository
+// MyBatis-Plus requires serializable getter references; JDT cannot infer their receiver nullness.
+@SuppressWarnings("null")
 public class UserRepository {
 
     private static final long INITIAL_ADMIN_LOCK_ID = 2026071001L;

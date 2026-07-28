@@ -47,6 +47,7 @@ import org.springframework.util.LinkedMultiValueMap;
             "app.admission.login-minute-limit=100",
             "spring.datasource.hikari.transaction-isolation=TRANSACTION_REPEATABLE_READ"
         })
+@SuppressWarnings({"rawtypes", "null"}) // RestTemplate Map.class JSON boundary.
 class UserAvatarLifecyclePostgresIntegrationTest extends PostgresTestContainerSupport {
     private static final UUID OWNER_ID = UUID.fromString("73000000-0000-0000-0000-000000000001");
     private static final UUID VIEWER_ID = UUID.fromString("73000000-0000-0000-0000-000000000002");

@@ -22,6 +22,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = {"debug=false", "app.admin.bootstrap.enabled=false"})
+@SuppressWarnings("null") // JDT cannot infer injected transaction manager nullness.
 class MediaAssetRepositoryPostgresIntegrationTest extends PostgresTestContainerSupport {
     private static final UUID OWNER_ID = UUID.fromString("20000000-0000-0000-0000-000000000001");
 

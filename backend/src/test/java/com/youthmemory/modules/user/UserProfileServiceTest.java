@@ -30,7 +30,6 @@ import com.youthmemory.modules.user.repository.UserProfileUpdateCommand;
 import com.youthmemory.modules.user.service.ContactEncryptionService;
 import com.youthmemory.modules.user.service.ContactMaskingService;
 import com.youthmemory.modules.user.service.ContactType;
-import com.youthmemory.modules.user.service.EncryptedContactValue;
 import com.youthmemory.modules.user.service.UserProfileService;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;

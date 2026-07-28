@@ -12,6 +12,8 @@ import org.springframework.stereotype.Repository;
  * @author LJD
  */
 @Repository
+// MyBatis-Plus requires serializable getter references; JDT cannot infer their receiver nullness.
+@SuppressWarnings("null")
 public class AdminAuditLogRepository {
 
     private final AdminAuditLogMapper adminAuditLogMapper;

@@ -48,6 +48,7 @@ import org.springframework.test.context.jdbc.Sql;
         """,
         "CREATE UNIQUE INDEX uk_invite_codes_hash ON invite_codes(code_hash)"
 })
+@SuppressWarnings("null") // JDT cannot infer non-null contracts across AssertJ extractors.
 class InviteCodeRepositoryTest {
 
     private static final OffsetDateTime NOW = OffsetDateTime.of(2026, 7, 9, 12, 0, 0, 0, ZoneOffset.UTC);

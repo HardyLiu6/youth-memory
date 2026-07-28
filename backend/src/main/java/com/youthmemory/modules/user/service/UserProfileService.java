@@ -141,7 +141,7 @@ public class UserProfileService {
         EnumSet<ContactType> retainedTypes = EnumSet.noneOf(ContactType.class);
         OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
 
-        contacts.stream().sorted(Comparator.comparing(UserContactRequest::type)).forEach(contact -> {
+        contacts.stream().sorted(Comparator.comparing(contact -> contact.type())).forEach(contact -> {
             EncryptedContactValue encrypted = encryptionService.encrypt(contact.value());
             UserContactEntity entity = new UserContactEntity();
             entity.setId(UUID.randomUUID());
@@ -168,7 +168,7 @@ public class UserProfileService {
                 .orElseThrow(() -> new BusinessException(ApiResultCode.NOT_FOUND));
         List<UserContactResponse> contacts = contactRepository.findActiveByUserId(userId).stream()
                 .map(this::toContactResponse)
-                .sorted(Comparator.comparing(UserContactResponse::type))
+                .sorted(Comparator.comparing(contact -> contact.type()))
                 .toList();
         boolean showAvatar = Boolean.TRUE.equals(user.getShowAvatar());
         return new MyProfileResponse(

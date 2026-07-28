@@ -17,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
  * @author LJD
  */
 @Repository
+// MyBatis-Plus requires serializable getter references; JDT cannot infer their receiver nullness.
+@SuppressWarnings("null")
 public class MediaAssetRepository {
     private final MediaAssetMapper mapper;
     /**

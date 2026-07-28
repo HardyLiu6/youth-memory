@@ -48,6 +48,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 
 @WebMvcTest(MediaController.class)
 @Import({MediaService.class, MediaImageProcessor.class, MediaControllerTest.MediaTestConfig.class})
+@SuppressWarnings("null") // JDT cannot infer non-null Spring Security test post-processors.
 class MediaControllerTest {
 
     private static final UUID OWNER_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");

@@ -33,6 +33,7 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+@SuppressWarnings("null") // JDT cannot infer non-null contracts across MockMvc matchers.
 class P0OpenApiContractIntegrationTest {
 
     private static final Set<String> HTTP_METHODS = Set.of("get", "post", "put", "patch", "delete");
@@ -384,7 +385,7 @@ class P0OpenApiContractIntegrationTest {
 
     private static Set<OperationKey> documentedP0Operations(JsonNode api) {
         Set<OperationKey> operations = new LinkedHashSet<>();
-        api.path("paths").fields().forEachRemaining(path -> {
+        api.path("paths").properties().forEach(path -> {
             if (path.getKey().startsWith(manifest.path("basePath").asText())) {
                 path.getValue().fieldNames().forEachRemaining(method -> {
                     if (HTTP_METHODS.contains(method)) {
@@ -448,8 +449,7 @@ class P0OpenApiContractIntegrationTest {
     }
 
     private static java.util.stream.Stream<Map.Entry<String, JsonNode>> schemas(JsonNode api) {
-        Iterable<Map.Entry<String, JsonNode>> iterable = () -> api.at("/components/schemas").fields();
-        return StreamSupport.stream(iterable.spliterator(), false);
+        return api.at("/components/schemas").properties().stream();
     }
 
     private static Set<String> fieldNames(JsonNode node) {
@@ -589,7 +589,7 @@ class P0OpenApiContractIntegrationTest {
             return;
         }
         if (schema.isObject()) {
-            schema.fields().forEachRemaining(entry -> collectReferencedSchemas(api, entry.getValue(), names));
+            schema.properties().forEach(entry -> collectReferencedSchemas(api, entry.getValue(), names));
         } else if (schema.isArray()) {
             schema.forEach(child -> collectReferencedSchemas(api, child, names));
         }
@@ -605,7 +605,8 @@ class P0OpenApiContractIntegrationTest {
             }
             return resolvedProperties(api, api.at(ref.substring(1)), visitedRefs);
         }
-        schema.path("properties").fields().forEachRemaining(entry -> properties.set(entry.getKey(), entry.getValue()));
+        schema.path("properties").properties()
+                .forEach(entry -> properties.set(entry.getKey(), entry.getValue()));
         for (String composition : List.of("allOf", "oneOf", "anyOf")) {
             schema.path(composition).forEach(child -> properties.setAll(
                     resolvedProperties(api, child, new LinkedHashSet<>(visitedRefs))));

@@ -26,6 +26,7 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 
 @ExtendWith(MockitoExtension.class)
+@SuppressWarnings("null") // JDT cannot infer non-null contracts across Mockito matchers.
 class MailEmailCodeSenderTest {
 
     @Mock

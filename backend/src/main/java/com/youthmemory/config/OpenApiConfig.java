@@ -200,7 +200,7 @@ public class OpenApiConfig {
         }
         openApi.getComponents().getSchemas().entrySet().stream()
                 .filter(entry -> entry.getKey().startsWith("ApiResponse"))
-                .map(Map.Entry::getValue)
+                .map(entry -> (Schema<?>) entry.getValue())
                 .filter(schema -> schema.getProperties() != null && schema.getProperties().containsKey("data"))
                 .forEach(schema -> {
                     Schema<?> data = (Schema<?>) schema.getProperties().get("data");

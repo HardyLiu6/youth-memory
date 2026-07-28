@@ -25,6 +25,7 @@ import org.springframework.test.context.jdbc.Sql;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"debug=false", "app.admin.bootstrap.enabled=false", "app.admission.login-minute-limit=100"})
 @Sql(scripts = {"/db/testdata/food-map-api.sql", "/db/testdata/admin-food-map-api.sql"})
+@SuppressWarnings({"rawtypes", "unchecked", "null"}) // RestTemplate Map.class JSON boundary.
 class AdminFoodMapGovernanceIntegrationTest extends PostgresTestContainerSupport {
     private static final UUID PROFILE_ID = UUID.fromString("83000000-0000-0000-0000-000000000002");
     @LocalServerPort private int port;

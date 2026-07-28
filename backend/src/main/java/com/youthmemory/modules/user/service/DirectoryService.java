@@ -212,10 +212,10 @@ public class DirectoryService {
     }
 
     private Map<UUID, List<UserContactResponse>> loadVisibleContacts(List<DirectoryUserProjection> users) {
-        List<UUID> userIds = users.stream().map(DirectoryUserProjection::userId).toList();
+        List<UUID> userIds = users.stream().map(user -> user.userId()).toList();
         return contactRepository.findVisibleActiveByUserIds(userIds).stream()
                 .collect(Collectors.groupingBy(
-                        UserContactEntity::getUserId,
+                        contact -> contact.getUserId(),
                         Collectors.mapping(this::toMaskedContact, Collectors.toUnmodifiableList())));
     }
 

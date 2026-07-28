@@ -60,6 +60,7 @@ import org.springframework.util.MultiValueMap;
                 "app.admission.admin-write-minute-limit=100"
         })
 @Sql(scripts = "/db/testdata/p0-authorization-matrix.sql")
+@SuppressWarnings({"rawtypes", "unchecked", "null"}) // RestTemplate Map.class JSON boundary.
 class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport {
 
     private static final UUID ACTIVE_USER_ID =

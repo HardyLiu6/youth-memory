@@ -17,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 @ExtendWith(MockitoExtension.class)
+@SuppressWarnings("null") // JDT cannot infer non-null contracts across AssertJ extractors.
 class GlobalErrorControllerTest {
 
     @Mock

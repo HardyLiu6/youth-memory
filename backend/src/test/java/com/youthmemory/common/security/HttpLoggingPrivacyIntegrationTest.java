@@ -24,6 +24,7 @@ import org.springframework.test.context.jdbc.Sql;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "debug=true")
 @Sql(scripts = "/db/testdata/admission-api.sql")
+@SuppressWarnings({"rawtypes", "null"}) // RestTemplate Map.class and Logback assertion boundaries.
 class HttpLoggingPrivacyIntegrationTest {
 
     private static final String HTTP_LOGGER_NAME = "org.springframework.web.HttpLogging";

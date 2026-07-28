@@ -10,6 +10,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * @author LJD
  */
 @Testcontainers
+@SuppressWarnings("resource") // The Testcontainers extension owns the shared static container lifecycle.
 public abstract class PostgresTestContainerSupport {
 
     /**

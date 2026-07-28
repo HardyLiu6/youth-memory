@@ -14,7 +14,6 @@ import com.youthmemory.modules.user.service.EncryptedContactValue;
 import com.youthmemory.modules.user.service.DirectoryService;
 import com.youthmemory.support.PostgresTestContainerSupport;
 import java.time.OffsetDateTime;
-import java.time.LocalDate;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -60,6 +59,7 @@ import static org.mockito.Mockito.doAnswer;
         properties = {"debug=false", "app.admin.bootstrap.enabled=false", "app.admission.login-minute-limit=100"})
 @Sql(scripts = "/db/testdata/user-profile-directory.sql")
 @Import(UserProfileDirectoryIntegrationTest.FixedClockConfiguration.class)
+@SuppressWarnings({"rawtypes", "unchecked", "null"}) // RestTemplate Map.class JSON boundary.
 class UserProfileDirectoryIntegrationTest extends PostgresTestContainerSupport {
 
     private static final UUID VIEWER_ID = UUID.fromString("70000000-0000-0000-0000-000000000001");
@@ -592,7 +592,7 @@ class UserProfileDirectoryIntegrationTest extends PostgresTestContainerSupport {
     }
 
     private ResponseEntity<Map> getDirectoryByKeyword(String keyword, HttpHeaders headers) {
-        URI uri = UriComponentsBuilder.fromHttpUrl(url("/api/v1/users"))
+        URI uri = UriComponentsBuilder.fromUriString(url("/api/v1/users"))
                 .queryParam("keyword", keyword)
                 .build()
                 .encode()
@@ -619,12 +619,10 @@ class UserProfileDirectoryIntegrationTest extends PostgresTestContainerSupport {
         return "http://localhost:" + port + path;
     }
 
-    @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> items(Map body) {
         return (List<Map<String, Object>>) data(body).get("items");
     }
 
-    @SuppressWarnings("unchecked")
     private static Map<String, Object> data(Map body) {
         assertThat(body).isNotNull();
         return (Map<String, Object>) body.get("data");

@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @Sql(scripts = "/db/testdata/user-repository.sql")
+@SuppressWarnings("null") // JDT cannot infer MyBatis-Plus method-reference receiver nullness.
 class UserRepositoryIntegrationTest {
 
     @Autowired

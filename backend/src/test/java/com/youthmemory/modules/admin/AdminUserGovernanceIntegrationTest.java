@@ -23,6 +23,7 @@ import org.springframework.test.context.jdbc.Sql;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"debug=false", "app.admission.login-minute-limit=100"})
 @Sql(scripts = "/db/testdata/admin-api.sql")
+@SuppressWarnings({"rawtypes", "unchecked", "null"}) // RestTemplate Map.class JSON boundary.
 class AdminUserGovernanceIntegrationTest {
 
     private static final UUID ADMIN_ID = UUID.fromString("00000000-0000-0000-0000-000000000102");

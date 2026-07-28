@@ -21,6 +21,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *
  * @author LJD
  */
+@SuppressWarnings("null") // JDT cannot infer injected DataSource nullness.
 class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
 
     private static final Set<String> P0_TABLES = Set.of(

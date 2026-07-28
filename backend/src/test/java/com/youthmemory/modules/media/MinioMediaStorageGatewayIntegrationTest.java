@@ -19,6 +19,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 @Testcontainers(disabledWithoutDocker = true)
+@SuppressWarnings("resource") // The Testcontainers extension owns the static container lifecycle.
 class MinioMediaStorageGatewayIntegrationTest {
 
     private static final String ACCESS_KEY = "integration-access";

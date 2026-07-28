@@ -24,6 +24,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(UserController.class)
+@SuppressWarnings("null") // JDT cannot infer non-null Spring Security test post-processors.
 class UserLifecycleControllerTest {
     private static final UUID USER_ID = UUID.randomUUID();
     private static final UUID ASSET_ID = UUID.randomUUID();

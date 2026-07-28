@@ -27,6 +27,7 @@ import org.springframework.test.context.jdbc.Sql;
         "app.food-map.privacy-policy-version=2026-07-v1"
 })
 @Sql(scripts = "/db/testdata/food-map-api.sql")
+@SuppressWarnings("null") // JDT cannot infer non-null contracts across AssertJ extractors.
 class FoodMapGovernanceServiceIntegrationTest extends PostgresTestContainerSupport {
 
     private static final UUID VIEWER_ID = UUID.fromString("82000000-0000-0000-0000-000000000001");

@@ -13,7 +13,20 @@ import org.springframework.beans.factory.config.YamlMapFactoryBean;
 import org.springframework.core.io.FileSystemResource;
 import org.w3c.dom.Document;
 
+@SuppressWarnings("null") // JDT cannot infer non-null Path contracts across Spring resources.
 class BuildToolingContractTest {
+
+    @Test
+    void mavenCompilerTreatsAllLintWarningsAsErrors() throws Exception {
+        String pom = Files.readString(Path.of("pom.xml"));
+
+        assertThat(pom).contains("<artifactId>maven-compiler-plugin</artifactId>");
+        assertThat(pom).contains("<showWarnings>true</showWarnings>");
+        assertThat(pom).contains("<failOnWarning>true</failOnWarning>");
+        assertThat(pom).contains("<arg>-Xlint:all</arg>");
+        assertThat(pom).contains("<arg>-Xlint:-rawtypes</arg>");
+        assertThat(pom).contains("<arg>-Xlint:-processing</arg>");
+    }
 
     @Test
     void mavenSurefireUsesMockitoJavaAgent() throws Exception {

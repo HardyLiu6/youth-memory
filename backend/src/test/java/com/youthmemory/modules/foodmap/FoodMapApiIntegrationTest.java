@@ -27,6 +27,7 @@ import org.springframework.test.context.jdbc.Sql;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"app.admin.bootstrap.enabled=false", "app.food-map.privacy-policy-version=2026-07-v1"})
 @Sql(scripts = "/db/testdata/food-map-api.sql")
+@SuppressWarnings({"rawtypes", "unchecked", "null"}) // RestTemplate Map.class JSON boundary.
 class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
 
     @LocalServerPort
@@ -330,7 +331,6 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
         return "http://localhost:" + port + path;
     }
 
-    @SuppressWarnings("unchecked")
     private static Map<String, Object> data(ResponseEntity<Map> response) {
         return (Map<String, Object>) response.getBody().get("data");
     }

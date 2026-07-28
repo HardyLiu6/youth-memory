@@ -25,6 +25,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(FoodMapController.class)
+@SuppressWarnings("null") // JDT cannot infer non-null MockMvc request values.
 class FoodMapControllerTest {
     private static final UUID USER_ID = UUID.randomUUID();
 

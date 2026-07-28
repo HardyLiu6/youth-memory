@@ -35,6 +35,7 @@ import org.springframework.test.context.jdbc.Sql;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "debug=false")
 @Sql(scripts = "/db/testdata/admission-api.sql")
+@SuppressWarnings({"rawtypes", "unchecked", "null"}) // RestTemplate Map.class JSON boundary.
 class AuthIntegrationTest {
 
     @LocalServerPort

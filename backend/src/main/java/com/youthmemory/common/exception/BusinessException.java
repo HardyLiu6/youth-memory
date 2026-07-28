@@ -3,6 +3,7 @@ package com.youthmemory.common.exception;
 import com.youthmemory.common.api.ApiResultCode;
 import java.util.Objects;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.NonNull;
 
 /**
  * 业务异常，携带统一响应码和对应 HTTP 状态。
@@ -10,6 +11,8 @@ import org.springframework.http.HttpStatus;
  * @author LJD
  */
 public class BusinessException extends RuntimeException {
+
+    private static final long serialVersionUID = 1L;
 
     private final ApiResultCode resultCode;
     private final HttpStatus httpStatus;
@@ -63,7 +66,7 @@ public class BusinessException extends RuntimeException {
      *
      * @return HTTP 状态
      */
-    public HttpStatus getHttpStatus() {
-        return httpStatus;
+    public @NonNull HttpStatus getHttpStatus() {
+        return Objects.requireNonNull(httpStatus, "httpStatus must not be null");
     }
 }

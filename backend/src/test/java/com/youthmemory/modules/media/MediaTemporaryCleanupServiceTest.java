@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
+@SuppressWarnings("unchecked") // Mockito consecutive generic List return values create a generic array.
 class MediaTemporaryCleanupServiceTest {
     private static final Instant NOW = Instant.parse("2026-07-12T08:00:00Z");
 

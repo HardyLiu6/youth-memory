@@ -3,7 +3,6 @@ package com.youthmemory.modules.foodmap.controller;
 import com.youthmemory.common.api.ApiResponse;
 import com.youthmemory.common.api.ApiResponseFactory;
 import com.youthmemory.common.api.PageResponse;
-import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.modules.foodmap.config.FoodMapProperties;
 import com.youthmemory.modules.foodmap.dto.CityAggregationResponse;
 import com.youthmemory.modules.foodmap.dto.CityCatalogResponse;
@@ -60,7 +59,7 @@ public class FoodMapController {
      *
      * @param jwt 已认证用户的 JWT
      * @return 启用城市目录
-     * @throws BusinessException 当前用户不具备访问权限时抛出
+     * @throws com.youthmemory.common.exception.BusinessException 当前用户不具备访问权限时抛出
      * @author LJD
      */
     @GetMapping("/cities")
@@ -75,7 +74,7 @@ public class FoodMapController {
      * @param status 可选的可约状态筛选
      * @param tag 可选的饭局标签筛选
      * @return 城市级地图聚合结果
-     * @throws BusinessException 当前用户不具备访问权限时抛出
+     * @throws com.youthmemory.common.exception.BusinessException 当前用户不具备访问权限时抛出
      * @author LJD
      */
     @GetMapping("/food-map/cities")
@@ -96,7 +95,7 @@ public class FoodMapController {
      * @param page 页码，从 1 开始
      * @param pageSize 每页记录数
      * @return 经隐私字段和位置精度过滤的成员分页结果
-     * @throws BusinessException 当前用户不具备访问权限或城市无效时抛出
+     * @throws com.youthmemory.common.exception.BusinessException 当前用户不具备访问权限或城市无效时抛出
      * @author LJD
      */
     @GetMapping("/food-map/members")
@@ -114,7 +113,7 @@ public class FoodMapController {
      *
      * @param jwt 已认证用户的 JWT
      * @return 可约状态、饭局标签和当前隐私协议
-     * @throws BusinessException 当前用户不具备访问权限时抛出
+     * @throws com.youthmemory.common.exception.BusinessException 当前用户不具备访问权限时抛出
      * @author LJD
      */
     @GetMapping("/food-map/options")
@@ -127,7 +126,7 @@ public class FoodMapController {
      *
      * @param jwt 已认证令牌
      * @return 当前用户地图资料
-     * @throws BusinessException 当前用户不具备访问权限时抛出
+     * @throws com.youthmemory.common.exception.BusinessException 当前用户不具备访问权限时抛出
      * @author LJD
      */
     @GetMapping("/food-map/me")
@@ -141,7 +140,7 @@ public class FoodMapController {
      * @param jwt 已认证令牌
      * @param request 经 Bean Validation 校验的完整资料
      * @return 保存后的地图资料
-     * @throws BusinessException 当前用户不具备访问权限或资料违反业务规则时抛出
+     * @throws com.youthmemory.common.exception.BusinessException 当前用户不具备访问权限或资料违反业务规则时抛出
      * @author LJD
      */
     @PutMapping("/food-map/me")
@@ -156,7 +155,8 @@ public class FoodMapController {
      * @param jwt 已认证令牌
      * @param request 可见性请求；开启展示不允许走此端点
      * @return 保存后的完整地图资料
-     * @throws BusinessException 资料不存在、账号无权限或尝试绕过开启确认时抛出
+     * @throws com.youthmemory.common.exception.BusinessException
+     *         资料不存在、账号无权限或尝试绕过开启确认时抛出
      * @author LJD
      */
     @PatchMapping("/food-map/me/visibility")

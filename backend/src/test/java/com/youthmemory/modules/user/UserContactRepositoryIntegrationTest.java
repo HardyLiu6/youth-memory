@@ -49,6 +49,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest(properties = {"debug=false", "app.admin.bootstrap.enabled=false"})
 @Sql(scripts = "/db/testdata/user-contacts.sql")
 @Transactional
+@SuppressWarnings("null") // JDT cannot infer repository projection and transaction nullness.
 class UserContactRepositoryIntegrationTest extends PostgresTestContainerSupport {
 
     private static final UUID VIEWER_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");

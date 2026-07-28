@@ -125,7 +125,7 @@ public class FoodMapService {
                 properties.privacyPolicyVersion(), cityCode, keyword, status, tag, page, pageSize);
         Map<UUID, List<com.youthmemory.modules.user.dto.UserContactResponse>> contacts =
                 directoryService.listMaskedVisibleContacts(
-                        viewerId, result.items().stream().map(FoodMapMemberResponse::userId).toList());
+                        viewerId, result.items().stream().map(member -> member.userId()).toList());
         List<FoodMapMemberResponse> items = result.items().stream()
                 .map(member -> member.withContacts(contacts.getOrDefault(member.userId(), List.of())))
                 .toList();

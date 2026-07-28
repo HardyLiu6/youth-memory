@@ -34,6 +34,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 
+@SuppressWarnings("unchecked") // Mockito consecutive Optional return values create a generic array.
 class FoodMapServiceBranchTest {
     private static final UUID USER_ID = UUID.randomUUID();
     private static final String POLICY_VERSION = "2026-07-v1";

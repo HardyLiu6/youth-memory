@@ -24,6 +24,7 @@ import org.springframework.test.context.jdbc.Sql;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"debug=false", "app.admin.bootstrap.enabled=false", "app.admission.login-minute-limit=100"})
 @Sql("/db/testdata/admin-media-api.sql")
+@SuppressWarnings({"rawtypes", "unchecked", "null"}) // RestTemplate Map.class JSON boundary.
 class AdminMediaGovernanceIntegrationTest extends PostgresTestContainerSupport {
     private static final UUID ACTIVE_ASSET = UUID.fromString("92000000-0000-0000-0000-000000000001");
     @LocalServerPort private int port;

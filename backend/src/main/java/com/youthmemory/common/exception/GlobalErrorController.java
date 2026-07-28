@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.web.servlet.error.ErrorController;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.lang.NonNull;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -33,7 +34,7 @@ public class GlobalErrorController implements ErrorController {
         return ResponseEntity.status(status).body(ApiResponseFactory.error(resultCode));
     }
 
-    private static HttpStatus resolveStatus(HttpServletRequest request) {
+    private static @NonNull HttpStatus resolveStatus(HttpServletRequest request) {
         Object statusCode = request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE);
         if (statusCode instanceof Integer code) {
             HttpStatus status = HttpStatus.resolve(code);

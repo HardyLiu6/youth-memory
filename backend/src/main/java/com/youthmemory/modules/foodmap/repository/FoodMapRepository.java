@@ -17,9 +17,11 @@ import java.util.UUID;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -39,7 +41,7 @@ public class FoodMapRepository {
     private final NamedParameterJdbcTemplate namedJdbcTemplate;
 
     /** @param jdbcTemplate JDBC 查询组件 @author LJD */
-    public FoodMapRepository(JdbcTemplate jdbcTemplate) {
+    public FoodMapRepository(@NonNull JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
         this.namedJdbcTemplate = new NamedParameterJdbcTemplate(jdbcTemplate);
     }
@@ -117,7 +119,7 @@ public class FoodMapRepository {
                         rs.getBigDecimal(7), rs.getString(8), AvailabilityStatus.valueOf(rs.getString(9)),
                         List.of(), rs.getString(10), List.<UserContactResponse>of(),
                         rs.getObject(11, java.time.OffsetDateTime.class)), rs.getObject(12, UUID.class)), pageArgs.toArray());
-        Map<UUID, List<FoodTag>> tags = tags(rows.stream().map(MemberRow::profileId).toList());
+        Map<UUID, List<FoodTag>> tags = tags(rows.stream().map(member -> member.profileId()).toList());
         List<FoodMapMemberResponse> items = rows.stream().map(row -> {
             FoodMapMemberResponse item = row.response();
             return new FoodMapMemberResponse(item.userId(), item.nickname(), item.realName(), item.avatarAssetId(),
@@ -300,7 +302,7 @@ public class FoodMapRepository {
         Map<UUID, List<FoodTag>> result = new LinkedHashMap<>();
         namedJdbcTemplate.query("SELECT profile_id,tag FROM food_map_profile_tags "
                         + "WHERE profile_id IN (:ids) AND deleted_at IS NULL ORDER BY tag",
-                Map.of("ids", profileIds), (RowCallbackHandler) rs -> result
+                new MapSqlParameterSource("ids", profileIds), (RowCallbackHandler) rs -> result
                         .computeIfAbsent(rs.getObject(1, UUID.class), ignored -> new ArrayList<>())
                         .add(FoodTag.valueOf(rs.getString(2))));
         return result;

@@ -8,6 +8,7 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.FileSystemResource;
 
+@SuppressWarnings("null") // JDT cannot infer non-null contracts across Spring resource constructors.
 class ApplicationLoggingPrivacyTest {
 
     private static final List<String> SENSITIVE_BODY_LOGGERS = List.of(
