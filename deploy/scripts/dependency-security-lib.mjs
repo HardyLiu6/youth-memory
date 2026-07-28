@@ -408,6 +408,7 @@ function dependencyCheckCvssV3Vector(cvss) {
 }
 
 function dependencyCheckCvss(vulnerability) {
+  let firstInvalidCandidate
   const candidates = [
     { cvss: vulnerability?.cvssv4, versionRank: 4 },
     { cvss: vulnerability?.cvssv3, versionRank: 3 },
@@ -426,12 +427,16 @@ function dependencyCheckCvss(vulnerability) {
           : dependencyCheckScore(cvss.exploitabilityScore, 'finding exploitability score'),
         versionRank,
       }]
-    } catch {
+    } catch (error) {
+      firstInvalidCandidate ??= error
       return []
     }
   }).sort((left, right) => right.cvssScore - left.cvssScore || right.versionRank - left.versionRank)
   const strongest = candidates[0]
-  if (!strongest) return null
+  if (!strongest) {
+    if (firstInvalidCandidate) throw firstInvalidCandidate
+    return null
+  }
   return {
     cvssScore: strongest.cvssScore,
     cvssVector: strongest.cvssVector,
