@@ -1,34 +1,29 @@
 # 青春档案馆数据库设计书
 
-> 文档版本：v1.2
-> 状态：MVP 实施基线
+> 文档版本：v1.3
+> 状态：长期数据库设计基线
 > 对应需求文档：[requirements.md](requirements.md)
 > 对应架构文档：[architecture.md](architecture.md)
 > 数据库：PostgreSQL 16+
-> 编写日期：2026-06-26
-> 最近审阅：2026-07-07
 
 ---
 
 ## 0. 文档目的
 
-本文将 `requirements.md` 中的核心数据模型固化为可落地的 PostgreSQL 设计规范，统一团队在命名、类型、索引、约束、迁移、审计和隐私边界上的口径。所有 Flyway 迁移脚本必须以本文为蓝本；任何对结构、字段或索引的调整需先更新本文，再提交版本化迁移。
+本文将 `requirements.md` 中的核心数据模型固化为 PostgreSQL 长期设计基线，统一团队在命名、类型、索引、约束、迁移、审计和隐私边界上的口径。产品规则以 `requirements.md` 为准；已经执行或将要执行的数据库结构以 `backend/src/main/resources/db/migration/` 中的 Flyway SQL 为可执行事实来源；本文负责解释设计目标、约束意图和演进规则。
 
 本文是数据库设计，不替代 API 契约、DTO 白名单或后端 Service 权限判断。数据库负责结构完整性、唯一性、状态约束和必要的防呆；“谁能看到什么”仍由后端应用服务统一裁决，数据库视图和索引只作为降低遗漏风险的辅助边界。
 
-### 0.1 本次审阅修正重点
+### 0.1 事实来源与维护方式
 
-| 原设计问题 | 风险 | 本版修正 |
+| 内容 | 权威来源 | 本文职责 |
 |---|---|---|
-| `city_catalog`、`food_map_profiles`、标签表使用自然键或组合键作为主键 | 违反项目“主键 UUID”硬性约定，审计目标也不统一 | 所有业务表使用 `id uuid` 主键；`city_code`、`user_id`、`(profile_id, tag)` 改为唯一业务键 |
-| `users.email_normalized` 同时声明普通唯一和软删除部分唯一索引 | 迁移实现冲突，删除后账号复用策略不清 | 表字段不写内联 `UNIQUE`，统一用部分唯一索引；删除流程完成前仍保留唯一占用 |
-| P0 枚举提前放入 `MEMORY` / `MEMORY_IMAGE` | 容易让 P0 误以为回忆墙已可用 | P0 仅允许已实现用途；P1 通过新增迁移扩展 CHECK 约束 |
-| Flyway 版本迁移要求 `IF NOT EXISTS` 和可重复执行 | 会掩盖环境漂移，不符合版本迁移的失败即暴露原则 | 版本迁移默认不写 `IF NOT EXISTS`；可重复对象使用 Repeatable Migration 或显式说明 |
-| 审计触发器记录完整 SQL 与前后镜像 | 可能把登录邮箱、密码哈希、联系方式密文、对象 Key 等敏感信息放大复制 | 审计镜像必须脱敏，禁止记录原始查询文本 |
-| `idx_city_catalog_enabled ... ORDER BY` 等 SQL 不可执行 | Flyway 会直接失败 | 修正为 PostgreSQL 合法索引语句 |
-| 强制 keyset 分页与需求文档的 `page/pageSize` API 不一致 | 前后端契约冲突 | P0 对小数据列表允许页码分页；审计日志和未来大列表优先游标分页 |
-| “禁止物理删除”与用户最终删除流程冲突 | 无法满足后续隐私删除或对象清理 | 应用角色禁止 `DELETE`；受控维护流程可执行最终擦除并留审计记录 |
-| 前端页面已出现毕业年份、8 类联系方式、省/市 adcode、三档位置精度和字符串隐私版本，但设计稿/迁移未完全对齐 | 建库后需破坏性补列或类型转换 | 以现有前端设计字段为主收敛 P0 最小建库，P1/P2 能力只标注后续迁移 |
+| 产品范围、隐私与验收行为 | [requirements.md](requirements.md) | 映射为表、字段、约束和查询原则，不改变产品语义 |
+| 已落地表、列、索引、视图和触发器 | `backend/src/main/resources/db/migration/` | 解释当前迁移职责，并明确列出尚未落地的设计差异 |
+| 模块与依赖边界 | [architecture.md](architecture.md) | 保持数据库职责不侵入前端渲染或后端授权边界 |
+| 后续结构变更 | 新增 Flyway 版本迁移 | 先校准受影响的需求与设计，再新增迁移；不得改写已发布迁移 |
+
+P0 的稳定结构边界是 9 张业务表，业务主键统一使用 UUID。`city_code`、`user_id`、`(profile_id, tag)` 等只作为受控业务键或唯一键，不替代 UUID 主键。P1 回忆墙开始时才新增 `memories` 表并扩展相关枚举；当前迁移中不存在该表。
 
 ---
 
@@ -99,15 +94,19 @@
 | `contact_view_logs` | 联系方式查看审计日志，只追加，不允许更新和软删除，只保留 `created_at` |
 | `audit.logged_actions` | 安全取证日志，只追加，不作为业务表 |
 
+只追加日志表仍必须包含不可为空、默认 `current_timestamp` 的 `created_at`；它们只是例外地不包含 `updated_at`、`deleted_at`、乐观锁版本和更新触发器，不是时间审计的例外。
+
 ### 3.2 通用触发器
 
-`updated_at` 和 `version` 由数据库触发器维护，避免应用层遗漏：
+`updated_at` 和 `version` 由数据库触发器维护，避免应用层遗漏。当前 `V3__preserve_explicit_updated_at.sql` 允许应用在需要稳定排序时间语义时显式提供新的 `updated_at`；若应用未改变该值，数据库回退为当前时间。`version` 始终递增：
 
 ```sql
 CREATE OR REPLACE FUNCTION trg_set_updated_at()
 RETURNS TRIGGER AS $$
 BEGIN
-    NEW.updated_at = current_timestamp;
+    IF NEW.updated_at IS NOT DISTINCT FROM OLD.updated_at THEN
+        NEW.updated_at = current_timestamp;
+    END IF;
     NEW.version = OLD.version + 1;
     RETURN NEW;
 END;
@@ -146,25 +145,22 @@ P0 使用 `text + CHECK` 约束，不使用 PostgreSQL 原生 `enum`。原因：
 
 P1 回忆墙开始时，通过新增迁移把 `MEMORY_IMAGE`、`MEMORY`、回忆标签和回忆状态加入对应 CHECK 约束，同时新增 `memories` 表。P0 不在接口或数据库约束中接受未实现业务枚举。
 
-### 4.3 逐界面模块字段审查
+### 4.3 P0 数据职责映射
 
-本次审查以现有前端类型和页面字段为主要输入，同时维持 P0 最小建库。前端已经出现但不进入 P0 后端持久化的设置，必须标注为本地草稿或后续迁移，不能在 V1 迁移中提前建表。
-
-| 界面模块 | 前端字段/行为 | P0 落库决策 | 审查结论 |
-|---|---|---|---|
-| 认证 / 审核 | 登录邮箱、邮箱验证码、密码、邀请码、真实姓名、昵称、毕业年份、班级、专业；拒绝后重审页也展示毕业年份 | `users` 保存 `real_name`、`nickname`、`email_normalized`、`password_hash`、`graduation_year`、`class_name`、`major`、账号状态和审核字段；`invite_codes` 保存邀请码哈希与次数；邮箱验证码走短时缓存，不落业务表 | `frontend/src/pages/auth/index.vue` 有 `graduationYear`，但 `RegisterPayload` 和实际 `register()` 调用尚未携带，后端契约实现前必须补齐 payload |
-| 仪表盘 | 当前账号能力、资料完整度、地图和同学录入口 | 不单独建表；从 `users`、`food_map_profiles`、`user_contacts` 派生 | 仪表盘为聚合展示，不引入 dashboard 表 |
-| 蹭饭地图 / 城市成员 / 我的蹭饭资料 | `cityCode`、省/市 adcode、中心经纬度、`locationPrecision`、经纬度、地址文本、约饭状态、标签、留言、展示开关、治理状态、隐私版本 | `city_catalog` 保存受控城市和 `province_adcode`、`city_adcode`；`food_map_profiles` 保存 `CITY` / `DISTRICT` / `PRECISE` 所需字段；`food_map_profile_tags` 保存最多 5 个有效标签 | 城市聚合仍只到城市级；`frontend/src/pages/profile/index.vue` 个人中心整合页写“最多选 8 个”是前端遗留，独立蹭饭资料页和数据库均按 5 个收敛 |
-| 同学录 / 公开资料 | 昵称、真实姓名开关、头像开关、班级、专业、毕业年份、城市、当前状态、一句话介绍、联系方式脱敏值 | `users`、`user_contacts`、`media_assets` 支撑；普通用户 DTO 必须白名单过滤 | 隐藏真实姓名不得参与普通用户搜索；登录邮箱不得作为公开联系方式 |
-| 我的资料 / 联系方式 / 头像 | 个人名片、头像资源、背景/强调色草稿、8 类联系方式逐条公开、联系方式明文查看审计 | `users` 保存资料与头像引用；`user_contacts` 保存 8 类联系方式、密文和 `encryption_key_id`；`media_assets` P0 只保存 `AVATAR` / `SITE_IMAGE`；`contact_view_logs` 记录查看明文 | 名片背景、强调色、形状等个性化设置 P0 不建表，先作为前端本地草稿或后续独立设置迁移 |
-| 系统设置 | 账号、安全、可见性、通知、外观、数据等本地开关 | P0 不建立系统设置表；不落库通知、TOTP、设备列表 | 当前前端为本地草稿保存，后端仅在账号、资料、联系方式、地图开关等既有表中保存已进入业务闭环的设置 |
-| 后台治理 | 审核、拒绝、禁用/启用、邀请码、隐藏/恢复地图资料、媒体治理、审计日志 | `users`、`invite_codes`、`food_map_profiles`、`media_assets`、`admin_audit_logs` | P1 回忆墙治理通过后续 `memories` 迁移加入；P0 后台不得假设 `memories` 已建 |
+| 业务域 | 持久化边界 | 不应新增的旁路结构 |
+|---|---|---|
+| 认证与审核 | `users` 保存账号、审核与基本资料；`invite_codes` 保存邀请码哈希和使用状态；短时邮箱验证码不进入业务表 | 不建立独立 dashboard 或审核快照表来复制权威状态 |
+| 资料与同学录 | `users` 保存展示开关和个人资料，`user_contacts` 保存逐类加密联系方式，`media_assets` 保存头像引用元数据 | 登录邮箱不得复制为公开联系方式；视图和 DTO 不得绕过展示开关 |
+| 蹭饭地图 | `city_catalog` 提供受控城市；`food_map_profiles` 保存三档精度、展示与治理状态；`food_map_profile_tags` 保存最多 5 个标签 | 不把成员坐标用于城市聚合；不把自由输入城市名作为关联键 |
+| 联系方式明文查看 | `contact_view_logs` 只追加记录查看者、目标、类型、来源和时间 | 不记录联系方式明文或密文 |
+| 后台治理 | `admin_audit_logs` 只追加记录脱敏操作语义 | 不复制密码、邀请码原文、完整联系方式、对象 Key 或短时 URL |
+| 本地设备偏好与后续能力 | 主题、减少动效等设备偏好不要求 P0 服务端表；通知、TOTP、设备列表、首页 CMS 和回忆墙按需求阶段新增迁移 | 不为 P1/P2 提前创建空表或未启用枚举 |
 
 ### 4.4 P0 / 后续迁移边界
 
 P0 只落以下 9 张业务表：`users`、`user_contacts`、`city_catalog`、`food_map_profiles`、`food_map_profile_tags`、`media_assets`、`invite_codes`、`admin_audit_logs`、`contact_view_logs`。
 
-P0 不落库：系统设置本地草稿、通知、TOTP、设备列表、动态首页 CMS、回忆墙 `memories` 表、回忆墙图片用途 `MEMORY_IMAGE`、回忆墙后台治理目标 `MEMORY`。这些能力如进入 P1/P2，必须通过新增 Flyway 迁移扩展表、CHECK 约束、前后端类型和测试，不能在 P0 V1 中提前创建。
+P0 不落库：系统设置本地草稿、通知、TOTP、设备列表、动态首页 CMS、回忆墙 `memories` 表、回忆墙图片用途 `MEMORY_IMAGE`、回忆墙后台治理目标 `MEMORY`。这些能力如进入 P1/P2，必须通过新增 Flyway 迁移扩展表、CHECK 约束、前后端类型和测试，不能提前创建。
 
 `city_code` 在 P0 是受控业务键，不是主键，当前统一使用后端城市目录提供的六位编码。前端地址级联可以兼容读取 `shanghai`、`beijing` 等历史 slug 和旧直辖市省级 adcode，但只向业务 API 提交受控规范城市码；`province_adcode`、`city_adcode` 仍分别保存行政区划层级编码。
 
@@ -279,7 +275,7 @@ CREATE INDEX idx_users_class_name
 - `CHECK role IN ('USER', 'ADMIN')`
 - `CHECK account_status IN ('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED', 'DELETED')`
 - `CHECK current_status IS NULL OR current_status IN ('WORKING', 'POSTGRADUATE', 'POSTGRADUATE_PREP', 'OVERSEAS', 'FREELANCE', 'JOB_SEEKING', 'OTHER')`
-- `CHECK email_normalized = lower(email_normalized)`
+- `CHECK email_normalized = lower(email_normalized) AND length(email_normalized) > 0`
 - `CHECK length(password_hash) > 0`
 - `CHECK reapply_count >= 0`
 - `CHECK graduation_year IS NULL OR (graduation_year BETWEEN 1990 AND 2100)`
@@ -393,6 +389,11 @@ CREATE INDEX idx_food_map_profiles_moderation
 - `CHECK privacy_policy_version IS NULL OR length(privacy_policy_version) > 0`
 
 当前隐私文案版本由后端配置或轻量配置表提供。查询城市聚合和成员列表时必须额外判断 `privacy_policy_version = 当前版本`；数据库 CHECK 只能保证“开启时曾确认过”，不能替代版本比较。
+
+三档精度的落库能力不等于完整隐私链路已经闭合：
+
+- `DISTRICT` 的用户确认坐标按需求只供内部保存，不能进入成员响应、聚合或地图点层；公开文本必须由受控区县目录生成或校验。当前表只有自由文本 `location_text`，Flyway 未建立区县编码列或区县目录外键，因此数据库约束尚不能证明文本已规范化，后端也仍需补齐权威校验。
+- `PRECISE` 的坐标列、精度枚举和配对约束已由数据库承载；选中城市后的成员点层属于后端返回过滤与前端 `MapRenderer` 的职责。当前前端成员点层未落地是前端/架构实现差异，不能误写成数据库已经解决或数据库结构缺失。
 
 ### 5.5 `food_map_profile_tags` - 地图资料标签
 
@@ -643,6 +644,8 @@ SELECT
     CASE WHEN show_avatar THEN avatar_asset_id ELSE NULL END AS avatar_asset_id,
     show_real_name,
     show_avatar,
+    class_name,
+    graduation_year,
     created_at,
     updated_at
 FROM users
@@ -699,7 +702,7 @@ P0 数据规模较小，偶发 `Seq Scan` 不必过度恐慌；但城市聚合�
 
 ### 9.1 应用角色禁止物理删除
 
-普通应用数据库用户不授予业务表 `DELETE` 权限，并给关键表挂载阻断触发器：
+业务运行角色不得拥有普通物理删除路径；业务表通过阻断触发器防止直接 `DELETE`：
 
 ```sql
 CREATE OR REPLACE FUNCTION trg_block_physical_delete()
@@ -712,6 +715,8 @@ $$ LANGUAGE plpgsql;
 ```
 
 软删除由 Service 显式 `UPDATE deleted_at = current_timestamp` 完成。用户删除请求先即时隐藏账号和相关展示数据；真正的个人数据擦除由受控维护流程执行，需有单独权限、操作审计和备份保留策略说明。
+
+当前 `V1__init_schema.sql` 已给 9 张 P0 业务表挂载删除阻断触发器，但迁移没有创建数据库角色或执行 `REVOKE DELETE`。部署层仍须使用最小权限运行角色；若未来把角色授权纳入 Flyway，必须通过新增迁移实现并在目标环境验证，不能仅根据本文假设权限已收紧。
 
 ### 9.2 底层变更审计
 
@@ -742,7 +747,7 @@ CREATE TABLE audit.logged_actions (
 - `media_assets` 镜像移除或哈希化 `object_key`；
 - `metadata` 中不得出现短时访问 URL、邀请码原文、完整联系方式或真实密钥。
 
-P0 可以先只落 `admin_audit_logs`，底层审计触发器在安全评估后启用；一旦启用，必须配套测试脱敏规则。
+当前迁移只落 `admin_audit_logs` 和 `contact_view_logs` 两类业务审计，未创建 `audit.logged_actions`。底层审计触发器只有在完成安全评估后才可通过新增迁移启用，并须配套测试脱敏规则。
 
 ---
 
@@ -763,39 +768,30 @@ P0 可以先只落 `admin_audit_logs`，底层审计触发器在安全评估后�
 
 ## 11. Flyway 迁移与版本管理
 
-### 11.1 建议脚本拆分
+### 11.1 当前迁移职责
 
-```text
-backend/src/main/resources/db/migration/
-├── V1__init_schema.sql
-├── V2__preserve_disabled_account_status.sql
-├── V3__seed_city_catalog.sql         # 城市种子落地时创建
-└── V4__add_memories.sql              # P1 开始时再创建，编号以当时实际序号为准
-```
+| 迁移 | 可执行职责 |
+|---|---|
+| `V1__init_schema.sql` | 启用 `pgcrypto`；创建 9 张 P0 业务表、CHECK/唯一/外键约束、索引、更新时间/标签上限/物理删除阻断触发器，以及 `v_directory_users` |
+| `V2__preserve_disabled_account_status.sql` | 新增并回填 `users.disabled_previous_status`，用组合 CHECK 保证禁用后只恢复原审核状态 |
+| `V3__preserve_explicit_updated_at.sql` | 更新通用触发器：保留应用显式提交的 `updated_at`，未变更时仍由数据库写当前时间，同时递增 `version` |
+| `V4__seed_city_catalog.sql` | 以固定 UUID 和六位 `city_code` 写入首批受控城市；冲突时不覆盖既有记录 |
 
-`V1` 包含 P0 表、约束、索引、触发器函数和必要权限；`V2` 保存账号禁用前状态并回填既有禁用账号，避免启用操作绕过审核；后续城市目录种子从 `V3` 起按实际序号递增。首个管理员不得通过 SQL 文件硬编码创建，必须由后端启动时读取运行环境变量，在“系统尚无管理员”时一次性初始化。
+首个管理员不通过迁移 SQL 硬编码创建，由后端从运行环境读取引导配置，并仅在系统尚无管理员时初始化。当前迁移不含 `memories`、底层 `audit.logged_actions` 或数据库角色授权；这些能力不得由文档表述推断为已落地。
 
 ### 11.2 迁移规则
 
 1. 版本号单调递增，已合并发布的迁移脚本不得修改。
-2. 版本迁移应失败即暴露漂移，不用 `IF NOT EXISTS` 悄悄跳过。
-3. 种子数据使用可审计的 UPSERT 策略，并说明来源、版本和更新方式。
+2. 版本迁移应失败即暴露结构漂移，不用 `IF NOT EXISTS` 悄悄跳过业务表、索引或约束；`CREATE EXTENSION IF NOT EXISTS` 等环境级对象可明确作为例外。
+3. 种子数据必须使用可审计、结果确定的冲突策略并说明来源、版本和更新方式；只忽略冲突时，不得误称既有记录已被更新。
 4. 每个结构迁移顶部写明手工回滚思路；Flyway 社区版不依赖自动回滚。
 5. 迁移测试读取 `main/resources/db/migration` 中的真实脚本，不在 `test/resources` 复制一份，避免测试与生产迁移漂移。
-6. 由于 P0 DDL 使用 PostgreSQL 特性，迁移契约测试应使用 PostgreSQL 容器或真实 PostgreSQL 测试库；当前 H2 健康检查不能证明迁移脚本可执行。
+6. P0 DDL 使用 PostgreSQL 特性，迁移验证必须使用 PostgreSQL 容器或真实 PostgreSQL 测试库；H2 健康检查不能证明迁移脚本可执行。
+7. 迁移新增或修改枚举、字段、索引、视图时，必须同步核对后端 DTO/Entity、前端类型和受影响的需求；文档与 SQL 发现差异时以 SQL 描述当前事实，并通过后续迁移收敛，禁止回写已发布迁移伪造历史。
 
-### 11.3 V1 最小范围
+### 11.3 P0 迁移不变量
 
-`V1__init_extensions_and_schema.sql` 至少包含：
-
-- `CREATE EXTENSION IF NOT EXISTS pgcrypto`；
-- 9 张 P0 表：`city_catalog`、`users`、`user_contacts`、`food_map_profiles`、`food_map_profile_tags`、`media_assets`、`invite_codes`、`admin_audit_logs`、`contact_view_logs`；
-- 所有 CHECK 约束、外键、唯一索引、普通索引和部分索引；
-- `trg_set_updated_at()` 及业务表触发器；
-- `trg_limit_food_map_profile_tags()` 或等价触发器，限制每条地图资料最多 5 个有效标签；
-- `trg_block_physical_delete()` 及普通应用角色的 DELETE 阻断；
-- `v_directory_users` 视图；
-- 如启用底层审计，则包含 `audit` schema、脱敏函数和触发器。
+后续迁移不得破坏以下不变量：9 张 P0 业务表的 UUID 主键；联系方式加密和查看日志；城市受控业务键；地图展示、治理和隐私版本的组合过滤；标签最多 5 个；只追加审计日志；业务物理删除阻断；同学录安全查询边界。需要改变这些规则时，必须先修改产品/安全基线并提供数据迁移和回滚方案。
 
 ---
 
@@ -841,7 +837,7 @@ P1 迁移需要：
 1. 新增 `memories` 表；
 2. 扩展 `media_assets.purpose` CHECK，加入 `MEMORY_IMAGE`；
 3. 扩展 `admin_audit_logs.target_type` CHECK，加入 `MEMORY`；
-4. 增加回忆标签、状态 CHECK；
+4. 增加回忆标签、状态 CHECK，并与 [requirements.md §6](requirements.md#6-p1-业务需求回忆墙) 的单选标签保持一致；
 5. 增加作者删除、管理员隐藏、图片引用完整性和列表分页索引；
 6. 同步更新 `requirements.md`、`architecture.md`、API 文档、前后端类型和测试。
 
@@ -851,9 +847,11 @@ P1 迁移需要：
 |---|---|---|
 | `id` | `uuid` PK | 回忆 ID |
 | `author_id` | `uuid` FK `users(id)` | 作者 |
+| `title` | `varchar(64)` | 标题 1–64 字 |
 | `content` | `varchar(2000)` | 正文 1-2000 字 |
 | `image_asset_id` | `uuid` FK `media_assets(id)` NULL | 单张图片 |
 | `tag` | `text` | 单选预设标签 |
+| `memory_date` | `date` NULL | 可选发生日期，与发布时间分离 |
 | `status` | `text` | `NORMAL` / `HIDDEN` / `DELETED` |
 | 通用列 | - | 基础审计列 |
 
@@ -909,57 +907,25 @@ P1 迁移需要：
 
 ---
 
-## 17. 建库前质量审查结论
+## 17. 实现映射与已知差异
 
-本次审查结论：旧版 `backend/src/main/resources/db/migration/V1__init_schema.sql` 修正前不可用于正式建库；本分支已按下列阻塞项重写 V1，并新增迁移契约测试。2026-07-07 已按“独立质量审查 → PostgreSQL 临时库执行 → Flyway 临时库迁移”的顺序完成建库前验证。
+当前 Flyway 已实现 P0 9 张业务表、UUID 主键、`text + CHECK` 枚举、核心唯一/外键/检查约束、部分索引、标签上限、业务物理删除阻断、两类只追加日志和同学录安全视图。联系方式密文及密钥版本、邀请码哈希、对象私有定位和地图隐私版本均有对应持久化字段。具体 SQL 仍以迁移目录为准，本文不把历史验证结果当成当前候选证据。
 
-通过项：
+以下差异必须保持显式，不能由设计目标推断为已经落地：
 
-| 项目 | 结论 |
-|---|---|
-| P0 核心领域 | 用户、联系方式、城市目录、蹭饭地图、媒体、邀请码、管理员审计、联系方式查看审计的领域边界成立 |
-| 隐私边界 | 登录邮箱、联系方式、对象 Key、邀请码原文、短时访问链接均已有不外泄约束 |
-| 地图字段 | P0 可支持 `CITY` / `DISTRICT` / `PRECISE` 字段落库，城市聚合仍只到城市级 |
-| 联系方式 | 按个人中心 UI 和需求收敛为 8 类，并要求 `encryption_key_id` 支持密钥轮换 |
-| P1/P2 边界 | 回忆墙、动态首页 CMS、通知、TOTP、设备列表、系统设置草稿均不进入 P0 建库范围 |
-
-必须先修复项：
-
-| 阻塞项 | 修复要求 |
-|---|---|
-| V1 使用 PostgreSQL 原生 enum | 改为 `text + CHECK`，并与前端/后端枚举测试保持一致 |
-| `city_catalog`、`food_map_profiles`、`food_map_profile_tags` 仍存在非 UUID 主键或组合主键口径 | 所有业务表使用 `id uuid` 主键；`city_code`、`user_id`、`(profile_id, tag)` 只做唯一业务键 |
-| V1 提前创建 `memories` 和 P1 enum / `MEMORY_IMAGE` | 从 P0 V1 移除，回忆墙由 P1 新增迁移创建 |
-| `user_contacts` 缺少 `encryption_key_id` | 增加非空密钥版本字段，并禁止日志回显明文或密文 |
-| `city_catalog` 缺少 `province_adcode`、`city_adcode` | 增加字段以支撑前端地址级联和地图钻取 |
-| `privacy_policy_version` 类型口径不一致 | 使用 `varchar(32)` / 字符串，不使用 int |
-| `contact_view_logs` 未纳入 V1 最小范围 | 作为 P0 表落库，支撑联系方式明文查看审计和频率限制 |
-
-验证记录：
-
-| 验证项 | 结果 |
-|---|---|
-| 独立质量审查 | 第一轮发现 3 个问题：城市级位置坐标残留、标签表缺少审计列、契约测试表名解析盲区；修复后复审 `APPROVED` |
-| 迁移契约测试 | `mvn -f backend/pom.xml -Dtest=DatabaseMigrationContractTest test` 通过，覆盖 P0 表边界、UUID 主键、前端字段、隐私视图和安全触发器 |
-| 后端测试 | `mvn -f backend/pom.xml test` 通过，当前 4 个测试全部成功 |
-| PostgreSQL 临时库执行 | 当前 V1 可在空库执行，生成 9 张 P0 业务表和 1 个 `v_directory_users` 视图 |
-| Flyway 临时库迁移 | Flyway 成功验证并应用 1 个迁移，schema 到达版本 `v1`；表数量为 9 张业务表 + `flyway_schema_history` |
-| 临时库清理 | `ym_*_check_*` 临时库清理后剩余数量为 0 |
-
-后续遗留项：
-
-| 遗留项 | 下一步 |
-|---|---|
-| 前端 `RegisterPayload` / 注册提交暂未携带 `graduationYear` | 后端 auth 契约实现时同步补齐前端类型、模块调用和接口测试 |
-| 前端 `ContactType` 类型仍只含 `WECHAT` / `EMAIL`，个人中心 UI 已有 8 类 | 后续前端类型和 API DTO 同步扩展到 8 类 |
-| 个人中心整合页标签文案为“最多选 8 个” | 前端修正为最多 5 个，与独立蹭饭资料页、需求和数据库一致 |
-| legacy 城市 slug | 城市目录种子和联调时统一受控编码，必要时提供一次性映射迁移 |
-| P1 回忆墙和动态首页 | 需要独立需求确认、迁移、接口、前后端类型和测试后再上线 |
-
-## 18. 变更记录
-
-| 版本 | 日期 | 变更 |
+| 差异 | 当前事实 | 收敛原则 |
 |---|---|---|
-| v1.2 | 2026-07-07 | 增加逐界面字段审查和建库前质量审查，收敛 P0/P1 边界、城市 adcode、联系方式、隐私版本、联系方式查看日志和现有 V1 阻塞项 |
-| v1.1 | 2026-06-26 | 审阅并修正主键、外键、索引、迁移、审计脱敏、分页与 P0/P1 边界问题 |
-| v1.0 | 2026-06-26 | 初版，覆盖 P0 表结构、枚举、索引、触发器、迁移与 P1 预留 |
+| `DISTRICT` 受控文本 | Flyway 可保存内部坐标与 `location_text`，但没有区县编码/目录约束；后端尚未把直接 API 输入规范化为受控区县文本 | 先在后端建立受控目录裁决与隐私测试；如需新增区县键，再以新迁移增加字段、约束和回填 |
+| `PRECISE` 成员点层 | 数据库已具备精度、坐标和配对约束；当前前端 `MapRenderer` 尚无成员点层接口/渲染 | 这是前端与架构实现缺口，不新增数据库旁路结构 |
+| 运行角色权限 | V1 有删除阻断触发器，但未创建角色或迁移 `GRANT` / `REVOKE` | 部署先使用最小权限账号；如纳入数据库版本管理，以新迁移和环境验证落地 |
+| 外键索引 | 核心查询外键已有索引；`users.approved_by`、`users.disabled_by`、`users.avatar_asset_id`、`food_map_profiles.hidden_by`、`invite_codes.disabled_by` 当前没有专用索引 | 在真实查询/更新计划和容量增长前复核；需要时以新迁移补齐，不改写 V1 |
+| 底层通用审计 | `admin_audit_logs` 与 `contact_view_logs` 已落地；可选的 `audit.logged_actions` 未落地 | 启用前必须完成敏感字段脱敏设计和测试 |
+| P1 回忆墙 | 当前不存在 `memories` 表、回忆专用枚举或迁移 | 按第 13 节从独立 `memory` / `memories` 模块和新增迁移开始 |
+
+## 18. 设计变更原则
+
+1. 先判断变化属于产品规则、数据库结构还是应用授权；产品规则先更新 `requirements.md`，结构变化再更新本文并新增 Flyway 迁移。
+2. 已发布迁移只作为历史事实保留，不为“看起来一致”而修改；修正和数据回填必须使用新版本。
+3. 每次结构变更同时核对 UUID 主键、枚举、唯一/检查/外键约束、索引、可见性查询、审计脱敏、分页和备份恢复影响。
+4. 新能力不预建空表或未启用枚举；P1 `memories` 只有在需求、模块、迁移、API、前端类型和测试可同步提交时进入结构。
+5. 文档描述当前事实时引用实际迁移职责和已知差异，不维护某次执行的测试数量、临时库结果或候选 `PASS` 快照。
