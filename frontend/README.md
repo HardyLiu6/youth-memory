@@ -118,7 +118,7 @@ node deploy/scripts/run-acceptance-e2e.mjs \
 - 私有媒体；
 - 后台治理与会话失效。
 
-覆盖域不是完整发布判定清单。业务验收以 [`docs/requirements.md` §13.2](../docs/requirements.md) 为唯一来源，执行与清理方式以[隔离验收环境](../docs/隔离验收环境.md)为准。
+覆盖域不是完整发布判定清单。业务验收以 [`docs/requirements.md` §13.2](../docs/requirements.md#132-p0-验收场景) 为唯一来源，执行与清理方式以[隔离验收环境](../docs/隔离验收环境.md)为准。
 
 桥接仅向 Playwright/Vite 映射 E2E 管理员、动态 Mailpit URL、backend 代理目标和本地浏览器地址；PostgreSQL、MinIO、JWT 等运行密钥不进入前端子进程。父环境中的任意 token/secret、未知变量和非白名单测试控制项也不会继承。
 

@@ -18,6 +18,8 @@
 
 ## 快速启动
 
+以下命令均从仓库根目录执行。
+
 ### 前置条件
 
 - Docker 与 Docker Compose
@@ -44,9 +46,8 @@ bash deploy/scripts/verify-local-infra.sh
 ### 3. 启动前端开发服务
 
 ```bash
-cd frontend
-pnpm install
-pnpm dev:h5
+pnpm --dir frontend install
+pnpm --dir frontend dev:h5
 ```
 
 ### 4. 启动后端服务
@@ -122,12 +123,11 @@ curl -fsS http://localhost:8080/actuator/health
 
 ```bash
 # 前端
-cd frontend
-pnpm test:run
-pnpm type-check
-pnpm build:h5
-pnpm exec playwright install chromium # 首次运行视觉回归时需要
-pnpm test:visual
+pnpm --dir frontend test:run
+pnpm --dir frontend type-check
+pnpm --dir frontend build:h5
+pnpm --dir frontend exec playwright install chromium # 首次运行视觉回归时需要
+pnpm --dir frontend test:visual
 
 # 后端
 mvn -f backend/pom.xml test
@@ -139,7 +139,7 @@ docker compose ps
 bash deploy/scripts/verify-local-infra.sh
 ```
 
-需要业务数据的视觉回归使用 `frontend/tests/visual/fixtures/api-routes.ts` 测试路由夹具，不启动真实后端。真实 API E2E 套件覆盖准入、资料与同学录、地图、媒体、后台治理/会话失效五个域；正式执行入口和安全边界见[隔离验收环境](docs/隔离验收环境.md)，完整业务判定以[需求 §13.2](docs/requirements.md)为准。
+需要业务数据的视觉回归使用 `frontend/tests/visual/fixtures/api-routes.ts` 测试路由夹具，不启动真实后端。真实 API E2E 套件覆盖准入、资料与同学录、地图、媒体、后台治理/会话失效五个域；正式执行入口和安全边界见[隔离验收环境](docs/隔离验收环境.md)，完整业务判定以[需求 §13.2](docs/requirements.md#132-p0-验收场景)为准。
 
 专项 acceptance、性能、恢复、供应链和发布证据分别按上方运行手册执行。入口存在或历史结果均不能证明当前候选通过；正式结果必须绑定同一完整 SHA、干净工作树及门禁专属原始证据。
 
