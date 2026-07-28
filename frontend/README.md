@@ -108,7 +108,7 @@ node deploy/scripts/run-acceptance-e2e.mjs \
   --state /absolute/path/to/state.json
 ```
 
-`--state` 必须是绝对路径。桥接脚本在运行前后都核对工作树干净、当前 `HEAD` 等于 state 绑定的完整候选 SHA、冻结运行上下文未漂移；任一检查失败都不能由测试进程的退出码覆盖。底层 `pnpm test:e2e` 只供该受控入口调用，不作为正式候选的独立证明。
+`--state` 必须是绝对路径。父环境仅按显式白名单继承 `PATH`、`HOME`、`TMPDIR`、`LANG`、`LC_ALL`、`TZ`，并固定设置 `CI=1`；`NODE_OPTIONS`、`PLAYWRIGHT_*`、`VITE_*`、任意 secret/token 和未知键不传入。wrapper 在执行前后依次检查工作树干净、当前 `HEAD` 等于 state 绑定的完整候选 SHA、运行上下文完整，任一漂移都失败且不能由测试进程的退出码覆盖；收到 `SIGINT`、`SIGTERM` 或 `SIGHUP` 时会转发给 child，等待 child 结算和 post-check 后再传播原信号，post-check 失败优先于原信号。底层 `pnpm test:e2e` 只供该受控入口调用，不作为正式候选的独立证明。
 
 五个真实 API E2E 覆盖域为：
 
