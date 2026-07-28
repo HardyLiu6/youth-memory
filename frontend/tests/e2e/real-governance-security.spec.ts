@@ -48,7 +48,9 @@ async function closeMap(page: Page): Promise<void> {
     return candidate.request().method() === 'PATCH' && path === '/api/v1/food-map/me/visibility'
   })
   await page.locator('.fmp-exit-btn').click()
-  await page.locator('.uni-modal__btn_primary').click()
+  const exitDialog = page.getByRole('dialog', { name: '退出蹭饭地图' })
+  await expect(exitDialog).toBeVisible()
+  await exitDialog.getByRole('button', { name: '确认退出', exact: true }).click()
   expect((await response).status()).toBe(200)
   await expectOwnMapClosed(page)
 }

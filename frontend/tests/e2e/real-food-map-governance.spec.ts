@@ -549,8 +549,9 @@ async function closeMapVisibility(
       || (pathname === '/api/v1/food-map/me' && method === 'PUT')
   }, { timeout: 15_000 })
   await page.locator('.fmp-exit-btn').click({ timeout: 10_000 })
-  const modalConfirm = page.locator('.uni-modal__btn_primary')
-  await expect(modalConfirm).toHaveText('确认退出')
+  const exitDialog = page.getByRole('dialog', { name: '退出蹭饭地图' })
+  await expect(exitDialog).toBeVisible()
+  const modalConfirm = exitDialog.getByRole('button', { name: '确认退出', exact: true })
   await modalConfirm.click({ timeout: 10_000 })
   const closeResponse = await closeResponsePromise
   const closeStatus = closeResponse.status()
