@@ -11,7 +11,7 @@ uni-app + Vue 3 + TypeScript 客户端，首发构建响应式 H5。
 - uni-ui 官方生态补充
 - UnoCSS 原子化布局样式
 - SCSS 主题与复杂视觉
-- 高德地图 JS API（仅 H5 地图渲染，通过 `platform/map` 适配层隔离）
+- 高德地图 JS API（H5 渲染经 `platform/map` 隔离，一次性地址辅助经 `platform/location` 隔离）
 
 ## 目录结构
 
@@ -22,11 +22,15 @@ src/
 ├── modules/        # 业务域（页面状态、领域组件、用例编排）
 │   ├── admin/      # 后台治理
 │   ├── auth/       # 注册、登录、审核状态
-│   ├── classmates/  # 同学录
+│   ├── classmates/ # 同学录
+│   ├── feedback/   # 用户反馈
 │   ├── food-map/   # 蹭饭地图
-│   └── profile/    # 我的资料
+│   ├── profile/    # 我的资料
+│   └── settings/   # 系统设置
 ├── pages/          # uni-app 路由入口（保持薄）
-├── platform/map/   # MapRenderer 适配接口与 H5 高德实现
+├── platform/
+│   ├── location/   # 用户主动触发的一次性地址填充辅助
+│   └── map/        # MapRenderer 适配接口与 H5 高德实现
 ├── stores/         # 跨页面状态（认证态、当前用户）
 ├── styles/         # 主题变量、全局样式、动画
 ├── types/          # API DTO、领域枚举、跨模块类型
@@ -55,34 +59,29 @@ src/
 
 开发与生产覆盖分别见 `.env.development`、`.env.production`。
 
-## 本地开发
+## 常用命令
+
+前置版本与 `package.json` 一致：Node.js `>=22.13`、pnpm `11.15.1`。
 
 ```bash
 pnpm install
 pnpm dev:h5
 ```
 
-UI 使用边界：
+| 命令 | 用途 |
+|---|---|
+| `pnpm dev:h5` | 启动 H5 开发服务 |
+| `pnpm dev:h5:proxy` | 在 HTTPS 代理后启动 H5 开发服务 |
+| `pnpm build:h5` | 构建 H5 |
+| `pnpm type-check` | 执行 Vue、TypeScript 与视觉测试配置类型检查 |
+| `pnpm test:run` | 执行 Vitest 单元测试 |
+| `pnpm test:coverage` | 执行 Vitest 并生成覆盖率 |
+| `pnpm test:visual` | 执行 Playwright 视觉回归 |
+| `pnpm test:visual:update` | 更新视觉快照，更新前后必须人工核对差异 |
+| `pnpm test:e2e` | 启动真实 API E2E 的底层 Playwright runner |
+| `pnpm test:release:smoke` | 执行发布浏览器模拟冒烟 |
 
-- Wot Design Uni：按钮、表单、弹窗、卡片、Tag 等主组件。
-- uni-ui：文件选择与 uni-app 官方生态补充。
-- UnoCSS：普通布局、间距、字号、圆角、阴影工具类。
-- SCSS：主题变量、纸张感背景、复杂阴影、动画和组件细节覆盖。
-- `ym-*`：沉淀青春档案馆业务组件。
-
-详细规范见根目录 [`docs/frontend.md`](../docs/frontend.md)。
-
-## 构建
-
-```bash
-pnpm build:h5
-```
-
-## 类型检查
-
-```bash
-pnpm type-check
-```
+其他平台开发和构建脚本以 [`package.json`](package.json) 为准。组件、样式与交互规范见 [`docs/frontend.md`](../docs/frontend.md)。
 
 ## 视觉回归
 
@@ -92,34 +91,36 @@ pnpm type-check
 pnpm exec playwright install chromium
 ```
 
-生成或更新个人中心、个人主页的截图基线：
-
-```bash
-pnpm test:visual:update
-```
-
-执行视觉回归：
-
 ```bash
 pnpm test:visual
 ```
 
 默认会自动启动 H5 开发服务。若要复用已启动的服务，可先运行 `pnpm dev:h5`，再通过 `PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 pnpm test:visual` 指定地址。
 
+视觉测试通过 [`tests/visual/fixtures/api-routes.ts`](tests/visual/fixtures/api-routes.ts) 注入确定性测试路由响应，只验证前端视觉与交互。它不启动 Spring Boot，也不证明浏览器已连接真实后端、PostgreSQL 或 MinIO。
+
 ## 真实成员 E2E
 
-真实 E2E 使用独立配置和 Chromium，不加载视觉测试的路由夹具，也不自行读取、解析或 `source` acceptance 凭据文件。正式候选必须先按 [`docs/隔离验收环境.md`](../docs/隔离验收环境.md) 启动并验证预置 acceptance 基础设施，再从仓库根目录用所有者状态桥接：
+真实 E2E 使用独立 Playwright 配置和 Chromium，不加载视觉测试路由夹具，也不自行读取、解析或 `source` acceptance 凭据文件。正式候选先按[隔离验收环境](../docs/隔离验收环境.md)启动并验证预置基础设施，再从仓库根目录执行：
 
 ```bash
 node deploy/scripts/run-acceptance-e2e.mjs \
   --state /absolute/path/to/state.json
 ```
 
-桥接脚本从 `state.json` 绑定的冻结环境快照中只选择 E2E 管理员、动态 Mailpit URL 和动态 backend 代理目标；不会把 PostgreSQL、MinIO、JWT 等密钥交给 Playwright/Vite，也不会让父进程的 `E2E_API_BASE_URL`、`VITE_API_BASE_URL` 或 `VITE_API_PROXY_TARGET` 污染正式路由。Playwright/Vite 默认监听 `http://127.0.0.1:5174`；端口占用时显式指定空闲端口：
+`--state` 必须是绝对路径。桥接脚本在运行前后都核对工作树干净、当前 `HEAD` 等于 state 绑定的完整候选 SHA、冻结运行上下文未漂移；任一检查失败都不能由测试进程的退出码覆盖。底层 `pnpm test:e2e` 只供该受控入口调用，不作为正式候选的独立证明。
 
-父环境仅按显式白名单继承 `PATH`、`HOME`、`TMPDIR`、`LANG`、`LC_ALL`、`TZ`，并固定设置 `CI=1`；父环境中的 `NODE_OPTIONS`、`PLAYWRIGHT_*`、`VITE_*`、任意 token/secret 和未知键均不传入。桥接在执行前后都依次复核工作树干净、当前 `HEAD` 等于候选 SHA、运行上下文完整；任一漂移都固定失败，子进程退出 `0` 也不能覆盖该结论。
+五个真实 API E2E 覆盖域为：
 
-父 wrapper 收到 `SIGINT`、`SIGTERM` 或 `SIGHUP` 时，只记录第一个信号并转发给 child，等待 child 结算、完成 post-check、清理临时监听器后再传播原信号。post-check 失败优先于信号传播，必须以候选漂移失败结束，不能被原信号或 child 自身退出信号覆盖。
+- 准入；
+- 资料与同学录；
+- 蹭饭地图；
+- 私有媒体；
+- 后台治理与会话失效。
+
+覆盖域不是完整发布判定清单。业务验收以 [`docs/requirements.md` §13.2](../docs/requirements.md) 为唯一来源，执行与清理方式以[隔离验收环境](../docs/隔离验收环境.md)为准。
+
+桥接仅向 Playwright/Vite 映射 E2E 管理员、动态 Mailpit URL、backend 代理目标和本地浏览器地址；PostgreSQL、MinIO、JWT 等运行密钥不进入前端子进程。父环境中的任意 token/secret、未知变量和非白名单测试控制项也不会继承。
 
 ```bash
 node deploy/scripts/run-acceptance-e2e.mjs \
@@ -127,10 +128,6 @@ node deploy/scripts/run-acceptance-e2e.mjs \
   --base-url http://127.0.0.1:43174
 ```
 
-PostgreSQL、MinIO、Mailpit 和 backend 均由外部 acceptance 环境预先提供；`scripts/run-real-e2e.mjs` 本身只启动 Playwright，Playwright 再启动与 `E2E_BASE_URL` 同 host/port 的本地 Vite，浏览器通过 Vite `/api/v1` 代理间接贯通真实 backend。测试只应在可重置的 acceptance 隔离环境运行。当前五条测试各自创建唯一合成成员且不依赖执行顺序：一条通过浏览器完成管理员登录、一次性邀请码创建、邮箱验证注册、待审核权限隔离、管理员审核与 ACTIVE 仪表盘跳转；第二条从相同真实准入流程开始，验证资料与八类联系方式保存、同学录默认隐藏与主动展示、公开主页脱敏、受控明文查看及服务端时限到期恢复、关闭展示后立即消失；第三条用独立真实成员验证蹭饭地图默认隐藏、城市级隐私确认与精确位置清除、城市聚合/成员筛选分页、仅阻断外部高德 SDK 后的真实城市列表回退，以及用户关闭和管理员隐藏/恢复互不覆盖；第四条使用两个独立普通 ACTIVE 成员，从真实文件选择器上传带 GPS EXIF 的 JPEG，验证服务端重编码净化、私有对象与不超过五分钟的短时授权、头像主动发布和立即关闭、PNG 替换及旧资产撤权，并拒绝伪造 MIME、扩展名错配、假图片、GIF 和超限文件；第五条验证停用邀请码无法注册且响应不可枚举，普通成员页面无法进入后台、五类读取和五类代表性写入均返回 `403/40300` 且 `data=null`，审核/地图隐藏/邀请码停用/账号停用审计只返回白名单字段和脱敏 IP，并验证账号停用后旧 JWT 在下一次 `/auth/me` 返回 `403/40301`、前端清空令牌/过期时间/Pinia 账号，后续无令牌请求返回 `401/40100`，最后恢复验收账号。只有 Mailpit 邮件查询和确定性外部地图 SDK 故障注入属于测试控制面；`/api/v1` 不做路由 mock，也不使用 MinIO 管理凭据直接验证业务结果。失败时不会保留 screenshot、video、trace 或页面可访问性快照，测试也不会输出令牌、密码、邀请码、验证码、完整测试邮箱、位置、联系方式明文、对象键或预签名 URL。
+`--base-url` 只用于默认回环端口被占用时选择另一个空闲回环端口。测试控制面仅包含 Mailpit 邮件查询和外部地图 SDK 的确定性失败注入；`/api/v1` 不使用路由 mock。真实 E2E 关闭 screenshot、video、trace 和页面可访问性快照，且不得输出令牌、密码、邀请码、验证码、完整测试邮箱、位置、联系方式明文、对象键或预签名 URL。
 
-## 约定
-
-- 权限裁决在后端，前端隐藏按钮仅做展示控制。
-- 令牌、密码、邀请码、联系方式不得写入日志。
-- 地图加载失败时须回退城市列表，业务不依赖特定地图 SDK。
+`pnpm test:release:smoke` 是发布浏览器模拟冒烟入口，不等同于 Chrome 桌面、Android Chrome 或 iOS Safari 真机验收；执行与证据边界见[发布证据目录](../docs/release-evidence/README.md)。

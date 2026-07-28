@@ -4,100 +4,42 @@
 
 青春档案馆（`youth-memory`）是面向大学毕业同学的小范围纪念与联系平台。它帮助经过审核的同学维护自愿公开的近况，并通过城市级“蹭饭地图”找到愿意联系的人。项目默认保护隐私：成员内容不对游客开放，登录邮箱不外泄，位置默认只做城市级展示；个人中心可由用户主动触发一次性定位来辅助填充地址。
 
-首发平台是响应式 H5。当前仓库处于 P0 发布候选准备阶段：前端认证、资料、同学录、蹭饭地图、媒体和后台治理已按真实 `/api/v1` 契约接线，后端 P0 业务 API 已按模块落地；这些生产业务请求不使用演示响应，也不在 API 失败时回退演示业务数据。五条独立真实浏览器 E2E 已贯通 Spring Boot、PostgreSQL、MinIO 与 Mailpit，覆盖准入、资料与同学录、地图、媒体以及后台治理/会话失效闭环。公开首页仍是静态产品说明与示例展示，其中统计标注为“示例数据”，城市和地图点明确标注为非实时静态示意，画廊只使用仓库内受控图片，均不属于成员业务数据。代码级自动化门禁与真实运行验收是两层证据；在 Compose/Testcontainers、13 项 P0 场景逐项映射、性能和恢复证据全部完成前，不能宣称 MVP 可交付或已上线。
+首发平台是响应式 H5，前端采用 uni-app + Vue 3 + TypeScript，后端采用 Spring Boot 3.5 + Java 21，数据与私有媒体分别由 PostgreSQL 和 MinIO 承载。当前仓库已提供 P0 代码能力及候选验收工具，但工具和测试存在不代表当前 `HEAD` 已完成发布候选验收。
 
 ## 当前状态
 
-| 模块 | 状态 |
+| 范围 | 仓库当前具备的代码与入口 |
 |---|---|
-| 前端 H5 | 公开首页为静态产品说明和示例展示，城市分布具有非实时标识、图片来自仓库内受控资源且不读取成员数据；认证、资料、同学录、地图业务操作、媒体和五类后台治理的服务端动作已接入真实 API 客户端，失败时呈现错误/重试，不用测试数据替代生产响应 |
-| 认证与准入 | 前后端已对接邀请码、邮箱验证码注册、登录、当前账号状态、重审与路由准入；真实浏览器 E2E 已通过 Mailpit 验证 SMTP 验证码、待审核隔离、管理员审核、邀请码停用、账号停用和既有 JWT 即时失效 |
-| 蹭饭地图 | 前后端已对接城市目录、聚合、分页成员、筛选、我的地图资料和关闭展示；高德 SDK 失败时保留正式城市列表视图，业务 API 失败不回退演示数据 |
-| 同学录 / 个人资料 / 系统设置 | 同学录、资料、头像、联系方式查看与可见性、删除请求已接入 API；外观与减少动效属于本地设备偏好，不作为服务端业务完成证据 |
-| 媒体 / 后台治理 | 私有媒体上传与短时访问、成员/邀请码/地图/媒体/审计五类后台查询和治理操作均已在 H5 接线；真实 E2E 已验证 MinIO 私有对象/短时授权，以及普通成员后台 403、四类脱敏审计和禁用账号会话清理 |
-| 后端 P0 | 已实现 `auth`、`invite`、`user`、`foodmap`、`media`、`admin` 模块，包括成员审核与启停、城市和地图治理、邀请码治理、共享审计以及媒体上传、短时授权和临时对象清理 |
-| 数据库 | Flyway 迁移已覆盖用户、城市、蹭饭地图、媒体、邀请码、审计等 P0 数据结构 |
-| 测试数据边界 | 需要业务数据的视觉回归通过 `frontend/tests/visual/fixtures/api-routes.ts` 注入确定性 API 响应；夹具只在 Playwright 测试目录，不进入生产业务依赖或 H5 构建。公开首页视觉回归直接验证静态示例边界、本地图片请求和双视口布局，不把示例展示当作 API 响应或真实成员数据 |
-| 容器化 | PostgreSQL、MinIO、backend、frontend 的 Compose 编排和 Dockerfile 已存在；配置存在不等于本次候选已真实启动或验收 |
+| 前端 H5 | 认证、资料与联系方式、同学录、蹭饭地图、私有媒体和后台治理通过 `/api/v1` 客户端接线；生产业务 API 失败时展示错误或重试，不回退演示业务数据。公开首页的统计、城市和地图点是已标注的静态示例，不读取真实成员数据 |
+| 后端 P0 | `auth`、`invite`、`user`、`foodmap`、`media`、`admin` 按 Controller → Service → Repository 实现，覆盖准入、资料、地图、私有媒体与治理；Flyway 提供对应 P0 数据迁移 |
+| 地图与隐私 | 地图渲染和一次性地址辅助分别经 `platform/map`、`platform/location` 隔离；地图 SDK 加载失败时保留城市列表，后端负责成员可见性和联系方式授权 |
+| 自动化 | 前端提供类型检查、单元测试、覆盖率、H5 构建和 Playwright 视觉回归；后端提供 Maven 测试、Testcontainers 集成测试和覆盖率门禁。视觉回归的数据夹具只位于测试目录，不证明真实后端联通 |
+| 候选验收入口 | 仓库提供隔离 Compose、五个真实 API E2E 覆盖域、性能、恢复、依赖安全和发布证据校验入口；每个最终候选仍须在同一完整 SHA、干净工作树上实际执行并留证 |
 
-## 仓库结构
+## 快速启动
 
-```text
-youth-memory/
-├── backend/               # Spring Boot 服务、Flyway 迁移、后端测试
-├── frontend/              # uni-app + Vue 3 + TypeScript H5 客户端
-├── deploy/                # Nginx / PostgreSQL / MinIO 配置与运维脚本
-├── docs/                  # 产品、架构、数据库、前端规范与设计稿
-├── config/                # 辅助配置
-├── docker-compose.yml     # 单机运行基线
-├── AGENTS.md              # 人机协作入口
-└── README.md              # 项目入口
-```
-
-详细目录职责与模块边界见 [docs/architecture.md](docs/architecture.md)。AI 助手或协作开发者请先阅读 [AGENTS.md](AGENTS.md)。
-
-## 技术栈
-
-| 层级 | 选型 |
-|---|---|
-| 前端 | uni-app + Vue 3 + TypeScript + Pinia + Vite + Wot Design Uni + uni-ui + UnoCSS + SCSS |
-| 后端 | Spring Boot 3.5 + Java 21 + Maven（REST API，`/api/v1` 前缀） |
-| 数据库 | PostgreSQL + Flyway |
-| 对象存储 | MinIO（私有头像、回忆图片、站点资源） |
-| 地图 | 高德地图 JavaScript API（H5 渲染经 `platform/map` 隔离，地址辅助经 `platform/location` 隔离） |
-| 部署 | Docker / Docker Compose / CNB |
-
-## 前置条件
+### 前置条件
 
 - Docker 与 Docker Compose
 - Node.js 22.13+ 与 pnpm 11.15.1（前端本地开发，版本由 `frontend/package.json` 固定）
 - JDK 21+ 与 Maven 3.9+（后端本地开发）
 
-## 快速启动
-
 ### 1. 生成本地环境变量
-
-推荐使用脚本生成仅本机使用的 `.env`：
 
 ```bash
 bash deploy/scripts/prepare-local-env.sh
 ```
 
-新生成的 `.env` 使用 `POSTGRES_HOST=localhost`，并为本地开发生成随机密钥；不再写入旧版 Compose 文件选择变量。已有 `.env` 可使用无损迁移模式：它只移除旧 `COMPOSE_FILE`、补齐缺失的邀请码 Pepper 与联系方式加密变量并将权限收紧为 `600`，不会轮换或输出已有密钥：
-
-```bash
-bash deploy/scripts/prepare-local-env.sh --migrate-existing
-```
-
-不带迁移参数时脚本仍会拒绝覆盖已有文件。确需完整重建并重新生成全部本地密钥时：
-
-```bash
-bash deploy/scripts/prepare-local-env.sh --force
-```
-
-重建后需要同步或重建本地 PostgreSQL / MinIO 凭据。真实 `.env` 不得提交。
+脚本生成仅供本机使用且权限为 `600` 的根目录 `.env`；已有文件不会被默认覆盖。迁移或重建已有环境的参数见脚本帮助，真实 `.env` 不得提交。
 
 ### 2. 启动基础设施
-
-使用 `prepare-local-env.sh` 生成 `.env` 后，唯一的 `docker-compose.yml` 默认启动 PostgreSQL 和 MinIO。`5432`、`9000`、`9001` 仅绑定至回环地址，供本机开发访问，不代表对公网发布：
 
 ```bash
 docker compose up -d
 bash deploy/scripts/verify-local-infra.sh
 ```
 
-如果还需要 pgAdmin，启用同一文件的 `dev` profile：
-
-```bash
-docker compose --profile dev up -d
-bash deploy/scripts/verify-local-infra.sh
-```
-
-如果刚修改过 PostgreSQL 用户名或密码，先同步本地持久卷中的数据库角色：
-
-```bash
-bash deploy/scripts/sync-postgres-credentials.sh
-```
+默认只启动 PostgreSQL 和 MinIO，开发端口仅绑定回环地址。
 
 ### 3. 启动前端开发服务
 
@@ -107,31 +49,7 @@ pnpm install
 pnpm dev:h5
 ```
 
-常用前端验证：
-
-```bash
-pnpm test:run
-pnpm type-check
-pnpm build:h5
-pnpm test:visual
-```
-
-`pnpm test:visual` 使用 Playwright API 路由夹具固定截图数据，只验证前端视觉与交互；它不启动 Spring Boot，也不能替代真实 API E2E。
-
-前端说明见 [frontend/README.md](frontend/README.md)，UI 规范见 [docs/frontend.md](docs/frontend.md)。
-
 ### 4. 启动后端服务
-
-后端全量测试包含 Testcontainers 集成测试，需要本机 Docker 可用：
-
-```bash
-mvn -f backend/pom.xml test
-mvn -f backend/pom.xml test -Pcoverage-check
-```
-
-覆盖率门禁统计核心业务包，要求 LINE 和 BRANCH 均不低于 90%；报告生成在 `backend/target/site/jacoco/`。
-
-本地连接 PostgreSQL 运行：
 
 ```bash
 set -a
@@ -146,65 +64,61 @@ mvn -f backend/pom.xml spring-boot:run
 curl -fsS http://localhost:8080/actuator/health
 ```
 
-预期返回 JSON 中的 `"status":"UP"`。
+### Compose profile
 
-### 5. 容器方式启动应用
+唯一的 `docker-compose.yml` 按用途启用服务：
 
-构建并启动 PostgreSQL、MinIO、后端和前端：
+| 用途 | 入口 | 服务边界 |
+|---|---|---|
+| 默认基础设施 | `docker compose up -d` | PostgreSQL、MinIO |
+| 完整应用 | `docker compose --profile app up -d --build` | 默认基础设施、backend、frontend |
+| 本地数据库管理 | `docker compose --profile dev up -d` | 默认基础设施、pgAdmin |
+| 隔离候选验收 | 由 [`acceptance-up.mjs`](deploy/scripts/acceptance-up.mjs) 按[隔离验收环境](docs/隔离验收环境.md)启动 | PostgreSQL、MinIO、minio-init、Mailpit、backend、frontend |
 
-```bash
-docker compose --profile app up -d --build
-```
+`acceptance` profile 只供验收脚本管理，不手工复用日常开发 volume。
 
-注意：只有实际执行该命令并保留健康检查、迁移、API 和浏览器证据，才能证明对应候选环境可运行。代码已接线不等于真实链路已完成；仍需执行 P0 端到端、性能和恢复验收。
-
-### 6. 隔离候选环境
-
-空库、空对象存储和全应用 Compose 验收仍不复用开发 volume，但只使用候选提交经 `git archive` 导出的运行上下文内的唯一 `docker-compose.yml`：
-
-```bash
-node deploy/scripts/acceptance-up.mjs --run-id rc1
-node deploy/scripts/acceptance-verify.mjs --state /absolute/path/to/state.json
-node deploy/scripts/acceptance-down.mjs --state /absolute/path/to/state.json
-```
-
-启动和验证要求 Docker Compose `2.24.4+`、候选已提交且工作树完全干净；成功环境会保持运行，直至执行 `acceptance-down.mjs`。具体隔离、安全和证据边界见 [隔离验收环境](docs/隔离验收环境.md)。
-
-## 环境变量
+## 环境变量边界
 
 变量样例见 [.env.example](.env.example)。关键约束：
 
-- `.env` 必须被 Git 忽略，不得包含在提交中。
-- `deploy/scripts/prepare-local-env.sh` 会为本地开发生成 `INVITE_CODE_PEPPER`；生产环境必须从密钥管理器或等价的安全密钥源注入，不得复用样例值或提交到仓库。
-- 邮箱验证码发送使用 Spring Boot Mail，需要在运行环境提供 `SPRING_MAIL_HOST`、`SPRING_MAIL_PORT`、`SPRING_MAIL_USERNAME`、`SPRING_MAIL_PASSWORD`、`SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH`、`SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE` 和 `APP_ADMISSION_EMAIL_FROM`；SMTP 凭据属于 runtime-only secrets，本地 `.env` 生成脚本不会生成真实 SMTP 配置。
-- 媒体 bucket、上传上限、像素上限、短时 URL 有效期和临时对象清理参数均通过 `MEDIA_*` 变量配置；`MINIO_ENDPOINT` 用于后端内部存取，`MINIO_PUBLIC_ENDPOINT` 仅用于生成浏览器可达的预签名 URL，未配置时兼容回退内部端点。`MINIO_REGION` 默认为 MinIO 兼容的 `us-east-1`，预签名客户端通过该受控 region 本地完成签名，不向公开端点探测 Bucket region。容器部署必须显式设置真实外部媒体入口，MinIO bucket 保持私有。
-- 管理员引导默认关闭，`.env.example` 与 Compose 的默认空密码不会创建管理员。`deploy/scripts/prepare-local-env.sh` 会为本地开发写入随机管理员密码并显式开启引导；请仅从权限为 `600` 的本地 `.env` 获取该密码，不要写入日志或提交到仓库。首次创建管理员后，应关闭 `ADMIN_BOOTSTRAP_ENABLED`，并移除 `ADMIN_BOOTSTRAP_PASSWORD`。
-- `VITE_AMAP_WEB_KEY` 需在高德后台配置域名/Referer 限制；H5 地图渲染和用户主动定位辅助都会使用它。
-- `VITE_AMAP_SECURITY_CODE` 如用于开发环境，不得写入仓库；生产优先使用 `VITE_AMAP_SERVICE_HOST` 代理方式。
-- 令牌、密码、邀请码、联系方式、图片访问链接不得进入日志。
+- 根目录 `.env` 仅用于本地运行，必须被 Git 忽略；生产密钥由部署环境的安全密钥源注入，不复用样例或本地生成值。
+- SMTP 凭据、管理员引导密码、JWT 密钥、邀请码 Pepper、联系方式加密密钥及 MinIO 管理凭据只存在于运行环境，不进入前端、日志、提交或发布证据。
+- `MINIO_ENDPOINT` 用于后端内部存取，`MINIO_PUBLIC_ENDPOINT` 只用于生成浏览器可达的短时 URL；容器生产部署必须显式设置真实外部入口，bucket 保持私有。
+- 高德 Web Key 必须配置域名/Referer 限制；安全码只可在受控开发环境注入，生产优先使用 `VITE_AMAP_SERVICE_HOST` 代理。
+- 令牌、密码、邀请码、验证码、登录邮箱、完整联系方式、对象键和预签名 URL 不得写入日志或验收证据。
 
 ## 文档入口
 
+### 产品
+
+- [需求与 P0 验收场景](docs/requirements.md)
+
+### 工程
+
 - [人机协作入口](AGENTS.md)
-- [需求文档](docs/requirements.md)
-- [宏观架构与目录规范](docs/architecture.md)
-- [数据库设计书](docs/database-design.md)
+- [架构与目录规范](docs/architecture.md)
+- [数据库设计](docs/database-design.md)
 - [前端 UI 技术体系](docs/frontend.md)
+- [前端开发说明](frontend/README.md)
 - [项目质量保证与验收标准](docs/项目质量保证与验收标准.md)
-- [前端说明](frontend/README.md)
 
-## 开发约定
+### 运行
 
-- 权限裁决在后端，前端隐藏按钮仅做展示控制。
-- 登录邮箱只用于认证，不能出现在同学录、地图或公开接口。
-- 所有数据库变更通过 Flyway 版本化迁移提交。
-- 前后端 DTO / API 类型需要在同一次变更中保持一致。
-- 新增业务模块要同时包含实现、测试和必要文档更新，不长期保留空目录或假完成页面。
-- 提交信息使用中文，格式为 `类型(范围): 概括描述`。
+- [隔离验收环境](docs/隔离验收环境.md)
+- [P0 合成探测](docs/P0合成探测.md)
+- [P0 性能基线](docs/P0性能基线.md)
+- [P0 联合备份恢复与回滚](docs/P0联合备份恢复与回滚.md)
+- [依赖与供应链安全](docs/依赖与供应链安全.md)
 
-## 验证清单
+### 发布证据
 
-按变更范围选择验证命令：
+- [发布证据目录与校验流程](docs/release-evidence/README.md)
+- [发布候选证据模板](docs/release-evidence/发布候选证据模板.md)
+- [P0 首发真实浏览器与真机验收清单](docs/release-evidence/P0首发真实浏览器与真机验收清单.md)
+
+## 验证入口
+
+代码级验证按变更范围执行：
 
 ```bash
 # 前端
@@ -225,10 +139,12 @@ docker compose ps
 bash deploy/scripts/verify-local-infra.sh
 ```
 
-文档变更至少检查 Markdown 链接、命令是否与脚本/package 配置一致，并用 `git diff --check` 排查空白问题。
+需要业务数据的视觉回归使用 `frontend/tests/visual/fixtures/api-routes.ts` 测试路由夹具，不启动真实后端。真实 API E2E 套件覆盖准入、资料与同学录、地图、媒体、后台治理/会话失效五个域；正式执行入口和安全边界见[隔离验收环境](docs/隔离验收环境.md)，完整业务判定以[需求 §13.2](docs/requirements.md)为准。
+
+专项 acceptance、性能、恢复、供应链和发布证据分别按上方运行手册执行。入口存在或历史结果均不能证明当前候选通过；正式结果必须绑定同一完整 SHA、干净工作树及门禁专属原始证据。
 
 ## 已知后续工作
 
-- 在 Docker 可用的候选环境执行 Testcontainers、Compose 空库迁移、PostgreSQL/MinIO 健康检查与应用镜像验证。
-- 在每个发布候选上执行并归档五条真实浏览器 E2E，继续把结果逐项映射到 `requirements.md` §13.2，而不是把“已接线”或历史通过记录当作当前候选证据。
-- 对 `docs/requirements.md` §13.2 的 13 项场景逐项留证，并补齐性能基线、备份恢复、依赖风险和发布/回滚证据。
+- 在最终干净候选上执行 Testcontainers、Compose 空库迁移、健康检查、镜像构建和五个真实 API E2E 覆盖域，并把结果逐项映射到需求 §13.2。
+- 按同一候选 SHA 补齐性能、恢复、依赖安全、真实浏览器/真机和发布/回滚证据；未执行项目保持 `NOT_RUN`。
+- P1 回忆墙尚未实现；启动时新增独立 `memory` / `memories` 模块和 Flyway 迁移，不并入现有用户或地图模块。
