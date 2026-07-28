@@ -157,6 +157,7 @@ describe('customized feedback replaces platform defaults', () => {
     expect(source).toContain("event.key !== 'Tab'")
     expect(source).toContain('previouslyFocused')
     expect(source).toContain("props.tone === 'danger' ? cancelBtnRef.value : confirmBtnRef.value")
+    expect(source).toContain('{ immediate: true }')
     expect(source).toContain('prefers-reduced-motion')
     expect(source).toContain('var(--ym-primary)')
     expect(source).toContain('var(--display)')

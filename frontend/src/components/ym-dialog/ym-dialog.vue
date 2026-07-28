@@ -7,7 +7,6 @@
   >
     <div
       :id="panelId"
-      ref="panelRef"
       class="ym-dialog"
       :class="`tone-${tone}`"
       role="dialog"
@@ -22,12 +21,16 @@
         <button
           ref="cancelBtnRef"
           type="button"
+          role="button"
+          tabindex="0"
           class="dialog-btn dialog-cancel"
           @click="emit('cancel')"
         >{{ cancelText }}</button>
         <button
           ref="confirmBtnRef"
           type="button"
+          role="button"
+          tabindex="0"
           class="dialog-btn dialog-confirm"
           @click="emit('confirm')"
         >{{ confirmText }}</button>
@@ -39,6 +42,10 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import type { YmDialogTone } from '@/modules/feedback/use-feedback'
+import {
+  resolveFocusableElement,
+  type FocusableTarget,
+} from './focus-target'
 
 const props = withDefaults(
   defineProps<{
@@ -67,14 +74,14 @@ const panelId = `ym-dialog-panel-${instanceId}`
 const titleId = `ym-dialog-title-${instanceId}`
 const descId = `ym-dialog-desc-${instanceId}`
 
-const panelRef = ref<HTMLElement | null>(null)
-const cancelBtnRef = ref<HTMLButtonElement | null>(null)
-const confirmBtnRef = ref<HTMLButtonElement | null>(null)
+const cancelBtnRef = ref<FocusableTarget | null>(null)
+const confirmBtnRef = ref<FocusableTarget | null>(null)
 let previouslyFocused: { focus: () => void } | null = null
 
-function resolveFocusableButtons(): HTMLButtonElement[] {
-  if (!panelRef.value) return []
-  return Array.from(panelRef.value.querySelectorAll('button')).filter(button => !button.disabled)
+function resolveFocusableButtons(): HTMLElement[] {
+  return [cancelBtnRef.value, confirmBtnRef.value]
+    .map(resolveFocusableElement)
+    .filter((button): button is HTMLElement => Boolean(button && !button.hasAttribute('disabled')))
 }
 
 function onMaskClick(event: MouseEvent) {
@@ -113,13 +120,16 @@ watch(
         : null
       await nextTick()
       // 破坏性操作入口焦点落在取消键，避免回车误确认
-      const entry = props.tone === 'danger' ? cancelBtnRef.value : confirmBtnRef.value
+      const entry = resolveFocusableElement(
+        props.tone === 'danger' ? cancelBtnRef.value : confirmBtnRef.value,
+      )
       entry?.focus()
     } else {
       previouslyFocused?.focus?.()
       previouslyFocused = null
     }
   },
+  { immediate: true },
 )
 </script>
 

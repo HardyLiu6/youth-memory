@@ -3,6 +3,7 @@ import { VISUAL_MEMBER_ID, installVisualApiRoutes } from './fixtures/api-routes'
 
 const profileCenterPath = '/#/pages/profile/index'
 const publicProfilePath = `/#/pages/profile/public?userId=${VISUAL_MEMBER_ID}&preview=1`
+const foodMapProfilePath = '/#/pages/food-map/profile'
 
 async function openStablePage(page: Page, path: string, selector: string) {
   await page.goto(path)
@@ -154,6 +155,20 @@ test.describe('个人资料页面视觉回归', () => {
 
     await expect(page.locator('[data-pane="foodmap"]')).toBeVisible()
     await expect(foodMapNav).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('退出蹭饭地图对话框在 uni-app H5 下聚焦确认按钮且没有运行时错误', async ({ page }) => {
+    const pageErrors: Error[] = []
+    page.on('pageerror', error => pageErrors.push(error))
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openStablePage(page, foodMapProfilePath, '.fmp-exit-btn')
+
+    await page.locator('.fmp-exit-btn').click()
+    const dialog = page.getByRole('dialog', { name: '退出蹭饭地图' })
+    await expect(dialog).toBeVisible()
+    const confirm = dialog.getByRole('button', { name: '确认退出', exact: true })
+    await expect(confirm).toBeFocused()
+    expect(pageErrors).toEqual([])
   })
 
   test('空地址可用键盘逐级完成三段原生 select，且仅完整地址写回页面', async ({ page }) => {
