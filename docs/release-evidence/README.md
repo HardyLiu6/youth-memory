@@ -57,7 +57,7 @@ node deploy/scripts/init-release-evidence.mjs \
 - `.artifacts/release/<完整候选 SHA>/manifest.json`；
 - `.artifacts/release-summaries/<完整候选 SHA>.md`。
 
-两者初始结论均为 `NOT_RUN`。脚本不会执行任何门禁，也不会判断候选是否可发布；默认不覆盖已有文件，正式候选不要用 `--force` 改写既有证据。脚本默认 `summary-root` 是受跟踪的 `docs/release-evidence`，正式流程必须显式指定已忽略的 `.artifacts/release-summaries`，避免初始化后把候选工作树变脏。
+两者初始结论均为 `NOT_RUN`。脚本不会执行任何门禁，也不会判断候选是否可发布；默认不覆盖已有文件，正式候选不要用 `--force` 改写既有证据。脚本默认 `summary-root` 是 `docs/release-evidence`，会生成受跟踪摘要；正式流程必须显式指定已忽略的 `.artifacts/release-summaries`，避免初始化后把候选工作树变脏。
 
 ### 3. 执行门禁
 
@@ -84,16 +84,18 @@ node deploy/scripts/init-release-evidence.mjs \
 
 ### 6. 校验
 
+先运行 `git rev-parse HEAD` 取得当前候选完整值，再将下列命令中的每个 `<完整SHA>` 替换为该值。下列命令可独立复制执行，不依赖前面代码块中的 `candidate_sha` shell 变量：
+
 ```bash
 node deploy/scripts/verify-release-evidence.mjs \
-  --manifest ".artifacts/release/${candidate_sha}/manifest.json" \
+  --manifest .artifacts/release/<完整SHA>/manifest.json \
   --artifacts-root .artifacts \
-  --summary ".artifacts/release-summaries/${candidate_sha}.md"
+  --summary .artifacts/release-summaries/<完整SHA>.md
 ```
 
 校验器要求 manifest 候选 SHA 等于当前 `HEAD`，检查 schema、全部门禁 ID 和顺序、分子/分母、缺陷/恢复/回滚字段，以及 gate 专属证据是否为非空普通文件且没有跨 gate 链接复用。它会重写指定的脱敏摘要；不满足条件时退出码为 `1`，结论为 `NOT_RUN` 或 `FAIL`。
 
-校验器只验证结构和文件完整性，不判断远程结果、人工记录或证据内容是否真实。最终结论仍须由相应负责人复核和签署。
+校验器只验证 manifest 已列出文件的结构和存在性，不会主动寻找未列入 `rawEvidencePaths` 的签署文件，也不会验证 `signoff.json` schema、远程结果、人工记录或证据内容是否真实。最终结论仍须由相应负责人逐项复核和签署；签署或内容复核不足时不得标记 `PASS`。
 
 ## 三类材料的职责
 
