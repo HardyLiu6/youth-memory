@@ -106,7 +106,7 @@ youth-memory/
 
 前端依赖方向为：`pages → modules/components → api/platform/stores/types/utils`。模块之间不直接导入彼此内部组件；确有复用需求时，先抽取为 `components/`、`types/` 或明确的公共 API。
 
-地图页必须同时实现地图视图与城市列表视图，二者共用 `food-map` 模块的数据模型和筛选条件。`platform/map` 须区分省/城市聚合层与成员点层：前者只使用受控行政区中心点，后者只接收用户选中城市后由后端过滤并授权的 `PRECISE` 点；`DISTRICT` 只展示区级文本，不进入点层。`platform/map` 不能决定成员可见性、城市聚合或联系方式展示。`platform/location` 只能作为表单填充辅助，不能绕过受控城市目录、自动持续采集位置或替用户开启地图展示。
+地图页必须同时实现地图视图与城市列表视图，二者共用 `food-map` 模块的数据模型和筛选条件。`platform/map` 须区分省/城市聚合层与成员点层：前者只使用受控行政区中心点，后者只接收用户选中城市后由后端过滤并授权的 `PRECISE` 点；`DISTRICT` 只展示受控区县文本，不返回门牌号或经纬度，也不进入点层。`platform/map` 不能决定成员可见性、城市聚合或联系方式展示。`platform/location` 只能作为表单填充辅助，不能绕过受控城市目录、自动持续采集位置或替用户开启地图展示。
 
 ## 7. 数据与运行数据流
 
@@ -115,7 +115,7 @@ youth-memory/
 1. 前端 `food-map` 模块调用后端 `/api/v1/food-map/cities`。
 2. 后端 `foodmap` 服务根据账号状态、用户展示开关、管理员隐藏状态和隐私版本过滤数据，并从 PostgreSQL 生成省/城市聚合结果；聚合坐标只取受控行政区中心点，不读取成员坐标。
 3. 前端将聚合结果传给 `MapRenderer` 的聚合层，同时渲染可访问的城市列表。
-4. 用户选择城市后，前端请求分页成员列表；后端再次应用账号、可见性、治理、隐私版本和位置精度过滤。`CITY` 只返回城市，`DISTRICT` 只公开区级文本，只有用户明确确认的 `PRECISE` 可返回成员坐标。
+4. 用户选择城市后，前端请求分页成员列表；后端再次应用账号、可见性、治理、隐私版本和位置精度过滤。`CITY` 只返回城市；`DISTRICT` 只公开受控区县文本且不返回门牌号或经纬度，其用户确认坐标仅内部保存，不进入成员响应、聚合或地图点层；只有用户明确确认的 `PRECISE` 可返回成员坐标。
 5. 前端业务模块把后端已授权的 `PRECISE` 坐标传给 `MapRenderer` 的独立成员点层；渲染器不自行推断权限，也不得把成员点混入省/城市聚合。
 
 ### 7.2 上传与读取图片
@@ -169,4 +169,5 @@ youth-memory/
 - 已实现后端业务域以 `backend/src/main/java/com/youthmemory/modules/` 为准，前端路由以 `frontend/src/pages.json` 为准，数据库结构以 `backend/src/main/resources/db/migration/` 中的 Flyway 迁移为准；本文不维护易漂移的版本号或完整库存快照。
 - 当前仓库尚无 P1 `memory` / `memories` 模块、表或迁移；P1 启动前不得把回忆墙职责塞入 `user` 或 `foodmap`。
 - 当前 `frontend/src/platform/map/types.ts` 的 `MapRenderer` 只定义省/城市聚合标记，尚未定义或渲染选中城市后的成员 `PRECISE` 标记层；该差异补齐并形成同候选浏览器证据前，对应 P0 验收项不能记为 `PASS`。
+- 当前后端只校验非 `CITY` 的 `locationText` 非空，尚未用受控区县目录规范化或校验 `DISTRICT` 公开文本；直接 API 可提交过细地址，成员查询会原样返回该文本。后续应由后端生成或验证受控区县文本并增加直接 API 隐私测试；该差异补齐前，P0 场景 5 不能记为 `PASS`。
 - 视觉测试夹具只属于测试依赖图；前后端页面、API 契约、Compose profile 或验收脚本存在，均不能替代真实浏览器到候选后端及基础设施的同 SHA 证据。
