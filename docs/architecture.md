@@ -1,7 +1,7 @@
 # 青春档案馆宏观架构与目录规范
 
-> 文档版本：v1.0
-> 状态：已确认的目录基线
+> 文档版本：v1.1
+> 状态：长期架构基线
 > 对应需求文档：[requirements.md](requirements.md)
 > 首发范围：响应式 H5 MVP
 
@@ -9,9 +9,9 @@
 
 ## 1. 目的与范围
 
-本文定义 `youth-memory` 的仓库边界、代码归属和依赖方向，用于在项目从空仓库进入实现阶段时保持前后端、部署与文档的职责清晰。
+本文定义 `youth-memory` 的仓库边界、代码归属、依赖方向和运行边界，作为实现、评审与演进时的长期架构基线。
 
-目录结构服务于当前 MVP：成员准入、个人资料、蹭饭地图、同学录、文件授权与后台治理。它不提前引入微服务、共享包仓库、复杂脚手架或 P1 页面实现；未来新增能力应遵守本文的边界，而非随意堆放到通用目录。
+目录结构服务于 MVP 的成员准入、个人资料、蹭饭地图、同学录、文件授权与后台治理。仓库不为尚未实现的能力提前引入微服务、共享包仓库、复杂脚手架或空业务模块；未来新增能力仍须遵守本文边界。
 
 ## 2. 总体架构
 
@@ -37,77 +37,19 @@ flowchart LR
 
 ```text
 youth-memory/
-├── backend/                       # Spring Boot 服务
-│   ├── src/
-│   │   ├── main/
-│   │   │   ├── java/com/youthmemory/
-│   │   │   │   ├── YouthMemoryApplication.java
-│   │   │   │   ├── common/            # 跨域能力（响应模型、错误码、异常处理）
-│   │   │   │   ├── config/            # Spring Security、CORS、MinIO、序列化
-│   │   │   │   └── modules/           # 业务域（按需创建子目录）
-│   │   │   │       ├── auth/
-│   │   │   │       ├── invite/
-│   │   │   │       ├── user/
-│   │   │   │       ├── foodmap/
-│   │   │   │       ├── media/
-│   │   │   │       └── admin/
-│   │   │   └── resources/
-│   │   │       ├── application.yml
-│   │   │       └── db/migration/      # Flyway 版本化迁移
-│   │   └── test/
-│   │       ├── java/com/youthmemory/
-│   │       └── resources/
-│   ├── pom.xml                    # Maven 构建文件
-│   └── Dockerfile                  # 后端镜像定义
-├── deploy/                        # 仅部署运行所需的配置与脚本
-│   ├── minio/
-│   ├── nginx/
-│   ├── postgres/
-│   └── scripts/
-├── docs/                          # 产品、架构、接口与运行文档
-│   ├── architecture.md
-│   ├── requirements.md
-│   └── superpowers/               # 实现计划与设计文档
-│       ├── plans/
-│       └── specs/
-├── frontend/                      # uni-app + Vue 3 + TypeScript 客户端
-│   ├── src/
-│   │   ├── api/
-│   │   ├── components/
-│   │   ├── modules/
-│   │   │   ├── admin/
-│   │   │   ├── auth/
-│   │   │   ├── classmates/
-│   │   │   ├── food-map/
-│   │   │   ├── profile/
-│   │   │   └── settings/
-│   │   ├── pages/
-│   │   ├── platform/
-│   │   │   ├── amap-loader.ts
-│   │   │   ├── location/
-│   │   │   └── map/
-│   │   ├── stores/
-│   │   ├── static/                   # 本地静态资源
-│   │   ├── types/
-│   │   ├── utils/
-│   │   ├── App.vue
-│   │   ├── main.ts
-│   │   ├── manifest.json
-│   │   ├── pages.json
-│   │   └── uni.scss                  # 全局 SCSS 变量与 uni-app 样式入口
-│   ├── package.json
-│   ├── tests/visual/                 # Playwright 视觉用例与测试专用 API 路由夹具
-│   ├── vite.config.ts
-│   ├── tsconfig.json
-│   └── Dockerfile                  # H5 构建与 Nginx 镜像定义
-├── .cnb.yml                       # CNB CI 流水线（前端类型检查/单测/视觉回归/构建 + 后端 Maven 测试/打包）
-├── .env.example                   # 仅变量名和安全占位符
-├── .gitignore
-├── docker-compose.yml             # 单机运行基线
-└── README.md                      # 项目入口、启动与开发说明
+├── backend/                  # Spring Boot API、业务模块、Flyway 与后端测试
+├── frontend/                 # uni-app H5、前端模块、平台适配与前端测试
+├── deploy/                   # Nginx、PostgreSQL、MinIO 配置及运维/验收脚本
+├── config/                   # 性能、安全等仓库级验证配置
+├── docs/                     # 产品、架构、数据库、前端与验收文档
+├── docker-compose.yml        # 默认基础设施及 app/dev/acceptance profiles
+├── .cnb.yml                  # CNB CI 流水线
+├── .env.example              # 环境变量名与安全占位符
+├── README.md                 # 人类开发者的运行与验证入口
+└── AGENTS.md                 # 人机协作入口与修改约束
 ```
 
-`memory`（回忆墙）属于 P1：在开始该功能时才在 `backend/src/main/java/com/youthmemory/modules/memory/` 和 `frontend/src/modules/memories/` 中创建，避免空目录和未使用依赖长期留在 P0 骨架中。
+业务模块只在出现独立路由、状态、服务或数据表时创建。`memory`（回忆墙）属于 P1：启动该功能时才新增后端 `memory`、前端 `memories` 和对应 Flyway 迁移，避免未实现职责混入 P0 模块。
 
 ## 4. 顶层目录职责
 
@@ -116,6 +58,7 @@ youth-memory/
 | `frontend/` | 所有 uni-app 页面、状态、组件、平台适配和 API 客户端 | 后端业务规则、数据库访问、生产密钥 |
 | `backend/` | API、鉴权、业务规则、数据访问、媒体授权 | 页面样式、前端构建产物、Compose 编排 |
 | `deploy/` | Nginx、PostgreSQL、MinIO 的运行配置及运维脚本 | Java/Vue 业务代码、机密值 |
+| `config/` | 性能、安全等验证工具的版本化配置 | 业务实现、候选运行产物、真实密钥 |
 | `docs/` | 可版本化的产品、架构、API、数据库和部署说明 | 密码、私钥、真实成员数据、运行日志 |
 | `.cnb.yml` | CNB CI 流水线（前端类型检查/单测/视觉回归/构建、后端 Maven 测试/打包、PR 检查） | 部署环境的真实凭据 |
 | 根目录 Compose 文件 | 服务编排、网络、volume 与环境变量引用 | 业务逻辑和硬编码密钥 |
@@ -136,7 +79,7 @@ youth-memory/
 | `admin` | 审核、禁用、邀请码治理、地图与媒体治理、审计日志 | 各业务模块暴露的应用服务和安全 DTO，不直接访问其他模块的 Entity / Repository |
 | `memory`（P1） | 回忆发布、查询、删除、内容治理 | `user`、`media`、`common` |
 
-依赖规则：
+域内依赖方向为 `Controller → Service → Repository`。具体规则：
 
 1. Controller 只完成 HTTP 输入输出、身份上下文提取和 DTO 映射，不直接访问 Repository。
 2. Service 承载事务、授权和业务状态转换；Repository 只处理持久化查询，可在内部封装 MyBatis-Plus Mapper。
@@ -192,6 +135,17 @@ youth-memory/
 
 脚本必须支持命令行参数或读取环境变量，不能硬编码开发机路径、账号或端口。Compose 中引用环境变量时使用 `.env.example` 说明变量用途，真实 `.env` 必须被 Git 忽略。
 
+根目录只保留一个 `docker-compose.yml`，profile 边界如下：
+
+| 入口 | 服务边界 |
+|---|---|
+| 默认 | PostgreSQL、MinIO；开发端口只绑定回环地址 |
+| `app` | 在默认基础设施之上构建并启动 backend、frontend |
+| `dev` | 在默认基础设施之上启动 pgAdmin |
+| `acceptance` | 由隔离验收脚本管理 PostgreSQL、MinIO、minio-init、Mailpit、backend、frontend，不复用为日常开发环境 |
+
+具体启动命令见仓库 [README](../README.md)；候选环境、端口和数据隔离规则见[隔离验收环境](隔离验收环境.md)。任何 profile 或脚本的存在都不等于候选已部署或已通过验收。
+
 ## 9. 演进规则
 
 1. 新增业务能力先更新 `requirements.md`；跨模块调整再更新本文和 API 文档。
@@ -209,36 +163,9 @@ youth-memory/
    Playwright 视觉回归例外放在 `frontend/tests/visual/`，其 API 路由夹具只服务浏览器测试，不进入生产依赖图，也不作为真实后端联调证据。
 5. 新增模块的最小提交应同时包含实现、对应测试和必要的 API/架构文档更新，不能只建立空目录后长期搁置。
 
-## 11. 当前实现状态
+## 11. 实现映射与差异边界
 
-本节记录当前实现边界。前后端契约接线完成不代表整个 H5 MVP 已完成；真实基础设施和端到端验收仍是交付前置条件。
-
-### 11.1 目录骨架
-
-- `frontend/src` 下的 `api`、`components`、`modules/{admin,auth,classmates,food-map,profile,settings}`、`pages`、`platform/{amap-loader.ts,location,map}`、`stores`、`types`、`utils`；
-- `backend/src/main/java/com/youthmemory` 下的应用入口 `YouthMemoryApplication`，以及 `common`、`config`、`modules/{admin,auth,invite,foodmap,media,user}`；
-- `backend/src/main/resources/db/migration` 与 `backend/src/test/java/com/youthmemory`；
-- `deploy/{minio,nginx,postgres,scripts}`；
-- `.cnb.yml` 定义前端与后端的 CI 流水线。
-
-Git 不记录空目录。创建目录骨架时会为无内容的叶目录放置 `.gitkeep`，仅用于保留结构；当真实文件进入该目录后可删除该占位文件。
-
-### 11.2 根目录运行文件
-
-根目录运行编排与说明文件已初始化，使仓库具备可重复启动的基础设施与统一的开发入口：
-
-- `.gitignore`：忽略依赖、构建产物、真实环境变量、IDE 与操作系统文件；
-- `.env.example`：仅含变量名与安全占位符（对应需求文档 §11.2），真实 `.env` 由本地/部署创建且被忽略；
-- `docker-compose.yml`：唯一 Compose 文件。默认启动带健康检查的 `postgres` + `minio`，并将 `5432`、`9000`、`9001` 仅绑定到回环地址；`backend`/`frontend` 经 `--profile app` 启用，`pgadmin` 经 `--profile dev` 启用。`acceptance` profile 的 `minio-init`、Mailpit、backend、frontend 只由验收脚本在候选运行上下文中使用，所有宿主端口均为回环绑定且不表示公网发布；
-- `.cnb.yml`：CNB CI 流水线，覆盖前端类型检查、单测、视觉回归、构建与后端 Maven 测试/打包，PR 含提交信息校验与覆盖率上报；
-- `README.md`：项目入口、启动与开发说明；
-- `AGENTS.md`：面向 AI 编程助手的项目级工作指引。
-
-### 11.3 业务实现进度
-
-- `frontend/`：认证、地图、同学录、个人资料、媒体访问、系统设置中的服务端操作和五类后台治理均调用 `src/api/` 的真实 `/api/v1` 契约；生产业务请求失败进入明确错误/重试状态，不使用演示响应或业务数据兜底。公开首页是静态产品说明和示例展示，其中统计标注为“示例数据”，城市与地图点是静态示意且页面明确标注“非实时成员数据”，不读取真实成员；画廊只使用仓库内受控本地图片，不热链第三方图片。
-- `frontend/tests/visual/fixtures/api-routes.ts` 为视觉回归提供类型化、确定性的响应；该测试夹具不进入生产业务依赖或 H5 构建，也不能证明 Spring Boot、PostgreSQL、MinIO 或邮件服务可用。
-- `backend/`：P0 业务模块已实现，包括邀请码与邮箱验证码注册、登录/重审、成员审核和启停、个人资料与联系方式审计、同学录、城市目录与蹭饭地图、媒体上传与短时授权、邀请码、地图和媒体后台治理、共享审计。
-- `media` 使用 `TEMPORARY -> ACTIVE/PENDING_DELETE/DELETED` 生命周期管理临时对象，并由定时任务按保留期和批次清理；MinIO 对象保持私有。
-- MinIO 内部存取端点与预签名 URL 的浏览器可达公开端点在配置层分离；公开端点未配置时兼容回退内部端点，容器验收环境必须显式注入回环公开端点。两个客户端使用同一受控 region（默认 `us-east-1`），避免预签名客户端为发现 region 而访问公开端点。
-- `backend`/`frontend` 的 Dockerfile 与 Compose `app` profile 已存在；应用级交付仍需在 Docker 可用环境完成空库迁移、真实浏览器到后端/数据库/对象存储/邮件的联调、13 项 P0 场景、性能与恢复验证。
+- 后端 P0 一级业务模块为 `admin`、`auth`、`foodmap`、`invite`、`media`、`user`，按本文域边界实现；`common` 与 `config` 不承载业务域职责。
+- 前端路由以 `frontend/src/pages.json` 为准，页面通过 `api/`、业务 `modules/` 以及 `platform/map`、`platform/location` 组合，不把地图 SDK 或定位能力写入业务可见性判断。
+- Flyway 当前提供 V1～V4 的 P0 schema 与城市目录迁移，仓库不存在 P1 `memories` 表或迁移；P1 启动前不得把回忆墙职责塞入 `user` 或 `foodmap`。
+- 视觉测试夹具只属于测试依赖图；前后端页面、API 契约、Compose profile 或验收脚本存在，均不能替代真实浏览器到候选后端及基础设施的同 SHA 证据。
