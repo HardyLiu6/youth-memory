@@ -29,7 +29,7 @@ flowchart LR
 关键边界：
 
 1. 前端只通过后端 API 读取业务数据和申请媒体访问链接，不能直连 PostgreSQL 或持有 MinIO 管理凭据。
-2. 高德地图用于 H5 底图、城市标记渲染，以及个人中心由用户主动触发的一次性地址填充辅助；城市目录、筛选、聚合与权限判断均由后端负责。
+2. 高德地图用于 H5 底图、省/城市聚合标记、选中城市后的已授权成员 `PRECISE` 标记层，以及个人中心由用户主动触发的一次性地址填充辅助；城市目录、筛选、聚合、成员坐标过滤与权限判断均由后端负责。
 3. 后端是身份、隐私、地图可见性和媒体授权的唯一裁决点。
 4. Nginx 是外部入口；PostgreSQL、MinIO API 与 MinIO Console 不直接暴露到生产公网。
 
@@ -97,7 +97,7 @@ youth-memory/
 | `pages/` | uni-app 路由入口；保持薄，只组装模块和处理页面生命周期 |
 | `platform/amap-loader.ts` | 高德 JS API 脚本、插件与安全配置加载；不承载业务规则 |
 | `platform/location/` | 用户主动触发的一次性定位与逆地理编码辅助，输出受控地址模型 |
-| `platform/map/` | `MapRenderer` 与 H5 高德实现；为 P1 小程序实现预留替换点 |
+| `platform/map/` | `MapRenderer` 与 H5 高德实现；分别渲染受控中心点聚合层和后端已授权的成员 `PRECISE` 点层，并为 P1 小程序实现预留替换点 |
 | `stores/` | 跨页面状态，如认证态和当前用户；不能成为任意业务数据的缓存桶 |
 | `types/` | API DTO、领域枚举和跨模块公共类型 |
 | `utils/` | 日期、格式化、存储等无业务语义工具；业务规则留在模块内 |
@@ -106,16 +106,17 @@ youth-memory/
 
 前端依赖方向为：`pages → modules/components → api/platform/stores/types/utils`。模块之间不直接导入彼此内部组件；确有复用需求时，先抽取为 `components/`、`types/` 或明确的公共 API。
 
-地图页必须同时实现地图视图与城市列表视图，二者共用 `food-map` 模块的数据模型和筛选条件。`platform/map` 不能决定成员可见性、城市聚合或联系方式展示。`platform/location` 只能作为表单填充辅助，不能绕过受控城市目录或替用户开启地图展示。
+地图页必须同时实现地图视图与城市列表视图，二者共用 `food-map` 模块的数据模型和筛选条件。`platform/map` 须区分省/城市聚合层与成员点层：前者只使用受控行政区中心点，后者只接收用户选中城市后由后端过滤并授权的 `PRECISE` 点；`DISTRICT` 只展示区级文本，不进入点层。`platform/map` 不能决定成员可见性、城市聚合或联系方式展示。`platform/location` 只能作为表单填充辅助，不能绕过受控城市目录、自动持续采集位置或替用户开启地图展示。
 
 ## 7. 数据与运行数据流
 
 ### 7.1 读取地图
 
 1. 前端 `food-map` 模块调用后端 `/api/v1/food-map/cities`。
-2. 后端 `foodmap` 服务根据账号状态、用户展示开关、管理员隐藏状态和隐私版本过滤数据，并从 PostgreSQL 聚合城市结果。
-3. 前端将聚合结果传给 `MapRenderer`，同时渲染可访问的城市列表。
-4. 用户选择城市后，前端请求分页成员列表；后端只返回调用者有权查看的字段。
+2. 后端 `foodmap` 服务根据账号状态、用户展示开关、管理员隐藏状态和隐私版本过滤数据，并从 PostgreSQL 生成省/城市聚合结果；聚合坐标只取受控行政区中心点，不读取成员坐标。
+3. 前端将聚合结果传给 `MapRenderer` 的聚合层，同时渲染可访问的城市列表。
+4. 用户选择城市后，前端请求分页成员列表；后端再次应用账号、可见性、治理、隐私版本和位置精度过滤。`CITY` 只返回城市，`DISTRICT` 只公开区级文本，只有用户明确确认的 `PRECISE` 可返回成员坐标。
+5. 前端业务模块把后端已授权的 `PRECISE` 坐标传给 `MapRenderer` 的独立成员点层；渲染器不自行推断权限，也不得把成员点混入省/城市聚合。
 
 ### 7.2 上传与读取图片
 
@@ -165,7 +166,7 @@ youth-memory/
 
 ## 11. 实现映射与差异边界
 
-- 后端 P0 一级业务模块为 `admin`、`auth`、`foodmap`、`invite`、`media`、`user`，按本文域边界实现；`common` 与 `config` 不承载业务域职责。
-- 前端路由以 `frontend/src/pages.json` 为准，页面通过 `api/`、业务 `modules/` 以及 `platform/map`、`platform/location` 组合，不把地图 SDK 或定位能力写入业务可见性判断。
-- Flyway 当前提供 V1～V4 的 P0 schema 与城市目录迁移，仓库不存在 P1 `memories` 表或迁移；P1 启动前不得把回忆墙职责塞入 `user` 或 `foodmap`。
+- 已实现后端业务域以 `backend/src/main/java/com/youthmemory/modules/` 为准，前端路由以 `frontend/src/pages.json` 为准，数据库结构以 `backend/src/main/resources/db/migration/` 中的 Flyway 迁移为准；本文不维护易漂移的版本号或完整库存快照。
+- 当前仓库尚无 P1 `memory` / `memories` 模块、表或迁移；P1 启动前不得把回忆墙职责塞入 `user` 或 `foodmap`。
+- 当前 `frontend/src/platform/map/types.ts` 的 `MapRenderer` 只定义省/城市聚合标记，尚未定义或渲染选中城市后的成员 `PRECISE` 标记层；该差异补齐并形成同候选浏览器证据前，对应 P0 验收项不能记为 `PASS`。
 - 视觉测试夹具只属于测试依赖图；前后端页面、API 契约、Compose profile 或验收脚本存在，均不能替代真实浏览器到候选后端及基础设施的同 SHA 证据。
