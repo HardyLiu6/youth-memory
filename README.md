@@ -30,7 +30,6 @@ youth-memory/
 ├── docs/                  # 产品、架构、数据库、前端规范与设计稿
 ├── config/                # 辅助配置
 ├── docker-compose.yml     # 单机运行基线
-├── docker-compose.dev.yml # 本地开发覆盖
 ├── AGENTS.md              # 人机协作入口
 └── README.md              # 项目入口
 ```
@@ -64,7 +63,7 @@ youth-memory/
 bash deploy/scripts/prepare-local-env.sh
 ```
 
-生成的 `.env` 会写入 `COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml`，让本地 `docker compose` 命令默认加载开发覆盖并暴露 PostgreSQL 端口。
+新生成的 `.env` 使用 `POSTGRES_HOST=localhost`，并为本地开发生成随机密钥；不再写入旧版 Compose 文件选择变量。若本机保留的旧 `.env` 中仅需迁移该历史变量，请仅删除该行并保留现有密钥和权限；`prepare-local-env.sh` 对已有文件仍会拒绝覆盖，`--force` 会重新生成密钥。
 
 如果 `.env` 已存在，脚本会拒绝覆盖。确需重建时：
 
@@ -76,14 +75,14 @@ bash deploy/scripts/prepare-local-env.sh --force
 
 ### 2. 启动基础设施
 
-使用 `prepare-local-env.sh` 生成 `.env` 后，默认会加载本地开发覆盖配置并暴露 PostgreSQL / MinIO 开发端口：
+使用 `prepare-local-env.sh` 生成 `.env` 后，唯一的 `docker-compose.yml` 默认启动 PostgreSQL 和 MinIO。`5432`、`9000`、`9001` 仅绑定至回环地址，供本机开发访问，不代表对公网发布：
 
 ```bash
 docker compose up -d
 bash deploy/scripts/verify-local-infra.sh
 ```
 
-如果还需要 pgAdmin，启用 `dev` profile：
+如果还需要 pgAdmin，启用同一文件的 `dev` profile：
 
 ```bash
 docker compose --profile dev up -d
@@ -157,7 +156,7 @@ docker compose --profile app up -d --build
 
 ### 6. 隔离候选环境
 
-空库、空对象存储和全应用 Compose 验收使用独立编排，不复用开发 volume：
+空库、空对象存储和全应用 Compose 验收仍不复用开发 volume，但只使用候选提交经 `git archive` 导出的运行上下文内的唯一 `docker-compose.yml`：
 
 ```bash
 node deploy/scripts/acceptance-up.mjs --run-id rc1
@@ -165,7 +164,7 @@ node deploy/scripts/acceptance-verify.mjs --state /absolute/path/to/state.json
 node deploy/scripts/acceptance-down.mjs --state /absolute/path/to/state.json
 ```
 
-启动和验证要求 Docker Compose `2.24.4+`、候选已提交且工作树完全干净；具体隔离、安全和证据边界见 [隔离验收环境](docs/隔离验收环境.md)。
+启动和验证要求 Docker Compose `2.24.4+`、候选已提交且工作树完全干净；成功环境会保持运行，直至执行 `acceptance-down.mjs`。具体隔离、安全和证据边界见 [隔离验收环境](docs/隔离验收环境.md)。
 
 ## 环境变量
 

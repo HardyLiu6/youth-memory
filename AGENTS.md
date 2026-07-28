@@ -41,8 +41,8 @@
 
 ### 2.3 部署与运行
 
-- 根目录 Compose 默认启动 PostgreSQL + MinIO。
-- `--profile app` 会构建并启动 backend/frontend 镜像；是否可交付必须由实际执行的 Compose 健康检查、空库迁移和真实业务链路证明，不能只根据配置文件存在推断。
+- 唯一的根目录 `docker-compose.yml` 默认启动 PostgreSQL + MinIO，`5432`、`9000`、`9001` 仅回环可达；这不代表服务对公网发布。
+- 同一文件的 `--profile app` 会构建并启动 backend/frontend，`--profile dev` 启动 pgAdmin；`acceptance` profile 的 `minio-init`、Mailpit、backend、frontend 只由验收脚本使用。是否可交付必须由实际执行的 Compose 健康检查、空库迁移和真实业务链路证明，不能只根据配置文件存在推断。
 - `.env.example` 只含占位符；本机可用 `deploy/scripts/prepare-local-env.sh` 生成真实 `.env`，真实 `.env` 不得提交。
 - `backend/Dockerfile` 与 `frontend/Dockerfile` 已存在。
 - `.cnb.yml` 已定义 CNB 开发环境和前后端 CI 检查。
@@ -68,7 +68,6 @@ youth-memory/
 ├── docs/                  # 产品、架构、数据库、前端规范、设计稿与计划
 ├── config/                # 项目辅助配置
 ├── docker-compose.yml     # 单机运行基线
-├── docker-compose.dev.yml # 本地开发覆盖
 ├── README.md              # 人类开发者入口
 └── AGENTS.md              # 人机协作入口
 ```
@@ -135,20 +134,20 @@ Controller → Service → Repository。
 bash deploy/scripts/prepare-local-env.sh
 ```
 
-脚本默认写入根目录 `.env`，并写入 `COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml` 让本地 Compose 默认加载开发覆盖；若文件已存在会拒绝覆盖，需要重建时使用 `--force`，并同步或重建本地数据库和 MinIO 凭据。
+脚本默认写入根目录 `.env`，使用 `POSTGRES_HOST=localhost` 和随机本地密钥，不再写入旧版 Compose 文件选择变量。脚本对已有文件仍会拒绝覆盖；如旧 `.env` 中仅需迁移该历史变量，应仅删除该行，保留现有密钥和权限。需要完整重建时使用 `--force`，并同步或重建本地数据库和 MinIO 凭据。
 
 ### 7.2 基础设施
 
-使用 `prepare-local-env.sh` 生成 `.env` 后，默认加载本地开发覆盖并暴露 PostgreSQL / MinIO 开发端口：
+使用 `prepare-local-env.sh` 生成 `.env` 后，唯一 Compose 文件默认启动 PostgreSQL / MinIO 并将其开发端口仅绑定到回环地址：
 
 ```bash
 docker compose up -d
 bash deploy/scripts/verify-local-infra.sh
 ```
 
-### 7.3 本地开发覆盖
+### 7.3 本地开发工具
 
-需要 pgAdmin 时启用 `dev` profile：
+需要 pgAdmin 时启用同一 Compose 文件的 `dev` profile：
 
 ```bash
 docker compose --profile dev up -d

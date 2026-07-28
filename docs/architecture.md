@@ -103,7 +103,6 @@ youth-memory/
 ├── .cnb.yml                       # CNB CI 流水线（前端类型检查/单测/视觉回归/构建 + 后端 Maven 测试/打包）
 ├── .env.example                   # 仅变量名和安全占位符
 ├── .gitignore
-├── docker-compose.dev.yml         # 本地开发覆盖配置
 ├── docker-compose.yml             # 单机运行基线
 └── README.md                      # 项目入口、启动与开发说明
 ```
@@ -230,9 +229,7 @@ Git 不记录空目录。创建目录骨架时会为无内容的叶目录放置 
 
 - `.gitignore`：忽略依赖、构建产物、真实环境变量、IDE 与操作系统文件；
 - `.env.example`：仅含变量名与安全占位符（对应需求文档 §11.2），真实 `.env` 由本地/部署创建且被忽略；
-- `docker-compose.yml`：单机运行基线，默认启动 `postgres` + `minio` 并带健康检查；`backend`/`frontend` 服务经 `--profile app` 启用；
-- `docker-compose.dev.yml`：本地开发覆盖，附加 `pgadmin` 并暴露端口，不进入生产；
-- `docker-compose.acceptance.yml`：只由验收脚本以候选 SHA 和随机后缀创建独立 project、动态回环端口与独立 volume，加入 Mailpit 和私有 Bucket 初始化；不复用开发环境数据；
+- `docker-compose.yml`：唯一 Compose 文件。默认启动带健康检查的 `postgres` + `minio`，并将 `5432`、`9000`、`9001` 仅绑定到回环地址；`backend`/`frontend` 经 `--profile app` 启用，`pgadmin` 经 `--profile dev` 启用。`acceptance` profile 的 `minio-init`、Mailpit、backend、frontend 只由验收脚本在候选运行上下文中使用，所有宿主端口均为回环绑定且不表示公网发布；
 - `.cnb.yml`：CNB CI 流水线，覆盖前端类型检查、单测、视觉回归、构建与后端 Maven 测试/打包，PR 含提交信息校验与覆盖率上报；
 - `README.md`：项目入口、启动与开发说明；
 - `AGENTS.md`：面向 AI 编程助手的项目级工作指引。
