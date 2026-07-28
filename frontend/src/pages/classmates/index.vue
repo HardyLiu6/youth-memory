@@ -179,6 +179,7 @@ import {
   getStatusColor,
   getStatusLabel,
 } from '@/modules/classmates/config'
+import { ymToast } from '@/modules/feedback/use-feedback'
 import type { CurrentStatus, DirectoryUser } from '@/types'
 
 type FilterOption<T extends string | ''> = {
@@ -194,7 +195,7 @@ const {
   retry: retryPageAccess,
 } = useActivePageAccess(authStore, {
   reLaunch: uni.reLaunch,
-  showToast: uni.showToast,
+  showToast: ymToast,
 })
 const {
   users,

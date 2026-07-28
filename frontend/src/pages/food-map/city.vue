@@ -129,6 +129,7 @@ import { computed, onMounted, onUnmounted, watch } from 'vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
+import { ymToast } from '@/modules/feedback/use-feedback'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
@@ -147,7 +148,7 @@ const {
   retry: retryPageAccess,
 } = useActivePageAccess(authStore, {
   reLaunch: uni.reLaunch,
-  showToast: uni.showToast,
+  showToast: ymToast,
 })
 
 const hasMore = computed(() => fm.hasMoreMembers.value)

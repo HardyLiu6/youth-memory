@@ -94,6 +94,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
+import { ymShowModal, ymToast } from '@/modules/feedback/use-feedback'
 import { userApi } from '@/api'
 import { navigateToProfile, navigateToSettings } from '@/utils/navigation'
 import type { MyProfile } from '@/types'
@@ -299,21 +300,22 @@ function onSearch(e: any) {
     return
   }
 
-  uni.showToast({
+  ymToast({
     title: '可搜索：蹭饭地图、同学录、个人中心、系统设置',
     icon: 'none',
   })
 }
 
 function onNotify() {
-  uni.showToast({ title: '暂无新通知', icon: 'none' })
+  ymToast({ title: '暂无新通知', icon: 'none' })
 }
 
 function onLogout() {
   closeDropdown()
-  uni.showModal({
+  ymShowModal({
     title: '退出登录',
     content: '确定退出当前账号吗？',
+    confirmText: '退出登录',
     success: (res) => {
       if (res.confirm) {
         authStore.logout()

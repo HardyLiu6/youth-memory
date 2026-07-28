@@ -799,6 +799,7 @@ import {
 } from '@/modules/profile/profile-page-save'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useProfile } from '@/modules/profile/use-profile'
+import { ymToast } from '@/modules/feedback/use-feedback'
 import { chooseAndReplaceAvatar } from '@/modules/profile/choose-avatar'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import type { FoodMapProfileDraft } from '@/modules/food-map/profile-privacy'
@@ -863,7 +864,7 @@ const {
   retry: retryPageAccess,
 } = useActivePageAccess(authStore, {
   reLaunch: uni.reLaunch,
-  showToast: uni.showToast,
+  showToast: ymToast,
 })
 
 const activePane = ref<PaneKey>('card')
@@ -1421,7 +1422,7 @@ function setPrecision(value: LocationPrecision) {
 async function openMapPicker() {
   if (foodForm.locationPrecision === 'CITY') return
   if (!selectedControlledCity.value || !foodForm.district.trim()) {
-    uni.showToast({ title: '请先选择受支持的城市与区县', icon: 'none' })
+    ymToast({ title: '请先选择受支持的城市与区县', icon: 'none' })
     return
   }
   await mapPickerFocus.open()
@@ -1505,7 +1506,7 @@ function toggleTag(value: FoodTag) {
   } else if (foodForm.tags.length < MAX_FOOD_TAGS) {
     foodForm.tags.push(value)
   } else {
-    uni.showToast({ title: '最多选择 5 个标签', icon: 'none' })
+    ymToast({ title: '最多选择 5 个标签', icon: 'none' })
   }
   markDirty()
 }
@@ -1537,7 +1538,7 @@ function toggleContactVisibility(id: string) {
 
 function addContact(type: ContactKind) {
   if (contacts.length >= 8) {
-    uni.showToast({ title: '联系方式最多添加 8 条', icon: 'none' })
+    ymToast({ title: '联系方式最多添加 8 条', icon: 'none' })
     contactTypeMenuOpen.value = false
     return
   }
@@ -1561,7 +1562,7 @@ function selectControlledMarker(marker: MarkerOption) {
   const city = selectedControlledCity.value
   const districtName = foodForm.district.trim()
   if (!city || !districtName || foodForm.locationPrecision === 'CITY') {
-    uni.showToast({ title: '请先选择受支持的城市与区县', icon: 'none' })
+    ymToast({ title: '请先选择受支持的城市与区县', icon: 'none' })
     return
   }
   const selected = buildControlledLocationSelection({
@@ -1573,7 +1574,7 @@ function selectControlledMarker(marker: MarkerOption) {
     preciseLabel: preciseMarkerLabel.value,
   })
   if (!selected) {
-    uni.showToast({
+    ymToast({
       title: foodForm.locationPrecision === 'PRECISE' ? '请填写标记点名称' : '位置数据无效，请重新选择',
       icon: 'none',
     })
@@ -1613,7 +1614,7 @@ function clearLocationCandidateVisuals(clearPreciseLabel = true) {
 
 async function confirmPickedPoint() {
   if (!pickedPoint.placed) {
-    uni.showToast({ title: '请先选择位置', icon: 'none' })
+    ymToast({ title: '请先选择位置', icon: 'none' })
     return
   }
   foodForm.lng = pickedPoint.lng
@@ -1633,13 +1634,13 @@ async function chooseAvatar() {
       replaceAvatar: (filePath) => profileMod.replaceAvatar(filePath),
     })
     if (result === 'saved_without_preview') {
-      uni.showToast({ title: profileMod.error.value, icon: 'none' })
+      ymToast({ title: profileMod.error.value, icon: 'none' })
     } else if (result === 'picker_failed') {
-      uni.showToast({ title: '无法选择图片，请检查相册权限后重试', icon: 'none' })
+      ymToast({ title: '无法选择图片，请检查相册权限后重试', icon: 'none' })
     } else if (result === 'upload_failed') {
-      uni.showToast({ title: '头像上传失败，请稍后重试', icon: 'none' })
+      ymToast({ title: '头像上传失败，请稍后重试', icon: 'none' })
     } else if (result === 'failed') {
-      uni.showToast({ title: profileMod.error.value, icon: 'none' })
+      ymToast({ title: profileMod.error.value, icon: 'none' })
     }
   } finally {
     avatarSelectionActive.value = false
@@ -1841,7 +1842,7 @@ async function executeSaveAll() {
       || foodMapMod.cityCatalogError.value
       || foodMapMod.myProfileError.value
       || '蹭饭资料尚未加载完成'
-    uni.showToast({ title: dependencyError, icon: 'none' })
+    ymToast({ title: dependencyError, icon: 'none' })
     return false
   }
   const controlledFoodMapCityCode = resolveLocatedCityCode(
@@ -1859,7 +1860,7 @@ async function executeSaveAll() {
   if (!controlledFoodMapCityCode && !canSkipEmptyFoodMap) {
     locationAssistTone.value = 'error'
     locationAssistMessage.value = '当前城市暂未开放，请重新选择'
-    uni.showToast({ title: locationAssistMessage.value, icon: 'none' })
+    ymToast({ title: locationAssistMessage.value, icon: 'none' })
     return false
   }
   const foodMapSave = canSkipEmptyFoodMap
@@ -1888,7 +1889,7 @@ async function executeSaveAll() {
       )
     })()
   if (!foodMapSave.ok) {
-    uni.showToast({ title: foodMapSave.error, icon: 'none' })
+    ymToast({ title: foodMapSave.error, icon: 'none' })
     return false
   }
 
@@ -1940,12 +1941,12 @@ async function executeSaveAll() {
         normalizeFoodMapTransientFields(currentDirtySnapshot.value),
       )
     },
-    showSuccess: (hasNewChanges) => uni.showToast({
+    showSuccess: (hasNewChanges) => ymToast({
       title: hasNewChanges ? '本次内容已保存，新的修改尚未保存' : '保存成功',
       icon: hasNewChanges ? 'none' : 'success',
     }),
-    showPartialSuccess: title => uni.showToast({ title, icon: 'none' }),
-    showFailure: () => uni.showToast({
+    showPartialSuccess: title => ymToast({ title, icon: 'none' }),
+    showFailure: () => ymToast({
       title: profileMod.error.value || foodMapMod.myProfileError.value || '部分内容保存失败，请检查后重试',
       icon: 'none',
     }),

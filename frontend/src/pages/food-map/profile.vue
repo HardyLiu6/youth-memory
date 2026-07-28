@@ -310,6 +310,7 @@
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
+import { ymShowModal, ymToast } from '@/modules/feedback/use-feedback'
 import { foodMapApi } from '@/api'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
@@ -370,7 +371,7 @@ const {
   retry: retryPageAccess,
 } = useActivePageAccess(authStore, {
   reLaunch: uni.reLaunch,
-  showToast: uni.showToast,
+  showToast: ymToast,
 })
 
 const consentChecked = ref(false)
@@ -463,8 +464,8 @@ const {
   initializePageAccess,
   locateCurrentAddress,
   formatLocationError,
-  showToast: uni.showToast,
-  showModal: uni.showModal,
+  showToast: ymToast,
+  showModal: ymShowModal,
 })
 
 function getAvailabilityLabel(status: AvailabilityStatus): string {
@@ -497,7 +498,7 @@ function toggleTag(tag: FoodTag) {
     form.foodTags.splice(idx, 1)
   } else {
     if (form.foodTags.length >= 5) {
-      uni.showToast({ title: '最多选择 5 个标签', icon: 'none' })
+      ymToast({ title: '最多选择 5 个标签', icon: 'none' })
       return
     }
     form.foodTags.push(tag)
@@ -584,7 +585,7 @@ function selectControlledMarker(marker: MarkerOption) {
   const city = selectedControlledCity.value
   const district = selectedDistrict.value
   if (!city || !district || form.locationPrecision === 'CITY') {
-    uni.showToast({ title: '请先选择受支持的城市与区县', icon: 'none' })
+    ymToast({ title: '请先选择受支持的城市与区县', icon: 'none' })
     return
   }
   const selected = buildControlledLocationSelection({
@@ -596,7 +597,7 @@ function selectControlledMarker(marker: MarkerOption) {
     preciseLabel: preciseMarkerLabel.value,
   })
   if (!selected || !applyLocatedPosition(form, selected)) {
-    uni.showToast({
+    ymToast({
       title: form.locationPrecision === 'PRECISE' ? '请填写标记点名称' : '位置数据无效，请重新选择',
       icon: 'none',
     })

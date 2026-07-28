@@ -416,6 +416,7 @@ import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import { ADMIN_TABS, type AdminTabKey } from '@/modules/admin/config'
 import { useAdmin } from '@/modules/admin/use-admin'
+import { ymToast } from '@/modules/feedback/use-feedback'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
 import type {
@@ -484,14 +485,14 @@ const a11y = createAdminPageAccessibility()
 const inviteForm = reactive({ maxUses: '1', expiresAt: '', note: '' })
 const { accessState, initialize: initializePageAccess, retry: retryPageAccess } = useActivePageAccess(authStore, {
   reLaunch: uni.reLaunch,
-  showToast: uni.showToast,
+  showToast: ymToast,
 })
 
 const actions = useAdminPageActions({
   admin,
   isAdmin: () => authStore.account?.role === 'ADMIN',
   initializePageAccess,
-  showToast: uni.showToast,
+  showToast: ymToast,
   copyText: (text) => new Promise<void>((resolve, reject) => {
     uni.setClipboardData({ data: text, success: () => resolve(), fail: reject })
   }),
