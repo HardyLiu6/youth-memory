@@ -38,7 +38,7 @@ P0 的稳定结构边界是 9 张业务表，业务主键统一使用 UUID。`ci
 | 5 | 审计不泄密 | 管理员业务审计只存语义；底层变更审计必须剔除敏感字段，不记录原始 SQL |
 | 6 | 版本化迁移 | 结构变更只通过 Flyway 版本迁移提交，已发布迁移不可改 |
 | 7 | DTO 与实体分离 | 数据库表承载持久化，不直接序列化给前端 |
-| 8 | 枚举后端统一校验 | 数据库以 `text + CHECK` 防呆，后端枚举和前端字面量类型保持同步 |
+| 8 | 枚举后端统一校验 | 数据库以受长度约束的字符串列（当前为 `varchar(N)`）配合 `CHECK` 防呆，后端枚举和前端字面量类型保持同步 |
 | 9 | 时区统一 | 所有业务时间字段使用 `timestamptz`；前端按用户时区展示 |
 
 > UUID 生成使用 PostgreSQL `pgcrypto` 的 `gen_random_uuid()`。如未来目标数据库原生支持 UUIDv7 或引入稳定扩展，可单独评估索引局部性收益并通过新增迁移切换，不在 P0 绑定未验证扩展。
@@ -94,7 +94,7 @@ P0 的稳定结构边界是 9 张业务表，业务主键统一使用 UUID。`ci
 | `contact_view_logs` | 联系方式查看审计日志，只追加，不允许更新和软删除，只保留 `created_at` |
 | `audit.logged_actions` | 安全取证日志，只追加，不作为业务表 |
 
-只追加日志表仍必须包含不可为空、默认 `current_timestamp` 的 `created_at`；它们只是例外地不包含 `updated_at`、`deleted_at`、乐观锁版本和更新触发器，不是时间审计的例外。
+只追加日志表仍必须包含不可为空、默认 `current_timestamp` 的 `created_at`；它们只是例外地不包含 `updated_at`、`deleted_at`、乐观锁版本和更新触发器，不是时间审计的例外。当前 V1 通过触发器阻断 `admin_audit_logs`、`contact_view_logs` 的 UPDATE/DELETE；运行角色的 `GRANT` / `REVOKE` 收紧尚未通过迁移落地。
 
 ### 3.2 通用触发器
 
@@ -121,7 +121,7 @@ $$ LANGUAGE plpgsql;
 
 ### 4.1 实现方式
 
-P0 使用 `text + CHECK` 约束，不使用 PostgreSQL 原生 `enum`。原因：
+P0 使用受长度约束的字符串列（当前为 `varchar(16)` 或 `varchar(32)`）配合 `CHECK` 约束，不使用 PostgreSQL 原生 `enum`。原因：
 
 1. P1 扩展回忆墙时需要替换 CHECK 约束即可，不必迁移原生 enum 类型；
 2. 前端 TypeScript 字面量类型、后端 Java 枚举和数据库 CHECK 可一一对应；
@@ -129,19 +129,24 @@ P0 使用 `text + CHECK` 约束，不使用 PostgreSQL 原生 `enum`。原因：
 
 ### 4.2 P0 枚举清单
 
-| 枚举 | P0 取值 |
-|---|---|
-| `user_role` | `USER`、`ADMIN` |
-| `account_status` | `PENDING`、`ACTIVE`、`REJECTED`、`DISABLED`、`DELETED` |
-| `current_status` | `WORKING`、`POSTGRADUATE`、`POSTGRADUATE_PREP`、`OVERSEAS`、`FREELANCE`、`JOB_SEEKING`、`OTHER` |
-| `contact_type` | `WECHAT`、`QQ`、`PHONE`、`EMAIL`、`WEIBO`、`XIAOHONGSHU`、`DOUYIN`、`OTHER` |
-| `availability_status` | `OPEN_TO_MEET`、`LIMITED_AVAILABILITY`、`PASSING_BY` |
-| `food_tag` | `COFFEE`、`MILK_TEA`、`HOT_POT`、`BBQ`、`CANTEEN_MEMORY`、`CITY_WALK`、`WEEKEND_MEAL`、`OTHER` |
-| `moderation_status` | `NORMAL`、`HIDDEN` |
-| `media_purpose` | `AVATAR`、`SITE_IMAGE` |
-| `media_status` | `TEMPORARY`、`ACTIVE`、`PENDING_DELETE`、`DELETED` |
-| `audit_target_type` | `USER`、`FOOD_MAP_PROFILE`、`INVITE_CODE`、`MEDIA_ASSET` |
-| `audit_action` | `APPROVE`、`REJECT`、`DISABLE`、`ENABLE`、`HIDE`、`RESTORE`、`INVITE_CREATE`、`INVITE_DISABLE`、`DELETE_REQUEST`、`MEDIA_DELETE` |
+| 列 | 当前类型 | P0 取值 |
+|---|---|---|
+| `users.role` | `varchar(16)` | `USER`、`ADMIN` |
+| `users.account_status` | `varchar(16)` | `PENDING`、`ACTIVE`、`REJECTED`、`DISABLED`、`DELETED` |
+| `users.current_status` | `varchar(32)` | `WORKING`、`POSTGRADUATE`、`POSTGRADUATE_PREP`、`OVERSEAS`、`FREELANCE`、`JOB_SEEKING`、`OTHER` |
+| `users.disabled_previous_status`（V2） | `varchar(16)` | `PENDING`、`ACTIVE`、`REJECTED` |
+| `user_contacts.contact_type` | `varchar(32)` | `WECHAT`、`QQ`、`PHONE`、`EMAIL`、`WEIBO`、`XIAOHONGSHU`、`DOUYIN`、`OTHER` |
+| `contact_view_logs.contact_type` | `varchar(32)` | `WECHAT`、`QQ`、`PHONE`、`EMAIL`、`WEIBO`、`XIAOHONGSHU`、`DOUYIN`、`OTHER` |
+| `food_map_profiles.location_precision` | `varchar(16)` | `CITY`、`DISTRICT`、`PRECISE` |
+| `food_map_profiles.availability_status` | `varchar(32)` | `OPEN_TO_MEET`、`LIMITED_AVAILABILITY`、`PASSING_BY` |
+| `food_map_profile_tags.tag` | `varchar(32)` | `COFFEE`、`MILK_TEA`、`HOT_POT`、`BBQ`、`CANTEEN_MEMORY`、`CITY_WALK`、`WEEKEND_MEAL`、`OTHER` |
+| `food_map_profiles.moderation_status` | `varchar(16)` | `NORMAL`、`HIDDEN` |
+| `media_assets.purpose` | `varchar(32)` | `AVATAR`、`SITE_IMAGE` |
+| `media_assets.status` | `varchar(32)` | `TEMPORARY`、`ACTIVE`、`PENDING_DELETE`、`DELETED` |
+| `admin_audit_logs.target_type` | `varchar(32)` | `USER`、`FOOD_MAP_PROFILE`、`INVITE_CODE`、`MEDIA_ASSET` |
+| `admin_audit_logs.action` | `varchar(32)` | `APPROVE`、`REJECT`、`DISABLE`、`ENABLE`、`HIDE`、`RESTORE`、`INVITE_CREATE`、`INVITE_DISABLE`、`DELETE_REQUEST`、`MEDIA_DELETE` |
+
+`invite_codes.hash_algorithm` 同样是 `varchar(32) + CHECK`，但当前只允许常量 `HMAC_SHA256`，不作为可切换的业务枚举使用。
 
 P1 回忆墙开始时，通过新增迁移把 `MEMORY_IMAGE`、`MEMORY`、回忆标签和回忆状态加入对应 CHECK 约束，同时新增 `memories` 表。P0 不在接口或数据库约束中接受未实现业务枚举。
 
@@ -218,13 +223,13 @@ CREATE INDEX idx_city_catalog_enabled_name
 | `nickname` | `varchar(64)` | NULL | 展示昵称 |
 | `email_normalized` | `varchar(255)` | NOT NULL | 规范化小写登录邮箱，永不对外返回 |
 | `password_hash` | `varchar(255)` | NOT NULL | BCrypt 或 Argon2id 哈希 |
-| `role` | `text` | NOT NULL DEFAULT `'USER'` | `USER` / `ADMIN` |
-| `account_status` | `text` | NOT NULL DEFAULT `'PENDING'` | 账号状态 |
+| `role` | `varchar(16)` | NOT NULL DEFAULT `'USER'` | `USER` / `ADMIN` |
+| `account_status` | `varchar(16)` | NOT NULL DEFAULT `'PENDING'` | 账号状态 |
 | `class_name` | `varchar(64)` | NULL | 班级 |
 | `major` | `varchar(64)` | NULL | 专业 |
 | `graduation_year` | `smallint` | NULL | 毕业年份；认证/重审 UI 已有字段，用于同学录按届筛选 |
 | `current_city_code` | `varchar(12)` | NULL FK `city_catalog(city_code)` | 当前城市，与地图城市可不同 |
-| `current_status` | `text` | NULL | 当前状态 |
+| `current_status` | `varchar(32)` | NULL | 当前状态 |
 | `bio` | `varchar(200)` | NULL | 一句话介绍 |
 | `avatar_asset_id` | `uuid` | NULL FK `media_assets(id)` | 当前头像资源，建表后补外键 |
 | `directory_visible` | `boolean` | NOT NULL DEFAULT `false` | 同学录展示开关 |
@@ -295,7 +300,7 @@ CREATE INDEX idx_users_class_name
 |---|---|---|---|
 | `id` | `uuid` | PK | 联系方式 ID |
 | `user_id` | `uuid` | NOT NULL FK `users(id)` | 所属用户 |
-| `contact_type` | `text` | NOT NULL | `WECHAT` / `QQ` / `PHONE` / `EMAIL` / `WEIBO` / `XIAOHONGSHU` / `DOUYIN` / `OTHER` |
+| `contact_type` | `varchar(32)` | NOT NULL | `WECHAT` / `QQ` / `PHONE` / `EMAIL` / `WEIBO` / `XIAOHONGSHU` / `DOUYIN` / `OTHER` |
 | `encrypted_value` | `bytea` | NOT NULL | 应用层 AES-256-GCM 加密结果 |
 | `encryption_key_id` | `varchar(64)` | NOT NULL | 密钥版本 |
 | `visible_to_active_users` | `boolean` | NOT NULL DEFAULT `false` | 用户主动开启后才可返回 |
@@ -330,14 +335,14 @@ CREATE INDEX idx_user_contacts_user
 | `id` | `uuid` | PK | 地图资料 ID |
 | `user_id` | `uuid` | NOT NULL FK `users(id)` | 所属用户；有效资料由部分唯一索引保证一对一 |
 | `city_code` | `varchar(12)` | NOT NULL FK `city_catalog(city_code)` | 用户选择的城市 |
-| `location_precision` | `text` | NOT NULL DEFAULT `'CITY'` | 位置精度：`CITY` / `DISTRICT` / `PRECISE`，默认城市级 |
+| `location_precision` | `varchar(16)` | NOT NULL DEFAULT `'CITY'` | 位置精度：`CITY` / `DISTRICT` / `PRECISE`，默认城市级 |
 | `location_lat` | `decimal(10,7)` | NULL | 标记点纬度，`CITY` 时必须为空，`DISTRICT` / `PRECISE` 时有值 |
 | `location_lng` | `decimal(10,7)` | NULL | 标记点经度，`CITY` 时必须为空，`DISTRICT` / `PRECISE` 时有值 |
 | `location_text` | `varchar(128)` | NULL | 选点文本描述，如「上海 · 浦东」 |
-| `availability_status` | `text` | NOT NULL | 三态可约状态 |
+| `availability_status` | `varchar(32)` | NOT NULL | 三态可约状态 |
 | `message` | `varchar(120)` | NULL | 留言，禁含联系方式和精确地址 |
 | `visible` | `boolean` | NOT NULL DEFAULT `false` | 用户展示开关 |
-| `moderation_status` | `text` | NOT NULL DEFAULT `'NORMAL'` | 管理员治理状态 |
+| `moderation_status` | `varchar(16)` | NOT NULL DEFAULT `'NORMAL'` | 管理员治理状态 |
 | `hidden_at` | `timestamptz` | NULL | 管理员隐藏时间 |
 | `hidden_by` | `uuid` | NULL FK `users(id)` | 隐藏操作者 |
 | `privacy_policy_version` | `varchar(32)` | NULL | 用户确认的隐私文案版本；按前端类型和 options API 使用字符串 |
@@ -403,7 +408,7 @@ CREATE INDEX idx_food_map_profiles_moderation
 |---|---|---|---|
 | `id` | `uuid` | PK | 标签记录 ID |
 | `profile_id` | `uuid` | NOT NULL FK `food_map_profiles(id)` | 地图资料 |
-| `tag` | `text` | NOT NULL | 预设标签 |
+| `tag` | `varchar(32)` | NOT NULL | 预设标签 |
 | `created_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | 更新时间，由触发器维护 |
 | `created_by` | `uuid` | NULL | 创建者；系统操作为 `NULL` |
@@ -443,8 +448,8 @@ CREATE INDEX idx_food_map_profile_tags_tag_profile
 | `width` | `int` | NULL | 像素宽 |
 | `height` | `int` | NULL | 像素高 |
 | `sha256` | `char(64)` | NOT NULL | 内容指纹 |
-| `purpose` | `text` | NOT NULL | `AVATAR` / `SITE_IMAGE` |
-| `status` | `text` | NOT NULL DEFAULT `'TEMPORARY'` | 生命周期状态 |
+| `purpose` | `varchar(32)` | NOT NULL | `AVATAR` / `SITE_IMAGE` |
+| `status` | `varchar(32)` | NOT NULL DEFAULT `'TEMPORARY'` | 生命周期状态 |
 | 通用列 | - | - | `deleted_at` 标记数据库侧不可用，不等于对象已物理删除 |
 
 **索引：**
@@ -545,9 +550,9 @@ WHERE id = :id
 | `id` | `uuid` | PK | 日志 ID |
 | `actor_id` | `uuid` | NOT NULL FK `users(id)` | 操作管理员 |
 | `actor_ip` | `inet` | NULL | 脱敏后的来源 IP 或网段 |
-| `target_type` | `text` | NOT NULL | 目标类型 |
+| `target_type` | `varchar(32)` | NOT NULL | 目标类型 |
 | `target_id` | `uuid` | NOT NULL | 目标对象 UUID |
-| `action` | `text` | NOT NULL | 操作 |
+| `action` | `varchar(32)` | NOT NULL | 操作 |
 | `reason_summary` | `varchar(200)` | NULL | 理由摘要 |
 | `metadata` | `jsonb` | NULL | 脱敏上下文 |
 | `created_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | 操作时间 |
@@ -570,7 +575,7 @@ CREATE INDEX idx_admin_audit_logs_action
 - `CHECK target_type IN ('USER', 'FOOD_MAP_PROFILE', 'INVITE_CODE', 'MEDIA_ASSET')`
 - `CHECK action IN ('APPROVE', 'REJECT', 'DISABLE', 'ENABLE', 'HIDE', 'RESTORE', 'INVITE_CREATE', 'INVITE_DISABLE', 'DELETE_REQUEST', 'MEDIA_DELETE')`
 
-写入前应用层必须脱敏，`reason_summary` 和 `metadata` 不得包含密码、邀请码原文、完整联系方式、登录邮箱、图片访问链接或 MinIO 对象 Key。该表只追加，不设 `updated_at`、`deleted_at`，并通过权限和触发器禁止 UPDATE/DELETE。
+写入前应用层必须脱敏，`reason_summary` 和 `metadata` 不得包含密码、邀请码原文、完整联系方式、登录邮箱、图片访问链接或 MinIO 对象 Key。该表只追加，不设 `updated_at`、`deleted_at`；当前 V1 通过触发器阻断 UPDATE/DELETE，运行角色的 `GRANT` / `REVOKE` 收紧尚未通过迁移落地。
 
 ### 5.9 `contact_view_logs` - 联系方式查看日志
 
@@ -581,7 +586,7 @@ CREATE INDEX idx_admin_audit_logs_action
 | `id` | `uuid` | PK | 日志 ID |
 | `viewer_id` | `uuid` | NOT NULL FK `users(id)` | 查看者 |
 | `target_user_id` | `uuid` | NOT NULL FK `users(id)` | 被查看资料的用户 |
-| `contact_type` | `text` | NOT NULL | 被查看的联系方式类型 |
+| `contact_type` | `varchar(32)` | NOT NULL | 被查看的联系方式类型 |
 | `viewer_ip` | `inet` | NULL | 脱敏后的来源 IP 或网段 |
 | `user_agent` | `varchar(512)` | NULL | 请求 UA，必要时截断 |
 | `created_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | 查看时间 |
@@ -772,7 +777,7 @@ CREATE TABLE audit.logged_actions (
 
 | 迁移 | 可执行职责 |
 |---|---|
-| `V1__init_schema.sql` | 启用 `pgcrypto`；创建 9 张 P0 业务表、CHECK/唯一/外键约束、索引、更新时间/标签上限/物理删除阻断触发器，以及 `v_directory_users` |
+| `V1__init_schema.sql` | 启用 `pgcrypto`；创建 9 张 P0 业务表、CHECK/唯一/外键约束、索引、更新时间/标签上限/物理删除阻断及追加日志更新阻断触发器，以及 `v_directory_users` |
 | `V2__preserve_disabled_account_status.sql` | 新增并回填 `users.disabled_previous_status`，用组合 CHECK 保证禁用后只恢复原审核状态 |
 | `V3__preserve_explicit_updated_at.sql` | 更新通用触发器：保留应用显式提交的 `updated_at`，未变更时仍由数据库写当前时间，同时递增 `version` |
 | `V4__seed_city_catalog.sql` | 以固定 UUID 和六位 `city_code` 写入首批受控城市；冲突时不覆盖既有记录 |
@@ -850,9 +855,9 @@ P1 迁移需要：
 | `title` | `varchar(64)` | 标题 1–64 字 |
 | `content` | `varchar(2000)` | 正文 1-2000 字 |
 | `image_asset_id` | `uuid` FK `media_assets(id)` NULL | 单张图片 |
-| `tag` | `text` | 单选预设标签 |
+| `tag` | `varchar(32)` | 单选预设标签 |
 | `memory_date` | `date` NULL | 可选发生日期，与发布时间分离 |
-| `status` | `text` | `NORMAL` / `HIDDEN` / `DELETED` |
+| `status` | `varchar(16)` | `NORMAL` / `HIDDEN` / `DELETED` |
 | 通用列 | - | 基础审计列 |
 
 ---
@@ -909,7 +914,7 @@ P1 迁移需要：
 
 ## 17. 实现映射与已知差异
 
-当前 Flyway 已实现 P0 9 张业务表、UUID 主键、`text + CHECK` 枚举、核心唯一/外键/检查约束、部分索引、标签上限、业务物理删除阻断、两类只追加日志和同学录安全视图。联系方式密文及密钥版本、邀请码哈希、对象私有定位和地图隐私版本均有对应持久化字段。具体 SQL 仍以迁移目录为准，本文不把历史验证结果当成当前候选证据。
+当前 Flyway 已实现 P0 9 张业务表、UUID 主键、受长度约束的 `varchar(N) + CHECK` 枚举、核心唯一/外键/检查约束、部分索引、标签上限、业务物理删除阻断、两类只追加日志和同学录安全视图。联系方式密文及密钥版本、邀请码哈希、对象私有定位和地图隐私版本均有对应持久化字段。具体 SQL 仍以迁移目录为准，本文不把历史验证结果当成当前候选证据。
 
 以下差异必须保持显式，不能由设计目标推断为已经落地：
 
