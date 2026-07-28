@@ -134,7 +134,7 @@ Controller → Service → Repository。
 bash deploy/scripts/prepare-local-env.sh
 ```
 
-脚本默认写入根目录 `.env`，使用 `POSTGRES_HOST=localhost` 和随机本地密钥，不再写入旧版 Compose 文件选择变量。脚本对已有文件仍会拒绝覆盖；如旧 `.env` 中仅需迁移该历史变量，应仅删除该行，保留现有密钥和权限。需要完整重建时使用 `--force`，并同步或重建本地数据库和 MinIO 凭据。
+脚本默认写入根目录 `.env`，使用 `POSTGRES_HOST=localhost` 和随机本地密钥，不再写入旧版 Compose 文件选择变量。已有 `.env` 使用 `--migrate-existing` 可无损移除旧 `COMPOSE_FILE`、补齐缺失的邀请码 Pepper 与联系方式加密变量并将权限收紧为 `600`；该模式不会轮换或输出已有密钥。需要完整重建时才使用 `--force`，并同步或重建本地数据库和 MinIO 凭据。
 
 ### 7.2 基础设施
 

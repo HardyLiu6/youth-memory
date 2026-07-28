@@ -63,9 +63,13 @@ youth-memory/
 bash deploy/scripts/prepare-local-env.sh
 ```
 
-新生成的 `.env` 使用 `POSTGRES_HOST=localhost`，并为本地开发生成随机密钥；不再写入旧版 Compose 文件选择变量。若本机保留的旧 `.env` 中仅需迁移该历史变量，请仅删除该行并保留现有密钥和权限；`prepare-local-env.sh` 对已有文件仍会拒绝覆盖，`--force` 会重新生成密钥。
+新生成的 `.env` 使用 `POSTGRES_HOST=localhost`，并为本地开发生成随机密钥；不再写入旧版 Compose 文件选择变量。已有 `.env` 可使用无损迁移模式：它只移除旧 `COMPOSE_FILE`、补齐缺失的邀请码 Pepper 与联系方式加密变量并将权限收紧为 `600`，不会轮换或输出已有密钥：
 
-如果 `.env` 已存在，脚本会拒绝覆盖。确需重建时：
+```bash
+bash deploy/scripts/prepare-local-env.sh --migrate-existing
+```
+
+不带迁移参数时脚本仍会拒绝覆盖已有文件。确需完整重建并重新生成全部本地密钥时：
 
 ```bash
 bash deploy/scripts/prepare-local-env.sh --force
