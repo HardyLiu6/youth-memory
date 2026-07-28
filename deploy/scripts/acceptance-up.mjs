@@ -17,6 +17,7 @@ import {
   mergeAcceptanceEnvironment,
   readOwnedState,
   removeImmutableRuntimeContext,
+  removeOwnedEnvironment,
   withFailureCleanup,
   writeAcceptanceEnvironment,
 } from './acceptance-lib.mjs'
@@ -36,8 +37,11 @@ const candidateSha = await currentCandidateSha(repositoryRoot)
 const runDirectory = resolve(repositoryRoot, '.artifacts', 'acceptance', `${candidateSha.slice(0, 12)}-${runId}`)
 const runtime = await writeAcceptanceEnvironment({ repositoryRoot, runDirectory, candidateSha })
 
-let state
-let environment
+let state = await readOwnedState(runtime.stateFile, repositoryRoot, {
+  requireCurrentHead: true,
+  requireRuntimeContext: false,
+})
+let environment = mergeAcceptanceEnvironment(process.env, state.validatedEnvironment)
 let runtimeReady = false
 await withFailureCleanup(async () => {
   await assertProjectResourcesAbsent(runtime.projectName)
@@ -45,10 +49,6 @@ await withFailureCleanup(async () => {
   if (await currentCandidateSha(repositoryRoot) !== candidateSha) {
     throw new Error('Candidate HEAD changed before acceptance build')
   }
-  state = await readOwnedState(runtime.stateFile, repositoryRoot, {
-    requireCurrentHead: true,
-    requireRuntimeContext: false,
-  })
   await createImmutableRuntimeContext({
     repositoryRoot,
     runDirectory: state.runDirectory,
@@ -61,7 +61,7 @@ await withFailureCleanup(async () => {
   await run('docker', composeArguments(state, ['config', '--quiet']), environment)
   await assertRuntimeContextIntegrity(state)
   await assertDockerfileBaseImagesMultiArch({ runtimeContext: state.runtimeContext })
-  await run('docker', composeArguments(state, ['build']), environment)
+  await run('docker', composeArguments(state, ['build', 'backend', 'frontend']), environment)
   await assertRuntimeContextIntegrity(state)
   await assertCleanWorktree(repositoryRoot)
   if (await currentCandidateSha(repositoryRoot) !== candidateSha) {
@@ -69,7 +69,16 @@ await withFailureCleanup(async () => {
   }
   await assertRuntimeContextIntegrity(state)
   await run('docker', composeArguments(state, [
+    'up', '-d', '--no-build', '--wait', '--wait-timeout', '180',
+    'postgres', 'minio', 'mailpit',
+  ]), environment)
+  await run('docker', composeArguments(state, [
+    'up', '-d', '--no-build', '--no-deps', 'minio-init',
+  ]), environment)
+  await run('docker', composeArguments(state, ['wait', 'minio-init']), environment)
+  await run('docker', composeArguments(state, [
     'up', '-d', '--no-build', '--wait', '--wait-timeout', '360',
+    'backend', 'frontend',
   ]), environment)
   console.log(`Acceptance stack started. State: ${runtime.stateFile}`)
   console.log(`Next: node deploy/scripts/acceptance-verify.mjs --state ${runtime.stateFile}`)
@@ -86,6 +95,7 @@ await withFailureCleanup(async () => {
     ),
     resourceAbsenceChecker: assertProjectResourcesAbsent,
     runtimeRemover: removeImmutableRuntimeContext,
+    environmentRemover: removeOwnedEnvironment,
   })
 })
 

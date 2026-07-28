@@ -97,13 +97,26 @@ try {
   await assertCleanAndSameSha(candidateSha)
 
   phase = 'BUILD_SOURCE_IMAGES'
-  await capture('docker', composeArguments(source.state, ['build']), source.processEnvironment)
+  await capture('docker', composeArguments(source.state, ['build', 'backend', 'frontend']), source.processEnvironment)
   await assertRuntimeContextIntegrity(source.state)
   const sourceImageIds = await applicationImageIds(source)
 
   phase = 'START_SOURCE'
   await capture('docker', composeArguments(source.state, [
+    'up', '-d', '--no-build', '--wait', '--wait-timeout', '180',
+    'postgres', 'minio', 'mailpit',
+  ]), source.processEnvironment)
+  await capture('docker', composeArguments(source.state, [
+    'up', '-d', '--no-build', '--no-deps', 'minio-init',
+  ]), source.processEnvironment)
+  await capture(
+    'docker',
+    composeArguments(source.state, ['wait', 'minio-init']),
+    source.processEnvironment,
+  )
+  await capture('docker', composeArguments(source.state, [
     'up', '-d', '--no-build', '--wait', '--wait-timeout', '360',
+    'backend', 'frontend',
   ]), source.processEnvironment)
 
   phase = 'SEED_SOURCE'

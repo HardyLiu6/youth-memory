@@ -82,7 +82,6 @@ admin_bootstrap_enabled="true"
 admin_bootstrap_password="$(random_base64 24)"
 pgadmin_default_password="$(random_base64 24)"
 local_postgres_host="localhost"
-local_compose_file="docker-compose.yml:docker-compose.dev.yml"
 
 umask 077
 temporary_file="$(mktemp "${output_file}.tmp.XXXXXX")"
@@ -94,7 +93,6 @@ trap cleanup EXIT
 
 awk \
   -v local_postgres_host="${local_postgres_host}" \
-  -v local_compose_file="${local_compose_file}" \
   -v postgres_password="${postgres_password}" \
   -v minio_access_key="${minio_access_key}" \
   -v minio_secret_key="${minio_secret_key}" \
@@ -105,8 +103,6 @@ awk \
   -v admin_bootstrap_enabled="${admin_bootstrap_enabled}" \
   -v admin_bootstrap_password="${admin_bootstrap_password}" \
   -v pgadmin_default_password="${pgadmin_default_password}" '
-  /^# ===== 运行 Profile =====/ { print; print "COMPOSE_FILE=" local_compose_file; next }
-  /^COMPOSE_FILE=/ { next }
   /^POSTGRES_HOST=/ { print "POSTGRES_HOST=" local_postgres_host; next }
   /^POSTGRES_PASSWORD=/ { print "POSTGRES_PASSWORD=" postgres_password; next }
   /^MINIO_ACCESS_KEY=/ { print "MINIO_ACCESS_KEY=" minio_access_key; next }

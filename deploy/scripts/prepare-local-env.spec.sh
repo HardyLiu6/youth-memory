@@ -14,6 +14,10 @@ trap cleanup EXIT
 
 grep -Fqx 'ADMIN_BOOTSTRAP_ENABLED=false' "${project_root}/.env.example"
 grep -Fqx 'ADMIN_BOOTSTRAP_PASSWORD=' "${project_root}/.env.example"
+if grep -Fq 'COMPOSE_FILE' "${project_root}/.env.example"; then
+  printf '%s\n' 'The environment example must not select or describe Compose overlays.' >&2
+  exit 1
+fi
 if grep -Fq 'admin123456' "${project_root}/.env.example"; then
   printf '%s\n' 'The environment example must not contain the legacy administrator password.' >&2
   exit 1
@@ -38,8 +42,10 @@ else
   test "$(stat -c '%a' "${target_file}")" = "600"
 fi
 grep -qx 'POSTGRES_HOST=localhost' "${target_file}"
-grep -qx 'COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml' "${target_file}"
-test "$(grep -c '^COMPOSE_FILE=' "${target_file}")" = "1"
+if grep -q '^COMPOSE_FILE=' "${target_file}"; then
+  printf '%s\n' 'The generated environment must not select Compose files.' >&2
+  exit 1
+fi
 grep -qx 'ADMIN_BOOTSTRAP_ENABLED=true' "${target_file}"
 grep -qx 'CONTACT_ENCRYPTION_CURRENT_KEY_ID=V1' "${target_file}"
 

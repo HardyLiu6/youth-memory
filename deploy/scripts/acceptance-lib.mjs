@@ -44,9 +44,22 @@ export const ACCEPTANCE_ENVIRONMENT_KEYS = Object.freeze([
   'VITE_API_BASE_URL',
   'VITE_AMAP_WEB_KEY',
   'ACCEPTANCE_RUNTIME_CONTEXT',
+  'ACCEPTANCE_RESTART_POLICY',
+  'SPRING_PROFILES_ACTIVE',
+  'MINIO_PUBLIC_ENDPOINT',
+  'MINIO_REGION',
+  'JWT_EXPIRE_SECONDS',
+  'ADMIN_BOOTSTRAP_ENABLED',
+  'SPRING_MAIL_HOST',
+  'SPRING_MAIL_PORT',
+  'SPRING_MAIL_USERNAME',
+  'SPRING_MAIL_PASSWORD',
+  'SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH',
+  'SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE',
+  'APP_ADMISSION_EMAIL_FROM',
 ])
 const GIT_OBJECT_FORMATS = Object.freeze({ sha1: 40, sha256: 64 })
-const STATE_SCHEMA_VERSION = 4
+const STATE_SCHEMA_VERSION = 5
 const MINIMUM_DOCKER_COMPOSE_VERSION = [2, 24, 4]
 const REGISTRY_PREFLIGHT_MAX_ATTEMPTS = 3
 export const REGISTRY_PREFLIGHT_RETRY_DELAYS_MS = Object.freeze([250, 500])
@@ -285,10 +298,7 @@ export function createAcceptanceState({
     objectFormat,
     envFile: resolve(envFile),
     runtimeContext: ownedRuntimeContext,
-    composeFiles: [
-      join(ownedRuntimeContext, 'docker-compose.yml'),
-      join(ownedRuntimeContext, 'docker-compose.acceptance.yml'),
-    ],
+    composeFile: join(ownedRuntimeContext, 'docker-compose.yml'),
     ports: { ...ports },
     createdAt: new Date().toISOString(),
   }
@@ -324,13 +334,10 @@ export async function validateOwnedState(state, repositoryRoot, { currentHead, r
   if (runtimeContext !== join(runDirectory, 'runtime-context')) {
     throw new Error('Acceptance runtime context path is not run-owned')
   }
-  const expectedComposeFiles = [
-    join(runtimeContext, 'docker-compose.yml'),
-    join(runtimeContext, 'docker-compose.acceptance.yml'),
-  ]
-  if (!Array.isArray(state.composeFiles)
-      || JSON.stringify(state.composeFiles.map((file) => resolve(file))) !== JSON.stringify(expectedComposeFiles)) {
-    throw new Error('Acceptance Compose paths are not runtime-owned')
+  const expectedComposeFile = join(runtimeContext, 'docker-compose.yml')
+  if (typeof state.composeFile !== 'string' || resolve(state.composeFile) !== expectedComposeFile
+      || Object.hasOwn(state, 'composeFiles')) {
+    throw new Error('Acceptance Compose path is not runtime-owned')
   }
   return state
 }
@@ -413,6 +420,19 @@ export async function writeAcceptanceEnvironment({
     VITE_API_BASE_URL: '/api/v1',
     VITE_AMAP_WEB_KEY: '',
     ACCEPTANCE_RUNTIME_CONTEXT: join(ownedRunDirectory, 'runtime-context'),
+    ACCEPTANCE_RESTART_POLICY: 'no',
+    SPRING_PROFILES_ACTIVE: 'prod',
+    MINIO_PUBLIC_ENDPOINT: `http://127.0.0.1:${ports.minio}`,
+    MINIO_REGION: 'us-east-1',
+    JWT_EXPIRE_SECONDS: '7200',
+    ADMIN_BOOTSTRAP_ENABLED: 'true',
+    SPRING_MAIL_HOST: 'mailpit',
+    SPRING_MAIL_PORT: '1025',
+    SPRING_MAIL_USERNAME: '',
+    SPRING_MAIL_PASSWORD: '',
+    SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: 'false',
+    SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: 'false',
+    APP_ADMISSION_EMAIL_FROM: 'acceptance@example.invalid',
   }
   const envFile = join(ownedRunDirectory, 'acceptance.env')
   const stateFile = join(ownedRunDirectory, 'state.json')
@@ -436,7 +456,7 @@ export async function writeAcceptanceEnvironment({
     envFile,
     stateFile,
     runtimeContext: state.runtimeContext,
-    composeFiles: state.composeFiles,
+    composeFile: state.composeFile,
     ports,
   }
 }
@@ -582,31 +602,36 @@ export async function cleanupFailedAcceptanceStartup({
   downRunner,
   resourceAbsenceChecker,
   runtimeRemover,
+  environmentRemover,
 }) {
   const cleanupErrors = []
   let composeDownSucceeded = false
   let resourcesProvenAbsent = false
+  let runtimeRemoved = false
+  const retryStateAvailable = Boolean(state && environment)
 
-  if (runtimeReady) {
-    if (!state || !environment) {
-      cleanupErrors.push(new Error('Acceptance startup cleanup is missing retry state'))
-    } else {
+  if (!retryStateAvailable) {
+    cleanupErrors.push(new Error('Acceptance startup cleanup is missing retry state'))
+  } else {
+    if (runtimeReady) {
       try {
         await downRunner(state, environment)
         composeDownSucceeded = true
       } catch (error) {
         cleanupErrors.push(...flattenErrors(error))
       }
-      try {
-        await resourceAbsenceChecker(state.projectName)
-        resourcesProvenAbsent = true
-      } catch (error) {
-        cleanupErrors.push(...flattenErrors(error))
-      }
+    }
+    try {
+      await resourceAbsenceChecker(state.projectName)
+      resourcesProvenAbsent = true
+    } catch (error) {
+      cleanupErrors.push(...flattenErrors(error))
     }
   }
 
-  const runtimeCanBeRemoved = !runtimeReady || (composeDownSucceeded && resourcesProvenAbsent)
+  const runtimeCanBeRemoved = retryStateAvailable
+    && resourcesProvenAbsent
+    && (!runtimeReady || composeDownSucceeded)
   if (runtimeCanBeRemoved) {
     try {
       await runtimeRemover({
@@ -614,6 +639,15 @@ export async function cleanupFailedAcceptanceStartup({
         runDirectory: runtime.runDirectory,
         runtimeDirectory: runtime.runtimeContext,
       })
+      runtimeRemoved = true
+    } catch (error) {
+      cleanupErrors.push(...flattenErrors(error))
+    }
+  }
+
+  if (runtimeCanBeRemoved && runtimeRemoved) {
+    try {
+      await environmentRemover(state, runtime.repositoryRoot)
     } catch (error) {
       cleanupErrors.push(...flattenErrors(error))
     }
@@ -697,7 +731,8 @@ export function composeArguments(state, args) {
   return [
     'compose',
     '--project-name', state.projectName,
-    ...state.composeFiles.flatMap((composeFile) => ['-f', composeFile]),
+    '-f', state.composeFile,
+    '--profile', 'acceptance',
     ...args,
   ]
 }
@@ -801,6 +836,25 @@ function assertExactAcceptanceEnvironment(environment) {
   if (JSON.stringify(actualKeys) !== JSON.stringify(expectedKeys)) {
     throw new Error('Acceptance environment keys do not match the exact schema')
   }
+  const fixedControls = {
+    ACCEPTANCE_RESTART_POLICY: 'no',
+    SPRING_PROFILES_ACTIVE: 'prod',
+    MINIO_REGION: 'us-east-1',
+    JWT_EXPIRE_SECONDS: '7200',
+    ADMIN_BOOTSTRAP_ENABLED: 'true',
+    SPRING_MAIL_HOST: 'mailpit',
+    SPRING_MAIL_PORT: '1025',
+    SPRING_MAIL_USERNAME: '',
+    SPRING_MAIL_PASSWORD: '',
+    SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: 'false',
+    SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: 'false',
+    APP_ADMISSION_EMAIL_FROM: 'acceptance@example.invalid',
+  }
+  const expectedMinioPublicEndpoint = `http://127.0.0.1:${environment.ACCEPTANCE_MINIO_PORT}`
+  if (Object.entries(fixedControls).some(([key, value]) => environment[key] !== value)
+      || environment.MINIO_PUBLIC_ENDPOINT !== expectedMinioPublicEndpoint) {
+    throw new Error('Acceptance environment control values do not match the exact schema')
+  }
 }
 
 function assertExactRecoveryApplicationConfiguration(configuration) {
@@ -867,7 +921,6 @@ async function assertTreeHasNoSymlinks(directory) {
 async function assertRequiredRuntimeFiles(runtimeDirectory) {
   for (const relativePath of [
     'docker-compose.yml',
-    'docker-compose.acceptance.yml',
     join('deploy', 'minio', 'init-acceptance-buckets.sh'),
   ]) {
     const path = join(runtimeDirectory, relativePath)
@@ -883,7 +936,7 @@ async function assertCandidateRuntimeContext(state) {
   await assertNoSymlinkPath(state.runtimeContext, artifactRoot)
   await assertTreeHasNoSymlinks(state.runtimeContext)
   await assertRequiredRuntimeFiles(state.runtimeContext)
-  for (const composeFile of state.composeFiles) await assertNoSymlinkPath(composeFile, state.runtimeContext)
+  await assertNoSymlinkPath(state.composeFile, state.runtimeContext)
   await assertRuntimeContextIntegrity(state)
 }
 

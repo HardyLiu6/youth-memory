@@ -2,6 +2,12 @@
 set -euo pipefail
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+temporary_directory="$(mktemp -d)"
+
+cleanup() {
+  rm -rf "${temporary_directory}"
+}
+trap cleanup EXIT
 
 test -f "${project_root}/backend/Dockerfile"
 test -f "${project_root}/backend/.dockerignore"
@@ -11,6 +17,9 @@ test -f "${project_root}/frontend/.dockerignore"
 test -f "${project_root}/deploy/nginx/frontend.conf"
 test -x "${project_root}/deploy/scripts/sync-postgres-credentials.sh"
 test -x "${project_root}/deploy/scripts/verify-local-infra.sh"
+
+compose_files="$(find "${project_root}" -maxdepth 1 -type f -name 'docker-compose*.yml' -printf '%f\n' | sort)"
+test "${compose_files}" = "docker-compose.yml"
 
 if grep -RInE '(POSTGRES_PASSWORD|MINIO_SECRET_KEY|JWT_SECRET|INVITE_CODE_PEPPER|CONTACT_ENCRYPTION_CURRENT_KEY_ID|CONTACT_ENCRYPTION_KEYS_V1)=.+' \
   "${project_root}/backend/Dockerfile" \
@@ -34,3 +43,28 @@ fi
 
 "${project_root}/deploy/scripts/sync-postgres-credentials.sh" --help >/dev/null
 "${project_root}/deploy/scripts/verify-local-infra.sh" --help >/dev/null
+
+for script in \
+  "${project_root}/deploy/scripts/sync-postgres-credentials.sh" \
+  "${project_root}/deploy/scripts/verify-local-infra.sh"; do
+  grep -Fq 'Usage:' "${script}"
+  grep -Fq '[--compose-file <path>]' "${script}"
+  if grep -Fq '[--compose-file <path>]...' "${script}"; then
+    printf '%s\n' 'Local runtime scripts must accept only one complete Compose override.' >&2
+    exit 1
+  fi
+  grep -Fq 'compose_args=("-f" "${project_root}/docker-compose.yml")' "${script}"
+  grep -Fq 'compose_args=("-f" "${compose_file}")' "${script}"
+  if grep -Fq 'compose_file_overrides' "${script}"; then
+    printf '%s\n' 'Compose overrides must replace the default file instead of forming an overlay list.' >&2
+    exit 1
+  fi
+  grep -Fq 'Only one Compose file may be supplied.' "${script}"
+
+  duplicate_stderr="${temporary_directory}/$(basename "${script}").duplicate-compose.stderr"
+  if "${script}" --compose-file first.yml --compose-file second.yml 2>"${duplicate_stderr}"; then
+    printf '%s\n' 'A second Compose override must be rejected.' >&2
+    exit 1
+  fi
+  grep -Fq 'Only one Compose file may be supplied.' "${duplicate_stderr}"
+done

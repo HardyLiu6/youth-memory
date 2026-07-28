@@ -3,14 +3,14 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: verify-local-infra.sh [--env-file <path>] [--compose-file <path>]...
+Usage: verify-local-infra.sh [--env-file <path>] [--compose-file <path>]
 
 Verifies the local PostgreSQL and MinIO services against the configured
 environment without printing secret values.
 
 Optional environment:
   MINIO_VERIFY_ENDPOINT  MinIO URL reachable from the host. Defaults to
-                         http://127.0.0.1:9000 for docker-compose.dev.yml.
+                         http://127.0.0.1:9000.
   VERIFY_HEALTH_TIMEOUT_SECONDS
                          Seconds to wait for container health. Defaults to 60.
 EOF
@@ -18,7 +18,8 @@ EOF
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 env_file="${project_root}/.env"
-compose_file_overrides=()
+compose_file="${project_root}/docker-compose.yml"
+compose_file_overridden=false
 
 while (($# > 0)); do
   case "$1" in
@@ -35,7 +36,12 @@ while (($# > 0)); do
         printf '%s\n' 'Missing path after --compose-file.' >&2
         exit 2
       fi
-      compose_file_overrides+=("$2")
+      if [[ "${compose_file_overridden}" == true ]]; then
+        printf '%s\n' 'Only one Compose file may be supplied.' >&2
+        exit 2
+      fi
+      compose_file="$2"
+      compose_file_overridden=true
       shift 2
       ;;
     --help|-h)
@@ -49,6 +55,10 @@ while (($# > 0)); do
       ;;
   esac
 done
+
+if [[ "${compose_file}" != /* ]]; then
+  compose_file="${project_root}/${compose_file}"
+fi
 
 if [[ ! -f "${env_file}" ]]; then
   printf 'Environment file does not exist: %s\n' "${env_file}" >&2
@@ -66,15 +76,9 @@ set +a
 : "${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY is required}"
 : "${MINIO_SECRET_KEY:?MINIO_SECRET_KEY is required}"
 
-compose_args=()
-if ((${#compose_file_overrides[@]} > 0)); then
-  compose_args+=("-f" "${project_root}/docker-compose.yml")
-  for compose_file in "${compose_file_overrides[@]}"; do
-    if [[ "${compose_file}" != /* ]]; then
-      compose_file="${project_root}/${compose_file}"
-    fi
-    compose_args+=("-f" "${compose_file}")
-  done
+compose_args=("-f" "${project_root}/docker-compose.yml")
+if [[ "${compose_file_overridden}" == true ]]; then
+  compose_args=("-f" "${compose_file}")
 fi
 
 compose() {

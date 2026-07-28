@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { chmod, lstat, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after } from 'node:test'
@@ -52,40 +52,98 @@ after(async () => {
   await Promise.all([...temporaryPaths].map((path) => rm(path, { recursive: true, force: true })))
 })
 
-test('acceptance Compose isolates every service and exposes ports on loopback only', async () => {
-  const compose = await readFile(new URL('../../docker-compose.acceptance.yml', import.meta.url), 'utf8')
+test('the single Compose file preserves local defaults and isolates the acceptance profile', async () => {
+  const composeFiles = (await readdir(repositoryRoot))
+    .filter((name) => /^docker-compose(?:\..+)?\.ya?ml$/.test(name))
+  assert.deepEqual(composeFiles, ['docker-compose.yml'])
+
+  const compose = await readFile(new URL('../../docker-compose.yml', import.meta.url), 'utf8')
   const dockerIgnore = await readFile(new URL('../../.dockerignore', import.meta.url), 'utf8')
   const envExample = await readFile(new URL('../../.env.example', import.meta.url), 'utf8')
 
-  for (const service of ['postgres', 'minio', 'minio-init', 'mailpit', 'backend', 'frontend']) {
+  for (const service of ['postgres', 'minio', 'minio-init', 'mailpit', 'backend', 'frontend', 'pgadmin']) {
     assert.match(compose, new RegExp(`^  ${service}:`, 'm'))
   }
-  assert.doesNotMatch(compose, /^name:/m)
+  assert.match(serviceBlock(compose, 'backend'), /profiles: \["app", "acceptance"\]/)
+  assert.match(serviceBlock(compose, 'frontend'), /profiles: \["app", "acceptance"\]/)
+  assert.match(serviceBlock(compose, 'pgadmin'), /profiles: \["dev"\]/)
+  assert.match(serviceBlock(compose, 'minio-init'), /profiles: \["acceptance"\]/)
+  assert.match(serviceBlock(compose, 'mailpit'), /profiles: \["acceptance"\]/)
+  assert.doesNotMatch(serviceBlock(compose, 'postgres'), /profiles:/)
+  assert.doesNotMatch(serviceBlock(compose, 'minio'), /profiles:/)
   assert.doesNotMatch(compose, /:latest\b/)
-  for (const line of compose.split(/\r?\n/).filter((candidate) => /^\s+image:/.test(candidate))) {
-    assert.match(line, /@sha256:[0-9a-f]{64}\s*$/)
+  const imageReferences = [...compose.matchAll(/^\s+image:\s+(\S+)\s*$/gm)]
+    .map((match) => match[1])
+  assert.equal(imageReferences.length, 5)
+  for (const imageReference of imageReferences) {
+    assert.match(imageReference, /@sha256:[0-9a-f]{64}$/)
   }
-  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_POSTGRES_PORT\}:5432/)
-  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_MINIO_PORT\}:9000/)
-  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_MAILPIT_HTTP_PORT\}:8025/)
-  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_BACKEND_PORT\}:8080/)
-  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_FRONTEND_PORT\}:80/)
+  assert.match(compose, /postgres@sha256:e013e867e712fec275706a6c51c966f0bb0c93cfa8f51000f85a15f9865a28cb/)
+  assert.match(compose, /minio\/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e/)
+  assert.match(compose, /minio\/mc@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727/)
+  assert.match(compose, /axllent\/mailpit@sha256:5a49a77c5bdbe7c5474450b4f46348d09949df3695257729c93a30369382d4f6/)
+  assert.match(compose, /dpage\/pgadmin4:9\.5@sha256:2a830466aafd9cbc2aea0f76ff81a80dbbba819f2f5db7e69cb40e9cbdb6bc7b/)
+  for (const portLine of compose.split(/\r?\n/).filter((line) => /^\s+- ".*:\d+"\s*$/.test(line))) {
+    assert.match(portLine, /- "127\.0\.0\.1:/)
+  }
+  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_POSTGRES_PORT:-5432\}:5432/)
+  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_MINIO_PORT:-9000\}:9000/)
+  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_MAILPIT_HTTP_PORT:-8025\}:8025/)
+  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_BACKEND_PORT:-\$\{BACKEND_PORT:-8080\}\}:8080/)
+  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_FRONTEND_PORT:-\$\{FRONTEND_PORT:-80\}\}:80/)
+  assert.match(compose, /127\.0\.0\.1:\$\{PGADMIN_PORT:-5050\}:8080/)
   assert.match(compose, /MINIO_ENDPOINT: http:\/\/minio:9000/)
-  assert.match(compose, /MINIO_PUBLIC_ENDPOINT: http:\/\/127\.0\.0\.1:\$\{ACCEPTANCE_MINIO_PORT\}/)
-  assert.match(compose, /MINIO_REGION: us-east-1/)
-  assert.match(compose, /condition: service_completed_successfully/)
+  assert.match(compose, /MINIO_PUBLIC_ENDPOINT: \$\{MINIO_PUBLIC_ENDPOINT:-http:\/\/127\.0\.0\.1:\$\{ACCEPTANCE_MINIO_PORT:-9000\}\}/)
+  assert.match(compose, /ADMIN_BOOTSTRAP_ENABLED: \$\{ADMIN_BOOTSTRAP_ENABLED:-false\}/)
+  assert.match(compose, /SPRING_MAIL_HOST: \$\{SPRING_MAIL_HOST:-smtp\.example\.com\}/)
   assert.match(compose, /condition: service_healthy/)
   assert.match(compose, /postgres_data:\s*$/m)
   assert.match(compose, /minio_data:\s*$/m)
   assert.doesNotMatch(compose, /change_me|minioadmin/i)
-  assert.match(compose, /context: \$\{ACCEPTANCE_RUNTIME_CONTEXT\}/)
-  assert.match(compose, /profiles: !override \[\]/)
-  assert.match(compose, /ports: !override/)
+  assert.match(compose, /context: \$\{ACCEPTANCE_RUNTIME_CONTEXT:-\.\}\/backend/)
+  assert.match(compose, /context: \$\{ACCEPTANCE_RUNTIME_CONTEXT:-\.\}\s*$/m)
+  assert.match(compose, /\$\{ACCEPTANCE_RUNTIME_CONTEXT:-\.\}\/deploy\/minio\/init-acceptance-buckets\.sh/)
+  assert.match(compose, /restart: \$\{ACCEPTANCE_RESTART_POLICY:-unless-stopped\}/)
   assert.match(dockerIgnore, /^\.artifacts\/$/m)
   assert.match(envExample, /^MINIO_PUBLIC_ENDPOINT=$/m)
   for (const key of ['POSTGRES_PASSWORD', 'MINIO_ROOT_PASSWORD', 'ADMIN_BOOTSTRAP_PASSWORD']) {
-    assert.doesNotMatch(compose, new RegExp(`${key}:\\s*(?!\\$\\{)\\S+`))
+    const assignments = compose.split(/\r?\n/).filter((line) => line.includes(`${key}:`))
+    assert.ok(assignments.length > 0)
+    for (const assignment of assignments) assert.match(assignment, new RegExp(`${key}:\\s*\\$\\{`))
   }
+})
+
+test('acceptance Compose config does not require an inactive pgAdmin password', async () => {
+  const root = await temporaryRepository()
+  const runtime = await writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory: join(root, '.artifacts', 'acceptance', 'compose-config'),
+    candidateSha: '0123456789abcdef0123456789abcdef01234567',
+    ports: completePorts(15100),
+  })
+  const environment = await readEnvironmentFile(runtime.envFile)
+  environment.ACCEPTANCE_RUNTIME_CONTEXT = await realpath(repositoryRoot)
+  assert.deepEqual(Object.keys(environment).sort(), [...ACCEPTANCE_ENVIRONMENT_KEYS].sort())
+  assert.equal(Object.hasOwn(environment, 'PGADMIN_DEFAULT_PASSWORD'), false)
+
+  const emptyEnvironmentFile = join(root, 'empty.env')
+  await writeFile(emptyEnvironmentFile, '')
+  await assert.doesNotReject(execFileAsync('docker', [
+    'compose',
+    '--env-file', emptyEnvironmentFile,
+    '-f', join(await realpath(repositoryRoot), 'docker-compose.yml'),
+    '--profile', 'acceptance',
+    'config',
+    '--quiet',
+  ], {
+    cwd: root,
+    encoding: 'utf8',
+    env: {
+      HOME: root,
+      PATH: process.env.PATH,
+      ...environment,
+    },
+  }))
 })
 
 test('Docker Compose preflight accepts 2.24.4 or newer and rejects older or ambiguous output', () => {
@@ -417,7 +475,6 @@ test('run, state and environment paths reject intermediate symlinks and external
     runDirectory: linkedRun,
     projectName: 'ym-acceptance-abcdef012345-789abc',
     candidateSha,
-    composeFile: join(root, 'docker-compose.acceptance.yml'),
     envFile: join(linkedRun, 'acceptance.env'),
     ports: completePorts(13000),
   })
@@ -436,11 +493,13 @@ test('state ownership and project-name guard reject cross-project teardown', asy
     runDirectory,
     projectName: 'ym-acceptance-a1b2c3d4e5f6-789abc',
     candidateSha: 'a1b2c3d4e5f6789abcdef0123456789abcdef012',
-    composeFile: join(root, 'docker-compose.acceptance.yml'),
     envFile: join(runDirectory, 'acceptance.env'),
     ports: completePorts(18080),
   })
 
+  assert.equal(state.schemaVersion, 5)
+  assert.equal(state.composeFile, join(runDirectory, 'runtime-context', 'docker-compose.yml'))
+  assert.equal(Object.hasOwn(state, 'composeFiles'), false)
   assert.match(state.projectName, ACCEPTANCE_PROJECT_PATTERN)
   const currentHead = state.candidateSha
   await assert.doesNotReject(validateOwnedState(state, root, { currentHead, requireCurrentHead: true }))
@@ -462,6 +521,10 @@ test('state ownership and project-name guard reject cross-project teardown', asy
     /candidate/i,
   )
   await assert.doesNotReject(validateOwnedState(state, root, { currentHead: 'f'.repeat(40) }))
+  await assert.rejects(
+    validateOwnedState({ ...state, schemaVersion: 4 }, root, { currentHead }),
+    /ownership|schema/i,
+  )
 })
 
 test('generated runtime credentials are private, non-placeholder and not returned to callers', async () => {
@@ -551,10 +614,27 @@ test('acceptance environment uses an exact key schema and cannot inject process 
   const environment = await readEnvironmentFile(runtime.envFile)
 
   assert.deepEqual(Object.keys(environment).sort(), [...ACCEPTANCE_ENVIRONMENT_KEYS].sort())
-  const merged = mergeAcceptanceEnvironment({ PATH: '/trusted/bin', HOME: '/trusted/home' }, environment)
+  assert.equal(environment.ACCEPTANCE_RESTART_POLICY, 'no')
+  assert.equal(environment.ADMIN_BOOTSTRAP_ENABLED, 'true')
+  assert.equal(environment.SPRING_PROFILES_ACTIVE, 'prod')
+  assert.equal(environment.MINIO_PUBLIC_ENDPOINT, `http://127.0.0.1:${environment.ACCEPTANCE_MINIO_PORT}`)
+  assert.equal(environment.SPRING_MAIL_HOST, 'mailpit')
+  assert.equal(environment.SPRING_MAIL_PORT, '1025')
+  assert.equal(environment.SPRING_MAIL_USERNAME, '')
+  assert.equal(environment.SPRING_MAIL_PASSWORD, '')
+  const merged = mergeAcceptanceEnvironment({
+    PATH: '/trusted/bin',
+    HOME: '/trusted/home',
+    SPRING_PROFILES_ACTIVE: 'attacker',
+    MINIO_PUBLIC_ENDPOINT: 'https://attacker.invalid',
+    SPRING_MAIL_HOST: 'attacker.invalid',
+  }, environment)
   assert.equal(merged.PATH, '/trusted/bin')
   assert.equal(merged.HOME, '/trusted/home')
   assert.equal(merged.COMPOSE_PROJECT_NAME, runtime.projectName)
+  assert.equal(merged.SPRING_PROFILES_ACTIVE, 'prod')
+  assert.equal(merged.MINIO_PUBLIC_ENDPOINT, environment.MINIO_PUBLIC_ENDPOINT)
+  assert.equal(merged.SPRING_MAIL_HOST, 'mailpit')
 
   const mutations = [
     original.replace(/^POSTGRES_USER=.*\n/m, ''),
@@ -565,6 +645,11 @@ test('acceptance environment uses an exact key schema and cannot inject process 
     `${original}COMPOSE_FILE=/tmp/attacker.yml\n`,
     `${original}COMPOSE_PROFILES=attacker\n`,
     `${original}ILLEGAL-KEY=value\n`,
+    original.replace(/^ACCEPTANCE_RESTART_POLICY=no$/m, 'ACCEPTANCE_RESTART_POLICY=unless-stopped'),
+    original.replace(/^ADMIN_BOOTSTRAP_ENABLED=true$/m, 'ADMIN_BOOTSTRAP_ENABLED=false'),
+    original.replace(/^SPRING_PROFILES_ACTIVE=prod$/m, 'SPRING_PROFILES_ACTIVE=dev'),
+    original.replace(/^MINIO_PUBLIC_ENDPOINT=.*$/m, 'MINIO_PUBLIC_ENDPOINT=https://attacker.invalid'),
+    original.replace(/^SPRING_MAIL_HOST=mailpit$/m, 'SPRING_MAIL_HOST=attacker.invalid'),
   ]
   for (const mutation of mutations) {
     await writeFile(runtime.envFile, mutation, { mode: 0o600 })
@@ -690,7 +775,7 @@ test('owned state exposes one frozen validated environment snapshot unaffected b
   assert.equal(state.validatedEnvironment.JWT_SECRET, capturedJwtSecret)
 })
 
-test('immutable runtime context keeps candidate compose and init files despite worktree mutation', async () => {
+test('immutable runtime context keeps the candidate single compose and init files despite worktree mutation', async () => {
   const root = await temporaryGitRepository()
   const runDirectory = join(root, '.artifacts', 'acceptance', 'run-runtime-context')
   const candidateSha = (await execFileAsync('git', ['rev-parse', 'HEAD'], {
@@ -704,24 +789,21 @@ test('immutable runtime context keeps candidate compose and init files despite w
     ports: completePorts(15500),
   })
   await writeFile(join(root, 'candidate.txt'), 'mutated-worktree\n')
-  await writeFile(join(root, 'docker-compose.acceptance.yml'), 'services:\n  mutated: {}\n')
+  await writeFile(join(root, 'docker-compose.yml'), 'services:\n  mutated: {}\n')
   await writeFile(join(root, 'deploy', 'minio', 'init-acceptance-buckets.sh'), '# mutated worktree\n')
   const runtimeDirectory = runtime.runtimeContext
 
   await createImmutableRuntimeContext({ repositoryRoot: root, runDirectory, runtimeDirectory, candidateSha })
   assert.equal(await readFile(join(runtimeDirectory, 'candidate.txt'), 'utf8'), 'committed-candidate\n')
-  assert.equal(await readFile(join(runtimeDirectory, 'docker-compose.acceptance.yml'), 'utf8'), 'services: {}\n')
+  assert.equal(await readFile(join(runtimeDirectory, 'docker-compose.yml'), 'utf8'), 'services: {}\n')
   assert.equal(await readFile(join(runtimeDirectory, 'deploy', 'minio', 'init-acceptance-buckets.sh'), 'utf8'),
     '# candidate init\n')
   const state = await readOwnedState(runtime.stateFile, root)
-  assert.deepEqual(state.composeFiles, [
-    join(runtimeDirectory, 'docker-compose.yml'),
-    join(runtimeDirectory, 'docker-compose.acceptance.yml'),
-  ])
-  const acceptanceCompose = join(runtimeDirectory, 'docker-compose.acceptance.yml')
-  await writeFile(acceptanceCompose, 'services:\n  drifted: {}\n')
+  assert.equal(state.composeFile, join(runtimeDirectory, 'docker-compose.yml'))
+  const candidateCompose = join(runtimeDirectory, 'docker-compose.yml')
+  await writeFile(candidateCompose, 'services:\n  drifted: {}\n')
   await assert.rejects(assertRuntimeContextIntegrity(state), /integrity|content|candidate/i)
-  await writeFile(acceptanceCompose, 'services: {}\n')
+  await writeFile(candidateCompose, 'services: {}\n')
   await chmod(join(runtimeDirectory, 'candidate.txt'), 0o755)
   await assert.rejects(assertRuntimeContextIntegrity(state), /mode|integrity/i)
   await chmod(join(runtimeDirectory, 'candidate.txt'), 0o644)
@@ -801,20 +883,17 @@ test('immutable runtime context rejects tracked symlinks and removes the failed 
   await assert.rejects(lstat(runtimeDirectory), { code: 'ENOENT' })
 })
 
-test('compose arguments use only candidate runtime compose files', () => {
+test('compose arguments use one candidate runtime compose file and the acceptance profile', () => {
   const runtimeDirectory = '/owned/run/runtime-context'
   const state = {
     projectName: 'ym-acceptance-abcdef012345-789abc',
     envFile: '/owned/run/acceptance.env',
-    composeFiles: [
-      `${runtimeDirectory}/docker-compose.yml`,
-      `${runtimeDirectory}/docker-compose.acceptance.yml`,
-    ],
+    composeFile: `${runtimeDirectory}/docker-compose.yml`,
   }
   assert.deepEqual(composeArguments(state, ['config', '--quiet']), [
     'compose', '--project-name', state.projectName,
-    '-f', state.composeFiles[0],
-    '-f', state.composeFiles[1],
+    '-f', state.composeFile,
+    '--profile', 'acceptance',
     'config', '--quiet',
   ])
   assert.equal(composeArguments(state, ['config']).includes('--env-file'), false)
@@ -857,6 +936,7 @@ test('startup cleanup retains retry state when Compose down or resource absence 
     const envFile = join(runDirectory, 'acceptance.env')
     await writeFile(envFile, 'retained-secret-material\n', { mode: 0o600 })
     let runtimeRemoved = false
+    let environmentRemoved = false
     const downError = new Error('compose down failed')
     const absenceError = new Error('resource absence failed')
 
@@ -872,27 +952,35 @@ test('startup cleanup retains retry state when Compose down or resource absence 
         if (failurePoint === 'absence') throw absenceError
       },
       runtimeRemover: async () => { runtimeRemoved = true },
+      environmentRemover: async () => { environmentRemoved = true },
     }), (error) => error instanceof AggregateError
       && error.errors.includes(failurePoint === 'down' ? downError : absenceError))
 
     assert.equal(runtimeRemoved, false)
+    assert.equal(environmentRemoved, false)
     assert.equal((await lstat(join(runDirectory, 'runtime-context'))).isDirectory(), true)
     assert.equal((await lstat(envFile)).isFile(), true)
   }
 })
 
 test('startup cleanup deletes runtime only after successful down and absence proof, and aggregates every error', async () => {
-  let runtimeRemoved = false
+  const events = []
+  const state = { projectName: 'ym-acceptance-abcdef012345-789abc' }
   await assert.doesNotReject(cleanupFailedAcceptanceStartup({
     runtimeReady: true,
-    state: { projectName: 'ym-acceptance-abcdef012345-789abc' },
+    state,
     environment: {},
     runtime: { repositoryRoot: '/repo', runDirectory: '/run', runtimeContext: '/run/runtime-context' },
-    downRunner: async () => {},
-    resourceAbsenceChecker: async () => {},
-    runtimeRemover: async () => { runtimeRemoved = true },
+    downRunner: async () => { events.push('down') },
+    resourceAbsenceChecker: async () => { events.push('absence') },
+    runtimeRemover: async () => { events.push('runtime') },
+    environmentRemover: async (ownedState, repositoryRoot) => {
+      assert.equal(ownedState, state)
+      assert.equal(repositoryRoot, '/repo')
+      events.push('environment')
+    },
   }))
-  assert.equal(runtimeRemoved, true)
+  assert.deepEqual(events, ['down', 'absence', 'runtime', 'environment'])
 
   const operationError = new Error('startup operation failed')
   const downError = new Error('compose down failed')
@@ -907,12 +995,186 @@ test('startup cleanup deletes runtime only after successful down and absence pro
       downRunner: async () => { throw downError },
       resourceAbsenceChecker: async () => { throw absenceError },
       runtimeRemover: async () => { throw new Error('runtime removal must not run') },
+      environmentRemover: async () => { throw new Error('environment removal must not run') },
     }),
   ), (error) => error instanceof AggregateError
     && error.errors.length === 3
     && error.errors.includes(operationError)
     && error.errors.includes(downError)
     && error.errors.includes(absenceError))
+})
+
+test('startup cleanup retains the environment when runtime removal fails', async () => {
+  const runtimeError = new Error('runtime removal failed')
+  let environmentRemoved = false
+  await assert.rejects(cleanupFailedAcceptanceStartup({
+    runtimeReady: true,
+    state: { projectName: 'ym-acceptance-abcdef012345-789abc' },
+    environment: {},
+    runtime: { repositoryRoot: '/repo', runDirectory: '/run', runtimeContext: '/run/runtime-context' },
+    downRunner: async () => {},
+    resourceAbsenceChecker: async () => {},
+    runtimeRemover: async () => { throw runtimeError },
+    environmentRemover: async () => { environmentRemoved = true },
+  }), (error) => error instanceof AggregateError && error.errors.includes(runtimeError))
+  assert.equal(environmentRemoved, false)
+})
+
+test('startup cleanup reports environment deletion failure with the startup error', async () => {
+  const operationError = new Error('startup operation failed')
+  const environmentError = new Error('environment deletion failed')
+  await assert.rejects(withFailureCleanup(
+    async () => { throw operationError },
+    async () => cleanupFailedAcceptanceStartup({
+      runtimeReady: true,
+      state: { projectName: 'ym-acceptance-abcdef012345-789abc' },
+      environment: {},
+      runtime: { repositoryRoot: '/repo', runDirectory: '/run', runtimeContext: '/run/runtime-context' },
+      downRunner: async () => {},
+      resourceAbsenceChecker: async () => {},
+      runtimeRemover: async () => {},
+      environmentRemover: async () => { throw environmentError },
+    }),
+  ), (error) => error instanceof AggregateError
+    && error.errors.length === 2
+    && error.errors.includes(operationError)
+    && error.errors.includes(environmentError))
+})
+
+test('successful startup cleanup deletes acceptance.env but preserves state.json', async () => {
+  const root = await temporaryRepository()
+  const runtime = await writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory: join(root, '.artifacts', 'acceptance', 'cleanup-environment'),
+    candidateSha: '0123456789abcdef0123456789abcdef01234567',
+    ports: completePorts(16100),
+  })
+  const state = await readOwnedState(runtime.stateFile, root, { requireRuntimeContext: false })
+  await mkdir(state.runtimeContext)
+
+  await cleanupFailedAcceptanceStartup({
+    runtimeReady: true,
+    state,
+    environment: state.validatedEnvironment,
+    runtime: { ...runtime, repositoryRoot: root },
+    downRunner: async () => {},
+    resourceAbsenceChecker: async () => {},
+    runtimeRemover: removeImmutableRuntimeContext,
+    environmentRemover: removeOwnedEnvironment,
+  })
+
+  await assert.rejects(lstat(runtime.envFile), { code: 'ENOENT' })
+  assert.equal((await lstat(runtime.stateFile)).isFile(), true)
+})
+
+test('pre-runtime startup failure removes credentials after proving resources absent', async () => {
+  const root = await temporaryRepository()
+  const runtime = await writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory: join(root, '.artifacts', 'acceptance', 'cleanup-before-runtime'),
+    candidateSha: '0123456789abcdef0123456789abcdef01234567',
+    ports: completePorts(17100),
+  })
+  const state = await readOwnedState(runtime.stateFile, root, { requireRuntimeContext: false })
+  const operationError = new Error('resource preflight failed after validation')
+  const events = []
+
+  await assert.rejects(withFailureCleanup(
+    async () => { throw operationError },
+    async () => cleanupFailedAcceptanceStartup({
+      runtimeReady: false,
+      state,
+      environment: state.validatedEnvironment,
+      runtime: { ...runtime, repositoryRoot: root },
+      downRunner: async () => { throw new Error('Compose down must not run before runtime creation') },
+      resourceAbsenceChecker: async (projectName) => {
+        assert.equal(projectName, state.projectName)
+        events.push('absence')
+      },
+      runtimeRemover: async (paths) => {
+        assert.equal(paths.runtimeDirectory, state.runtimeContext)
+        events.push('runtime')
+      },
+      environmentRemover: async (ownedState, ownedRepositoryRoot) => {
+        events.push('environment')
+        await removeOwnedEnvironment(ownedState, ownedRepositoryRoot)
+      },
+    }),
+  ), (error) => error === operationError)
+
+  assert.deepEqual(events, ['absence', 'runtime', 'environment'])
+  await assert.rejects(lstat(runtime.envFile), { code: 'ENOENT' })
+  assert.equal((await lstat(runtime.stateFile)).isFile(), true)
+})
+
+test('pre-runtime startup failure retains credentials when project resources remain', async () => {
+  const operationError = new Error('startup operation failed')
+  const absenceError = new Error('project resources remain')
+  let runtimeRemoved = false
+  let environmentRemoved = false
+  await assert.rejects(withFailureCleanup(
+    async () => { throw operationError },
+    async () => cleanupFailedAcceptanceStartup({
+      runtimeReady: false,
+      state: { projectName: 'ym-acceptance-abcdef012345-789abc' },
+      environment: {},
+      runtime: { repositoryRoot: '/repo', runDirectory: '/run', runtimeContext: '/run/runtime-context' },
+      downRunner: async () => { throw new Error('Compose down must not run before runtime creation') },
+      resourceAbsenceChecker: async () => { throw absenceError },
+      runtimeRemover: async () => { runtimeRemoved = true },
+      environmentRemover: async () => { environmentRemoved = true },
+    }),
+  ), (error) => error instanceof AggregateError
+    && error.errors.length === 2
+    && error.errors.includes(operationError)
+    && error.errors.includes(absenceError))
+  assert.equal(runtimeRemoved, false)
+  assert.equal(environmentRemoved, false)
+})
+
+test('pre-runtime startup failure retains credentials when retry state is missing', async () => {
+  for (const retryState of [
+    { state: undefined, environment: {} },
+    { state: { projectName: 'ym-acceptance-abcdef012345-789abc' }, environment: undefined },
+  ]) {
+    let absenceChecked = false
+    let runtimeRemoved = false
+    let environmentRemoved = false
+    await assert.rejects(cleanupFailedAcceptanceStartup({
+      runtimeReady: false,
+      ...retryState,
+      runtime: { repositoryRoot: '/repo', runDirectory: '/run', runtimeContext: '/run/runtime-context' },
+      downRunner: async () => { throw new Error('Compose down must not run before runtime creation') },
+      resourceAbsenceChecker: async () => { absenceChecked = true },
+      runtimeRemover: async () => { runtimeRemoved = true },
+      environmentRemover: async () => { environmentRemoved = true },
+    }), (error) => error instanceof AggregateError
+      && error.errors.some((nestedError) => /missing retry state/i.test(nestedError.message)))
+    assert.equal(absenceChecked, false)
+    assert.equal(runtimeRemoved, false)
+    assert.equal(environmentRemoved, false)
+  }
+})
+
+test('pre-runtime environment deletion failure is aggregated with the operation error', async () => {
+  const operationError = new Error('startup operation failed')
+  const environmentError = new Error('environment deletion failed')
+  await assert.rejects(withFailureCleanup(
+    async () => { throw operationError },
+    async () => cleanupFailedAcceptanceStartup({
+      runtimeReady: false,
+      state: { projectName: 'ym-acceptance-abcdef012345-789abc' },
+      environment: {},
+      runtime: { repositoryRoot: '/repo', runDirectory: '/run', runtimeContext: '/run/runtime-context' },
+      downRunner: async () => { throw new Error('Compose down must not run before runtime creation') },
+      resourceAbsenceChecker: async () => {},
+      runtimeRemover: async () => {},
+      environmentRemover: async () => { throw environmentError },
+    }),
+  ), (error) => error instanceof AggregateError
+    && error.errors.length === 2
+    && error.errors.includes(operationError)
+    && error.errors.includes(environmentError))
 })
 
 test('presigned access judgments reject unreachable hosts, invalid TTLs and bad HTTP outcomes', () => {
@@ -1356,27 +1618,67 @@ test('up rejects dirty state and resource reuse before build', async () => {
   const source = await readFile(new URL('./acceptance-up.mjs', import.meta.url), 'utf8')
   const cleanIndex = source.indexOf('await assertCleanWorktree(repositoryRoot)')
   const cleanCalls = [...source.matchAll(/await assertCleanWorktree\(repositoryRoot\)/g)].map((match) => match.index)
-  const environmentIndex = source.indexOf('const runtime = await writeAcceptanceEnvironment')
+  const environmentWriteIndex = source.indexOf('const runtime = await writeAcceptanceEnvironment')
+  const initialStateLoadIndex = source.indexOf('await readOwnedState(runtime.stateFile')
+  const initialEnvironmentLoadIndex = source.indexOf('mergeAcceptanceEnvironment(process.env, state.validatedEnvironment)')
   const absentIndex = source.indexOf('await assertProjectResourcesAbsent(runtime.projectName)')
-  const buildIndex = source.indexOf("['build']")
+  const buildIndex = source.indexOf("['build', 'backend', 'frontend']")
   const imagePreflightIndex = source.indexOf('await assertDockerfileBaseImagesMultiArch(')
   const upIndex = source.indexOf("'up', '-d', '--no-build'")
-  assert.ok(cleanIndex >= 0 && cleanIndex < environmentIndex)
-  assert.ok(absentIndex > environmentIndex && absentIndex < buildIndex)
+  assert.ok(cleanIndex >= 0 && cleanIndex < environmentWriteIndex)
+  assert.ok(environmentWriteIndex < initialStateLoadIndex)
+  assert.ok(initialStateLoadIndex < initialEnvironmentLoadIndex)
+  assert.ok(initialEnvironmentLoadIndex < absentIndex && absentIndex < buildIndex)
   assert.equal(cleanCalls.length, 3)
   assert.ok(cleanCalls[1] > absentIndex && cleanCalls[1] < buildIndex)
   assert.match(source.slice(cleanCalls[1], buildIndex), /currentCandidateSha\(repositoryRoot\).*candidateSha/s)
   assert.match(source, /createImmutableRuntimeContext/)
   assert.match(source, /cleanupFailedAcceptanceStartup/)
+  assert.match(source, /removeOwnedEnvironment/)
+  assert.match(source, /environmentRemover:\s*removeOwnedEnvironment/)
   assert.match(source, /withFailureCleanup/)
   assert.doesNotMatch(source, /resolve\(repositoryRoot, 'docker-compose/)
   assert.equal([...source.matchAll(/await assertRuntimeContextIntegrity\(state\)/g)].length, 3)
   assert.ok(imagePreflightIndex > cleanCalls[1] && imagePreflightIndex < buildIndex)
-  assert.match(source, /\[\s*'up', '-d', '--no-build'/s)
   assert.ok(cleanCalls[2] > buildIndex && cleanCalls[2] < upIndex)
+  const startup = source.slice(upIndex, source.indexOf('console.log(`Acceptance stack started'))
+  const infraUp = startup.indexOf("'postgres', 'minio', 'mailpit',")
+  const minioInitUp = startup.indexOf("'up', '-d', '--no-build', '--no-deps', 'minio-init'")
+  const minioInitWait = startup.indexOf("composeArguments(state, ['wait', 'minio-init'])")
+  const appUp = startup.indexOf("'backend', 'frontend',")
+  assert.ok(infraUp >= 0 && infraUp < minioInitUp)
+  assert.ok(minioInitUp < minioInitWait && minioInitWait < appUp)
+  assert.match(startup, /'up', '-d', '--no-build', '--wait', '--wait-timeout', '180',\s*'postgres', 'minio', 'mailpit',\s*\]/s)
+  assert.match(startup, /'up', '-d', '--no-build', '--wait', '--wait-timeout', '360',\s*'backend', 'frontend',\s*\]/s)
+  for (const command of startup.matchAll(/composeArguments\(state, \[([\s\S]*?)\]\)/g)) {
+    if (command[1].includes("'--wait'")) assert.doesNotMatch(command[1], /minio-init/)
+  }
   const library = await readFile(new URL('./acceptance-lib.mjs', import.meta.url), 'utf8')
   assert.match(library, /volume/)
   assert.match(library, /container/)
+})
+
+test('recovery source stages one-shot MinIO initialization without reinitializing the target', async () => {
+  const source = await readFile(new URL('./run-recovery-rehearsal.mjs', import.meta.url), 'utf8')
+  const sourceStartup = source.slice(
+    source.indexOf("phase = 'START_SOURCE'"),
+    source.indexOf("phase = 'SEED_SOURCE'"),
+  )
+  const infraUp = sourceStartup.indexOf("'postgres', 'minio', 'mailpit',")
+  const minioInitUp = sourceStartup.indexOf("'up', '-d', '--no-build', '--no-deps', 'minio-init'")
+  const minioInitWait = sourceStartup.indexOf("composeArguments(source.state, ['wait', 'minio-init'])")
+  const appUp = sourceStartup.indexOf("'backend', 'frontend',")
+  assert.ok(infraUp >= 0 && infraUp < minioInitUp)
+  assert.ok(minioInitUp < minioInitWait && minioInitWait < appUp)
+  for (const command of sourceStartup.matchAll(/composeArguments\(source\.state, \[([\s\S]*?)\]\)/g)) {
+    if (command[1].includes("'--wait'")) assert.doesNotMatch(command[1], /minio-init/)
+  }
+
+  const targetStartup = source.slice(
+    source.indexOf("phase = 'START_TARGET_INFRA'"),
+    source.indexOf("phase = 'RESTORE_POSTGRES'"),
+  )
+  assert.doesNotMatch(targetStartup, /minio-init/)
 })
 
 async function registryPreflightFixture() {
@@ -1413,7 +1715,7 @@ async function temporaryRepository() {
   await mkdir(root, { recursive: true })
   await execFileAsync('git', ['init', '--quiet', '--object-format=sha1'], { cwd: root })
   await mkdir(join(root, '.artifacts', 'acceptance'), { recursive: true })
-  await writeFile(join(root, 'docker-compose.acceptance.yml'), 'services: {}\n')
+  await writeFile(join(root, 'docker-compose.yml'), 'services: {}\n')
   await chmod(root, 0o700)
   return realpath(root)
 }
@@ -1424,7 +1726,6 @@ async function temporaryGitRepository(objectFormat = 'sha1') {
   await execFileAsync('git', ['init', '--quiet', `--object-format=${objectFormat}`], { cwd: root })
   await writeFile(join(root, 'candidate.txt'), 'committed-candidate\n')
   await writeFile(join(root, 'docker-compose.yml'), 'services: {}\n')
-  await writeFile(join(root, 'docker-compose.acceptance.yml'), 'services: {}\n')
   await mkdir(join(root, 'deploy', 'minio'), { recursive: true })
   await writeFile(join(root, 'deploy', 'minio', 'init-acceptance-buckets.sh'), '# candidate init\n')
   await execFileAsync('git', ['add', '.'], { cwd: root })
@@ -1434,6 +1735,12 @@ async function temporaryGitRepository(objectFormat = 'sha1') {
     'commit', '--quiet', '-m', 'candidate',
   ], { cwd: root })
   return realpath(root)
+}
+
+function serviceBlock(compose, serviceName) {
+  const match = compose.match(new RegExp(`^  ${serviceName}:\\n([\\s\\S]*?)(?=^  [a-zA-Z0-9_-]+:\\n|^volumes:\\n)`, 'm'))
+  assert.ok(match, `missing Compose service block: ${serviceName}`)
+  return match[0]
 }
 
 function trackTemporaryPath(path) {

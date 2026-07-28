@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: sync-postgres-credentials.sh [--env-file <path>] [--compose-file <path>]...
+Usage: sync-postgres-credentials.sh [--env-file <path>] [--compose-file <path>]
 
 Synchronizes the running local PostgreSQL container with POSTGRES_DB,
 POSTGRES_USER, and POSTGRES_PASSWORD from the environment file without printing
@@ -13,7 +13,8 @@ EOF
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 env_file="${project_root}/.env"
-compose_file_overrides=()
+compose_file="${project_root}/docker-compose.yml"
+compose_file_overridden=false
 
 while (($# > 0)); do
   case "$1" in
@@ -30,7 +31,12 @@ while (($# > 0)); do
         printf '%s\n' 'Missing path after --compose-file.' >&2
         exit 2
       fi
-      compose_file_overrides+=("$2")
+      if [[ "${compose_file_overridden}" == true ]]; then
+        printf '%s\n' 'Only one Compose file may be supplied.' >&2
+        exit 2
+      fi
+      compose_file="$2"
+      compose_file_overridden=true
       shift 2
       ;;
     --help|-h)
@@ -44,6 +50,10 @@ while (($# > 0)); do
       ;;
   esac
 done
+
+if [[ "${compose_file}" != /* ]]; then
+  compose_file="${project_root}/${compose_file}"
+fi
 
 if [[ ! -f "${env_file}" ]]; then
   printf 'Environment file does not exist: %s\n' "${env_file}" >&2
@@ -59,15 +69,9 @@ POSTGRES_DB="${POSTGRES_DB:?POSTGRES_DB is required}"
 POSTGRES_USER="${POSTGRES_USER:?POSTGRES_USER is required}"
 POSTGRES_PASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
 
-compose_args=()
-if ((${#compose_file_overrides[@]} > 0)); then
-  compose_args+=("-f" "${project_root}/docker-compose.yml")
-  for compose_file in "${compose_file_overrides[@]}"; do
-    if [[ "${compose_file}" != /* ]]; then
-      compose_file="${project_root}/${compose_file}"
-    fi
-    compose_args+=("-f" "${compose_file}")
-  done
+compose_args=("-f" "${project_root}/docker-compose.yml")
+if [[ "${compose_file_overridden}" == true ]]; then
+  compose_args=("-f" "${compose_file}")
 fi
 
 compose() {
