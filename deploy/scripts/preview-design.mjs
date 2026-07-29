@@ -1,15 +1,129 @@
-// 零依赖静态文件服务器 · 用于在 CNB 云原生开发环境预览 docs/design 设计稿
-// 监听 0.0.0.0:8080（cloud dev env 必须绑 0.0.0.0 才能被端口转发访问）
-// 用法: node deploy/scripts/preview-design.mjs [dir] [port]
+// 零依赖静态文件服务器 · 用于预览 docs/design 设计稿
 
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { spawn } from 'node:child_process'
+import os from 'node:os'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const root = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', 'docs', 'design'))
-const port = Number(process.argv[3] || 8080)
+const DEFAULT_ROOT = path.resolve(__dirname, '..', '..', 'docs', 'design')
+let root = DEFAULT_ROOT
+
+export function parseArguments(argv, defaultRoot = DEFAULT_ROOT) {
+  const options = {
+    root: defaultRoot,
+    host: '127.0.0.1',
+    port: 8080,
+    open: true,
+    help: false,
+  }
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index]
+    const value = argv[index + 1]
+    if (argument === '--dir' && value) {
+      options.root = path.resolve(value)
+      index += 1
+    } else if (argument === '--host' && value?.trim()) {
+      options.host = value.trim()
+      index += 1
+    } else if (argument === '--port' && value) {
+      if (!/^[1-9][0-9]{0,4}$/u.test(value)) {
+        throw new Error('Port must be an integer between 1 and 65535')
+      }
+      const port = Number(value)
+      if (port > 65_535) {
+        throw new Error('Port must be an integer between 1 and 65535')
+      }
+      options.port = port
+      index += 1
+    } else if (argument === '--no-open') {
+      options.open = false
+    } else if (argument === '--help' || argument === '-h') {
+      options.help = true
+    } else {
+      throw new Error(`Unknown or incomplete argument: ${argument}`)
+    }
+  }
+  return options
+}
+
+export function browserCommand(url, runtime) {
+  const configuredBrowser = runtime.env.BROWSER?.trim()
+  if (configuredBrowser) {
+    return { command: configuredBrowser, args: [url] }
+  }
+  if (runtime.platform === 'darwin') {
+    return { command: 'open', args: [url] }
+  }
+  if (runtime.platform === 'win32') {
+    return {
+      command: 'cmd.exe',
+      args: ['/d', '/s', '/c', 'start', '', url],
+    }
+  }
+  if (runtime.isWsl && runtime.commandExists('wslview')) {
+    return { command: 'wslview', args: [url] }
+  }
+  if (runtime.isWsl) {
+    return {
+      command: 'cmd.exe',
+      args: ['/d', '/s', '/c', 'start', '', url],
+    }
+  }
+  return { command: 'xdg-open', args: [url] }
+}
+
+function commandExists(command) {
+  const pathEntries = (process.env.PATH || '').split(path.delimiter).filter(Boolean)
+  return pathEntries.some(entry => {
+    try {
+      fs.accessSync(path.join(entry, command), fs.constants.X_OK)
+      return true
+    } catch {
+      return false
+    }
+  })
+}
+
+function runningInWsl() {
+  return process.platform === 'linux'
+    && (/microsoft/i.test(os.release()) || Boolean(process.env.WSL_DISTRO_NAME))
+}
+
+function openBrowser(url) {
+  const selected = browserCommand(url, {
+    platform: process.platform,
+    env: process.env,
+    isWsl: runningInWsl(),
+    commandExists,
+  })
+  try {
+    const child = spawn(selected.command, selected.args, {
+      detached: true,
+      stdio: 'ignore',
+    })
+    child.once('error', () => {
+      console.warn(`[design-preview] 无法自动打开浏览器，请手动访问 ${url}`)
+    })
+    child.unref()
+  } catch {
+    console.warn(`[design-preview] 无法自动打开浏览器，请手动访问 ${url}`)
+  }
+}
+
+function usage() {
+  return `Usage: node deploy/scripts/preview-design.mjs [options]
+
+Options:
+  --dir <path>    Static design directory (default: docs/design)
+  --host <host>   Listen host (default: 127.0.0.1)
+  --port <port>   Listen port, 1-65535 (default: 8080)
+  --no-open       Do not open the system browser
+  --help, -h      Show this help
+`
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -81,10 +195,42 @@ const server = http.createServer((req, res) => {
   })
 })
 
-server.listen(port, '0.0.0.0', () => {
-  console.log(`[design-preview] 静态服务已启动`)
-  console.log(`  目录: ${root}`)
-  console.log(`  本地: http://localhost:${port}/`)
-  console.log(`  设计稿对比页: http://localhost:${port}/${encodeURIComponent('同学录-界面对比.html')}`)
-  console.log(`  绑定 0.0.0.0 —— CNB 端口预览可访问`)
-})
+function displayHost(host) {
+  if (host === '0.0.0.0' || host === '::') return '127.0.0.1'
+  return host.includes(':') ? `[${host}]` : host
+}
+
+function runCli() {
+  let options
+  try {
+    options = parseArguments(process.argv.slice(2))
+  } catch (error) {
+    console.error(`[design-preview] ${error.message}`)
+    console.error(usage())
+    process.exitCode = 2
+    return
+  }
+  if (options.help) {
+    process.stdout.write(usage())
+    return
+  }
+  root = options.root
+  server.once('error', error => {
+    console.error(`[design-preview] 启动失败: ${error.message}`)
+    process.exitCode = 1
+  })
+  server.listen(options.port, options.host, () => {
+    const url = `http://${displayHost(options.host)}:${options.port}/`
+    console.log('[design-preview] 静态服务已启动')
+    console.log(`  目录: ${root}`)
+    console.log(`  地址: ${url}`)
+    if (options.host !== '127.0.0.1' && options.host !== '::1') {
+      console.warn(`  注意: 当前监听 ${options.host}，请确保访问边界受控`)
+    }
+    if (options.open) openBrowser(url)
+  })
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  runCli()
+}
