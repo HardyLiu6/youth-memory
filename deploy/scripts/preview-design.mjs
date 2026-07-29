@@ -9,7 +9,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DEFAULT_ROOT = path.resolve(__dirname, '..', '..', 'docs', 'design')
-let root = DEFAULT_ROOT
 
 export function parseArguments(argv, defaultRoot = DEFAULT_ROOT) {
   const options = {
@@ -143,64 +142,225 @@ const MIME = {
   '.map': 'application/json; charset=utf-8',
 }
 
-function safeJoin(base, target) {
-  const p = path.normalize(path.join(base, target))
-  if (!p.startsWith(base + path.sep) && p !== base) return null
-  return p
+function isWithin(base, candidate) {
+  return candidate === base || candidate.startsWith(`${base}${path.sep}`)
 }
 
-function listDir(dir, urlPath) {
-  const entries = fs.readdirSync(dir, { withFileTypes: true })
+function safeJoin(base, target) {
+  const relativeTarget = target.replace(/^[/\\]+/u, '')
+  const candidate = path.resolve(base, relativeTarget)
+  return isWithin(base, candidate) ? candidate : null
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+async function listDir(dir, urlPath, rootPath) {
+  const entries = await fs.promises.readdir(dir, { withFileTypes: true })
   const rows = entries
-    .map((e) => {
-      const isDir = e.isDirectory()
-      const name = e.name + (isDir ? '/' : '')
-      const href = encodeURIComponent(e.name) + (isDir ? '/' : '')
-      return `<tr><td><a href="${href}">${name}</a></td><td>${isDir ? '目录' : ''}</td></tr>`
+    .sort((left, right) => left.name.localeCompare(right.name, 'zh-CN'))
+    .map(entry => {
+      const isDir = entry.isDirectory()
+      const name = `${entry.name}${isDir ? '/' : ''}`
+      const href = `${encodeURIComponent(entry.name)}${isDir ? '/' : ''}`
+      return `<tr><td><a href="${href}">${escapeHtml(name)}</a></td><td>${isDir ? '目录' : ''}</td></tr>`
     })
     .join('')
-  return `<!doctype html><meta charset="utf-8"><title>${urlPath}</title>
+  return `<!doctype html><meta charset="utf-8"><title>${escapeHtml(urlPath)}</title>
 <style>body{font-family:-apple-system,'PingFang SC',sans-serif;max-width:720px;margin:40px auto;padding:0 20px;color:#2f2a25}
 h1{font-size:18px}a{color:#8b5e3c;text-decoration:none}a:hover{text-decoration:underline}
 table{width:100%;border-collapse:collapse}td{padding:8px 6px;border-bottom:1px solid #ebe2d7}
 td:last-child{color:#b6aaa0;font-size:12px;width:80px}</style>
-<h1>设计稿预览 · <code>${urlPath}</code></h1>
-<p style="color:#8a8178;font-size:13px">目录: <code>${root}</code></p>
+<h1>设计稿预览 · <code>${escapeHtml(urlPath)}</code></h1>
+<p style="color:#8a8178;font-size:13px">目录: <code>${escapeHtml(rootPath)}</code></p>
 <table><tbody>${rows || '<tr><td>空目录</td><td></td></tr>'}</tbody></table>`
 }
 
-const server = http.createServer((req, res) => {
-  const decoded = decodeURIComponent(req.url.split('?')[0])
-  const filePath = safeJoin(root, decoded)
-  if (!filePath) {
-    res.writeHead(403); res.end('403 Forbidden'); return
-  }
-  fs.stat(filePath, (err, stat) => {
-    if (err || !stat) {
-      res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' })
-      res.end(`<h1>404</h1><p>${decoded} 不存在</p>`); return
-    }
-    if (stat.isDirectory()) {
-      const idx = path.join(filePath, 'index.html')
-      if (fs.existsSync(idx)) {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-        fs.createReadStream(idx).pipe(res); return
-      }
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      res.end(listDir(filePath, decoded)); return
-    }
-    const ext = path.extname(filePath).toLowerCase()
-    res.writeHead(200, { 'content-type': MIME[ext] || 'application/octet-stream' })
-    fs.createReadStream(filePath).pipe(res)
+function sendText(request, response, status, body, headers = {}) {
+  const content = Buffer.from(body)
+  response.writeHead(status, {
+    'content-type': 'text/plain; charset=utf-8',
+    'content-length': content.byteLength,
+    ...headers,
   })
-})
+  if (request.method === 'HEAD') response.end()
+  else response.end(content)
+}
+
+function sendFile(request, response, filePath, stats) {
+  const extension = path.extname(filePath).toLowerCase()
+  response.writeHead(200, {
+    'content-type': MIME[extension] || 'application/octet-stream',
+    'content-length': stats.size,
+  })
+  if (request.method === 'HEAD') {
+    response.end()
+    return
+  }
+  const stream = fs.createReadStream(filePath)
+  stream.once('error', () => response.destroy())
+  stream.pipe(response)
+}
+
+async function handleRequest(request, response, rootPath, realRoot) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    sendText(request, response, 405, '405 Method Not Allowed', { allow: 'GET, HEAD' })
+    return
+  }
+
+  let decoded
+  try {
+    decoded = decodeURIComponent((request.url || '/').split('?')[0])
+  } catch {
+    sendText(request, response, 400, '400 Bad Request')
+    return
+  }
+  if (decoded.includes('\0')) {
+    sendText(request, response, 400, '400 Bad Request')
+    return
+  }
+
+  const candidate = safeJoin(realRoot, decoded)
+  if (!candidate) {
+    sendText(request, response, 403, '403 Forbidden')
+    return
+  }
+
+  let filePath
+  let stats
+  try {
+    filePath = await fs.promises.realpath(candidate)
+    if (!isWithin(realRoot, filePath)) {
+      sendText(request, response, 403, '403 Forbidden')
+      return
+    }
+    stats = await fs.promises.stat(filePath)
+  } catch (error) {
+    if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') {
+      sendText(request, response, 404, '404 Not Found')
+      return
+    }
+    throw error
+  }
+
+  if (stats.isDirectory()) {
+    const indexCandidate = path.join(filePath, 'index.html')
+    try {
+      const indexPath = await fs.promises.realpath(indexCandidate)
+      if (!isWithin(realRoot, indexPath)) {
+        sendText(request, response, 403, '403 Forbidden')
+        return
+      }
+      const indexStats = await fs.promises.stat(indexPath)
+      if (indexStats.isFile()) {
+        sendFile(request, response, indexPath, indexStats)
+        return
+      }
+    } catch (error) {
+      if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') throw error
+    }
+    const listing = await listDir(filePath, decoded, rootPath)
+    const content = Buffer.from(listing)
+    response.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'content-length': content.byteLength,
+    })
+    if (request.method === 'HEAD') response.end()
+    else response.end(content)
+    return
+  }
+
+  if (!stats.isFile()) {
+    sendText(request, response, 404, '404 Not Found')
+    return
+  }
+  sendFile(request, response, filePath, stats)
+}
+
+export function createPreviewServer(rootPath) {
+  const resolvedRoot = path.resolve(rootPath)
+  const realRoot = fs.realpathSync(resolvedRoot)
+  return http.createServer((request, response) => {
+    handleRequest(request, response, resolvedRoot, realRoot).catch(() => {
+      if (!response.headersSent) {
+        sendText(request, response, 500, '500 Internal Server Error')
+      } else {
+        response.destroy()
+      }
+    })
+  })
+}
 
 function displayHost(host) {
   if (host === '0.0.0.0' || host === '::') return '127.0.0.1'
   return host.includes(':') ? `[${host}]` : host
 }
 
-function runCli() {
+function invalidDirectoryError(rootPath) {
+  const error = new Error(`Design directory must be a regular directory: ${rootPath}`)
+  error.code = 'INVALID_DESIGN_DIRECTORY'
+  return error
+}
+
+export async function startPreview(options, dependencies = {}) {
+  let rootStats
+  try {
+    rootStats = await fs.promises.lstat(options.root)
+  } catch {
+    throw invalidDirectoryError(options.root)
+  }
+  if (rootStats.isSymbolicLink() || !rootStats.isDirectory()) {
+    throw invalidDirectoryError(options.root)
+  }
+
+  const server = (dependencies.createServer || createPreviewServer)(options.root)
+  await new Promise((resolve, reject) => {
+    const onError = error => {
+      server.off('listening', onListening)
+      reject(error)
+    }
+    const onListening = () => {
+      server.off('error', onError)
+      resolve()
+    }
+    server.once('error', onError)
+    server.once('listening', onListening)
+    server.listen(options.port, options.host)
+  })
+
+  const address = server.address()
+  const port = address && typeof address === 'object' ? address.port : options.port
+  const url = `http://${displayHost(options.host)}:${port}/`
+  console.log('[design-preview] 静态服务已启动')
+  console.log(`  目录: ${options.root}`)
+  console.log(`  地址: ${url}`)
+  if (options.host !== '127.0.0.1' && options.host !== '::1') {
+    console.warn(`  注意: 当前监听 ${options.host}，请确保访问边界受控`)
+  }
+  if (options.open) (dependencies.openBrowser || openBrowser)(url)
+  return { server, url }
+}
+
+function closeOnSignals(server) {
+  let closing = false
+  const close = () => {
+    if (closing) return
+    closing = true
+    server.close(() => {
+      process.exitCode = 0
+    })
+  }
+  process.once('SIGINT', close)
+  process.once('SIGTERM', close)
+}
+
+async function runCli() {
   let options
   try {
     options = parseArguments(process.argv.slice(2))
@@ -214,23 +374,16 @@ function runCli() {
     process.stdout.write(usage())
     return
   }
-  root = options.root
-  server.once('error', error => {
+
+  try {
+    const running = await startPreview(options)
+    closeOnSignals(running.server)
+  } catch (error) {
     console.error(`[design-preview] 启动失败: ${error.message}`)
-    process.exitCode = 1
-  })
-  server.listen(options.port, options.host, () => {
-    const url = `http://${displayHost(options.host)}:${options.port}/`
-    console.log('[design-preview] 静态服务已启动')
-    console.log(`  目录: ${root}`)
-    console.log(`  地址: ${url}`)
-    if (options.host !== '127.0.0.1' && options.host !== '::1') {
-      console.warn(`  注意: 当前监听 ${options.host}，请确保访问边界受控`)
-    }
-    if (options.open) openBrowser(url)
-  })
+    process.exitCode = error?.code === 'INVALID_DESIGN_DIRECTORY' ? 2 : 1
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  runCli()
+  await runCli()
 }
