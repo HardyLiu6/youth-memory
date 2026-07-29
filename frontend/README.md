@@ -46,7 +46,14 @@ src/
 
 ## 环境变量
 
-复制 `.env.example` 为 `.env` 并按需填写：
+仓库只跟踪一个安全模板 `.env.example`。本地开发复制为被 Git 忽略的
+`.env.development.local` 并按需填写：
+
+```bash
+cd frontend
+cp .env.example .env.development.local
+chmod 600 .env.development.local
+```
 
 | 变量 | 说明 |
 |---|---|
@@ -83,7 +90,10 @@ Vite 的 `host: 0.0.0.0` 与 `allowedHosts: all` 是既有 Cloud Studio 转发�
 受控访问边界内，例如仅可信开发网络、访问控制后的工作区或受限端口转发；
 不得把携带代理安全码的开发服务直接暴露到不受信任网络。
 
-开发与生产覆盖分别见 `.env.development`、`.env.production`。
+不要创建包含真实值的通用 `.env`，因为 Vite 会在开发和生产模式共同加载它。
+生产构建不依赖前端模式环境文件：API 路径使用代码默认值或 Docker build arg，
+地图开关与公开 Web Key 由 `/runtime-config.js` 注入，安全码由只读 secret 注入
+Nginx。
 
 ## 常用命令
 

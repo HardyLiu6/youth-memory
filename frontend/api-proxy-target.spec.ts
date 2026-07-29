@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import viteConfig, { resolveApiProxyTarget } from './vite.config'
@@ -224,14 +224,19 @@ describe('E2E web server environment', () => {
     expect(command).toContain('pnpm exec uni')
   })
 
-  it('keeps the development mode free of the retired production mock switch', () => {
-    const developmentEnvironment = readFileSync(
-      join(import.meta.dirname, '.env.development'),
+  it('keeps one tracked frontend environment template and no mode defaults', () => {
+    const environmentTemplate = readFileSync(
+      join(import.meta.dirname, '.env.example'),
       'utf8',
     )
 
-    expect(developmentEnvironment).not.toContain('VITE_USE_MOCK')
-    expect(developmentEnvironment).not.toContain('mock 数据演示')
+    expect(environmentTemplate).toContain('VITE_API_BASE_URL=/api/v1')
+    expect(environmentTemplate).toContain('VITE_AMAP_WEB_KEY=')
+    expect(environmentTemplate).toContain('AMAP_SECURITY_CODE=')
+    expect(environmentTemplate).not.toContain('VITE_USE_MOCK')
+    expect(environmentTemplate).not.toContain('mock 数据演示')
+    expect(existsSync(join(import.meta.dirname, '.env.development'))).toBe(false)
+    expect(existsSync(join(import.meta.dirname, '.env.production'))).toBe(false)
   })
 
   it('keeps production AMap public configuration out of the root build environment', () => {
