@@ -4,16 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.youthmemory.modules.admin.dto.AdminUserActionRequest;
 import jakarta.validation.constraints.Size;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 
 class AdminUserActionRequestTest {
 
     @Test
     void reasonIsBoundedToTheSharedGovernanceLimit() {
-        Size size = AdminUserActionRequest.class.getDeclaredConstructors()[0]
-                .getParameterAnnotations()[2][0] instanceof Size annotation ? annotation : null;
+        Size size = Objects.requireNonNull(
+                AdminUserActionRequest.class.getDeclaredConstructors()[0]
+                        .getParameterAnnotations()[2][0] instanceof Size annotation ? annotation : null,
+                "reason 参数必须声明 @Size");
 
-        assertThat(size).isNotNull();
         assertThat(size.max()).isEqualTo(200);
     }
 
