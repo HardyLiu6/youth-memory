@@ -26,6 +26,30 @@
 - Node.js 22.13+ 与 pnpm 11.15.1（前端本地开发，版本由 `frontend/package.json` 固定）
 - JDK 21+ 与 Maven 3.9+（后端本地开发）
 
+### 预览设计稿（可选）
+
+仓库内的静态设计稿统一收录在 [`docs/design`](docs/design/index.html)。一键启动本地
+预览并自动打开浏览器：
+
+```bash
+node deploy/scripts/preview-design.mjs
+```
+
+脚本默认只监听 `127.0.0.1:8080`，保持当前终端运行，按 `Ctrl+C` 即可停止。
+自定义设计稿目录、监听地址、端口或关闭自动打开行为时查看：
+
+```bash
+node deploy/scripts/preview-design.mjs --help
+```
+
+CNB 等需要端口转发的远程开发环境应显式扩大监听范围，并关闭本机浏览器启动：
+
+```bash
+node deploy/scripts/preview-design.mjs --host 0.0.0.0 --no-open
+```
+
+非回环监听会把设计稿服务暴露到对应网络边界，只能在受控开发环境中使用。
+
 ### 1. 生成本地环境变量
 
 ```bash

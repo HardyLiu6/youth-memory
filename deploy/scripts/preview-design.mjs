@@ -1,3 +1,5 @@
+#!/usr/bin/env node
+
 // 零依赖静态文件服务器 · 用于预览 docs/design 设计稿
 
 import http from 'node:http'

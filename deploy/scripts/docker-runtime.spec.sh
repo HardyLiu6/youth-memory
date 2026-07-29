@@ -21,6 +21,8 @@ test -x "${project_root}/deploy/nginx/render-amap-runtime.sh"
 test -x "${project_root}/deploy/scripts/amap-runtime-config.spec.sh"
 test -x "${project_root}/deploy/scripts/scan-amap-secret-boundary.mjs"
 test -x "${project_root}/deploy/scripts/configure-local-amap.mjs"
+test -x "${project_root}/deploy/scripts/preview-design.mjs"
+test -f "${project_root}/deploy/scripts/preview-design.spec.mjs"
 test -x "${project_root}/deploy/scripts/sync-postgres-credentials.sh"
 test -x "${project_root}/deploy/scripts/verify-local-infra.sh"
 
@@ -63,6 +65,8 @@ fi
 "${project_root}/deploy/scripts/sync-postgres-credentials.sh" --help >/dev/null
 "${project_root}/deploy/scripts/verify-local-infra.sh" --help >/dev/null
 node "${project_root}/deploy/scripts/configure-local-amap.mjs" --help >/dev/null
+node "${project_root}/deploy/scripts/preview-design.mjs" --help >/dev/null
+grep -Fq 'node deploy/scripts/preview-design.mjs' "${project_root}/README.md"
 
 for script in \
   "${project_root}/deploy/scripts/sync-postgres-credentials.sh" \

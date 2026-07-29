@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import http from 'node:http'
 import {
   mkdir,
@@ -9,12 +10,16 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { promisify } from 'node:util'
 
 import {
   browserCommand,
   createPreviewServer,
   parseArguments,
 } from './preview-design.mjs'
+
+const execFileAsync = promisify(execFile)
+const scriptPath = new URL('./preview-design.mjs', import.meta.url)
 
 async function createFixture(context) {
   const parent = await mkdtemp(join(tmpdir(), 'youth-memory-design-preview-'))
@@ -180,4 +185,28 @@ test('escapes names rendered in directory listings', async context => {
   assert.match(body, /&lt;unsafe&gt;\.html/u)
   assert.doesNotMatch(body, /<unsafe>/u)
   assert.match(body, /%3Cunsafe%3E\.html/u)
+})
+
+test('prints CLI help without starting a server', async () => {
+  const result = await execFileAsync(process.execPath, [
+    scriptPath.pathname,
+    '--help',
+  ])
+
+  assert.match(result.stdout, /--dir/u)
+  assert.match(result.stdout, /--host/u)
+  assert.match(result.stdout, /--port/u)
+  assert.match(result.stdout, /--no-open/u)
+  assert.equal(result.stderr, '')
+})
+
+test('rejects invalid CLI input with exit code 2', async () => {
+  await assert.rejects(
+    execFileAsync(process.execPath, [
+      scriptPath.pathname,
+      '--port',
+      '0',
+    ]),
+    error => error.code === 2 && /port/i.test(error.stderr),
+  )
 })
