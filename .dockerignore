@@ -15,5 +15,6 @@ backend/target/
 **/.env.local
 **/.env.*.local
 .secrets/
+.local/
 
 *.log

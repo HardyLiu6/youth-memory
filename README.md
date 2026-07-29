@@ -43,14 +43,46 @@ bash deploy/scripts/verify-local-infra.sh
 
 默认只启动 PostgreSQL 和 MinIO，开发端口仅绑定回环地址。
 
-### 3. 启动前端开发服务
+### 3. 导入本地调试账号（可选）
+
+先启动一次后端并等待 Flyway 完成迁移，然后执行：
+
+```bash
+bash deploy/scripts/seed-local-debug-data.sh
+```
+
+脚本幂等写入管理员、正常成员、隐私关闭、地图隐藏、待审核、被拒绝、被禁用和
+已删除等本地测试场景，不会清空已有数据。所有账号共用一份首次随机生成的密码，
+本地邀请码与密码仅保存在权限为 `600` 且被 Git、Docker 忽略的
+`.local/local-debug-accounts.env`。需要查看时在自己的终端执行
+`cat .local/local-debug-accounts.env`，不要将内容复制到日志、截图或提交。
+
+常用登录邮箱：
+
+| 场景 | 邮箱 |
+|---|---|
+| 管理员 | `admin.debug@example.test` |
+| 正常成员 | `linqing.debug@example.test` |
+| 主动关闭公开资料 | `private.debug@example.test` |
+| 地图资料被管理员隐藏 | `hiddenmap.debug@example.test` |
+| 待审核 / 被拒绝 / 被禁用 | `pending.debug@example.test` / `rejected.debug@example.test` / `disabled.debug@example.test` |
+
+固定数据 SQL 存档在
+[`2026-07-29_seed_local_debug_accounts.sql`](deploy/postgres/dev-data/2026-07-29_seed_local_debug_accounts.sql)；
+它是开发辅助脚本，不属于 Flyway，生产环境不得执行。自定义环境文件或凭据位置可查看：
+
+```bash
+bash deploy/scripts/seed-local-debug-data.sh --help
+```
+
+### 4. 启动前端开发服务
 
 ```bash
 pnpm --dir frontend install
 pnpm --dir frontend dev:h5
 ```
 
-### 4. 启动后端服务
+### 5. 启动后端服务
 
 ```bash
 set -a
@@ -84,6 +116,7 @@ curl -fsS http://localhost:8080/actuator/health
 
 - 根目录 `.env` 仅用于本地运行，必须被 Git 忽略；生产密钥由部署环境的安全密钥源注入，不复用样例或本地生成值。
 - SMTP 凭据、管理员引导密码、JWT 密钥、邀请码 Pepper、联系方式加密密钥及 MinIO 管理凭据只存在于运行环境，不进入前端、日志、提交或发布证据。
+- 本地 Compose 默认设置 `MANAGEMENT_HEALTH_MAIL_ENABLED=false`，避免未配置的外部 SMTP 阻断应用健康；生产接入并验证 SMTP 后可显式设为 `true`。
 - `MINIO_ENDPOINT` 用于后端内部存取，`MINIO_PUBLIC_ENDPOINT` 只用于生成浏览器可达的短时 URL；容器生产部署必须显式设置真实外部入口，bucket 保持私有。
 - 高德 Web Key 必须配置域名/Referer 限制；生产公开配置通过 `window.__YM_RUNTIME_CONFIG__` 运行时注入。安全码只由同源代理读取，开发 Vite 使用非 `VITE_` 的 `AMAP_SECURITY_CODE`，不得进入客户端变量、运行时公开对象或日志；配置该安全码时，既有 Cloud Studio 所需的 `0.0.0.0` / `allowedHosts: all` 开发服务必须置于受控访问边界，不得直接暴露到不受信任网络。
 - 令牌、密码、邀请码、验证码、登录邮箱、完整联系方式、对象键和预签名 URL 不得写入日志或验收证据。

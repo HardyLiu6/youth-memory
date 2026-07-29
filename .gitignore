@@ -9,13 +9,14 @@ target/
 **/unpackage/
 coverage/
 
-# ===== 环境变量（真实密钥绝不提交；仅保留 *.example 与 vite 模式默认值）=====
-# .env 及其 local 覆盖不提交；vite 模式默认值(.env.development/.env.production)与 *.example 可入库
+# ===== 环境变量（真实密钥绝不提交；仅保留 *.example）=====
+# .env、local 覆盖和本地调试凭据不提交。
 .env
 .env.local
 **/.env.local
 **/.env.*.local
 .secrets/
+.local/
 
 # ===== IDE / 编辑器 =====
 .idea/

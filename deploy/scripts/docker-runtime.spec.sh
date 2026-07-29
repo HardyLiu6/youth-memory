@@ -26,6 +26,10 @@ test -x "${project_root}/deploy/scripts/verify-local-infra.sh"
 compose_files="$(find "${project_root}" -maxdepth 1 -type f -name 'docker-compose*.yml' -printf '%f\n' | sort)"
 test "${compose_files}" = "docker-compose.yml"
 
+grep -Fq 'MANAGEMENT_HEALTH_MAIL_ENABLED: ${MANAGEMENT_HEALTH_MAIL_ENABLED:-false}' \
+  "${project_root}/docker-compose.yml"
+grep -Fxq 'MANAGEMENT_HEALTH_MAIL_ENABLED=false' "${project_root}/.env.example"
+
 if grep -RInE '(POSTGRES_PASSWORD|MINIO_SECRET_KEY|JWT_SECRET|INVITE_CODE_PEPPER|CONTACT_ENCRYPTION_CURRENT_KEY_ID|CONTACT_ENCRYPTION_KEYS_V1)=.+' \
   "${project_root}/backend/Dockerfile" \
   "${project_root}/frontend/Dockerfile" \
