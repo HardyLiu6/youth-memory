@@ -64,7 +64,9 @@ export function buildLocatedAddressFromAmap(
 
 export function formatLocationError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error || '')
-  if (message.includes('缺少 VITE_AMAP_WEB_KEY')) return '定位服务暂不可用，请手动选择地址'
+  if (message.includes('缺少高德地图 Web Key') || message.includes('高德地图未启用')) {
+    return '定位服务暂不可用，请手动选择地址'
+  }
   if (message.includes('可选城市目录')) return '当前位置暂不在可选城市中，请手动选择地址'
   if (message.includes('timeout') || message.includes('超时')) return '定位超时，请稍后重试或手动选择'
   if (message.includes('denied') || message.includes('permission') || message.includes('PERMISSION')) return '浏览器未授权定位，请开启权限后重试'

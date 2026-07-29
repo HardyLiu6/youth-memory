@@ -15,6 +15,7 @@ coverage/
 .env.local
 **/.env.local
 **/.env.*.local
+.secrets/
 
 # ===== IDE / 编辑器 =====
 .idea/

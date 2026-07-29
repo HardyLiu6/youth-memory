@@ -15,6 +15,11 @@ test -f "${project_root}/.dockerignore"
 test -f "${project_root}/frontend/Dockerfile"
 test -f "${project_root}/frontend/.dockerignore"
 test -f "${project_root}/deploy/nginx/frontend.conf"
+test -f "${project_root}/deploy/nginx/amap-disabled.conf"
+test -f "${project_root}/deploy/nginx/amap-security-code.disabled"
+test -x "${project_root}/deploy/nginx/render-amap-runtime.sh"
+test -x "${project_root}/deploy/scripts/amap-runtime-config.spec.sh"
+test -x "${project_root}/deploy/scripts/scan-amap-secret-boundary.mjs"
 test -x "${project_root}/deploy/scripts/sync-postgres-credentials.sh"
 test -x "${project_root}/deploy/scripts/verify-local-infra.sh"
 
@@ -25,6 +30,8 @@ if grep -RInE '(POSTGRES_PASSWORD|MINIO_SECRET_KEY|JWT_SECRET|INVITE_CODE_PEPPER
   "${project_root}/backend/Dockerfile" \
   "${project_root}/frontend/Dockerfile" \
   "${project_root}/deploy/nginx/frontend.conf" \
+  "${project_root}/deploy/nginx/amap-disabled.conf" \
+  "${project_root}/deploy/nginx/render-amap-runtime.sh" \
   "${project_root}/deploy/scripts/verify-local-infra.sh"; then
   printf '%s\n' 'Docker runtime files must not hardcode secret values.' >&2
   exit 1
@@ -68,3 +75,6 @@ for script in \
   fi
   grep -Fq 'Only one Compose file may be supplied.' "${duplicate_stderr}"
 done
+
+"${project_root}/deploy/scripts/amap-runtime-config.spec.sh"
+node "${project_root}/deploy/scripts/scan-amap-secret-boundary.mjs"

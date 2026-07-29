@@ -89,9 +89,8 @@ describe('AmapRenderer', () => {
     document.head.innerHTML = ''
     delete (window as any).AMap
     delete (window as any)._AMapSecurityConfig
+    delete (window as any).__YM_RUNTIME_CONFIG__
     vi.stubEnv('VITE_AMAP_WEB_KEY', 'test-key')
-    vi.stubEnv('VITE_AMAP_SECURITY_CODE', 'test-security-code')
-    vi.stubEnv('VITE_AMAP_SERVICE_HOST', '')
   })
 
   afterEach(() => {
@@ -106,7 +105,7 @@ describe('AmapRenderer', () => {
       vi.stubEnv('VITE_AMAP_WEB_KEY', '')
       const { AmapRenderer } = await importAmapModule()
 
-      await expect(new AmapRenderer().init(el)).rejects.toThrow('缺少 VITE_AMAP_WEB_KEY 配置')
+      await expect(new AmapRenderer().init(el)).rejects.toThrow('缺少高德地图 Web Key 配置')
     })
 
     it('initializes with an existing container id', async () => {
@@ -497,9 +496,8 @@ describe('createAmapRenderer', () => {
     document.head.innerHTML = ''
     delete (window as any).AMap
     delete (window as any)._AMapSecurityConfig
+    delete (window as any).__YM_RUNTIME_CONFIG__
     vi.stubEnv('VITE_AMAP_WEB_KEY', 'test-key')
-    vi.stubEnv('VITE_AMAP_SECURITY_CODE', 'test-security-code')
-    vi.stubEnv('VITE_AMAP_SERVICE_HOST', '')
   })
 
   afterEach(() => {

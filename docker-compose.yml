@@ -138,8 +138,15 @@ services:
       dockerfile: frontend/Dockerfile
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
-        VITE_AMAP_WEB_KEY: ${VITE_AMAP_WEB_KEY:-}
     restart: ${ACCEPTANCE_RESTART_POLICY:-unless-stopped}
+    environment:
+      AMAP_ENABLED: ${AMAP_ENABLED:-false}
+      AMAP_WEB_KEY: ${AMAP_WEB_KEY:-}
+      AMAP_SECURITY_CODE_FILE: /run/secrets/amap_security_code
+    secrets:
+      - source: amap_security_code
+        target: amap_security_code
+        mode: 0400
     depends_on:
       backend:
         condition: service_healthy
@@ -169,3 +176,7 @@ services:
 volumes:
   postgres_data:
   minio_data:
+
+secrets:
+  amap_security_code:
+    file: ${AMAP_SECURITY_CODE_FILE:-${ACCEPTANCE_RUNTIME_CONTEXT:-.}/deploy/nginx/amap-security-code.disabled}

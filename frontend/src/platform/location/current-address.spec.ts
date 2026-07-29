@@ -79,7 +79,8 @@ describe('current address location helper', () => {
   })
 
   it('keeps location failures as short product-facing copy', () => {
-    expect(formatLocationError(new Error('缺少 VITE_AMAP_WEB_KEY 配置'))).toBe('定位服务暂不可用，请手动选择地址')
+    expect(formatLocationError(new Error('缺少高德地图 Web Key 配置'))).toBe('定位服务暂不可用，请手动选择地址')
+    expect(formatLocationError(new Error('高德地图未启用'))).toBe('定位服务暂不可用，请手动选择地址')
     expect(formatLocationError(new Error('当前位置不在可选城市目录中'))).toBe('当前位置暂不在可选城市中，请手动选择地址')
     expect(formatLocationError(new Error('PERMISSION_DENIED'))).toBe('浏览器未授权定位，请开启权限后重试')
   })

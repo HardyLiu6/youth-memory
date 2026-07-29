@@ -617,6 +617,8 @@ test('acceptance environment uses an exact key schema and cannot inject process 
   assert.equal(environment.ACCEPTANCE_RESTART_POLICY, 'no')
   assert.equal(environment.ADMIN_BOOTSTRAP_ENABLED, 'true')
   assert.equal(environment.SPRING_PROFILES_ACTIVE, 'prod')
+  assert.equal(environment.AMAP_ENABLED, 'false')
+  assert.equal(Object.hasOwn(environment, 'VITE_AMAP_WEB_KEY'), false)
   assert.equal(environment.MINIO_PUBLIC_ENDPOINT, `http://127.0.0.1:${environment.ACCEPTANCE_MINIO_PORT}`)
   assert.equal(environment.SPRING_MAIL_HOST, 'mailpit')
   assert.equal(environment.SPRING_MAIL_PORT, '1025')
