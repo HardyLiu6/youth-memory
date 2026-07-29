@@ -69,7 +69,7 @@ test('uses safe local defaults and parses explicit options', () => {
   assert.deepEqual(parseArguments([], '/repo/docs/design'), {
     root: '/repo/docs/design',
     host: '127.0.0.1',
-    port: 8080,
+    port: 4173,
     open: true,
     help: false,
   })

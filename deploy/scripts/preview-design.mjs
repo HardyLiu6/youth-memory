@@ -16,7 +16,7 @@ export function parseArguments(argv, defaultRoot = DEFAULT_ROOT) {
   const options = {
     root: defaultRoot,
     host: '127.0.0.1',
-    port: 8080,
+    port: 4173,
     open: true,
     help: false,
   }
@@ -120,7 +120,7 @@ function usage() {
 Options:
   --dir <path>    Static design directory (default: docs/design)
   --host <host>   Listen host (default: 127.0.0.1)
-  --port <port>   Listen port, 1-65535 (default: 8080)
+  --port <port>   Listen port, 1-65535 (default: 4173)
   --no-open       Do not open the system browser
   --help, -h      Show this help
 `
