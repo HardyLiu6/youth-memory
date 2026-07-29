@@ -1,15 +1,27 @@
 // @vitest-environment node
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import viteConfig, { resolveApiProxyTarget } from './vite.config'
+import viteConfig, {
+  resolveAmapDevelopmentConfig,
+  resolveApiProxyTarget,
+} from './vite.config'
 
 const relevantEnvironmentNames = [
   'API_PROXY_TARGET',
   'VITE_API_PROXY_TARGET',
-  'AMAP_SECURITY_CODE',
+  'AMAP_ENABLED',
+  'AMAP_WEB_KEY',
+  'AMAP_SECURITY_CODE_FILE',
 ] as const
 const originalEnvironment = new Map<string, string | undefined>()
 let fixtureDirectory = ''
@@ -27,6 +39,11 @@ beforeEach(() => {
   writeFileSync(
     join(fixtureDirectory, '.env.legacy-proxy-test'),
     'VITE_API_PROXY_TARGET=http://legacy-mode-file.example.test:49090\n',
+  )
+  writeFileSync(
+    join(fixtureDirectory, 'amap-security-code'),
+    'server-side-test-code\n',
+    { mode: 0o600 },
   )
 })
 
@@ -57,6 +74,69 @@ describe('resolveApiProxyTarget', () => {
   })
 })
 
+describe('resolveAmapDevelopmentConfig', () => {
+  it('loads the shared root environment and reads the security code only from its file', () => {
+    writeFileSync(
+      join(fixtureDirectory, '.env.amap-root-test'),
+      [
+        'JWT_SECRET=must-not-be-returned',
+        'AMAP_ENABLED=true',
+        'AMAP_WEB_KEY=public-web-key-123456',
+        'AMAP_SECURITY_CODE_FILE=./amap-security-code',
+      ].join('\n'),
+    )
+
+    expect(resolveAmapDevelopmentConfig('amap-root-test', fixtureDirectory, {}))
+      .toEqual({
+        enabled: true,
+        webKey: 'public-web-key-123456',
+        securityCode: 'server-side-test-code',
+      })
+  })
+
+  it('does not require or read AMap credentials when the shared switch is disabled', () => {
+    writeFileSync(
+      join(fixtureDirectory, '.env.amap-disabled-test'),
+      [
+        'AMAP_ENABLED=false',
+        'AMAP_WEB_KEY=',
+        'AMAP_SECURITY_CODE_FILE=./missing-secret',
+      ].join('\n'),
+    )
+
+    expect(resolveAmapDevelopmentConfig('amap-disabled-test', fixtureDirectory, {}))
+      .toEqual({ enabled: false, webKey: '', securityCode: '' })
+  })
+
+  it('rejects invalid enabled configuration and symbolic-link secret files', () => {
+    writeFileSync(
+      join(fixtureDirectory, '.env.amap-invalid-test'),
+      [
+        'AMAP_ENABLED=true',
+        'AMAP_WEB_KEY=short',
+        'AMAP_SECURITY_CODE_FILE=./amap-security-code',
+      ].join('\n'),
+    )
+    expect(() => resolveAmapDevelopmentConfig('amap-invalid-test', fixtureDirectory, {}))
+      .toThrow(/AMAP_WEB_KEY/u)
+
+    symlinkSync(
+      join(fixtureDirectory, 'amap-security-code'),
+      join(fixtureDirectory, 'amap-security-code-link'),
+    )
+    writeFileSync(
+      join(fixtureDirectory, '.env.amap-symlink-test'),
+      [
+        'AMAP_ENABLED=true',
+        'AMAP_WEB_KEY=public-web-key-123456',
+        'AMAP_SECURITY_CODE_FILE=./amap-security-code-link',
+      ].join('\n'),
+    )
+    expect(() => resolveAmapDevelopmentConfig('amap-symlink-test', fixtureDirectory, {}))
+      .toThrow(/regular file|symbolic link/i)
+  })
+})
+
 async function resolveDevelopmentServerConfig() {
   if (typeof viteConfig !== 'function') throw new Error('Vite config factory is unavailable')
   const config = await viteConfig({
@@ -82,8 +162,13 @@ async function resolveDevelopmentServerConfig() {
 }
 
 describe('AMap development proxy', () => {
+  beforeEach(() => {
+    process.env.AMAP_ENABLED = 'true'
+    process.env.AMAP_WEB_KEY = 'public-web-key-123456'
+    process.env.AMAP_SECURITY_CODE_FILE = join(fixtureDirectory, 'amap-security-code')
+  })
+
   it('routes style and REST requests to their dedicated AMap upstreams', async () => {
-    process.env.AMAP_SECURITY_CODE = 'server-side-test-code'
     const proxy = await resolveDevelopmentServerConfig()
 
     expect(proxy['/_AMapService/v4/map/styles']).toMatchObject({
@@ -97,7 +182,6 @@ describe('AMap development proxy', () => {
   })
 
   it('removes the service prefix and injects the server-side security code', async () => {
-    process.env.AMAP_SECURITY_CODE = 'server-side-test-code'
     const proxy = await resolveDevelopmentServerConfig()
     const styleRewrite = proxy['/_AMapService/v4/map/styles']?.rewrite
     const restRewrite = proxy['/_AMapService/']?.rewrite
@@ -124,20 +208,22 @@ describe('AMap development proxy', () => {
   })
 
   it.each([
-    ['missing', undefined],
     ['too short', 'short'],
     ['query delimiter', 'server-code&admin=true'],
     ['whitespace padded', ' server-side-test-code '],
-  ])('does not register AMap routes when the server-side security code is %s', async (_name, securityCode) => {
-    if (securityCode !== undefined) process.env.AMAP_SECURITY_CODE = securityCode
-    const proxy = await resolveDevelopmentServerConfig()
+  ])('rejects startup when the server-side security code is %s', async (_name, securityCode) => {
+    writeFileSync(join(fixtureDirectory, 'amap-security-code'), `${securityCode}\n`)
+    await expect(resolveDevelopmentServerConfig()).rejects.toThrow(/security code/i)
+  })
 
+  it('does not register AMap routes when the shared switch is disabled', async () => {
+    process.env.AMAP_ENABLED = 'false'
+    const proxy = await resolveDevelopmentServerConfig()
     expect(proxy['/_AMapService/v4/map/styles']).toBeUndefined()
     expect(proxy['/_AMapService/']).toBeUndefined()
   })
 
   it('allows only GET and HEAD through the AMap proxy', async () => {
-    process.env.AMAP_SECURITY_CODE = 'server-side-test-code'
     const proxy = await resolveDevelopmentServerConfig()
     const bypass = proxy['/_AMapService/']?.bypass
     const headers = new Map<string, string>()
@@ -224,27 +310,20 @@ describe('E2E web server environment', () => {
     expect(command).toContain('pnpm exec uni')
   })
 
-  it('keeps one tracked frontend environment template and no mode defaults', () => {
+  it('keeps only the root environment template and no frontend mode files', () => {
     const environmentTemplate = readFileSync(
-      join(import.meta.dirname, '.env.example'),
-      'utf8',
-    )
-
-    expect(environmentTemplate).toContain('VITE_API_BASE_URL=/api/v1')
-    expect(environmentTemplate).toContain('VITE_AMAP_WEB_KEY=')
-    expect(environmentTemplate).toContain('AMAP_SECURITY_CODE=')
-    expect(environmentTemplate).not.toContain('VITE_USE_MOCK')
-    expect(environmentTemplate).not.toContain('mock 数据演示')
-    expect(existsSync(join(import.meta.dirname, '.env.development'))).toBe(false)
-    expect(existsSync(join(import.meta.dirname, '.env.production'))).toBe(false)
-  })
-
-  it('keeps production AMap public configuration out of the root build environment', () => {
-    const rootEnvironmentExample = readFileSync(
       join(import.meta.dirname, '..', '.env.example'),
       'utf8',
     )
 
-    expect(rootEnvironmentExample).not.toContain('VITE_AMAP_WEB_KEY')
+    expect(environmentTemplate).toContain('VITE_API_BASE_URL=/api/v1')
+    expect(environmentTemplate).toContain('API_PROXY_TARGET=http://127.0.0.1:8080')
+    expect(environmentTemplate).toContain('AMAP_ENABLED=false')
+    expect(environmentTemplate).toContain('AMAP_WEB_KEY=')
+    expect(environmentTemplate).toContain('AMAP_SECURITY_CODE_FILE=./.secrets/amap-security-code')
+    expect(environmentTemplate).toContain('VITE_AMAP_DEBUG=false')
+    expect(existsSync(join(import.meta.dirname, '.env.example'))).toBe(false)
+    expect(existsSync(join(import.meta.dirname, '.env.development'))).toBe(false)
+    expect(existsSync(join(import.meta.dirname, '.env.production'))).toBe(false)
   })
 })

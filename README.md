@@ -118,16 +118,27 @@ curl -fsS http://localhost:8080/actuator/health
 - SMTP 凭据、管理员引导密码、JWT 密钥、邀请码 Pepper、联系方式加密密钥及 MinIO 管理凭据只存在于运行环境，不进入前端、日志、提交或发布证据。
 - 本地 Compose 默认设置 `MANAGEMENT_HEALTH_MAIL_ENABLED=false`，避免未配置的外部 SMTP 阻断应用健康；生产接入并验证 SMTP 后可显式设为 `true`。
 - `MINIO_ENDPOINT` 用于后端内部存取，`MINIO_PUBLIC_ENDPOINT` 只用于生成浏览器可达的短时 URL；容器生产部署必须显式设置真实外部入口，bucket 保持私有。
-- 高德 Web Key 必须配置域名/Referer 限制；生产公开配置通过 `window.__YM_RUNTIME_CONFIG__` 运行时注入。安全码只由同源代理读取，开发 Vite 使用非 `VITE_` 的 `AMAP_SECURITY_CODE`，不得进入客户端变量、运行时公开对象或日志；配置该安全码时，既有 Cloud Studio 所需的 `0.0.0.0` / `allowedHosts: all` 开发服务必须置于受控访问边界，不得直接暴露到不受信任网络。
+- 高德 Web Key 必须配置域名/Referer 限制；Docker 与 Vite 共用根 `.env` 中的 `AMAP_ENABLED`、`AMAP_WEB_KEY` 和 `AMAP_SECURITY_CODE_FILE`。安全码只存在于该路径指向的只读文件，并仅由 Nginx/Vite 同源代理读取，不得进入客户端变量、运行时公开对象或日志；启用安全码代理时，既有 Cloud Studio 所需的 `0.0.0.0` / `allowedHosts: all` 开发服务必须置于受控访问边界。
 - 令牌、密码、邀请码、验证码、登录邮箱、完整联系方式、对象键和预签名 URL 不得写入日志或验收证据。
 
-生产容器启用高德时，在根目录 `.env` 设置 `AMAP_ENABLED=true`、
+本地 Vite 与生产式容器启用高德时，在根目录 `.env` 设置 `AMAP_ENABLED=true`、
 `AMAP_WEB_KEY=<受域名限制的公开 Web Key>` 和
-`AMAP_SECURITY_CODE_FILE=<宿主机只读安全码文件绝对路径>`。Compose 只把安全码
+`AMAP_SECURITY_CODE_FILE=<宿主机只读安全码文件路径>`。Compose 只把安全码
 文件挂载到 `/run/secrets/amap_security_code`；前端镜像在启动时生成不缓存的
 公开 `/runtime-config.js`，Nginx 从 secret 文件生成同源 `/_AMapService`
 代理配置。安全码不经过 Docker build args、镜像环境、前端 bundle 或公开运行时对象。
 未启用时保持 `AMAP_ENABLED=false`，地图自动使用城市列表兜底。
+
+从旧版 `frontend/.env.development.local` 迁移已有本机配置：
+
+```bash
+node deploy/scripts/configure-local-amap.mjs --remove-source
+```
+
+脚本原子更新根 `.env`，把安全码写入权限为 `600` 的
+`.secrets/amap-security-code`，并且不会输出凭据。迁移后根 `.env.example` 是唯一
+受版本控制的环境模板；Vite 只加载 `VITE_`、`API_PROXY_TARGET` 和 `AMAP_` 前缀，
+数据库、JWT、MinIO 等服务端变量不会进入客户端环境。
 
 仓库与产物边界可执行：
 

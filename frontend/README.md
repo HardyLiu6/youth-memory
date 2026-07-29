@@ -46,27 +46,26 @@ src/
 
 ## 环境变量
 
-仓库只跟踪一个安全模板 `.env.example`。本地开发复制为被 Git 忽略的
-`.env.development.local` 并按需填写：
+前端不再维护独立环境文件。Docker Compose 与 Vite H5 开发统一使用仓库根目录
+被 Git 忽略的 `.env`，根 `.env.example` 是唯一受版本控制的模板：
 
 ```bash
-cd frontend
-cp .env.example .env.development.local
-chmod 600 .env.development.local
+bash deploy/scripts/prepare-local-env.sh
 ```
 
 | 变量 | 说明 |
 |---|---|
 | `VITE_API_BASE_URL` | API 基础地址，默认 `/api/v1` |
 | `API_PROXY_TARGET` | H5 开发服务器的 `/api/v1` 代理目标，默认 `http://127.0.0.1:8080`，仅服务端配置读取，不进入客户端 `import.meta.env` |
-| `VITE_AMAP_WEB_KEY` | 公开的高德地图 H5 Web Key，仅供本地开发回退；只接受 8–128 位字母、数字、下划线或连字符，并需配置域名/Referer 限制 |
-| `AMAP_SECURITY_CODE` | 高德安全码，仅由 Vite 开发服务器读取；只接受 8–128 位字母、数字、下划线或连字符，禁止添加 `VITE_` 前缀 |
+| `AMAP_ENABLED` | Docker 与 Vite 共用的高德开关，只接受 `true` / `false` |
+| `AMAP_WEB_KEY` | 公开的高德地图 H5 Web Key，只接受 8–128 位字母、数字、下划线或连字符，并需配置域名/Referer 限制 |
+| `AMAP_SECURITY_CODE_FILE` | 高德安全码文件路径，文件须为普通文件且建议权限 `600`；安全码不写入 `.env` |
 | `VITE_AMAP_DEBUG` | 是否输出高德脚本加载调试日志，默认关闭 |
 
-开发时若未注入运行时配置，地图使用 `VITE_AMAP_WEB_KEY` 和固定同源
-`/_AMapService`。只有 `AMAP_SECURITY_CODE` 满足上述 token 约束时，Vite
-才注册 `/_AMapService` 代理；代理只放行 `GET` / `HEAD`，并由服务端追加
-`jscode`。显式运行时配置始终优先，字段类型、Web Key token 或严格等于
+开发时若未注入运行时配置，Vite 把根 `AMAP_WEB_KEY` 映射为公开客户端配置，并
+从 `AMAP_SECURITY_CODE_FILE` 读取安全码后注册 `/_AMapService` 代理；代理只放行
+`GET` / `HEAD`，并由服务端追加 `jscode`。显式运行时配置始终优先，字段类型、
+Web Key token 或严格等于
 `/_AMapService` 的 `amapServiceHost` 任一无效时都会拒绝加载，不回退构建变量。
 生产入口通过以下公开对象注入地图开关和公开连接信息，安全码不进入该对象：
 
@@ -86,14 +85,13 @@ Docker Compose 生产运行时使用根环境变量 `AMAP_ENABLED`、公开的
 保持城市列表兜底。
 
 Vite 的 `host: 0.0.0.0` 与 `allowedHosts: all` 是既有 Cloud Studio 转发需求，
-不能作为互联网开放部署配置。设置 `AMAP_SECURITY_CODE` 的开发服务必须置于
+不能作为互联网开放部署配置。启用 `AMAP_SECURITY_CODE_FILE` 的开发服务必须置于
 受控访问边界内，例如仅可信开发网络、访问控制后的工作区或受限端口转发；
 不得把携带代理安全码的开发服务直接暴露到不受信任网络。
 
-不要创建包含真实值的通用 `.env`，因为 Vite 会在开发和生产模式共同加载它。
-生产构建不依赖前端模式环境文件：API 路径使用代码默认值或 Docker build arg，
-地图开关与公开 Web Key 由 `/runtime-config.js` 注入，安全码由只读 secret 注入
-Nginx。
+不要在 `frontend/` 下创建 `.env` 或模式环境文件。生产构建的 API 路径使用代码
+默认值或 Docker build arg，地图开关与公开 Web Key 由 `/runtime-config.js`
+注入，安全码由只读 secret 注入 Nginx。
 
 ## 常用命令
 

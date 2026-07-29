@@ -1,4 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { lstatSync, readFileSync } from 'node:fs';
+import { dirname, isAbsolute, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from "vite";
 import { isAmapToken } from './src/platform/amap-config';
 
@@ -8,6 +11,15 @@ const DEFAULT_API_PROXY_TARGET = 'http://127.0.0.1:8080';
 const AMAP_SERVICE_PREFIX = '/_AMapService';
 const AMAP_STYLE_PROXY_PATH = `${AMAP_SERVICE_PREFIX}/v4/map/styles`;
 const AMAP_REST_PROXY_PATH = `${AMAP_SERVICE_PREFIX}/`;
+const FRONTEND_ROOT = dirname(fileURLToPath(import.meta.url));
+const REPOSITORY_ROOT = resolve(FRONTEND_ROOT, '..');
+const ROOT_ENV_PREFIXES = ['VITE_', 'API_PROXY_TARGET', 'AMAP_'];
+
+interface AmapDevelopmentConfig {
+  enabled: boolean;
+  webKey: string;
+  securityCode: string;
+}
 
 function firstConfiguredValue(...values: Array<string | undefined>): string | undefined {
   return values.map(value => value?.trim()).find(Boolean);
@@ -19,7 +31,7 @@ export function resolveApiProxyTarget(
   cwd: string,
   shellEnvironment: ConfigEnvironment = process.env,
 ): string {
-  const loadedEnvironment = loadEnv(mode, cwd, '');
+  const loadedEnvironment = loadEnv(mode, cwd, ROOT_ENV_PREFIXES);
   return firstConfiguredValue(
     shellEnvironment.API_PROXY_TARGET,
     loadedEnvironment.API_PROXY_TARGET,
@@ -28,16 +40,69 @@ export function resolveApiProxyTarget(
   ) || DEFAULT_API_PROXY_TARGET;
 }
 
-/** 解析仅供 Vite 服务端代理读取的高德安全码，不读取任何 VITE_ 前缀变量。 */
-export function resolveAmapSecurityCode(
+function configuredValue(
+  name: string,
+  shellEnvironment: ConfigEnvironment,
+  loadedEnvironment: ConfigEnvironment,
+): string | undefined {
+  return shellEnvironment[name] !== undefined
+    ? shellEnvironment[name]
+    : loadedEnvironment[name];
+}
+
+/** 从根环境解析 Docker/Vite 共用的高德配置，安全码仅从普通文件读取。 */
+export function resolveAmapDevelopmentConfig(
   mode: string,
-  cwd: string,
+  repositoryRoot: string,
   shellEnvironment: ConfigEnvironment = process.env,
-): string {
-  const loadedEnvironment = loadEnv(mode, cwd, '');
-  const candidate = shellEnvironment.AMAP_SECURITY_CODE
-    ?? loadedEnvironment.AMAP_SECURITY_CODE;
-  return isAmapToken(candidate) ? candidate : '';
+): AmapDevelopmentConfig {
+  const loadedEnvironment = loadEnv(mode, repositoryRoot, ROOT_ENV_PREFIXES);
+  const enabled = configuredValue(
+    'AMAP_ENABLED',
+    shellEnvironment,
+    loadedEnvironment,
+  ) || 'false';
+  if (enabled !== 'true' && enabled !== 'false') {
+    throw new Error('AMAP_ENABLED must be either true or false');
+  }
+  if (enabled === 'false') {
+    return { enabled: false, webKey: '', securityCode: '' };
+  }
+
+  const webKey = configuredValue(
+    'AMAP_WEB_KEY',
+    shellEnvironment,
+    loadedEnvironment,
+  ) || '';
+  if (!isAmapToken(webKey)) {
+    throw new Error('AMAP_WEB_KEY is missing or invalid');
+  }
+
+  const configuredSecretPath = configuredValue(
+    'AMAP_SECURITY_CODE_FILE',
+    shellEnvironment,
+    loadedEnvironment,
+  ) || '';
+  if (!configuredSecretPath) {
+    throw new Error('AMAP_SECURITY_CODE_FILE is missing');
+  }
+  const secretPath = isAbsolute(configuredSecretPath)
+    ? configuredSecretPath
+    : resolve(repositoryRoot, configuredSecretPath);
+  let stats;
+  try {
+    stats = lstatSync(secretPath);
+  } catch {
+    throw new Error('AMap security code file is unavailable');
+  }
+  if (stats.isSymbolicLink() || !stats.isFile()) {
+    throw new Error('AMap security code must be a regular file, not a symbolic link');
+  }
+  const securityCode = readFileSync(secretPath, 'utf8').replace(/\r?\n$/u, '');
+  if (!isAmapToken(securityCode)) {
+    throw new Error('AMap security code file contains an invalid security code');
+  }
+  return { enabled: true, webKey, securityCode };
 }
 
 function rewriteAmapServicePath(path: string, securityCode: string): string {
@@ -70,23 +135,23 @@ export default defineConfig(async ({ mode }) => {
   const uni = (uniPlugin as any).default ?? uniPlugin;
   const UnoCSS = (await import("unocss/vite")).default;
   const isTest = mode === 'test' || process.env.VITEST === 'true';
-  const apiProxyTarget = resolveApiProxyTarget(mode, process.cwd());
-  const amapSecurityCode = resolveAmapSecurityCode(mode, process.cwd());
-  const amapProxy = amapSecurityCode
+  const apiProxyTarget = resolveApiProxyTarget(mode, REPOSITORY_ROOT);
+  const amapConfig = resolveAmapDevelopmentConfig(mode, REPOSITORY_ROOT);
+  const amapProxy = amapConfig.enabled
     ? {
         [AMAP_STYLE_PROXY_PATH]: {
           target: 'https://webapi.amap.com',
           changeOrigin: true,
           secure: true,
           bypass: bypassUnsafeAmapMethod,
-          rewrite: (path: string) => rewriteAmapServicePath(path, amapSecurityCode),
+          rewrite: (path: string) => rewriteAmapServicePath(path, amapConfig.securityCode),
         },
         [AMAP_REST_PROXY_PATH]: {
           target: 'https://restapi.amap.com',
           changeOrigin: true,
           secure: true,
           bypass: bypassUnsafeAmapMethod,
-          rewrite: (path: string) => rewriteAmapServicePath(path, amapSecurityCode),
+          rewrite: (path: string) => rewriteAmapServicePath(path, amapConfig.securityCode),
         },
       }
     : {};
@@ -96,6 +161,12 @@ export default defineConfig(async ({ mode }) => {
   const behindHttpsProxy = process.env.VITE_BEHIND_HTTPS_PROXY === 'true';
 
   return {
+    envDir: REPOSITORY_ROOT,
+    define: {
+      'import.meta.env.VITE_AMAP_WEB_KEY': JSON.stringify(
+        amapConfig.enabled ? amapConfig.webKey : '',
+      ),
+    },
     plugins: [uni(), UnoCSS()],
     css: {
       preprocessorOptions: {

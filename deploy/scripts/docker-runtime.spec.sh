@@ -20,6 +20,7 @@ test -f "${project_root}/deploy/nginx/amap-security-code.disabled"
 test -x "${project_root}/deploy/nginx/render-amap-runtime.sh"
 test -x "${project_root}/deploy/scripts/amap-runtime-config.spec.sh"
 test -x "${project_root}/deploy/scripts/scan-amap-secret-boundary.mjs"
+test -x "${project_root}/deploy/scripts/configure-local-amap.mjs"
 test -x "${project_root}/deploy/scripts/sync-postgres-credentials.sh"
 test -x "${project_root}/deploy/scripts/verify-local-infra.sh"
 
@@ -29,6 +30,13 @@ test "${compose_files}" = "docker-compose.yml"
 grep -Fq 'MANAGEMENT_HEALTH_MAIL_ENABLED: ${MANAGEMENT_HEALTH_MAIL_ENABLED:-false}' \
   "${project_root}/docker-compose.yml"
 grep -Fxq 'MANAGEMENT_HEALTH_MAIL_ENABLED=false' "${project_root}/.env.example"
+test ! -e "${project_root}/frontend/.env.example"
+grep -Fxq 'VITE_API_BASE_URL=/api/v1' "${project_root}/.env.example"
+grep -Fxq 'API_PROXY_TARGET=http://127.0.0.1:8080' "${project_root}/.env.example"
+grep -Fxq 'AMAP_ENABLED=false' "${project_root}/.env.example"
+grep -Fxq 'AMAP_WEB_KEY=' "${project_root}/.env.example"
+grep -Fxq 'AMAP_SECURITY_CODE_FILE=./.secrets/amap-security-code' "${project_root}/.env.example"
+grep -Fxq 'VITE_AMAP_DEBUG=false' "${project_root}/.env.example"
 
 if grep -RInE '(POSTGRES_PASSWORD|MINIO_SECRET_KEY|JWT_SECRET|INVITE_CODE_PEPPER|CONTACT_ENCRYPTION_CURRENT_KEY_ID|CONTACT_ENCRYPTION_KEYS_V1)=.+' \
   "${project_root}/backend/Dockerfile" \
@@ -54,6 +62,7 @@ fi
 
 "${project_root}/deploy/scripts/sync-postgres-credentials.sh" --help >/dev/null
 "${project_root}/deploy/scripts/verify-local-infra.sh" --help >/dev/null
+node "${project_root}/deploy/scripts/configure-local-amap.mjs" --help >/dev/null
 
 for script in \
   "${project_root}/deploy/scripts/sync-postgres-credentials.sh" \
