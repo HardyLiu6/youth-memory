@@ -52,10 +52,36 @@ src/
 |---|---|
 | `VITE_API_BASE_URL` | API 基础地址，默认 `/api/v1` |
 | `API_PROXY_TARGET` | H5 开发服务器的 `/api/v1` 代理目标，默认 `http://127.0.0.1:8080`，仅服务端配置读取，不进入客户端 `import.meta.env` |
-| `VITE_AMAP_WEB_KEY` | 高德地图 H5 Web Key，需配置域名/Referer 限制 |
-| `VITE_AMAP_SECURITY_CODE` | 高德 JS API 安全密钥，开发环境使用；2021-12-02 后申请的 key 必填 |
-| `VITE_AMAP_SERVICE_HOST` | 生产环境高德代理服务地址，用于避免在前端暴露安全密钥 |
+| `VITE_AMAP_WEB_KEY` | 公开的高德地图 H5 Web Key，仅供本地开发回退；只接受 8–128 位字母、数字、下划线或连字符，并需配置域名/Referer 限制 |
+| `AMAP_SECURITY_CODE` | 高德安全码，仅由 Vite 开发服务器读取；只接受 8–128 位字母、数字、下划线或连字符，禁止添加 `VITE_` 前缀 |
 | `VITE_AMAP_DEBUG` | 是否输出高德脚本加载调试日志，默认关闭 |
+
+开发时若未注入运行时配置，地图使用 `VITE_AMAP_WEB_KEY` 和固定同源
+`/_AMapService`。只有 `AMAP_SECURITY_CODE` 满足上述 token 约束时，Vite
+才注册 `/_AMapService` 代理；代理只放行 `GET` / `HEAD`，并由服务端追加
+`jscode`。显式运行时配置始终优先，字段类型、Web Key token 或严格等于
+`/_AMapService` 的 `amapServiceHost` 任一无效时都会拒绝加载，不回退构建变量。
+生产入口通过以下公开对象注入地图开关和公开连接信息，安全码不进入该对象：
+
+```js
+window.__YM_RUNTIME_CONFIG__ = {
+  amapEnabled: true,
+  amapWebKey: 'your_public_amap_web_key',
+  amapServiceHost: '/_AMapService',
+}
+```
+
+Docker Compose 生产运行时使用根环境变量 `AMAP_ENABLED`、公开的
+`AMAP_WEB_KEY` 和只保存路径的 `AMAP_SECURITY_CODE_FILE`。安全码文件以
+只读 secret 挂载到 Nginx 容器；启动脚本生成同源代理配置和不缓存的
+`runtime-config.js`。`AMAP_ENABLED=true` 时缺少或非法的 Web Key/安全码会使
+前端容器启动失败；`false` 时不要求凭据，`/_AMapService` 返回不可用并由页面
+保持城市列表兜底。
+
+Vite 的 `host: 0.0.0.0` 与 `allowedHosts: all` 是既有 Cloud Studio 转发需求，
+不能作为互联网开放部署配置。设置 `AMAP_SECURITY_CODE` 的开发服务必须置于
+受控访问边界内，例如仅可信开发网络、访问控制后的工作区或受限端口转发；
+不得把携带代理安全码的开发服务直接暴露到不受信任网络。
 
 开发与生产覆盖分别见 `.env.development`、`.env.production`。
 

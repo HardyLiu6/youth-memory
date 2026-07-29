@@ -85,8 +85,28 @@ curl -fsS http://localhost:8080/actuator/health
 - 根目录 `.env` 仅用于本地运行，必须被 Git 忽略；生产密钥由部署环境的安全密钥源注入，不复用样例或本地生成值。
 - SMTP 凭据、管理员引导密码、JWT 密钥、邀请码 Pepper、联系方式加密密钥及 MinIO 管理凭据只存在于运行环境，不进入前端、日志、提交或发布证据。
 - `MINIO_ENDPOINT` 用于后端内部存取，`MINIO_PUBLIC_ENDPOINT` 只用于生成浏览器可达的短时 URL；容器生产部署必须显式设置真实外部入口，bucket 保持私有。
-- 高德 Web Key 必须配置域名/Referer 限制；安全码只可在受控开发环境注入，生产优先使用 `VITE_AMAP_SERVICE_HOST` 代理。
+- 高德 Web Key 必须配置域名/Referer 限制；生产公开配置通过 `window.__YM_RUNTIME_CONFIG__` 运行时注入。安全码只由同源代理读取，开发 Vite 使用非 `VITE_` 的 `AMAP_SECURITY_CODE`，不得进入客户端变量、运行时公开对象或日志；配置该安全码时，既有 Cloud Studio 所需的 `0.0.0.0` / `allowedHosts: all` 开发服务必须置于受控访问边界，不得直接暴露到不受信任网络。
 - 令牌、密码、邀请码、验证码、登录邮箱、完整联系方式、对象键和预签名 URL 不得写入日志或验收证据。
+
+生产容器启用高德时，在根目录 `.env` 设置 `AMAP_ENABLED=true`、
+`AMAP_WEB_KEY=<受域名限制的公开 Web Key>` 和
+`AMAP_SECURITY_CODE_FILE=<宿主机只读安全码文件绝对路径>`。Compose 只把安全码
+文件挂载到 `/run/secrets/amap_security_code`；前端镜像在启动时生成不缓存的
+公开 `/runtime-config.js`，Nginx 从 secret 文件生成同源 `/_AMapService`
+代理配置。安全码不经过 Docker build args、镜像环境、前端 bundle 或公开运行时对象。
+未启用时保持 `AMAP_ENABLED=false`，地图自动使用城市列表兜底。
+
+仓库与产物边界可执行：
+
+```bash
+node deploy/scripts/scan-amap-secret-boundary.mjs
+node deploy/scripts/scan-amap-secret-boundary.mjs \
+  --secret-file /absolute/path/to/amap-security-code \
+  --artifact frontend/dist/build/h5 \
+  --image youth-memory-frontend
+```
+
+当前曾提交过的高德凭据必须在控制台撤销并轮换；代码扫描通过不能证明该外部动作已完成。
 
 ## 文档入口
 

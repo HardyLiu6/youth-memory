@@ -19,7 +19,9 @@
 flowchart LR
     U[已验证用户] --> F[uni-app H5 前端]
     F -->|/api/v1| B[Spring Boot 后端]
-    F -->|地图渲染 / 用户主动定位辅助| A[高德 JS API]
+    F -->|公开 Web Key 加载地图 SDK| A[高德 JS API]
+    F -->|同源 /_AMapService| N
+    N -->|运行时追加安全码| A
     B --> P[(PostgreSQL)]
     B --> M[(MinIO 私有对象)]
     N[Nginx] --> F
@@ -31,7 +33,7 @@ flowchart LR
 1. 前端只通过后端 API 读取业务数据和申请媒体访问链接，不能直连 PostgreSQL 或持有 MinIO 管理凭据。
 2. 当前高德地图用于 H5 底图、省/城市聚合标记，以及个人中心由用户主动触发的一次性地址填充辅助；选中城市后的已授权成员 `PRECISE` 标记层属于目标架构，当前未实现（见 §11）；城市目录、筛选、聚合、成员坐标过滤与权限判断均由后端负责。
 3. 后端是身份、隐私、地图可见性和媒体授权的唯一裁决点。
-4. Nginx 是外部入口；PostgreSQL、MinIO API 与 MinIO Console 不直接暴露到生产公网。
+4. Nginx 是外部入口；高德安全码仅由其运行时 secret 文件生成同源代理配置，不进入前端 bundle、公开运行时对象或日志。PostgreSQL、MinIO API 与 MinIO Console 不直接暴露到生产公网。
 
 ## 3. 仓库目录
 
@@ -95,7 +97,7 @@ youth-memory/
 | `components/` | 无特定页面归属的展示组件；只通过 props/events 或明确 store 协作 |
 | `modules/` | 按业务域收纳页面状态、领域组件、表单校验和用例编排 |
 | `pages/` | uni-app 路由入口；保持薄，只组装模块和处理页面生命周期 |
-| `platform/amap-loader.ts` | 高德 JS API 脚本、插件与安全配置加载；不承载业务规则 |
+| `platform/amap-loader.ts` | 高德 JS API 脚本、插件与公开运行时配置加载；浏览器只设置同源 `serviceHost`，不持有高德安全码，不承载业务规则 |
 | `platform/location/` | 用户主动触发的一次性定位与逆地理编码辅助，输出受控地址模型 |
 | `platform/map/` | `MapRenderer` 与 H5 高德实现；当前只渲染受控中心点聚合层，目标职责还包括后端已授权的成员 `PRECISE` 点层（当前未实现，见 §11），并为 P1 小程序实现预留替换点 |
 | `stores/` | 跨页面状态，如认证态和当前用户；不能成为任意业务数据的缓存桶 |
