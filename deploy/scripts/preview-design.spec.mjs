@@ -16,6 +16,7 @@ import {
   browserCommand,
   createPreviewServer,
   parseArguments,
+  startPreview,
 } from './preview-design.mjs'
 
 const execFileAsync = promisify(execFile)
@@ -185,6 +186,25 @@ test('escapes names rendered in directory listings', async context => {
   assert.match(body, /&lt;unsafe&gt;\.html/u)
   assert.doesNotMatch(body, /<unsafe>/u)
   assert.match(body, /%3Cunsafe%3E\.html/u)
+})
+
+test('opens the resolved preview URL after the foreground server starts', async context => {
+  const fixture = await createFixture(context)
+  const openedUrls = []
+  const running = await startPreview({
+    root: fixture.root,
+    host: '127.0.0.1',
+    port: 0,
+    open: true,
+    help: false,
+  }, {
+    openBrowser: url => openedUrls.push(url),
+  })
+  context.after(() => new Promise(resolve => running.server.close(resolve)))
+
+  assert.match(running.url, /^http:\/\/127\.0\.0\.1:[1-9][0-9]*\/$/u)
+  assert.deepEqual(openedUrls, [running.url])
+  assert.equal((await fetch(running.url)).status, 200)
 })
 
 test('prints CLI help without starting a server', async () => {
