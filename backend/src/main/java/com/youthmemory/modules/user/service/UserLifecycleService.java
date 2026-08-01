@@ -3,6 +3,9 @@ package com.youthmemory.modules.user.service;
 import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUserService;
+import com.youthmemory.modules.activity.service.MemberActivityScope;
+import com.youthmemory.modules.activity.service.MemberActivityService;
+import com.youthmemory.modules.activity.service.MemberActivityType;
 import com.youthmemory.modules.media.dto.MediaUploadResponse;
 import com.youthmemory.modules.media.service.MediaService;
 import com.youthmemory.modules.user.repository.UserAvatarBinding;
@@ -26,6 +29,7 @@ public class UserLifecycleService {
     private final UserRepository users;
     private final MediaService media;
     private final Clock clock;
+    private final MemberActivityService activityService;
 
     /**
      * 创建用户生命周期服务。
@@ -34,13 +38,16 @@ public class UserLifecycleService {
      * @param users 用户仓储
      * @param media 媒体公开应用服务
      * @param clock 应用时钟
+     * @param activityService 成员动态服务
      * @author LJD
      */
-    public UserLifecycleService(CurrentUserService currentUsers, UserRepository users, MediaService media, Clock clock) {
+    public UserLifecycleService(CurrentUserService currentUsers, UserRepository users, MediaService media,
+            Clock clock, MemberActivityService activityService) {
         this.currentUsers = currentUsers;
         this.users = users;
         this.media = media;
         this.clock = clock;
+        this.activityService = activityService;
     }
 
     /**
@@ -69,6 +76,8 @@ public class UserLifecycleService {
         if (oldAssetId != null) {
             media.scheduleDeletion(userId, oldAssetId);
         }
+        activityService.record(userId, MemberActivityType.AVATAR_UPDATED,
+                MemberActivityScope.ANY_MEMBER_SURFACE);
         return uploaded;
     }
 
@@ -85,6 +94,7 @@ public class UserLifecycleService {
         OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
         if (users.requestDeletion(userId, userId, now)) {
             media.scheduleOwnerMediaDeletion(userId, now);
+            activityService.suppressAllEvents(userId);
             return;
         }
         String status = users.findAccountStatusById(userId).orElse(null);

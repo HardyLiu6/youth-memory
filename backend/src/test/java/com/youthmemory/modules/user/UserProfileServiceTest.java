@@ -17,6 +17,7 @@ import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUser;
 import com.youthmemory.common.security.CurrentUserService;
+import com.youthmemory.modules.activity.service.MemberActivityService;
 import com.youthmemory.modules.user.dto.MyProfileResponse;
 import com.youthmemory.modules.user.dto.UpdateMyContactsRequest;
 import com.youthmemory.modules.user.dto.UpdateMyProfileRequest;
@@ -66,6 +67,7 @@ class UserProfileServiceTest {
     @Mock private UserContactRepository contactRepository;
     private ContactEncryptionService encryptionService;
     @Mock private ContactMaskingService maskingService;
+    @Mock private MemberActivityService activityService;
 
     private UserProfileService service;
 
@@ -82,7 +84,8 @@ class UserProfileServiceTest {
                 contactRepository,
                 encryptionService,
                 maskingService,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                activityService);
     }
 
     @Test
@@ -263,7 +266,7 @@ class UserProfileServiceTest {
     }
 
     @Test
-    void missingLockedProfileAndLostUpdateReturnNotFoundWithoutContactAccess() {
+    void missingLockedProfileAndLostUpdateReturnNotFound() {
         allowSelfProfile("ACTIVE");
         when(userRepository.lockAccountStatusById(USER_ID)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.updateProfile(USER_ID, profileRequest("WORKING")))
@@ -271,11 +274,12 @@ class UserProfileServiceTest {
                         exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.NOT_FOUND));
 
         when(userRepository.lockAccountStatusById(USER_ID)).thenReturn(Optional.of("ACTIVE"));
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser(true)));
+        when(contactRepository.findActiveByUserId(USER_ID)).thenReturn(List.of());
         when(userRepository.updateProfile(eq(USER_ID), any(), eq(USER_ID), any())).thenReturn(false);
         assertThatThrownBy(() -> service.updateProfile(USER_ID, profileRequest("WORKING")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.NOT_FOUND));
-        verifyNoInteractions(contactRepository);
     }
 
     @Test
@@ -397,6 +401,8 @@ class UserProfileServiceTest {
     void emptyContactListClearsAllActiveContacts() {
         allowActive();
         when(userRepository.lockAccountStatusById(USER_ID)).thenReturn(Optional.of("ACTIVE"));
+        when(contactRepository.findActiveByUserId(USER_ID))
+                .thenReturn(List.of(storedContact(ContactType.WECHAT, "wechat-cipher", true)));
 
         assertThat(service.replaceContacts(USER_ID, new UpdateMyContactsRequest(List.of()))).isEmpty();
 

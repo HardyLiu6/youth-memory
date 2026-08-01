@@ -13,6 +13,7 @@ class OriginIpMaskerTest {
     void masksIpv4ToNetworkAddress() {
         assertThat(masker.mask("203.0.113.197")).isEqualTo("203.0.113.0/24");
         assertThat(masker.mask(" 127.0.0.1 ")).isEqualTo("127.0.0.0/24");
+        assertThat(masker.mask("198.18.1.42")).isEqualTo("198.18.1.0/24");
     }
 
     @Test
@@ -26,10 +27,39 @@ class OriginIpMaskerTest {
     }
 
     @Test
+    void masksIpv4MappedIpv6AccordingToItsIpv6Syntax() {
+        assertThat(masker.mask("::ffff:198.18.1.42"))
+                .isEqualTo("0:0:0:0:0:0:0:0/64");
+    }
+
+    @Test
+    void rejectsMalformedIpv6WithoutResolvingItAsAHostName() {
+        assertThat(masker.mask(".1:2")).isNull();
+        assertThat(masker.mask("::ffff:0198.18.1.42")).isNull();
+        assertThat(masker.mask("::ffff:999.18.1.42")).isNull();
+    }
+
+    @Test
+    void rejectsZonesOutsideControlledIpv6Syntax() {
+        assertThat(masker.mask("198.18.1.42%eth0")).isNull();
+        assertThat(masker.mask("fe80::1234%")).isNull();
+        assertThat(masker.mask("fe80::1234%eth0%extra")).isNull();
+        assertThat(masker.mask("%eth0")).isNull();
+        assertThat(masker.mask("fe80::1234%eth/0")).isNull();
+    }
+
+    @Test
     void invalidOrMissingAddressProducesNullInsteadOfInvalidInetText() {
         assertThat(masker.mask(null)).isNull();
         assertThat(masker.mask(" ")).isNull();
         assertThat(masker.mask("not-an-ip")).isNull();
+    }
+
+    @Test
+    void rejectsMalformedIpv4WithoutResolvingItAsAHostName() {
         assertThat(masker.mask("999.1.1.1")).isNull();
+        assertThat(masker.mask("198..1.42")).isNull();
+        assertThat(masker.mask("2147483648.18.1.42")).isNull();
+        assertThat(masker.mask("0198.18.1.42")).isNull();
     }
 }

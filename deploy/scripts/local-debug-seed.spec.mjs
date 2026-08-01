@@ -46,6 +46,22 @@ test('seed SQL covers the fixed account matrix and remains idempotent', async ()
   }
   assert.match(sql, /privacy_policy_version/u)
   assert.match(sql, /moderation_status/u)
+  assert.match(sql, /INSERT INTO member_activity_events\s*\(\s*id,\s*actor_user_id,\s*activity_type,\s*visibility_scope,\s*created_at,\s*suppressed_at\s*\)/u)
+  assert.match(sql, /'PROFILE_UPDATED'/u)
+  assert.match(sql, /'CONTACTS_UPDATED'/u)
+  assert.match(sql, /'FOOD_MAP_JOINED'/u)
+  assert.match(sql, /'FOOD_MAP_STATUS_CHANGED'/u)
+  assert.match(sql, /'2026-07-29T0[1-9]:00:00Z'::timestamptz/u)
+  const activityInsert = sql.match(
+    /INSERT INTO member_activity_events[\s\S]*?(?=\nINSERT INTO invite_codes)/u,
+  )?.[0]
+  assert.ok(activityInsert)
+  assert.match(activityInsert, /ON CONFLICT \(id\) DO NOTHING;/u)
+  assert.doesNotMatch(activityInsert, /DO UPDATE|suppressed_at\s*=/u)
+  assert.doesNotMatch(
+    sql,
+    /member_activity_events\s*\([^)]*(?:email|contact_value|message|location_(?:lat|lng|text))/isu,
+  )
   assert.doesNotMatch(sql, /local-debug-shared-password|debug_wechat_2026/u)
   assert.doesNotMatch(sqlPath, /db[/\\]migration/u)
 })

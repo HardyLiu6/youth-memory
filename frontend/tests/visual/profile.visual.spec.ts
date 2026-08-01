@@ -49,7 +49,20 @@ async function installRejectedAmap(page: Page) {
       Geocoder: UnusedGeocoder,
       plugin: (_plugins: string[], ready: () => void) => ready(),
     }
-    ;(window as Window & { AMap?: typeof fakeAmap }).AMap = fakeAmap
+    const testWindow = window as Window & {
+      AMap?: typeof fakeAmap
+      __YM_RUNTIME_CONFIG__?: {
+        amapEnabled: boolean
+        amapWebKey: string
+        amapServiceHost: '/_AMapService'
+      }
+    }
+    testWindow.__YM_RUNTIME_CONFIG__ = {
+      amapEnabled: true,
+      amapWebKey: 'visual-test-key',
+      amapServiceHost: '/_AMapService',
+    }
+    testWindow.AMap = fakeAmap
   })
 }
 
@@ -331,6 +344,19 @@ test.describe('个人资料页面视觉回归', () => {
     await installRejectedAmap(page)
     await page.setViewportSize({ width: 1440, height: 900 })
     await openStablePage(page, profileCenterPath, '.profile-center-shell')
+    expect(await page.evaluate(() => {
+      const testWindow = window as Window & {
+        AMap?: { Geolocation?: unknown }
+        __YM_RUNTIME_CONFIG__?: { amapEnabled?: unknown }
+      }
+      return {
+        geolocationMockInstalled: typeof testWindow.AMap?.Geolocation === 'function',
+        amapEnabled: testWindow.__YM_RUNTIME_CONFIG__?.amapEnabled,
+      }
+    })).toEqual({
+      geolocationMockInstalled: true,
+      amapEnabled: true,
+    })
     await page.locator('.sidebar [data-nav="foodmap"]').click()
 
     const precise = page.locator('[data-pane="foodmap"] .seg-btn').filter({ hasText: '精确标记点' })

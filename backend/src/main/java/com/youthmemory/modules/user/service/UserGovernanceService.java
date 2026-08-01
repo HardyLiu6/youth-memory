@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.api.PageResponse;
 import com.youthmemory.common.exception.BusinessException;
+import com.youthmemory.modules.activity.service.MemberActivityService;
 import com.youthmemory.modules.user.entity.UserEntity;
 import com.youthmemory.modules.user.repository.UserRepository;
 import java.time.OffsetDateTime;
@@ -28,15 +29,18 @@ public class UserGovernanceService {
     private static final Set<String> ACCOUNT_STATUSES = Set.of("PENDING", "ACTIVE", "REJECTED", "DISABLED", "DELETED");
 
     private final UserRepository userRepository;
+    private final MemberActivityService activityService;
 
     /**
      * 创建用户治理应用服务。
      *
      * @param userRepository 用户仓储
+     * @param activityService 成员动态服务
      * @author LJD
      */
-    public UserGovernanceService(UserRepository userRepository) {
+    public UserGovernanceService(UserRepository userRepository, MemberActivityService activityService) {
         this.userRepository = userRepository;
+        this.activityService = activityService;
     }
 
     /**
@@ -87,12 +91,16 @@ public class UserGovernanceService {
      */
     public boolean transitionUser(UUID userId, UUID adminId, UserGovernanceAction action, String reason) {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        return switch (action) {
+        boolean updated = switch (action) {
             case APPROVE -> userRepository.approvePendingUser(userId, adminId, now);
             case REJECT -> userRepository.rejectPendingUser(userId, adminId, reason, now);
             case DISABLE -> userRepository.disableUsableUser(userId, adminId, now);
             case ENABLE -> userRepository.enableDisabledUser(userId, adminId, now);
         };
+        if (updated && action == UserGovernanceAction.DISABLE) {
+            activityService.suppressAllEvents(userId);
+        }
+        return updated;
     }
 
     private static String normalizeStatus(String status) {

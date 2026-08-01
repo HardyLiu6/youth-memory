@@ -100,7 +100,7 @@ function passingReport(overrides = {}) {
       nodeVersion: 'v20.19.0',
       platform: 'linux-x64',
       jvmArguments: '-Xms256m -Xmx512m',
-      databaseState: 'fresh acceptance seed; Flyway V1-V4; PostgreSQL 16',
+      databaseState: 'fresh acceptance seed; Flyway V1-V5; PostgreSQL 16',
       cacheState: 'cold application cache before warmup',
       timeZone: 'Asia/Shanghai',
     },

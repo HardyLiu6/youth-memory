@@ -3,6 +3,9 @@ package com.youthmemory.modules.user.service;
 import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUserService;
+import com.youthmemory.modules.activity.service.MemberActivityScope;
+import com.youthmemory.modules.activity.service.MemberActivityService;
+import com.youthmemory.modules.activity.service.MemberActivityType;
 import com.youthmemory.modules.user.dto.MyProfileResponse;
 import com.youthmemory.modules.user.dto.UpdateMyContactsRequest;
 import com.youthmemory.modules.user.dto.UpdateMyProfileRequest;
@@ -20,8 +23,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,6 +53,7 @@ public class UserProfileService {
     private final ContactEncryptionService encryptionService;
     private final ContactMaskingService maskingService;
     private final Clock clock;
+    private final MemberActivityService activityService;
 
     /**
      * 创建用户本人资料服务。
@@ -56,6 +64,7 @@ public class UserProfileService {
      * @param encryptionService 联系方式加密服务
      * @param maskingService 联系方式脱敏服务
      * @param clock 应用时钟
+     * @param activityService 成员动态服务
      * @author LJD
      */
     public UserProfileService(
@@ -64,13 +73,15 @@ public class UserProfileService {
             UserContactRepository contactRepository,
             ContactEncryptionService encryptionService,
             ContactMaskingService maskingService,
-            Clock clock) {
+            Clock clock,
+            MemberActivityService activityService) {
         this.currentUserService = currentUserService;
         this.userRepository = userRepository;
         this.contactRepository = contactRepository;
         this.encryptionService = encryptionService;
         this.maskingService = maskingService;
         this.clock = clock;
+        this.activityService = activityService;
     }
 
     /**
@@ -108,6 +119,7 @@ public class UserProfileService {
         if (!SELF_PROFILE_STATUSES.contains(lockedStatus)) {
             throw new BusinessException(ApiResultCode.ACCOUNT_NOT_ACTIVE);
         }
+        MyProfileResponse before = loadProfile(userId);
         UserProfileUpdateCommand command = new UserProfileUpdateCommand(
                 request.nickname(), request.realName(), request.className(), request.major(),
                 request.graduationYear(), request.currentCityCode(), request.currentStatus(), request.bio(),
@@ -117,7 +129,9 @@ public class UserProfileService {
         if (!updated) {
             throw new BusinessException(ApiResultCode.NOT_FOUND);
         }
-        return loadProfile(userId);
+        MyProfileResponse after = loadProfile(userId);
+        publishProfileChange(userId, before, after);
+        return after;
     }
 
     /**
@@ -137,6 +151,11 @@ public class UserProfileService {
             throw new BusinessException(ApiResultCode.ACCOUNT_NOT_ACTIVE);
         }
         List<UserContactRequest> contacts = validateContacts(request);
+        List<UserContactEntity> existingContacts = contactRepository.findActiveByUserId(userId);
+        if (contactsEqual(existingContacts, contacts)) {
+            return loadProfile(userId).contacts();
+        }
+        boolean publishesPublicContact = publishesPublicContact(existingContacts, contacts);
         List<UserContactResponse> responses = new ArrayList<>(contacts.size());
         EnumSet<ContactType> retainedTypes = EnumSet.noneOf(ContactType.class);
         OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
@@ -160,7 +179,86 @@ public class UserProfileService {
                     contact.type(), maskingService.mask(contact.type(), contact.value()), contact.visibleToActiveUsers()));
         });
         contactRepository.softDeleteTypesExcept(userId, retainedTypes, userId, now);
+        boolean hasPublicContact = responses.stream().anyMatch(UserContactResponse::visibleToActiveUsers);
+        if (publishesPublicContact) {
+            activityService.record(
+                    userId, MemberActivityType.CONTACTS_UPDATED, MemberActivityScope.ANY_MEMBER_SURFACE);
+        } else if (!hasPublicContact) {
+            activityService.suppressType(userId, MemberActivityType.CONTACTS_UPDATED);
+        }
         return List.copyOf(responses);
+    }
+
+    private void publishProfileChange(UUID userId, MyProfileResponse before, MyProfileResponse after) {
+        if (before == null || before.equals(after)) {
+            return;
+        }
+        if (!after.directoryVisible()) {
+            activityService.suppressDirectoryEvents(userId);
+            if (!after.showAvatar()) {
+                activityService.suppressType(userId, MemberActivityType.AVATAR_UPDATED);
+            }
+            return;
+        }
+        boolean avatarWithdrawn = before.showAvatar() && !after.showAvatar();
+        if (avatarWithdrawn) {
+            activityService.suppressType(userId, MemberActivityType.AVATAR_UPDATED);
+        }
+        MemberActivityType type;
+        if (!before.directoryVisible()) {
+            type = MemberActivityType.PROFILE_PUBLISHED;
+        } else if ((!before.showRealName() && after.showRealName())
+                || (!before.showAvatar() && after.showAvatar())) {
+            type = MemberActivityType.PROFILE_VISIBILITY_UPDATED;
+        } else if (publicProfileContentChanged(before, after)) {
+            type = MemberActivityType.PROFILE_UPDATED;
+        } else {
+            return;
+        }
+        activityService.record(userId, type, MemberActivityScope.DIRECTORY);
+    }
+
+    private static boolean publicProfileContentChanged(MyProfileResponse before, MyProfileResponse after) {
+        return !Objects.equals(before.nickname(), after.nickname())
+                || !Objects.equals(before.className(), after.className())
+                || !Objects.equals(before.major(), after.major())
+                || !Objects.equals(before.graduationYear(), after.graduationYear())
+                || !Objects.equals(before.currentCityCode(), after.currentCityCode())
+                || !Objects.equals(before.currentStatus(), after.currentStatus())
+                || !Objects.equals(before.bio(), after.bio())
+                || (before.showRealName() && after.showRealName()
+                    && !Objects.equals(before.realName(), after.realName()));
+    }
+
+    private boolean publishesPublicContact(
+            List<UserContactEntity> existing, List<UserContactRequest> requested) {
+        Map<ContactType, UserContactEntity> byType = existing.stream()
+                .collect(Collectors.toMap(UserContactEntity::getContactType, Function.identity()));
+        return requested.stream()
+                .filter(contact -> contact.visibleToActiveUsers())
+                .anyMatch(contact -> {
+                    UserContactEntity stored = byType.get(contact.type());
+                    return stored == null
+                            || !Boolean.TRUE.equals(stored.getVisibleToActiveUsers())
+                            || !Objects.equals(encryptionService.decrypt(
+                                    stored.getEncryptionKeyId(), stored.getEncryptedValue()), contact.value());
+                });
+    }
+
+    private boolean contactsEqual(List<UserContactEntity> existing, List<UserContactRequest> requested) {
+        if (existing.size() != requested.size()) {
+            return false;
+        }
+        Map<ContactType, UserContactEntity> byType = existing.stream()
+                .collect(Collectors.toMap(UserContactEntity::getContactType, Function.identity()));
+        return requested.stream().allMatch(contact -> {
+            UserContactEntity stored = byType.get(contact.type());
+            return stored != null
+                    && Objects.equals(Boolean.TRUE.equals(stored.getVisibleToActiveUsers()),
+                            contact.visibleToActiveUsers())
+                    && Objects.equals(encryptionService.decrypt(
+                            stored.getEncryptionKeyId(), stored.getEncryptedValue()), contact.value());
+        });
     }
 
     private MyProfileResponse loadProfile(UUID userId) {

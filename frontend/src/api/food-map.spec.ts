@@ -102,6 +102,23 @@ describe('foodMapApi', () => {
         keyword: 'Alice',
       })
     })
+
+    it('forwards excludeSelf for dashboard same-city recommendations', async () => {
+      vi.mocked(http.get).mockResolvedValue({ items: [], total: 0 } as never)
+
+      await foodMapApi.listMembers('SH', {
+        page: 1,
+        pageSize: 4,
+        excludeSelf: true,
+      })
+
+      expect(http.get).toHaveBeenCalledWith('/food-map/members', {
+        cityCode: 'SH',
+        page: 1,
+        pageSize: 4,
+        excludeSelf: true,
+      })
+    })
   })
 
   describe('getMyProfile', () => {

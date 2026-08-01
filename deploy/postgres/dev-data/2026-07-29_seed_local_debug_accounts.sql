@@ -323,6 +323,30 @@ ON CONFLICT (id) DO UPDATE SET
     updated_by = EXCLUDED.updated_by,
     deleted_at = NULL;
 
+-- 仅提供确定性的受控事件事实；不保存邮箱、联系方式值、留言或位置详情。
+INSERT INTO member_activity_events (
+    id, actor_user_id, activity_type, visibility_scope, created_at, suppressed_at
+) VALUES
+    ('77000000-0000-0000-0000-000000000001'::uuid,
+     '70000000-0000-0000-0000-000000000102'::uuid,
+     'PROFILE_UPDATED', 'DIRECTORY', '2026-07-29T01:00:00Z'::timestamptz, NULL),
+    ('77000000-0000-0000-0000-000000000002'::uuid,
+     '70000000-0000-0000-0000-000000000105'::uuid,
+     'CONTACTS_UPDATED', 'DIRECTORY', '2026-07-29T02:00:00Z'::timestamptz, NULL),
+    ('77000000-0000-0000-0000-000000000003'::uuid,
+     '70000000-0000-0000-0000-000000000101'::uuid,
+     'FOOD_MAP_JOINED', 'FOOD_MAP', '2026-07-29T03:00:00Z'::timestamptz, NULL),
+    ('77000000-0000-0000-0000-000000000004'::uuid,
+     '70000000-0000-0000-0000-000000000104'::uuid,
+     'FOOD_MAP_STATUS_CHANGED', 'FOOD_MAP', '2026-07-29T04:00:00Z'::timestamptz, NULL),
+    ('77000000-0000-0000-0000-000000000005'::uuid,
+     '70000000-0000-0000-0000-000000000108'::uuid,
+     'PROFILE_PUBLISHED', 'DIRECTORY', '2026-07-29T05:00:00Z'::timestamptz, NULL),
+    ('77000000-0000-0000-0000-000000000006'::uuid,
+     '70000000-0000-0000-0000-000000000106'::uuid,
+     'FOOD_MAP_UPDATED', 'FOOD_MAP', '2026-07-29T06:00:00Z'::timestamptz, NULL)
+ON CONFLICT (id) DO NOTHING;
+
 INSERT INTO invite_codes (
     id, code_hash, hash_algorithm, max_uses, used_count, expires_at, disabled,
     note, created_by, updated_by

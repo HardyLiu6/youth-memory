@@ -289,6 +289,8 @@ class P0OpenApiContractIntegrationTest {
                 "disabled", "disabledAt", "note", "createdAt");
         assertSchemaFields(api, "ContactRevealResponse", "contactType", "value", "displaySeconds");
         assertSchemaFields(api, "UserContactResponse", "type", "maskedValue", "visibleToActiveUsers");
+        assertSchemaFields(api, "MemberActivity", "id", "activityType", "actorDisplayName", "cityName",
+                "availabilityStatus", "createdAt");
         assertSchemaFields(api, "FoodMapMemberResponse", "userId", "nickname", "realName", "avatarAssetId",
                 "cityCode", "locationLat", "locationLng", "locationText", "availabilityStatus", "foodTags",
                 "message", "contacts", "updatedAt");

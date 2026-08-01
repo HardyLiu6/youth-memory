@@ -1,4 +1,5 @@
 DROP TABLE IF EXISTS admin_audit_logs;
+DROP TABLE IF EXISTS member_activity_events;
 DROP TABLE IF EXISTS users;
 
 CREATE TABLE users (
@@ -42,6 +43,15 @@ CREATE TABLE users (
 
 CREATE UNIQUE INDEX uk_users_email_normalized ON users(email_normalized);
 CREATE INDEX idx_users_account_status ON users(account_status);
+
+CREATE TABLE member_activity_events (
+    id VARCHAR(36) PRIMARY KEY,
+    actor_user_id VARCHAR(36) NOT NULL,
+    activity_type VARCHAR(48) NOT NULL,
+    visibility_scope VARCHAR(24) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    suppressed_at TIMESTAMP WITH TIME ZONE
+);
 
 CREATE TABLE admin_audit_logs (
     id VARCHAR(36) PRIMARY KEY,

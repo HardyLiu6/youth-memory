@@ -28,6 +28,7 @@ export const P0_TABLES = Object.freeze([
   'invite_codes',
   'admin_audit_logs',
   'contact_view_logs',
+  'member_activity_events',
 ])
 
 export const ROLLBACK_TRIGGERS = Object.freeze({

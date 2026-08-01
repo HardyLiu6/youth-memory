@@ -1210,6 +1210,10 @@ test('business baseline and synthetic transition judgments enforce exact P0 coun
   assert.doesNotThrow(() => validateEmptyBusinessBaseline(baseline))
   assert.doesNotThrow(() => validateSyntheticMediaTransition(baseline, { ...baseline, mediaAssets: 1 }))
   assert.throws(() => validateEmptyBusinessBaseline({ ...baseline, inviteCodes: 1 }), /baseline/i)
+  assert.throws(() => validateEmptyBusinessBaseline({
+    ...baseline,
+    memberActivityEvents: 1,
+  }), /baseline/i)
   assert.throws(() => validateSyntheticMediaTransition(baseline, {
     ...baseline,
     mediaAssets: 1,
@@ -1607,6 +1611,7 @@ test('verification source checks health, Flyway success, empty baseline and brow
     'invite_codes',
     'admin_audit_logs',
     'contact_view_logs',
+    'member_activity_events',
   ]) assert.match(source, new RegExp(table))
   assert.match(source, /baselineBeforeSyntheticChecks/)
   assert.match(source, /afterSyntheticChecks/)
@@ -1787,5 +1792,6 @@ function p0Counts() {
     inviteCodes: 0,
     adminAuditLogs: 0,
     contactViewLogs: 0,
+    memberActivityEvents: 0,
   }
 }

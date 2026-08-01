@@ -46,7 +46,17 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
 
   expect(initialFoodMapProfile).toMatchObject({
     status: 200,
-    body: { code: 0, data: { cityCode: '110100', visible: true } },
+    body: {
+      code: 0,
+      data: {
+        cityCode: '110100',
+        locationPrecision: 'DISTRICT',
+        locationLat: 39.95,
+        locationLng: 116.31,
+        locationText: '北京市·海淀区',
+        visible: true,
+      },
+    },
   })
 
   const result = await page.evaluate(async ({ memberId, authorizationHeader }) => {
@@ -72,7 +82,10 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       cities,
       foodMapCities,
       foodMapMembers,
+      pagedFoodMapMembers,
+      missingFoodMapCity,
       foodMapOptions,
+      activities,
       media,
       malformedMedia,
       adminUsers,
@@ -103,8 +116,11 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       authenticatedGet(`/api/v1/users/${memberId}`),
       authenticatedGet('/api/v1/cities'),
       authenticatedGet('/api/v1/food-map/cities'),
+      authenticatedGet('/api/v1/food-map/members?cityCode=110100&page=1&pageSize=1&excludeSelf=true'),
+      authenticatedGet('/api/v1/food-map/members?cityCode=110100&page=2&pageSize=1&excludeSelf=true'),
       authenticatedGet('/api/v1/food-map/members'),
       authenticatedGet('/api/v1/food-map/options'),
+      authenticatedGet('/api/v1/activities?page=1&pageSize=4'),
       authenticatedGet('/api/v1/media/66666666-6666-4666-8666-666666666666/access-url'),
       authenticatedGet('/api/v1/media/66666666-not-a-uuid/access-url'),
       authenticatedGet('/api/v1/admin/users'),
@@ -135,7 +151,48 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       authenticatedMutation(`/api/v1/admin/food-map-profiles/44444444-4444-4444-8444-444444444444`, 'PATCH', { action: 'HIDE' }),
       authenticatedMutation(`/api/v1/admin/media-assets/66666666-6666-4666-8666-666666666666`, 'PATCH', { action: 'DELETE' }),
     ])
-    const updateFoodMap = await authenticatedMutation('/api/v1/food-map/me', 'PUT', { cityCode: '110100' })
+    const invalidUpdateFoodMap = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
+      cityCode: '110100',
+    })
+    const invalidDuplicateTags = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
+      cityCode: '110100',
+      availabilityStatus: 'OPEN_TO_MEET',
+      foodTags: ['COFFEE', 'COFFEE'],
+      visible: false,
+    })
+    const invalidTooManyTags = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
+      cityCode: '110100',
+      availabilityStatus: 'OPEN_TO_MEET',
+      foodTags: ['COFFEE', 'MILK_TEA', 'HOT_POT', 'BBQ', 'CANTEEN_MEMORY', 'CITY_WALK'],
+      visible: false,
+    })
+    const invalidDetailedLocation = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
+      cityCode: '110100',
+      availabilityStatus: 'OPEN_TO_MEET',
+      foodTags: ['COFFEE'],
+      visible: false,
+      locationPrecision: 'DISTRICT',
+      locationText: '海淀区',
+    })
+    const updateFoodMap = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
+      cityCode: '110100',
+      availabilityStatus: 'LIMITED_AVAILABILITY',
+      foodTags: ['COFFEE'],
+      visible: true,
+      privacyPolicyVersion: '2026-07',
+      locationPrecision: 'DISTRICT',
+      locationLat: 39.95,
+      locationLng: 116.31,
+      locationText: '海淀区',
+      message: '新的视觉测试留言',
+    })
+    const replaceFoodMapWithCityDefaults = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
+      cityCode: '110100',
+      availabilityStatus: 'PASSING_BY',
+      foodTags: [],
+      visible: false,
+    })
+    const invalidEnableVisibility = await authenticatedMutation('/api/v1/food-map/me/visibility', 'PATCH', { visible: true })
     const hideFoodMap = await authenticatedMutation('/api/v1/food-map/me/visibility', 'PATCH', { visible: false })
     const finalFoodMapProfile = await authenticatedGet('/api/v1/food-map/me')
     const patchedAdminUser = await authenticatedGet(`/api/v1/admin/users/${memberId}`)
@@ -167,7 +224,10 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       cities,
       foodMapCities,
       foodMapMembers,
+      pagedFoodMapMembers,
+      missingFoodMapCity,
       foodMapOptions,
+      activities,
       media,
       malformedMedia,
       adminUsers,
@@ -187,7 +247,13 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       uploadAvatar,
       requestDeletion,
       revealContact,
+      invalidUpdateFoodMap,
+      invalidDuplicateTags,
+      invalidTooManyTags,
+      invalidDetailedLocation,
       updateFoodMap,
+      replaceFoodMapWithCityDefaults,
+      invalidEnableVisibility,
       hideFoodMap,
       finalFoodMapProfile,
       uploadMedia,
@@ -215,8 +281,40 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
   expect(result.foodMapCities.body.data).toEqual([
     expect.objectContaining({ cityCode: '110100', visibleMemberCount: 1 }),
   ])
-  expect(result.foodMapMembers.body.data).toMatchObject({ total: 1, items: [expect.any(Object)] })
+  expect(result.foodMapMembers.body.data).toMatchObject({
+    page: 1,
+    pageSize: 1,
+    total: 1,
+    items: [expect.objectContaining({ userId: VISUAL_MEMBER_ID })],
+  })
+  expect(result.pagedFoodMapMembers.body.data).toMatchObject({
+    page: 2,
+    pageSize: 1,
+    total: 1,
+    items: [],
+  })
+  expect(result.missingFoodMapCity).toMatchObject({
+    status: 400,
+    body: { code: 40000, data: null },
+  })
   expect(result.foodMapOptions.body.data).toMatchObject({ privacyPolicyVersion: '2026-07' })
+  expect(result.activities.body.data).toMatchObject({
+    page: 1,
+    pageSize: 4,
+    total: 3,
+    items: [
+      {
+        id: expect.any(String),
+        activityType: 'FOOD_MAP_JOINED',
+        actorDisplayName: '拾光同学',
+        cityName: '北京市',
+      },
+      expect.any(Object),
+      expect.any(Object),
+    ],
+  })
+  expect(JSON.stringify(result.activities.body.data)).not.toContain('message')
+  expect(JSON.stringify(result.activities.body.data)).not.toContain('contacts')
   expect(result.media.body.data).toMatchObject({ expiresInSeconds: 300 })
   expect(result.malformedMedia).toMatchObject({ status: 501, body: { code: 50000, data: null } })
   expect(result.adminUsers.body.data).toMatchObject({ total: 1, items: [expect.any(Object)] })
@@ -238,9 +336,60 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
   expect(result.uploadAvatar).toMatchObject({ status: 200, body: { code: 0, data: { id: expect.any(String) } } })
   expect(result.requestDeletion).toMatchObject({ status: 200, body: { code: 0, data: null } })
   expect(result.revealContact).toMatchObject({ status: 200, body: { code: 0, data: { displaySeconds: 60 } } })
+  expect(result.invalidUpdateFoodMap).toMatchObject({
+    status: 400,
+    body: { code: 40000, data: null },
+  })
+  expect(result.invalidDuplicateTags).toMatchObject({
+    status: 400,
+    body: { code: 40000, data: null },
+  })
+  expect(result.invalidTooManyTags).toMatchObject({
+    status: 400,
+    body: { code: 40000, data: null },
+  })
+  expect(result.invalidDetailedLocation).toMatchObject({
+    status: 400,
+    body: { code: 40000, data: null },
+  })
   expect(result.updateFoodMap).toMatchObject({
     status: 200,
-    body: { code: 0, data: { cityCode: '110100', visible: true } },
+    body: {
+      code: 0,
+      data: {
+        cityCode: '110100',
+        availabilityStatus: 'LIMITED_AVAILABILITY',
+        foodTags: ['COFFEE'],
+        visible: true,
+        privacyPolicyVersion: '2026-07',
+        locationPrecision: 'DISTRICT',
+        locationLat: 39.95,
+        locationLng: 116.31,
+        locationText: '海淀区',
+        message: '新的视觉测试留言',
+      },
+    },
+  })
+  expect(result.replaceFoodMapWithCityDefaults).toMatchObject({
+    status: 200,
+    body: {
+      code: 0,
+      data: {
+        cityCode: '110100',
+        availabilityStatus: 'PASSING_BY',
+        foodTags: [],
+        visible: false,
+        locationPrecision: 'CITY',
+        locationLat: null,
+        locationLng: null,
+        locationText: null,
+        message: null,
+      },
+    },
+  })
+  expect(result.invalidEnableVisibility).toMatchObject({
+    status: 400,
+    body: { code: 40000, data: null },
   })
   expect(result.hideFoodMap).toMatchObject({ status: 200, body: { code: 0, data: { visible: false } } })
   expect(result.finalFoodMapProfile).toMatchObject({

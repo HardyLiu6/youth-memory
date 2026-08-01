@@ -17,6 +17,7 @@ import type {
   LoginResult,
   MediaAccessUrlResponse,
   MediaUploadResponse,
+  MemberActivity,
   MyFoodMapProfile,
   MyProfile,
   PageData,
@@ -83,8 +84,8 @@ const cities: CityCatalogItem[] = [{
 
 const foodMapProfile: MyFoodMapProfile = {
   cityCode: '110100',
-  locationLat: null,
-  locationLng: null,
+  locationLat: 39.95,
+  locationLng: 116.31,
   locationText: '北京市·海淀区',
   locationPrecision: 'DISTRICT',
   availabilityStatus: 'OPEN_TO_MEET',
@@ -132,6 +133,33 @@ const foodMapOptions: FoodMapOptions = {
   privacyPolicyVersion: '2026-07',
   privacyPolicyText: '仅展示由你主动选择的城市级信息。',
 }
+
+const memberActivities: MemberActivity[] = [
+  {
+    id: '88888888-8888-4888-8888-888888888881',
+    activityType: 'FOOD_MAP_JOINED',
+    actorDisplayName: '拾光同学',
+    cityName: '北京市',
+    availabilityStatus: 'OPEN_TO_MEET',
+    createdAt: '2026-07-16T08:42:00+08:00',
+  },
+  {
+    id: '88888888-8888-4888-8888-888888888882',
+    activityType: 'PROFILE_UPDATED',
+    actorDisplayName: '晨光同学',
+    cityName: null,
+    availabilityStatus: null,
+    createdAt: '2026-07-16T07:25:00+08:00',
+  },
+  {
+    id: '88888888-8888-4888-8888-888888888883',
+    activityType: 'FOOD_MAP_STATUS_CHANGED',
+    actorDisplayName: '远山同学',
+    cityName: '北京市',
+    availabilityStatus: 'LIMITED_AVAILABILITY',
+    createdAt: '2026-07-15T21:00:00+08:00',
+  },
+]
 
 const adminUser: AdminUser = {
   userId: VISUAL_MEMBER_ID,
@@ -252,6 +280,7 @@ export const VISUAL_ROUTE_MATRIX: readonly VisualRouteDefinition[] = [
   { methods: ['GET'], path: '/api/v1/food-map/options' },
   { methods: ['GET', 'PUT'], path: '/api/v1/food-map/me' },
   { methods: ['PATCH'], path: '/api/v1/food-map/me/visibility' },
+  { methods: ['GET'], path: '/api/v1/activities' },
   { methods: ['POST'], path: '/api/v1/media' },
   { methods: ['GET'], path: MEDIA_ACCESS_PATTERN },
   { methods: ['GET', 'PATCH'], path: '/api/v1/admin/users' },
@@ -295,8 +324,15 @@ async function fulfillError(route: Route, status: number, code: number, message:
   })
 }
 
+export interface VisualApiRouteOptions {
+  dashboardFoodMapState?: 'complete' | 'incomplete'
+}
+
 /** 为视觉测试注入可审计、无真实敏感信息的 API 响应和短期测试会话。 */
-export async function installVisualApiRoutes(page: Page): Promise<void> {
+export async function installVisualApiRoutes(
+  page: Page,
+  options: VisualApiRouteOptions = {},
+): Promise<void> {
   await page.addInitScript((sessionToken) => {
     localStorage.setItem('ym_access_token', `enc:${btoa(sessionToken)}`)
     localStorage.setItem('ym_token_expires_at', '2099-01-01T00:00:00Z')
@@ -304,7 +340,19 @@ export async function installVisualApiRoutes(page: Page): Promise<void> {
 
   let appOrigin = parseHttpOrigin(page.url())
   let currentAdminUser: AdminUser = { ...adminUser }
-  let currentFoodMapProfile: MyFoodMapProfile = { ...foodMapProfile, foodTags: [...foodMapProfile.foodTags] }
+  let currentFoodMapProfile: MyFoodMapProfile = options.dashboardFoodMapState === 'incomplete'
+    ? {
+        ...foodMapProfile,
+        cityCode: null,
+        locationText: null,
+        availabilityStatus: null,
+        foodTags: [],
+        message: null,
+        visible: false,
+        privacyPolicyVersion: null,
+        privacyConfirmedAt: null,
+      }
+    : { ...foodMapProfile, foodTags: [...foodMapProfile.foodTags] }
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -372,16 +420,88 @@ export async function installVisualApiRoutes(page: Page): Promise<void> {
     if (method === 'GET' && path === '/api/v1/cities') return fulfill(route, cities)
     if (method === 'GET' && path === '/api/v1/food-map/me') return fulfill(route, currentFoodMapProfile)
     if (method === 'PUT' && path === '/api/v1/food-map/me') {
-      currentFoodMapProfile = { ...currentFoodMapProfile, visible: true, updatedAt: FIXTURE_TIMESTAMP }
+      const payload = request.postDataJSON() as Record<string, unknown>
+      const cityCode = typeof payload.cityCode === 'string' ? payload.cityCode : ''
+      const availabilityStatus = typeof payload.availabilityStatus === 'string'
+        ? payload.availabilityStatus
+        : ''
+      const foodTags = Array.isArray(payload.foodTags) ? payload.foodTags : null
+      const visible = payload.visible
+      const locationPrecision = payload.locationPrecision === undefined
+        ? 'CITY'
+        : payload.locationPrecision
+      const hasDetailedLocation = typeof payload.locationLat === 'number'
+        && Number.isFinite(payload.locationLat)
+        && typeof payload.locationLng === 'number'
+        && Number.isFinite(payload.locationLng)
+        && typeof payload.locationText === 'string'
+        && payload.locationText.trim().length > 0
+      const valid = cities.some(city => city.cityCode === cityCode)
+        && foodMapOptions.availabilityStatuses.includes(availabilityStatus as never)
+        && foodTags?.every(tag => foodMapOptions.foodTags.includes(tag as never))
+        && foodTags.length <= 5
+        && new Set(foodTags).size === foodTags.length
+        && typeof visible === 'boolean'
+        && ['CITY', 'DISTRICT', 'PRECISE'].includes(String(locationPrecision))
+        && (locationPrecision === 'CITY' || hasDetailedLocation)
+        && (!visible || payload.privacyPolicyVersion === foodMapOptions.privacyPolicyVersion)
+      if (!valid) return fulfillError(route, 400, 40000, '蹭饭资料参数无效')
+      currentFoodMapProfile = {
+        ...currentFoodMapProfile,
+        cityCode,
+        availabilityStatus: availabilityStatus as MyFoodMapProfile['availabilityStatus'],
+        foodTags: [...(foodTags ?? [])] as MyFoodMapProfile['foodTags'],
+        visible,
+        locationPrecision: locationPrecision as MyFoodMapProfile['locationPrecision'],
+        locationLat: locationPrecision === 'CITY' ? null : payload.locationLat as number,
+        locationLng: locationPrecision === 'CITY' ? null : payload.locationLng as number,
+        locationText: locationPrecision === 'CITY' ? null : payload.locationText as string,
+        message: typeof payload.message === 'string' ? payload.message : null,
+        privacyPolicyVersion: visible
+          ? foodMapOptions.privacyPolicyVersion
+          : currentFoodMapProfile.privacyPolicyVersion,
+        privacyConfirmedAt: visible ? FIXTURE_TIMESTAMP : currentFoodMapProfile.privacyConfirmedAt,
+        updatedAt: FIXTURE_TIMESTAMP,
+      }
       return fulfill(route, currentFoodMapProfile)
     }
     if (method === 'PATCH' && path === '/api/v1/food-map/me/visibility') {
+      const payload = request.postDataJSON() as Record<string, unknown>
+      if (payload.visible !== false) {
+        return fulfillError(route, 400, 40000, '仅支持关闭地图展示')
+      }
       currentFoodMapProfile = { ...currentFoodMapProfile, visible: false, updatedAt: FIXTURE_TIMESTAMP }
       return fulfill(route, currentFoodMapProfile)
     }
     if (method === 'GET' && path === '/api/v1/food-map/cities') return fulfill(route, cityAggregations)
-    if (method === 'GET' && path === '/api/v1/food-map/members') return fulfill(route, pageData([foodMapMember]))
+    if (method === 'GET' && path === '/api/v1/food-map/members') {
+      const cityCode = url.searchParams.get('cityCode')
+      if (!cityCode) return fulfillError(route, 400, 40000, 'cityCode 必填')
+      const pageNumber = Number(url.searchParams.get('page') ?? '1')
+      const pageSize = Number(url.searchParams.get('pageSize') ?? '20')
+      if (!Number.isInteger(pageNumber) || pageNumber < 1 || !Number.isInteger(pageSize) || pageSize < 1) {
+        return fulfillError(route, 400, 40000, '分页参数无效')
+      }
+      const excludeSelf = url.searchParams.get('excludeSelf') === 'true'
+      const candidates = [foodMapMember].filter(member =>
+        member.cityCode === cityCode && (!excludeSelf || member.userId !== CURRENT_USER_ID))
+      const offset = (pageNumber - 1) * pageSize
+      return fulfill(route, {
+        items: candidates.slice(offset, offset + pageSize),
+        page: pageNumber,
+        pageSize,
+        total: candidates.length,
+      } satisfies PageData<FoodMapMember>)
+    }
     if (method === 'GET' && path === '/api/v1/food-map/options') return fulfill(route, foodMapOptions)
+    if (method === 'GET' && path === '/api/v1/activities') {
+      return fulfill(route, {
+        items: memberActivities,
+        page: 1,
+        pageSize: 4,
+        total: memberActivities.length,
+      } satisfies PageData<MemberActivity>)
+    }
     if (method === 'POST' && path === '/api/v1/media') {
       const uploadedMedia: MediaUploadResponse = {
         id: MEDIA_ID,

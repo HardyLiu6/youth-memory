@@ -1,6 +1,6 @@
 # 青春档案馆宏观架构与目录规范
 
-> 文档版本：v1.1
+> 文档版本：v1.2
 > 状态：长期架构基线
 > 对应需求文档：[requirements.md](requirements.md)
 > 首发范围：响应式 H5 MVP
@@ -75,8 +75,9 @@ youth-memory/
 | `config` | Spring Security、CORS、MinIO、序列化与运行配置 | `common`；不放业务判断 |
 | `auth` | 注册、登录、JWT、邀请码校验、账号状态入口 | `user` 的受控服务接口、`common` |
 | `invite` | 邀请码校验、次数核销与注册准入协作 | `common` |
-| `user` | 个人资料、隐私开关、同学录、联系方式 | `common`、`media` 的受控接口 |
-| `foodmap` | 城市目录、地图资料、聚合、成员查询、隐私确认 | `user` 的展示策略、`common` |
+| `user` | 个人资料、隐私开关、同学录、联系方式 | `common`、`media`、`activity` 的受控接口 |
+| `foodmap` | 城市目录、地图资料、聚合、成员查询、隐私确认 | `user` 的展示策略、`activity` 的受控接口、`common` |
+| `activity` | 受控成员事件写入、当前公开表面读取投影与永久抑制 | `common`；以只读白名单投影联合 `users`、`user_contacts`、`food_map_profiles`、`city_catalog` 判断当前可见性 |
 | `media` | 上传校验、EXIF 清除、MinIO 对象、短时访问授权 | `common`、配置接口 |
 | `admin` | 审核、禁用、邀请码治理、地图与媒体治理、审计日志 | 各业务模块暴露的应用服务和安全 DTO，不直接访问其他模块的 Entity / Repository |
 | `memory`（P1） | 回忆发布、查询、删除、内容治理 | `user`、`media`、`common` |
@@ -88,6 +89,7 @@ youth-memory/
 3. 不允许业务模块互相访问对方 Entity 或 Repository。跨模块协作只调用对方公开的应用服务/查询接口。
 4. `common` 只能承载真正跨域、无业务语义的能力；“方便复用”不是将业务代码放入 `common` 的理由。
 5. 外部客户端（MinIO、高德服务端接口）只由明确的适配/配置类封装，不能散落在 Controller 或 Entity 中。
+6. `activity` 是 P0 的跨域只读投影例外：`user`、`foodmap` 的 Service 只调用其公开应用服务写入或抑制事件；`activity` Repository 可以只读联合当前公开表面来避免返回已收回内容，但不得修改其他模块表、依赖其 Entity/Repository，或保存敏感业务快照。
 
 ## 6. 前端模块边界
 
@@ -108,6 +110,8 @@ youth-memory/
 
 前端依赖方向为：`pages → modules/components → api/platform/stores/types/utils`。模块之间不直接导入彼此内部组件；确有复用需求时，先抽取为 `components/`、`types/` 或明确的公共 API。
 
+`modules/dashboard` 负责登录后成员主页的跨域数据编排：门禁通过后并行读取资料、地图资料、城市目录、地图选项和动态，再按真实展示城市读取同城成员。页面只消费该模块公开状态；各区块独立失败和重试，不建立 dashboard 专用后端快照，也不以静态业务数据代替 API。
+
 以下为目标边界，当前实现差异见 §11。地图页必须同时实现地图视图与城市列表视图，二者共用 `food-map` 模块的数据模型和筛选条件。`platform/map` 须区分省/城市聚合层与成员点层：前者只使用受控行政区中心点，后者只接收用户选中城市后由后端过滤并授权的 `PRECISE` 点；`DISTRICT` 只展示受控区县文本，不返回门牌号或经纬度，也不进入点层。`platform/map` 不能决定成员可见性、城市聚合或联系方式展示。`platform/location` 只能作为表单填充辅助，不能绕过受控城市目录、自动持续采集位置或替用户开启地图展示。
 
 ## 7. 数据与运行数据流
@@ -126,6 +130,14 @@ youth-memory/
 2. 后端完成身份验证、内容校验、EXIF 清除和对象写入，并在 PostgreSQL 记录元数据。
 3. 展示图片时，前端先向后端申请短时访问链接；后端再次校验资源归属和可见性后才生成链接。
 4. MinIO 不暴露管理密钥，也不作为前端持久 URL 的来源。
+
+### 7.3 读取成员主页与动态
+
+1. `dashboard` 模块并行调用 `/api/v1/users/me`、`/api/v1/food-map/me`、`/api/v1/cities`、`/api/v1/food-map/options` 和 `/api/v1/activities?page=1&pageSize=4`，每个区块独立维护加载、空、失败和重试状态。
+2. 资料、地图与城市解析完成后，以地图城市优先、本人当前城市兜底，调用 `/api/v1/food-map/members?...&excludeSelf=true&page=1&pageSize=4`；后端同时从项目和 `total` 排除当前用户。
+3. `activity` 服务只返回当前仍在公开表面可见的受控事件投影。事件写入与业务变化处于同一事务；关闭公开、治理隐藏、禁用或删除通过永久抑制使旧事件不可恢复。
+4. 页面把已加载的本人资料传给 `ym-topnav`，避免重复请求及欢迎语/头像名称不一致；其他页面未传入时保留顶栏的兼容加载路径。
+5. Playwright API 路由夹具只为布局与交互提供确定性响应，不能证明上述浏览器—后端—PostgreSQL 链路真实联通。
 
 ## 8. 部署目录规则
 
@@ -165,6 +177,7 @@ youth-memory/
 4. 前端测试在选定测试工具后与模块代码同置，使用 `*.spec.ts` 或 `*.spec.vue`；不单独创建一个与实现脱节的根级测试目录。
    Playwright 视觉回归例外放在 `frontend/tests/visual/`，其 API 路由夹具只服务浏览器测试，不进入生产依赖图，也不作为真实后端联调证据。
 5. 新增模块的最小提交应同时包含实现、对应测试和必要的 API/架构文档更新，不能只建立空目录后长期搁置。
+6. 成员动态测试必须覆盖事件与业务事务一致性、no-op 不写入、当前可见性、永久抑制、非 `ACTIVE` 拒绝和 DTO 敏感字段白名单；成员主页测试按区块验证真实 API 来源、竞态、独立失败和重试。
 
 ## 11. 实现映射与差异边界
 
@@ -173,3 +186,4 @@ youth-memory/
 - 当前 `frontend/src/platform/map/types.ts` 的 `MapRenderer` 只定义省/城市聚合标记，尚未定义或渲染选中城市后的成员 `PRECISE` 标记层；该差异补齐并形成同候选浏览器证据前，对应 P0 验收项不能记为 `PASS`。
 - 当前后端只校验非 `CITY` 的 `locationText` 非空，尚未用受控区县目录规范化或校验 `DISTRICT` 公开文本；直接 API 可提交过细地址，成员查询会原样返回该文本。后续应由后端生成或验证受控区县文本并增加直接 API 隐私测试；该差异补齐前，P0 场景 5 不能记为 `PASS`。
 - 视觉测试夹具只属于测试依赖图；前后端页面、API 契约、Compose profile 或验收脚本存在，均不能替代真实浏览器到候选后端及基础设施的同 SHA 证据。
+- 成员主页生产实现通过 `modules/dashboard` 调用真实业务 API；顶部导航保持液态玻璃胶囊和功能/页面级搜索，搜索不承担同学或城市业务检索，也不显示数字角标。

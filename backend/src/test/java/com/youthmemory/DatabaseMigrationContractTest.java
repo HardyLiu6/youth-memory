@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 
 class DatabaseMigrationContractTest {
 
-    private static final Set<String> P0_TABLES = Set.of(
+    private static final Set<String> V1_TABLES = Set.of(
             "users",
             "user_contacts",
             "city_catalog",
@@ -25,8 +25,19 @@ class DatabaseMigrationContractTest {
             "invite_codes",
             "admin_audit_logs",
             "contact_view_logs");
+    private static final Set<String> CURRENT_TABLES = Set.of(
+            "users",
+            "user_contacts",
+            "city_catalog",
+            "food_map_profiles",
+            "food_map_profile_tags",
+            "media_assets",
+            "invite_codes",
+            "admin_audit_logs",
+            "contact_view_logs",
+            "member_activity_events");
 
-    private static final Map<String, Set<String>> P0_TABLE_COLUMNS = Map.ofEntries(
+    private static final Map<String, Set<String>> V1_TABLE_COLUMNS = Map.ofEntries(
             Map.entry("city_catalog", Set.of(
                     "id",
                     "city_code",
@@ -179,7 +190,7 @@ class DatabaseMigrationContractTest {
         String sql = migrationSql();
         String normalizedSql = normalize(sql);
 
-        assertThat(createdTables(sql)).containsExactlyInAnyOrderElementsOf(P0_TABLES);
+        assertThat(createdTables(sql)).containsExactlyInAnyOrderElementsOf(V1_TABLES);
         assertThat(normalizedSql)
                 .doesNotContain("CREATE TYPE")
                 .doesNotContain("CREATE TABLE MEMORIES")
@@ -192,7 +203,7 @@ class DatabaseMigrationContractTest {
     void p0TablesUseUuidPrimaryKeysAndRequiredFrontendFields() throws Exception {
         String normalizedSql = normalize(migrationSql());
 
-        for (String tableName : P0_TABLES) {
+        for (String tableName : V1_TABLES) {
             assertThat(tableBlock(normalizedSql, tableName))
                     .as("%s should use the project UUID primary key convention", tableName)
                     .contains("ID UUID PRIMARY KEY DEFAULT GEN_RANDOM_UUID()");
@@ -243,13 +254,13 @@ class DatabaseMigrationContractTest {
     void initialMigrationDocumentsP0TablesAndColumns() throws Exception {
         String normalizedSql = normalize(migrationSql());
 
-        for (String tableName : P0_TABLES) {
+        for (String tableName : V1_TABLES) {
             assertThat(normalizedSql)
                     .as("%s should have a Chinese table comment", tableName)
                     .contains("COMMENT ON TABLE " + tableName.toUpperCase(Locale.ROOT) + " IS");
         }
 
-        P0_TABLE_COLUMNS.forEach((tableName, columnNames) -> columnNames.forEach(columnName -> assertThat(normalizedSql)
+        V1_TABLE_COLUMNS.forEach((tableName, columnNames) -> columnNames.forEach(columnName -> assertThat(normalizedSql)
                 .as("%s.%s should have a Chinese column comment", tableName, columnName)
                 .contains("COMMENT ON COLUMN "
                         + tableName.toUpperCase(Locale.ROOT)
@@ -258,15 +269,59 @@ class DatabaseMigrationContractTest {
                         + " IS")));
     }
 
+    @Test
+    void currentMigrationsContainExactlyTenTablesAndV5OnlyAddsSafeActivityFacts() throws Exception {
+        String v1 = migrationSql("db/migration/V1__init_schema.sql");
+        String v5 = migrationSql("db/migration/V5__create_member_activity_events.sql");
+        Set<String> current = new TreeSet<>(createdTables(v1));
+        current.addAll(createdTables(v5));
+        String normalized = normalize(v5);
+
+        assertThat(current).containsExactlyInAnyOrderElementsOf(CURRENT_TABLES);
+        assertThat(createdTables(v5)).containsExactly("member_activity_events");
+        assertThat(tableBlock(normalized, "member_activity_events"))
+                .contains("ID UUID PRIMARY KEY DEFAULT GEN_RANDOM_UUID()")
+                .contains("ACTOR_USER_ID UUID NOT NULL")
+                .contains("ACTIVITY_TYPE VARCHAR(48) NOT NULL")
+                .contains("VISIBILITY_SCOPE VARCHAR(24) NOT NULL")
+                .contains("CREATED_AT TIMESTAMPTZ NOT NULL")
+                .contains("SUPPRESSED_AT TIMESTAMPTZ")
+                .contains("CONSTRAINT CK_MEMBER_ACTIVITY_EVENTS_TYPE CHECK")
+                .contains("CONSTRAINT CK_MEMBER_ACTIVITY_EVENTS_SCOPE CHECK")
+                .contains("CONSTRAINT CK_MEMBER_ACTIVITY_EVENTS_SUPPRESSED CHECK");
+        assertThat(normalized)
+                .contains("CREATE INDEX IDX_MEMBER_ACTIVITY_EVENTS_VISIBLE")
+                .contains("CREATE INDEX IDX_MEMBER_ACTIVITY_EVENTS_ACTOR_SCOPE")
+                .contains("CREATE TRIGGER TRG_MEMBER_ACTIVITY_EVENTS_BLOCK_DELETE")
+                .contains("COMMENT ON TABLE MEMBER_ACTIVITY_EVENTS IS");
+        for (String column : Set.of(
+                "id", "actor_user_id", "activity_type", "visibility_scope", "created_at", "suppressed_at")) {
+            assertThat(normalized).contains(
+                    "COMMENT ON COLUMN MEMBER_ACTIVITY_EVENTS." + column.toUpperCase(Locale.ROOT) + " IS");
+        }
+        assertThat(normalized)
+                .doesNotContain("INSERT INTO")
+                .doesNotContain("EMAIL_NORMALIZED")
+                .doesNotContain("ENCRYPTED_VALUE")
+                .doesNotContain("MESSAGE VARCHAR")
+                .doesNotContain("LOCATION_LAT")
+                .doesNotContain("LOCATION_LNG")
+                .doesNotContain("LOCATION_TEXT");
+    }
+
     private static String migrationSql() throws Exception {
+        return migrationSql("db/migration/V1__init_schema.sql");
+    }
+
+    private static String migrationSql(String resourcePath) throws Exception {
         var resource = DatabaseMigrationContractTest.class
                 .getClassLoader()
-                .getResource("db/migration/V1__init_schema.sql");
-        assertThat(resource).as("V1 migration should be available on the test classpath").isNotNull();
+                .getResource(resourcePath);
+        assertThat(resource).as("%s should be available on the test classpath", resourcePath).isNotNull();
         try {
             return Files.readString(Path.of(resource.toURI()));
         } catch (URISyntaxException exception) {
-            throw new IllegalStateException("Unable to locate V1 migration", exception);
+            throw new IllegalStateException("Unable to locate migration " + resourcePath, exception);
         }
     }
 

@@ -1,6 +1,7 @@
 package com.youthmemory.modules.foodmap.service;
 
 import com.youthmemory.common.api.PageResponse;
+import com.youthmemory.modules.activity.service.MemberActivityService;
 import com.youthmemory.modules.foodmap.dto.FoodMapGovernanceProfileResponse;
 import com.youthmemory.modules.foodmap.repository.FoodMapRepository;
 import java.time.OffsetDateTime;
@@ -22,15 +23,18 @@ public class FoodMapGovernanceService {
     private static final int MAX_PAGE_SIZE = 50;
 
     private final FoodMapRepository repository;
+    private final MemberActivityService activityService;
 
     /**
      * 创建地图治理应用服务。
      *
      * @param repository 地图仓储
+     * @param activityService 成员动态服务
      * @author LJD
      */
-    public FoodMapGovernanceService(FoodMapRepository repository) {
+    public FoodMapGovernanceService(FoodMapRepository repository, MemberActivityService activityService) {
         this.repository = repository;
+        this.activityService = activityService;
     }
 
     /**
@@ -64,9 +68,16 @@ public class FoodMapGovernanceService {
     @Transactional
     public boolean transitionProfile(UUID profileId, UUID adminId, FoodMapGovernanceAction action) {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        return switch (action) {
+        UUID ownerId = action == FoodMapGovernanceAction.HIDE
+                ? repository.findOwnerId(profileId).orElse(null)
+                : null;
+        boolean updated = switch (action) {
             case HIDE -> repository.hideNormalProfile(profileId, adminId, now);
             case RESTORE -> repository.restoreHiddenProfile(profileId, adminId);
         };
+        if (updated && action == FoodMapGovernanceAction.HIDE && ownerId != null) {
+            activityService.suppressFoodMapEvents(ownerId);
+        }
+        return updated;
     }
 }

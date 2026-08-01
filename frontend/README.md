@@ -23,6 +23,7 @@ src/
 │   ├── admin/      # 后台治理
 │   ├── auth/       # 注册、登录、审核状态
 │   ├── classmates/ # 同学录
+│   ├── dashboard/  # 登录后成员主页跨域数据编排
 │   ├── feedback/   # 用户反馈
 │   ├── food-map/   # 蹭饭地图
 │   ├── profile/    # 我的资料
@@ -131,7 +132,7 @@ pnpm test:visual
 
 默认会自动启动 H5 开发服务。若要复用已启动的服务，可先运行 `pnpm dev:h5`，再通过 `PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 pnpm test:visual` 指定地址。
 
-视觉测试通过 [`tests/visual/fixtures/api-routes.ts`](tests/visual/fixtures/api-routes.ts) 注入确定性测试路由响应，只验证前端视觉与交互。它不启动 Spring Boot，也不证明浏览器已连接真实后端、PostgreSQL 或 MinIO。
+视觉测试通过 [`tests/visual/fixtures/api-routes.ts`](tests/visual/fixtures/api-routes.ts) 注入确定性测试路由响应，只验证前端视觉与交互。成员主页覆盖桌面数据态、移动端重排和资料不完整状态，但夹具不启动 Spring Boot，也不证明浏览器已连接真实后端、PostgreSQL 或 MinIO。
 
 ## 真实成员 E2E
 
@@ -153,6 +154,8 @@ node deploy/scripts/run-acceptance-e2e.mjs \
 - 后台治理与会话失效。
 
 覆盖域不是完整发布判定清单。业务验收以 [`docs/requirements.md` §13.2](../docs/requirements.md#132-p0-验收场景) 为唯一来源，执行与清理方式以[隔离验收环境](../docs/隔离验收环境.md)为准。
+
+成员主页的真实链路证据必须来自未启用视觉路由夹具的候选环境，并覆盖资料/地图变更后返回 `/pages/dashboard/index` 读取真实数据和 `/api/v1/activities` 新事件，以及关闭公开或治理隐藏后旧事件不再可见。套件中没有对应场景或本候选未实际执行时，该链路保持 `NOT_RUN`。
 
 桥接仅向 Playwright/Vite 映射 E2E 管理员、动态 Mailpit URL、backend 代理目标和本地浏览器地址；PostgreSQL、MinIO、JWT 等运行密钥不进入前端子进程。父环境中的任意 token/secret、未知变量和非白名单测试控制项也不会继承。
 

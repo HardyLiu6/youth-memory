@@ -113,7 +113,7 @@ describe('dashboard page integration', () => {
   })
 
   it('only mounts protected navigation and content after the runtime guard returns active', () => {
-    expect(pageSource).toContain('<YmTopnav v-if="accessState === \'active\'"')
+    expect(pageSource).toMatch(/<YmTopnav\s+v-if="accessState === 'active'"/)
     expect(pageSource).toContain("v-else-if=\"accessState === 'active'\"")
     expect(pageSource).toContain('initializeDashboardAccess(authStore')
   })
@@ -124,12 +124,18 @@ describe('dashboard page integration', () => {
     expect(pageSource).not.toContain('mediaApi.')
   })
 
-  it('does not present fixed business snapshots or integration notes as production dashboard state', () => {
-    expect(pageSource).toContain('看看哪座城市有愿意联系的同学，下一顿饭也许就从这里开始。')
-    expect(pageSource).toContain("@tap=\"go('/pages/food-map/index')\"")
-    expect(pageSource).toContain("@tap=\"go('/pages/classmates/index')\"")
-    expect(pageSource).toContain("@tap=\"goProfile('info')\"")
-    expect(pageSource).toContain("@tap=\"goSettings('visibility')\"")
+  it('renders the v2 dashboard from the real orchestration without production fallback snapshots', () => {
+    expect(pageSource).toContain('useDashboard()')
+    expect(pageSource).toContain('{{ dashboard.displayName.value }}，欢迎回来')
+    expect(pageSource).toContain("dashboard.profileCityName.value || '未设置城市'")
+    expect(pageSource).toContain("dashboard.mapCityName.value || '城市待同步'")
+    expect(pageSource).not.toContain('activeCityCode')
+    expect(pageSource).toContain('同城可约饭同学')
+    expect(pageSource).toContain('最近动态')
+    expect(pageSource).toContain("@click=\"go('/pages/food-map/index')\"")
+    expect(pageSource).toContain("@click=\"go('/pages/classmates/index')\"")
+    expect(pageSource).toContain("@click=\"goProfile('info')\"")
+    expect(pageSource).toContain("@click=\"goSettings('visibility')\"")
     expect(pageSource).not.toContain('示意数据（待接入后端）')
     expect(pageSource).not.toContain("city: '上海'")
     expect(pageSource).not.toContain('const nearby = ref([')
@@ -137,5 +143,69 @@ describe('dashboard page integration', () => {
     expect(pageSource).not.toContain('const privacyItems = ref([')
     expect(pageSource).not.toContain('const recent = ref([')
     expect(pageSource).not.toContain('cityCode=310100&cityName=上海')
+  })
+
+  it('does not disguise city or privacy dependency failures as an unset or disabled state', () => {
+    expect(pageSource).toContain('dashboard.citiesLoading.value')
+    expect(pageSource).toContain('dashboard.citiesError.value')
+    expect(pageSource).toContain('dashboard.retryCities')
+    expect(pageSource).toContain('dashboard.optionsLoading.value')
+    expect(pageSource).toContain('dashboard.optionsError.value')
+    expect(pageSource).toContain('dashboard.retryOptions')
+    expect(pageSource).toContain('dashboard.mapLoading.value')
+    expect(pageSource).toContain('dashboard.mapError.value')
+    expect(pageSource).toContain('地图展示状态暂时不可用')
+    expect(pageSource).toContain('retryMapVisibilityDependency')
+    expect(pageSource).toContain("dashboard.mapVisibilityState.value === 'error'")
+  })
+
+  it('exposes all six map states and protects visibility mutations with confirmations', () => {
+    for (const label of ['加载中', '展示中', '已关闭', '无法展示', '已被隐藏', '加载失败']) {
+      expect(pageSource).toContain(label)
+    }
+    expect(pageSource).toContain('role="switch"')
+    expect(pageSource).toContain(':aria-checked=')
+    expect(pageSource).toContain(':aria-disabled="mapSwitchDisabled"')
+    expect(pageSource).toContain(':tabindex="mapSwitchDisabled ? -1 : 0"')
+    expect(pageSource).toContain(':aria-label="mapSwitchAriaLabel"')
+    expect(pageSource).toContain(':aria-checked="mapSwitchChecked"')
+    expect(pageSource).toContain("state === 'error' || state === 'admin-hidden'")
+    expect(pageSource).toContain("state === 'loading'")
+    expect(pageSource).toContain('dashboard.optionsLoading.value')
+    expect(pageSource).toContain('!dashboard.mapLoading.value')
+    expect(pageSource).toContain('if (mapSwitchChecked.value && !dashboard.mapLoading.value) confirmCloseMap()')
+    expect(pageSource).toContain("title: '开启地图展示'")
+    expect(pageSource).toContain("title: '关闭地图展示'")
+    expect(pageSource).toContain("title: '暂时无法展示'")
+    expect(pageSource).toContain("goProfile('foodmap')")
+    expect(pageSource).toContain("state === 'admin-hidden'")
+    expect(pageSource).toContain('dashboard.visibilitySaving.value')
+    expect(pageSource).toMatch(/function onToggleMap\(\) \{\s*if \(shouldIgnoreMapToggle\(mapSwitchDisabled\.value\)\) return/)
+  })
+
+  it('keeps keyboard focus visible and all dashboard button targets at least 44px', () => {
+    expect(pageSource).toContain('.switch:focus-visible')
+    expect(pageSource).toContain('.btn-q:focus-visible')
+    expect(pageSource).toContain('.qk-item:focus-visible')
+    expect(pageSource).toContain('.nb-card:focus-visible')
+    expect(pageSource).toContain('.text-action:focus-visible')
+    expect(pageSource).toMatch(/\.switch\s*\{[^}]*min-height:\s*44px/s)
+    expect(pageSource).toMatch(/\.btn-q\s*\{[^}]*min-height:\s*44px/s)
+    expect(pageSource).toMatch(/\.text-action\s*\{[^}]*min-height:\s*44px/s)
+  })
+
+  it('uses one same-city member card per row at 375px', () => {
+    expect(pageSource).toMatch(/@media \(max-width: 480px\)[\s\S]*?\.nb-list\s*\{\s*grid-template-columns:\s*1fr;/)
+  })
+
+  it('gives every dashboard button H5 roles, focus order, and Enter/Space activation', () => {
+    const buttonTags = [...pageSource.matchAll(/<button\b[\s\S]*?>/g)].map(match => match[0])
+    expect(buttonTags.length).toBeGreaterThan(10)
+    for (const tag of buttonTags) {
+      expect(tag).toContain('role=')
+      expect(tag).toMatch(/(?:tabindex="0"|:tabindex="mapSwitchDisabled \? -1 : 0")/)
+      expect(tag).toMatch(/@keydown\.enter(?:\.prevent)?=/)
+      expect(tag).toMatch(/@keydown\.space(?:\.prevent)?=/)
+    }
   })
 })

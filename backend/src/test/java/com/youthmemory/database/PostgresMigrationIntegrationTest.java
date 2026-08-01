@@ -33,7 +33,8 @@ class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
             "media_assets",
             "invite_codes",
             "admin_audit_logs",
-            "contact_view_logs");
+            "contact_view_logs",
+            "member_activity_events");
 
     private static JdbcTemplate jdbcTemplate;
 
@@ -68,6 +69,119 @@ class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
                 String.class);
 
         assertThat(tableNames).containsExactlyInAnyOrderElementsOf(P0_TABLES);
+    }
+
+    @Test
+    void activityMigrationCreatesConstrainedDocumentedAppendOnlyEventFacts() {
+        List<String> columns = jdbcTemplate.queryForList("""
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'member_activity_events'
+                ORDER BY ordinal_position
+                """, String.class);
+        List<String> constraints = jdbcTemplate.queryForList("""
+                SELECT constraint_name
+                FROM information_schema.table_constraints
+                WHERE table_schema = 'public' AND table_name = 'member_activity_events'
+                """, String.class);
+        List<String> indexes = jdbcTemplate.queryForList("""
+                SELECT indexname FROM pg_indexes
+                WHERE schemaname = 'public' AND tablename = 'member_activity_events'
+                """, String.class);
+        List<String> comments = jdbcTemplate.queryForList("""
+                SELECT col_description('member_activity_events'::regclass, ordinal_position)
+                FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'member_activity_events'
+                ORDER BY ordinal_position
+                """, String.class);
+
+        assertThat(columns).containsExactly(
+                "id", "actor_user_id", "activity_type", "visibility_scope", "created_at", "suppressed_at");
+        assertThat(constraints).contains(
+                "member_activity_events_pkey",
+                "fk_member_activity_events_actor",
+                "ck_member_activity_events_type",
+                "ck_member_activity_events_scope",
+                "ck_member_activity_events_suppressed");
+        assertThat(indexes).contains(
+                "idx_member_activity_events_visible",
+                "idx_member_activity_events_actor_scope");
+        assertThat(comments).hasSize(6).allMatch(comment -> comment != null && !comment.isBlank());
+    }
+
+    @Test
+    void activityMigrationRejectsUncontrolledFactsAndPhysicalDeletion() {
+        UUID actorId = seedUser(seedCity(), "activity-migration@example.test");
+        UUID eventId = jdbcTemplate.queryForObject("""
+                INSERT INTO member_activity_events (
+                    actor_user_id, activity_type, visibility_scope
+                ) VALUES (?, 'PROFILE_UPDATED', 'ANY_MEMBER_SURFACE')
+                RETURNING id
+                """, UUID.class, actorId);
+
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO member_activity_events (
+                    actor_user_id, activity_type, visibility_scope
+                ) VALUES (?, 'FREE_TEXT_EVENT', 'DIRECTORY')
+                """, actorId)).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "DELETE FROM member_activity_events WHERE id = ?", eventId))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("DELETE is not allowed");
+    }
+
+    @Test
+    void activityMigrationAllowsOnlyTheFirstPermanentSuppressionUpdate() {
+        String cityCode = seedCity();
+        UUID actorId = seedUser(cityCode, "activity-immutable@example.test");
+        UUID otherActorId = seedUser(cityCode, "activity-other@example.test");
+        UUID eventId = jdbcTemplate.queryForObject("""
+                INSERT INTO member_activity_events (
+                    actor_user_id, activity_type, visibility_scope
+                ) VALUES (?, 'PROFILE_UPDATED', 'DIRECTORY')
+                RETURNING id
+                """, UUID.class, actorId);
+
+        assertThat(jdbcTemplate.update("""
+                UPDATE member_activity_events
+                SET suppressed_at = current_timestamp
+                WHERE id = ?
+                """, eventId)).isEqualTo(1);
+        java.time.OffsetDateTime suppressedAt = jdbcTemplate.queryForObject("""
+                SELECT suppressed_at FROM member_activity_events WHERE id = ?
+                """, java.time.OffsetDateTime.class, eventId);
+        assertThat(suppressedAt).isNotNull();
+
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                UPDATE member_activity_events SET suppressed_at = NULL WHERE id = ?
+                """, eventId)).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                UPDATE member_activity_events SET suppressed_at = suppressed_at + interval '1 second'
+                WHERE id = ?
+                """, eventId)).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                UPDATE member_activity_events SET suppressed_at = suppressed_at WHERE id = ?
+                """, eventId)).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                UPDATE member_activity_events SET actor_user_id = ? WHERE id = ?
+                """, otherActorId, eventId)).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                UPDATE member_activity_events SET activity_type = 'PROFILE_PUBLISHED' WHERE id = ?
+                """, eventId)).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                UPDATE member_activity_events SET visibility_scope = 'FOOD_MAP' WHERE id = ?
+                """, eventId)).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                UPDATE member_activity_events SET created_at = created_at + interval '1 second'
+                WHERE id = ?
+                """, eventId)).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                UPDATE member_activity_events SET id = ? WHERE id = ?
+                """, UUID.randomUUID(), eventId)).isInstanceOf(DataAccessException.class);
+
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT suppressed_at FROM member_activity_events WHERE id = ?
+                """, java.time.OffsetDateTime.class, eventId)).isEqualTo(suppressedAt);
     }
 
     @Test

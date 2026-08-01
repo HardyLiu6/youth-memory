@@ -10,6 +10,7 @@ const BUSINESS_COUNT_KEYS = [
   'inviteCodes',
   'adminAuditLogs',
   'contactViewLogs',
+  'memberActivityEvents',
 ]
 
 export function validatePresignedAccess({ accessUrl, responseTtl, expectedMinioPort }) {
@@ -79,4 +80,5 @@ function validateBusinessCounts(counts) {
 function businessRows(counts) {
   return counts.userContacts + counts.foodMapProfiles + counts.foodMapProfileTags + counts.mediaAssets
     + counts.inviteCodes + counts.adminAuditLogs + counts.contactViewLogs
+    + counts.memberActivityEvents
 }

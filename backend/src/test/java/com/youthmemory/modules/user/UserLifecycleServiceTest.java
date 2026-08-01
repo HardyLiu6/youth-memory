@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUserService;
+import com.youthmemory.modules.activity.service.MemberActivityService;
 import com.youthmemory.modules.media.dto.MediaUploadResponse;
 import com.youthmemory.modules.media.service.MediaPurpose;
 import com.youthmemory.modules.media.service.MediaService;
@@ -36,11 +37,13 @@ class UserLifecycleServiceTest {
     @Mock private CurrentUserService currentUsers;
     @Mock private UserRepository users;
     @Mock private MediaService media;
+    @Mock private MemberActivityService activityService;
     private UserLifecycleService service;
 
     @BeforeEach
     void setUp() {
-        service = new UserLifecycleService(currentUsers, users, media, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new UserLifecycleService(
+                currentUsers, users, media, Clock.fixed(NOW, ZoneOffset.UTC), activityService);
     }
 
     @Test

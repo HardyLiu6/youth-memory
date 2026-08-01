@@ -24,7 +24,12 @@ export const foodMapApi = {
   /** 按城市查询成员；cityCode 必填 */
   listMembers(
     cityCode: string,
-    params: PageParams & { keyword?: string; status?: string; tag?: string },
+    params: PageParams & {
+      keyword?: string
+      status?: string
+      tag?: string
+      excludeSelf?: boolean
+    },
   ) {
     return http.get<PageData<FoodMapMember>>('/food-map/members', {
       cityCode,

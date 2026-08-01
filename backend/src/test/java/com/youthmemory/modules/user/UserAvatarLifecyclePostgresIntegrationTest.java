@@ -123,6 +123,24 @@ class UserAvatarLifecyclePostgresIntegrationTest extends PostgresTestContainerSu
     }
 
     @Test
+    void publicAvatarUploadProducesOneControlledActivityEvent() throws Exception {
+        jdbc.update("UPDATE users SET show_avatar = true WHERE id = ?", OWNER_ID);
+
+        ResponseEntity<String> uploaded = upload(
+                bearerHeaders("avatar-owner@example.com"), "public-avatar.png", Color.GREEN);
+
+        assertThat(uploaded.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(jdbc.queryForMap("""
+                SELECT actor_user_id, activity_type, visibility_scope, suppressed_at
+                FROM member_activity_events WHERE actor_user_id = ?
+                """, OWNER_ID))
+                .containsEntry("actor_user_id", OWNER_ID)
+                .containsEntry("activity_type", "AVATAR_UPDATED")
+                .containsEntry("visibility_scope", "ANY_MEMBER_SURFACE")
+                .containsEntry("suppressed_at", null);
+    }
+
+    @Test
     void oldAssetTransitionFailureRollsBackBindingAndActivationLeavingNewTemporaryForCleanup() throws Exception {
         HttpHeaders owner = bearerHeaders("avatar-owner@example.com");
         UUID oldAssetId = responseAssetId(upload(owner, "old.png", Color.RED).getBody());

@@ -87,10 +87,11 @@ public class FoodMapRepository {
     }
 
     /** @param version 当前隐私版本 @param cityCode 城市编码 @param keyword 安全展示名关键字
-     * @param status 状态筛选 @param tag 标签筛选 @param page 页码 @param pageSize 每页数
+     * @param status 状态筛选 @param tag 标签筛选 @param excludedUserId 可选的排除用户
+     * @param page 页码 @param pageSize 每页数
      * @return 成员页原始结果与总数 @author LJD */
     public MemberPage pageMembers(String version, String cityCode, String keyword,
-            AvailabilityStatus status, FoodTag tag, int page, int pageSize) {
+            AvailabilityStatus status, FoodTag tag, UUID excludedUserId, int page, int pageSize) {
         List<Object> args = new ArrayList<>(List.of(version, cityCode));
         StringBuilder extra = new StringBuilder(" AND p.city_code=?");
         if (keyword != null && !keyword.isBlank()) {
@@ -98,6 +99,10 @@ public class FoodMapRepository {
             String like = "%" + keyword.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
             args.add(like);
             args.add(like);
+        }
+        if (excludedUserId != null) {
+            extra.append(" AND u.id <> ?");
+            args.add(excludedUserId);
         }
         extra.append(filters(status, tag, args));
         String from = " FROM food_map_profiles p JOIN users u ON u.id=p.user_id WHERE " + VISIBLE + extra;
@@ -280,6 +285,20 @@ public class FoodMapRepository {
                 SET moderation_status = 'NORMAL', hidden_at = NULL, hidden_by = NULL, updated_by = ?
                 WHERE id = ? AND moderation_status = 'HIDDEN' AND deleted_at IS NULL
                 """, adminId, profileId) == 1;
+    }
+
+    /**
+     * 查询地图资料所有者，用于跨模块治理后的隐私抑制。
+     *
+     * @param profileId 地图资料 ID
+     * @return 所有者 ID
+     * @author LJD
+     */
+    public java.util.Optional<UUID> findOwnerId(UUID profileId) {
+        return jdbcTemplate.query("""
+                SELECT user_id FROM food_map_profiles
+                WHERE id = ? AND deleted_at IS NULL
+                """, (rs, rowNum) -> rs.getObject(1, UUID.class), profileId).stream().findFirst();
     }
 
     private String filters(AvailabilityStatus status, FoodTag tag, List<Object> args) {

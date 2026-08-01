@@ -159,15 +159,18 @@ async function businessCounts(ownedState) {
     (SELECT count(*) FROM media_assets),
     (SELECT count(*) FROM invite_codes),
     (SELECT count(*) FROM admin_audit_logs),
-    (SELECT count(*) FROM contact_view_logs)`)
+    (SELECT count(*) FROM contact_view_logs),
+    (SELECT count(*) FROM member_activity_events)`)
   const values = row?.split('|').map(Number) ?? []
-  if (values.length !== 11 || values.some((value) => !Number.isSafeInteger(value) || value < 0)) {
+  if (values.length !== 12 || values.some((value) => !Number.isSafeInteger(value) || value < 0)) {
     throw new Error('Unable to read exact P0 business table counts')
   }
   const [totalUsers, activeAdmins, nonAdminUsers, userContacts, cityCatalog, foodMapProfiles,
-    foodMapProfileTags, mediaAssets, inviteCodes, adminAuditLogs, contactViewLogs] = values
+    foodMapProfileTags, mediaAssets, inviteCodes, adminAuditLogs, contactViewLogs,
+    memberActivityEvents] = values
   return { totalUsers, activeAdmins, nonAdminUsers, userContacts, cityCatalog, foodMapProfiles,
-    foodMapProfileTags, mediaAssets, inviteCodes, adminAuditLogs, contactViewLogs }
+    foodMapProfileTags, mediaAssets, inviteCodes, adminAuditLogs, contactViewLogs,
+    memberActivityEvents }
 }
 
 async function apiJson(url, options) {

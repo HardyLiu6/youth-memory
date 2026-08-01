@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
+import com.youthmemory.modules.activity.service.MemberActivityService;
 import com.youthmemory.modules.user.entity.UserEntity;
 import com.youthmemory.modules.user.repository.UserRepository;
 import com.youthmemory.modules.user.service.UserGovernanceService;
@@ -30,11 +31,12 @@ class UserGovernanceServiceTest {
     private static final UUID USER_ID = UUID.fromString("10000000-0000-0000-0000-000000000099");
 
     @Mock private UserRepository userRepository;
+    @Mock private MemberActivityService activityService;
     private UserGovernanceService service;
 
     @BeforeEach
     void setUp() {
-        service = new UserGovernanceService(userRepository);
+        service = new UserGovernanceService(userRepository, activityService);
     }
 
     @ParameterizedTest

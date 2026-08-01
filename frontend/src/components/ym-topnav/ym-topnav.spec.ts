@@ -76,4 +76,37 @@ describe('profile request scope', () => {
     expect(componentSource).toContain('// 当前组件实例内避免重复请求')
     expect(componentSource).not.toContain('页面切换期间复用')
   })
+
+  it('accepts a dashboard-loaded profile without changing navigation customization', () => {
+    expect(componentSource).toContain('loadedProfile?: MyProfile | null')
+    expect(componentSource).toContain('props.loadedProfile !== undefined')
+    expect(componentSource).toContain('placeholder="搜索功能、页面..."')
+    expect(componentSource).toContain('class="nav-pill"')
+    expect(componentSource).not.toContain('nav-badge')
+    expect(componentSource).not.toContain('active-underline')
+  })
+
+  it('keeps search scoped to known functions and pages instead of member or city APIs', () => {
+    expect(componentSource).toContain('const featureSearchItems = [')
+    expect(componentSource).toContain("keywords: ['同学录', '同学列表', '通讯录', '名册']")
+    expect(componentSource).not.toContain('userApi.list')
+    expect(componentSource).not.toContain('foodMapApi.')
+  })
+
+  it('keeps notification, avatar menu, administrator entry, and keyboard focus affordances', () => {
+    expect(componentSource).toContain('aria-label="查看通知"')
+    expect(componentSource).toContain(':aria-expanded="dropdownOpen"')
+    expect(componentSource).toContain('v-if="authStore.isAdmin"')
+    expect(componentSource).toContain('管理后台')
+    expect(componentSource).toContain('.nav-link:focus-visible')
+    expect(componentSource).toContain('.avatar:focus-visible')
+    expect(componentSource).toContain('.dd-item:focus-visible')
+    expect(componentSource).toContain("import { activateButtonOnKeyboard } from '@/utils/keyboard-activation'")
+    const menuItems = [...componentSource.matchAll(/<button\b[^>]*role="menuitem"[^>]*>/g)]
+    expect(menuItems).toHaveLength(5)
+    for (const [tag] of menuItems) {
+      expect(tag).toMatch(/@keydown\.enter(?:\.prevent)?=/)
+      expect(tag).toMatch(/@keydown\.space(?:\.prevent)?=/)
+    }
+  })
 })

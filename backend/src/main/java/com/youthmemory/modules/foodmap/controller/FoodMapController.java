@@ -92,6 +92,7 @@ public class FoodMapController {
      * @param keyword 可选的安全展示名关键字
      * @param status 可选的可约状态筛选
      * @param tag 可选的饭局标签筛选
+     * @param excludeSelf 是否排除当前用户
      * @param page 页码，从 1 开始
      * @param pageSize 每页记录数
      * @return 经隐私字段和位置精度过滤的成员分页结果
@@ -103,9 +104,12 @@ public class FoodMapController {
             @RequestParam @NotBlank String cityCode, @RequestParam(required = false) String keyword,
             @RequestParam(required = false) AvailabilityStatus status,
             @RequestParam(required = false) FoodTag tag,
+            @RequestParam(defaultValue = "false") boolean excludeSelf,
             @RequestParam(defaultValue = "1") @Min(1) @Max(10000) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int pageSize) {
-        return ApiResponseFactory.success(service.members(userId(jwt), cityCode, keyword, status, tag, page, pageSize));
+        UUID viewerId = userId(jwt);
+        return ApiResponseFactory.success(service.members(
+                viewerId, cityCode, keyword, status, tag, excludeSelf, page, pageSize));
     }
 
     /**

@@ -1,29 +1,42 @@
 <template>
   <view class="ym-topnav" :class="{ scrolled }">
     <!-- 品牌 -->
-    <view class="nav-brand" @tap="go('/pages/dashboard/index')">
+    <button
+      type="button"
+      class="nav-brand"
+      role="button"
+      tabindex="0"
+      @tap="go('/pages/dashboard/index')"
+      @keydown.enter.prevent="activateButtonOnKeyboard"
+      @keydown.space.prevent="activateButtonOnKeyboard"
+    >
       <view class="brand-mk">青</view>
       <view class="brand-tx">
         <text class="brand-title">青春档案馆</text>
         <text class="brand-sub">2026 · 把大学存档</text>
       </view>
-    </view>
+    </button>
 
     <!-- 中间导航 -->
     <view class="nav-center">
       <view ref="navLinksRef" class="nav-glass">
         <view class="nav-links">
           <view class="nav-pill" :class="pillVariant" :style="pillStyle" />
-          <view
+          <button
             v-for="link in links"
             :key="link.key"
+            type="button"
             :data-key="link.key"
             class="nav-link"
             :class="{ active: active === link.key }"
+            role="button"
+            tabindex="0"
             @tap="go(link.path)"
+            @keydown.enter.prevent="activateButtonOnKeyboard"
+            @keydown.space.prevent="activateButtonOnKeyboard"
           >
             <text>{{ link.text }}</text>
-          </view>
+          </button>
         </view>
       </view>
     </view>
@@ -41,17 +54,43 @@
         <text class="kbd">⌘K</text>
       </view>
 
-      <view class="icon-btn" @tap.stop="onNotify">
+      <button
+        type="button"
+        class="icon-btn"
+        role="button"
+        tabindex="0"
+        aria-label="查看通知"
+        @tap.stop="onNotify"
+        @keydown.enter.prevent.stop="activateButtonOnKeyboard"
+        @keydown.space.prevent.stop="activateButtonOnKeyboard"
+      >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 01-3.4 0"/></svg>
-      </view>
+      </button>
 
       <view class="avatar-wrap">
-        <view class="avatar" @tap.stop="toggleDropdown">
+        <button
+          type="button"
+          class="avatar"
+          role="button"
+          tabindex="0"
+          aria-label="打开个人菜单"
+          aria-controls="topnav-account-menu"
+          :aria-expanded="dropdownOpen"
+          @tap.stop="toggleDropdown"
+          @keydown.enter.prevent.stop="activateButtonOnKeyboard"
+          @keydown.space.prevent.stop="activateButtonOnKeyboard"
+        >
           <text class="avatar-text">{{ avatarText }}</text>
           <view class="online" />
-        </view>
+        </button>
 
-        <view class="dropdown" :class="{ open: dropdownOpen }">
+        <view
+          id="topnav-account-menu"
+          class="dropdown"
+          :class="{ open: dropdownOpen }"
+          role="menu"
+          :aria-hidden="!dropdownOpen"
+        >
           <view class="dd-head">
             <view class="avatar av">{{ avatarText }}</view>
             <view class="ui">
@@ -59,32 +98,32 @@
               <text class="dd-st">{{ statusLabel }}</text>
             </view>
           </view>
-          <view class="dd-item" @tap="go('/pages/profile/index')">
+          <button type="button" class="dd-item" role="menuitem" tabindex="0" @tap="go('/pages/profile/index')" @keydown.enter.prevent="activateButtonOnKeyboard" @keydown.space.prevent="activateButtonOnKeyboard">
             <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.6"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>
             <text>个人中心</text>
             <text class="arr">›</text>
-          </view>
-          <view class="dd-item" @tap="go('/pages/profile/index?tab=foodmap')">
+          </button>
+          <button type="button" class="dd-item" role="menuitem" tabindex="0" @tap="go('/pages/profile/index?tab=foodmap')" @keydown.enter.prevent="activateButtonOnKeyboard" @keydown.space.prevent="activateButtonOnKeyboard">
             <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
             <text>蹭饭资料</text>
             <text class="arr">›</text>
-          </view>
-          <view class="dd-item" @tap="go('/pages/settings/index?section=overview')">
+          </button>
+          <button type="button" class="dd-item" role="menuitem" tabindex="0" @tap="go('/pages/settings/index?section=overview')" @keydown.enter.prevent="activateButtonOnKeyboard" @keydown.space.prevent="activateButtonOnKeyboard">
             <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>
             <text>系统设置</text>
             <text class="arr">›</text>
-          </view>
-          <view v-if="authStore.isAdmin" class="dd-item" @tap="go('/pages/admin/index')">
+          </button>
+          <button v-if="authStore.isAdmin" type="button" class="dd-item" role="menuitem" tabindex="0" @tap="go('/pages/admin/index')" @keydown.enter.prevent="activateButtonOnKeyboard" @keydown.space.prevent="activateButtonOnKeyboard">
             <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4"/></svg>
             <text>管理后台</text>
             <text class="arr">›</text>
-          </view>
+          </button>
           <view class="dd-sep" />
-          <view class="dd-item danger" @tap="onLogout">
+          <button type="button" class="dd-item danger" role="menuitem" tabindex="0" @tap="onLogout" @keydown.enter.prevent="activateButtonOnKeyboard" @keydown.space.prevent="activateButtonOnKeyboard">
             <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 17l5-5-5-5M21 12H9M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/></svg>
             <text>退出登录</text>
             <text class="arr">›</text>
-          </view>
+          </button>
         </view>
       </view>
     </view>
@@ -99,10 +138,12 @@ import { userApi } from '@/api'
 import { navigateToProfile, navigateToSettings } from '@/utils/navigation'
 import type { MyProfile } from '@/types'
 import { getTopnavStatusLabel, loadTopnavProfile } from './runtime'
+import { activateButtonOnKeyboard } from '@/utils/keyboard-activation'
 
 const props = withDefaults(
   defineProps<{
     active?: 'dashboard' | 'foodmap' | 'classmates' | ''
+    loadedProfile?: MyProfile | null
   }>(),
   { active: '' },
 )
@@ -119,7 +160,12 @@ const links = computed(() => [
 const sharedProfile = ref<MyProfile | null>(null)
 const sharedLoaded = ref(false)
 
-const displayName = computed(() => sharedProfile.value?.nickname || '同学')
+const displayName = computed(() =>
+  props.loadedProfile?.nickname
+  || props.loadedProfile?.realName
+  || sharedProfile.value?.nickname
+  || sharedProfile.value?.realName
+  || '同学')
 const avatarText = computed(() => displayName.value.charAt(0))
 const statusLabel = computed(() => getTopnavStatusLabel(authStore.account?.accountStatus))
 
@@ -351,7 +397,11 @@ onMounted(() => {
     bindHoverListeners()
     setTimeout(refreshIndicators, 50)
   })
-  loadProfileOnce()
+  if (props.loadedProfile !== undefined) {
+    sharedLoaded.value = true
+  } else {
+    loadProfileOnce()
+  }
 })
 
 onUnmounted(() => {
@@ -384,6 +434,33 @@ onUnmounted(() => {
   }
 }
 
+.nav-brand,
+.nav-link,
+.icon-btn,
+.avatar,
+.dd-item {
+  margin: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  line-height: normal;
+
+  &::after {
+    border: 0;
+  }
+}
+
+.nav-brand:focus-visible,
+.nav-link:focus,
+.nav-link:focus-visible,
+.icon-btn:focus-visible,
+.avatar:focus-visible,
+.dd-item:focus-visible,
+.nav-search-input:focus-visible {
+  outline: 3px solid rgba(157, 100, 59, 0.3);
+  outline-offset: 2px;
+}
+
 .nav-brand {
   display: flex;
   align-items: center;
@@ -391,6 +468,8 @@ onUnmounted(() => {
   cursor: pointer;
   flex-shrink: 0;
   min-width: 200px;
+  padding: 0;
+  text-align: left;
 }
 
 .brand-mk {
@@ -663,6 +742,7 @@ onUnmounted(() => {
 .avatar {
   width: 36px;
   height: 36px;
+  padding: 0;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -755,6 +835,7 @@ onUnmounted(() => {
 }
 
 .dd-item {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -764,6 +845,9 @@ onUnmounted(() => {
   color: var(--ym-text-sub);
   cursor: pointer;
   transition: 0.15s;
+  background: transparent;
+  border: 0;
+  text-align: left;
 
   &:hover {
     background: rgba(139, 94, 60, 0.08);

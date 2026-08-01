@@ -45,7 +45,7 @@ import org.springframework.util.MultiValueMap;
 /**
  * P0 API 授权矩阵门禁。
  *
- * <p>正式分母只包含 30 个受保护 canonical 操作；4 个旧 collection PATCH
+ * <p>正式分母只包含 31 个受保护 canonical 操作；4 个旧 collection PATCH
  * 作为 supplemental 单列验证。测试按接口的实际权限语义区分合法非 ACTIVE 状态，
  * 不把 {@code /auth/me}、{@code /auth/reapply}、本人资料或删除幂等路径伪造成统一 403。
  *
@@ -98,6 +98,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
             operation("GET", "/api/v1/auth/me"));
 
     private static final List<Operation> ACTIVE_ONLY_OPERATIONS = List.of(
+            operation("GET", "/api/v1/activities?page=1&pageSize=4"),
             operation("GET", "/api/v1/cities"),
             operation("GET", "/api/v1/food-map/cities"),
             operation("GET", "/api/v1/food-map/members?cityCode=310100"),
@@ -176,7 +177,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
     }
 
     @Test
-    void matrixInventoryExactlyMatchesThirtyProtectedCanonicalAndFourSupplementalOperations() throws Exception {
+    void matrixInventoryExactlyMatchesThirtyOneProtectedCanonicalAndFourSupplementalOperations() throws Exception {
         Path testClasses = Path.of(P0AuthorizationMatrixIntegrationTest.class
                 .getProtectionDomain().getCodeSource().getLocation().toURI());
         JsonNode manifest = new ObjectMapper().readTree(
@@ -186,9 +187,9 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
         Set<OperationKey> protectedCanonical = new LinkedHashSet<>(manifestCanonical);
         protectedCanonical.removeAll(PUBLIC_OPERATIONS);
 
-        assertThat(manifestCanonical).hasSize(33);
+        assertThat(manifestCanonical).hasSize(34);
         assertThat(protectedCanonical)
-                .hasSize(30)
+                .hasSize(31)
                 .containsExactlyInAnyOrderElementsOf(keys(CANONICAL_PROTECTED_OPERATIONS));
         assertThat(operationKeys(manifest.path("compatibilityOperations")))
                 .hasSize(4)

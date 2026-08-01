@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUserService;
+import com.youthmemory.modules.activity.service.MemberActivityService;
 import com.youthmemory.modules.foodmap.config.FoodMapProperties;
 import com.youthmemory.modules.foodmap.dto.MyFoodMapProfileResponse;
 import com.youthmemory.modules.foodmap.dto.UpdateFoodMapProfileRequest;
@@ -41,8 +42,10 @@ class FoodMapServiceBranchTest {
 
     private final FoodMapRepository repository = mock(FoodMapRepository.class);
     private final UserAccountService accountService = mock(UserAccountService.class);
+    private final MemberActivityService activityService = mock(MemberActivityService.class);
     private final FoodMapService service = new FoodMapService(repository, mock(CurrentUserService.class),
-            mock(DirectoryService.class), new FoodMapProperties(POLICY_VERSION, "policy"), accountService);
+            mock(DirectoryService.class), new FoodMapProperties(POLICY_VERSION, "policy"), accountService,
+            activityService);
 
     @Test
     void nonCityPrecisionRequiresBothCoordinatesAndNonBlankDescription() {
@@ -93,6 +96,27 @@ class FoodMapServiceBranchTest {
         assertThat(service.updateMine(USER_ID, request)).isEqualTo(existing);
 
         verify(repository).upsert(USER_ID, request, POLICY_VERSION, confirmedAt);
+    }
+
+    @Test
+    void numericallyEqualCoordinatesWithDifferentScaleAreAPublicNoOp() {
+        when(repository.enabledCityExists("310100")).thenReturn(true);
+        OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
+        MyFoodMapProfileResponse existing = new MyFoodMapProfileResponse(
+                "310100", bd("31.2300"), bd("121.5000"), "上海 · 浦东",
+                LocationPrecision.DISTRICT, AvailabilityStatus.OPEN_TO_MEET, List.of(), null,
+                true, ModerationStatus.NORMAL, POLICY_VERSION, confirmedAt, confirmedAt);
+        MyFoodMapProfileResponse saved = new MyFoodMapProfileResponse(
+                "310100", bd("31.2300000"), bd("121.5000000"), "上海 · 浦东",
+                LocationPrecision.DISTRICT, AvailabilityStatus.OPEN_TO_MEET, List.of(), null,
+                true, ModerationStatus.NORMAL, POLICY_VERSION, confirmedAt, confirmedAt.plusMinutes(1));
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(existing), Optional.of(saved));
+        UpdateFoodMapProfileRequest request = updateRequest(
+                LocationPrecision.DISTRICT, true, "stale-client-version");
+
+        assertThat(service.updateMine(USER_ID, request)).isEqualTo(saved);
+
+        verify(activityService, never()).record(any(), any(), any());
     }
 
     @ParameterizedTest(name = "{0} -> {1} 使用 {2} 时拒绝")
@@ -162,12 +186,16 @@ class FoodMapServiceBranchTest {
 
     @Test
     void visibilityPatchClosesOnlyAnExistingOwnerProfileAndReturnsStoredHiddenState() {
+        MyFoodMapProfileResponse visible = new MyFoodMapProfileResponse(
+                "310100", bd("31.2300"), bd("121.5000"), "上海 · 浦东",
+                LocationPrecision.DISTRICT, AvailabilityStatus.OPEN_TO_MEET, List.of(), "周末可约",
+                true, ModerationStatus.HIDDEN, POLICY_VERSION, null, null);
         MyFoodMapProfileResponse hidden = new MyFoodMapProfileResponse(
                 "310100", bd("31.2300"), bd("121.5000"), "上海 · 浦东",
                 LocationPrecision.DISTRICT, AvailabilityStatus.OPEN_TO_MEET, List.of(), "周末可约",
                 false, ModerationStatus.HIDDEN, POLICY_VERSION, null, null);
         when(repository.updateOwnerVisibility(USER_ID, false)).thenReturn(true);
-        when(repository.findMine(USER_ID)).thenReturn(Optional.of(hidden));
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(visible), Optional.of(hidden));
 
         assertThat(service.updateVisibility(USER_ID, false)).isEqualTo(hidden);
 
@@ -178,8 +206,6 @@ class FoodMapServiceBranchTest {
 
     @Test
     void visibilityPatchRejectsMissingProfileAndCannotBypassEnableConfirmation() {
-        when(repository.updateOwnerVisibility(USER_ID, false)).thenReturn(false);
-
         assertThatThrownBy(() -> service.updateVisibility(USER_ID, false))
                 .isInstanceOfSatisfying(BusinessException.class,
                         exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.NOT_FOUND));
@@ -187,7 +213,7 @@ class FoodMapServiceBranchTest {
                 .isInstanceOfSatisfying(BusinessException.class,
                         exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST));
 
-        verify(repository).updateOwnerVisibility(USER_ID, false);
+        verify(repository, never()).updateOwnerVisibility(USER_ID, false);
         verify(repository, never()).updateOwnerVisibility(USER_ID, true);
     }
 

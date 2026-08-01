@@ -23,7 +23,7 @@
 | 模块与依赖边界 | [architecture.md](architecture.md) | 保持数据库职责不侵入前端渲染或后端授权边界 |
 | 后续结构变更 | 新增 Flyway 版本迁移 | 先校准受影响的需求与设计，再新增迁移；不得改写已发布迁移 |
 
-P0 的稳定结构边界是 9 张业务表，业务主键统一使用 UUID。`city_code`、`user_id`、`(profile_id, tag)` 等只作为受控业务键或唯一键，不替代 UUID 主键。P1 回忆墙开始时才新增 `memories` 表并扩展相关枚举；当前迁移中不存在该表。
+P0 的稳定结构边界是 10 张业务表，业务主键统一使用 UUID。`city_code`、`user_id`、`(profile_id, tag)` 等只作为受控业务键或唯一键，不替代 UUID 主键。P1 回忆墙开始时才新增 `memories` 表并扩展相关枚举；当前迁移中不存在该表。
 
 ---
 
@@ -145,6 +145,8 @@ P0 使用受长度约束的字符串列（当前为 `varchar(16)` 或 `varchar(3
 | `media_assets.status` | `varchar(32)` | `TEMPORARY`、`ACTIVE`、`PENDING_DELETE`、`DELETED` |
 | `admin_audit_logs.target_type` | `varchar(32)` | `USER`、`FOOD_MAP_PROFILE`、`INVITE_CODE`、`MEDIA_ASSET` |
 | `admin_audit_logs.action` | `varchar(32)` | `APPROVE`、`REJECT`、`DISABLE`、`ENABLE`、`HIDE`、`RESTORE`、`INVITE_CREATE`、`INVITE_DISABLE`、`DELETE_REQUEST`、`MEDIA_DELETE` |
+| `member_activity_events.activity_type`（V5） | `varchar(48)` | `PROFILE_PUBLISHED`、`PROFILE_UPDATED`、`PROFILE_VISIBILITY_UPDATED`、`CONTACTS_UPDATED`、`AVATAR_UPDATED`、`FOOD_MAP_JOINED`、`FOOD_MAP_STATUS_CHANGED`、`FOOD_MAP_UPDATED` |
+| `member_activity_events.visibility_scope`（V5） | `varchar(24)` | `DIRECTORY`、`FOOD_MAP`、`ANY_MEMBER_SURFACE` |
 
 `invite_codes.hash_algorithm` 同样是 `varchar(32) + CHECK`，但当前只允许常量 `HMAC_SHA256`，不作为可切换的业务枚举使用。
 
@@ -159,11 +161,12 @@ P1 回忆墙开始时，通过新增迁移把 `MEMORY_IMAGE`、`MEMORY`、回忆
 | 蹭饭地图 | `city_catalog` 提供受控城市；`food_map_profiles` 保存三档精度、展示与治理状态；`food_map_profile_tags` 保存最多 5 个标签 | 不把成员坐标用于城市聚合；不把自由输入城市名作为关联键 |
 | 联系方式明文查看 | `contact_view_logs` 只追加记录查看者、目标、类型、来源和时间 | 不记录联系方式明文或密文 |
 | 后台治理 | `admin_audit_logs` 只追加记录脱敏操作语义 | 不复制密码、邀请码原文、完整联系方式、对象 Key 或短时 URL |
+| 成员动态 | `member_activity_events` 只保存受控类型、成员、公开表面范围、创建时间和永久抑制时间；读取时联合当前权威资料判断可见性 | 不保存自由文本、登录邮箱、联系方式值、留言、坐标、位置详情或公开资料快照，不从生产历史推断回填 |
 | 本地设备偏好与后续能力 | 主题、减少动效等设备偏好不要求 P0 服务端表；通知、TOTP、设备列表、首页 CMS 和回忆墙按需求阶段新增迁移 | 不为 P1/P2 提前创建空表或未启用枚举 |
 
 ### 4.4 P0 / 后续迁移边界
 
-P0 只落以下 9 张业务表：`users`、`user_contacts`、`city_catalog`、`food_map_profiles`、`food_map_profile_tags`、`media_assets`、`invite_codes`、`admin_audit_logs`、`contact_view_logs`。
+P0 只落以下 10 张业务表：`users`、`user_contacts`、`city_catalog`、`food_map_profiles`、`food_map_profile_tags`、`media_assets`、`invite_codes`、`admin_audit_logs`、`contact_view_logs`、`member_activity_events`。
 
 P0 不落库：系统设置本地草稿、通知、TOTP、设备列表、动态首页 CMS、回忆墙 `memories` 表、回忆墙图片用途 `MEMORY_IMAGE`、回忆墙后台治理目标 `MEMORY`。这些能力如进入 P1/P2，必须通过新增 Flyway 迁移扩展表、CHECK 约束、前后端类型和测试，不能提前创建。
 
@@ -611,6 +614,41 @@ CREATE INDEX idx_contact_view_logs_frequency
 
 频率限制由应用层按 `idx_contact_view_logs_frequency` 查询执行；数据库只负责审计不可丢失和基础防呆。
 
+### 5.10 `member_activity_events` - 可信成员动态
+
+该表只记录受控事件事实，供 `ACTIVE` 成员读取最近动态。它不是资料历史快照，也不保存可供旁路还原的敏感字段；名称、城市和约饭状态在读取时从当前仍可见的权威表投影。
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | `uuid` | PK，默认 `gen_random_uuid()` | 事件 ID |
+| `actor_user_id` | `uuid` | NOT NULL FK `users(id)`，删除受限 | 产生事件的成员 |
+| `activity_type` | `varchar(48)` | NOT NULL + 受控 CHECK | §4.2 的八种服务端事件之一 |
+| `visibility_scope` | `varchar(24)` | NOT NULL + 受控 CHECK | `DIRECTORY`、`FOOD_MAP` 或 `ANY_MEMBER_SURFACE` |
+| `created_at` | `timestamptz` | NOT NULL DEFAULT `current_timestamp` | 事件产生时间 |
+| `suppressed_at` | `timestamptz` | NULL，非空时不得早于 `created_at` | 隐私收回或治理操作后的永久抑制时间 |
+
+**索引：**
+
+```sql
+CREATE INDEX idx_member_activity_events_visible
+    ON member_activity_events(created_at DESC, id DESC)
+    WHERE suppressed_at IS NULL;
+
+CREATE INDEX idx_member_activity_events_actor_scope
+    ON member_activity_events(actor_user_id, visibility_scope, created_at DESC)
+    WHERE suppressed_at IS NULL;
+```
+
+**不可变约束：**
+
+- 业务事务只能插入新事件，不能改写事件 ID、成员、类型、范围或创建时间；
+- 唯一允许的更新是 `suppressed_at` 首次从 `NULL` 变为非空，之后不得清空或改写；
+- 物理 `DELETE` 使用与其他业务表相同的阻断触发器；
+- 事件写入和引发它的资料/地图业务变化处于同一事务；无公开投影变化的幂等请求不插入事件；
+- 用户关闭公开、管理员隐藏、账号禁用或删除会永久抑制旧事件；恢复公开不会清空 `suppressed_at`，只能由后续新的真实变化产生新事件。
+
+生产环境不回填上线前历史。本地调试 SQL 可以用固定 UUID/时间插入确定性事件，但冲突时必须 `DO NOTHING`，不得改写已存在事件或解除抑制。
+
 ---
 
 ## 6. 关系图
@@ -623,6 +661,7 @@ erDiagram
     users ||--o{ invite_codes : "creates"
     users ||--o{ admin_audit_logs : "performs"
     users ||--o{ contact_view_logs : "views_contacts"
+    users ||--o{ member_activity_events : "produces"
     city_catalog ||--o{ food_map_profiles : "locates_by_city_code"
     city_catalog ||--o{ users : "current_city_code"
     food_map_profiles ||--o{ food_map_profile_tags : "tagged"
@@ -675,6 +714,18 @@ WHERE deleted_at IS NULL
 
 因为“当前隐私文案版本”可能来自后端配置，数据库视图不强行固化版本号。实现时可使用参数化查询或后端 Repository 统一方法封装，不允许各 Controller 自行拼接条件。
 
+### 7.3 成员动态查询边界
+
+动态列表先要求查看者为 `ACTIVE`，再对每条事件按当前状态过滤：
+
+1. 事件未被永久抑制，事件成员仍为 `ACTIVE` 且未删除；
+2. `DIRECTORY` 范围要求成员当前仍在同学录公开；`FOOD_MAP` 范围要求地图展示、治理状态和当前隐私版本均有效；`ANY_MEMBER_SURFACE` 至少满足其中一个公开表面；
+3. 联系方式事件还要求当前至少有一项联系方式公开，头像事件还要求当前头像存在且公开；
+4. 名称、城市和约饭状态均从当前允许展示的权威字段投影，不读取历史快照；
+5. 按 `created_at DESC, id DESC` 稳定分页。
+
+写入时可见不代表读取时永远可见；读取过滤与永久抑制共同保证隐私收回即时生效。恢复公开不能重新展示已抑制事件。
+
 ---
 
 ## 8. 索引设计规范
@@ -721,7 +772,7 @@ $$ LANGUAGE plpgsql;
 
 软删除由 Service 显式 `UPDATE deleted_at = current_timestamp` 完成。用户删除请求先即时隐藏账号和相关展示数据；真正的个人数据擦除由受控维护流程执行，需有单独权限、操作审计和备份保留策略说明。
 
-当前 `V1__init_schema.sql` 已给 9 张 P0 业务表挂载删除阻断触发器，但迁移没有创建数据库角色或执行 `REVOKE DELETE`。部署层仍须使用最小权限运行角色；若未来把角色授权纳入 Flyway，必须通过新增迁移实现并在目标环境验证，不能仅根据本文假设权限已收紧。
+当前 `V1__init_schema.sql` 已给首批 9 张 P0 业务表挂载删除阻断触发器，V5 对第 10 张 `member_activity_events` 使用同一删除阻断函数，并额外限制事件更新。迁移没有创建数据库角色或执行 `REVOKE DELETE`。部署层仍须使用最小权限运行角色；若未来把角色授权纳入 Flyway，必须通过新增迁移实现并在目标环境验证，不能仅根据本文假设权限已收紧。
 
 ### 9.2 底层变更审计
 
@@ -766,6 +817,7 @@ CREATE TABLE audit.logged_actions (
 | 邀请码 | HMAC-SHA256 确定性哈希 | 创建时只显示一次，后续不返回原文 |
 | 对象 Key | 随机化字符串 | 不对前端持久暴露；读取时返回短时授权链接或受控下载响应 |
 | 审计日志 | 脱敏摘要和必要 UUID | 管理员可查，普通用户不可查 |
+| 成员动态 | 受控事件类型、成员 UUID、公开表面范围和时间 | 仅 `ACTIVE` 可读安全投影；不返回成员 UUID、联系方式、留言、坐标或位置详情；隐私收回后旧事件永久抑制 |
 
 联系方式加密密钥使用 `CONTACT_ENCRYPTION_KEY` 或等价密钥管理服务注入，并通过 `encryption_key_id` 支持轮换。邀请码哈希建议使用服务端 pepper，例如 `INVITE_CODE_PEPPER`，避免只靠无盐 SHA-256 被离线枚举。
 
@@ -781,6 +833,7 @@ CREATE TABLE audit.logged_actions (
 | `V2__preserve_disabled_account_status.sql` | 新增并回填 `users.disabled_previous_status`，用组合 CHECK 保证禁用后只恢复原审核状态 |
 | `V3__preserve_explicit_updated_at.sql` | 更新通用触发器：保留应用显式提交的 `updated_at`，未变更时仍由数据库写当前时间，同时递增 `version` |
 | `V4__seed_city_catalog.sql` | 以固定 UUID 和六位 `city_code` 写入首批受控城市；冲突时不覆盖既有记录 |
+| `V5__create_member_activity_events.sql` | 创建第 10 张 P0 表 `member_activity_events`、受控事件/范围 CHECK、当前可见列表索引、物理删除阻断和事件事实不可变/抑制单向触发器 |
 
 首个管理员不通过迁移 SQL 硬编码创建，由后端从运行环境读取引导配置，并仅在系统尚无管理员时初始化。当前迁移不含 `memories`、底层 `audit.logged_actions` 或数据库角色授权；这些能力不得由文档表述推断为已落地。
 
@@ -796,7 +849,7 @@ CREATE TABLE audit.logged_actions (
 
 ### 11.3 P0 迁移不变量
 
-后续迁移不得破坏以下不变量：9 张 P0 业务表的 UUID 主键；联系方式加密和查看日志；城市受控业务键；地图展示、治理和隐私版本的组合过滤；标签最多 5 个；只追加审计日志；业务物理删除阻断；同学录安全查询边界。需要改变这些规则时，必须先修改产品/安全基线并提供数据迁移和回滚方案。
+后续迁移不得破坏以下不变量：10 张 P0 业务表的 UUID 主键；联系方式加密和查看日志；城市受控业务键；地图展示、治理和隐私版本的组合过滤；标签最多 5 个；只追加审计日志；成员动态事实不可变且抑制单向；业务物理删除阻断；同学录和动态安全查询边界。需要改变这些规则时，必须先修改产品/安全基线并提供数据迁移和回滚方案。
 
 ---
 
@@ -877,6 +930,7 @@ P1 迁移需要：
 | `invite_codes` | ~500 | 视邀请策略而定 |
 | `admin_audit_logs` | ~10,000/年 | 管理操作审计 |
 | `contact_view_logs` | ~20,000/年 | 联系方式明文查看审计，按频率限制和实际活跃度增长 |
+| `member_activity_events` | ~20,000/年 | 只记录上线后的受控公开变化；按创建时间分页，抑制后保留事实 |
 
 单机 PostgreSQL 足以支撑 P0，无需分库分表。优化重点应放在正确索引、可见性过滤、图片私有授权和备份恢复，而不是提前引入复杂架构。
 
@@ -892,7 +946,9 @@ P1 迁移需要：
 | PostgreSQL 物理 / WAL 备份 | 视部署能力 | 7 天以上 | `pg_basebackup` + WAL 归档 |
 | MinIO 对象备份 | 每日 | 30 天 | `mc mirror` 或对象存储复制 |
 
-上线前必须完成一次 PostgreSQL 与 MinIO 的完整恢复演练，并验证活动 `media_assets` 不指向不存在的对象。
+上线前必须完成一次 PostgreSQL 与 MinIO 的完整恢复演练，并验证活动 `media_assets` 不指向不存在的对象，同时核对 `member_activity_events` 的计数、不可变事实和永久抑制状态未漂移。
+
+V5 是向前兼容的加表迁移，旧应用版本不会使用该表，常规应用回滚应保留 V5 结构。若数据库必须回到 V5 之前，先停止所有写入，再恢复经过验证的迁移前 PostgreSQL 备份；不得通过批量 `DELETE`、改写事件事实或清空 `suppressed_at` 伪造回滚。恢复后不推断或补造缺失的生产动态。
 
 ### 15.2 删除流程
 
@@ -914,7 +970,7 @@ P1 迁移需要：
 
 ## 17. 实现映射与已知差异
 
-当前 Flyway 已实现 P0 9 张业务表、UUID 主键、受长度约束的 `varchar(N) + CHECK` 枚举、核心唯一/外键/检查约束、部分索引、标签上限、业务物理删除阻断、两类只追加日志和同学录安全视图。联系方式密文及密钥版本、邀请码哈希、对象私有定位和地图隐私版本均有对应持久化字段。具体 SQL 仍以迁移目录为准，本文不把历史验证结果当成当前候选证据。
+当前 Flyway 已实现 P0 10 张业务表、UUID 主键、受长度约束的 `varchar(N) + CHECK` 枚举、核心唯一/外键/检查约束、部分索引、标签上限、业务物理删除阻断、两类只追加日志、成员动态事实不可变/永久抑制和同学录安全视图。联系方式密文及密钥版本、邀请码哈希、对象私有定位和地图隐私版本均有对应持久化字段。具体 SQL 仍以迁移目录为准，本文不把历史验证结果当成当前候选证据。
 
 以下差异必须保持显式，不能由设计目标推断为已经落地：
 

@@ -4,6 +4,9 @@ import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.api.PageResponse;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUserService;
+import com.youthmemory.modules.activity.service.MemberActivityScope;
+import com.youthmemory.modules.activity.service.MemberActivityService;
+import com.youthmemory.modules.activity.service.MemberActivityType;
 import com.youthmemory.modules.foodmap.config.FoodMapProperties;
 import com.youthmemory.modules.foodmap.dto.CityAggregationResponse;
 import com.youthmemory.modules.foodmap.dto.CityCatalogResponse;
@@ -14,11 +17,13 @@ import com.youthmemory.modules.foodmap.dto.UpdateFoodMapProfileRequest;
 import com.youthmemory.modules.foodmap.repository.FoodMapRepository;
 import com.youthmemory.modules.user.service.DirectoryService;
 import com.youthmemory.modules.user.service.UserAccountService;
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +40,7 @@ public class FoodMapService {
     private final DirectoryService directoryService;
     private final FoodMapProperties properties;
     private final UserAccountService userAccountService;
+    private final MemberActivityService activityService;
 
     /**
      * 创建蹭饭地图查询服务。
@@ -44,6 +50,7 @@ public class FoodMapService {
      * @param directoryService 用户模块公开的脱敏联系方式服务
      * @param properties 隐私协议配置
      * @param userAccountService 用户账号服务
+     * @param activityService 成员动态服务
      * @author LJD
      */
     public FoodMapService(
@@ -51,12 +58,14 @@ public class FoodMapService {
             CurrentUserService currentUserService,
             DirectoryService directoryService,
             FoodMapProperties properties,
-            UserAccountService userAccountService) {
+            UserAccountService userAccountService,
+            MemberActivityService activityService) {
         this.repository = repository;
         this.currentUserService = currentUserService;
         this.directoryService = directoryService;
         this.properties = properties;
         this.userAccountService = userAccountService;
+        this.activityService = activityService;
     }
 
     /**
@@ -116,13 +125,14 @@ public class FoodMapService {
      * @author LJD
      */
     public PageResponse<FoodMapMemberResponse> members(UUID viewerId, String cityCode, String keyword,
-            AvailabilityStatus status, FoodTag tag, int page, int pageSize) {
+            AvailabilityStatus status, FoodTag tag, boolean excludeSelf, int page, int pageSize) {
         requireActive(viewerId);
         if (!repository.enabledCityExists(cityCode)) {
             throw new BusinessException(ApiResultCode.NOT_FOUND, "城市不存在或未启用");
         }
         FoodMapRepository.MemberPage result = repository.pageMembers(
-                properties.privacyPolicyVersion(), cityCode, keyword, status, tag, page, pageSize);
+                properties.privacyPolicyVersion(), cityCode, keyword, status, tag,
+                excludeSelf ? viewerId : null, page, pageSize);
         Map<UUID, List<com.youthmemory.modules.user.dto.UserContactResponse>> contacts =
                 directoryService.listMaskedVisibleContacts(
                         viewerId, result.items().stream().map(member -> member.userId()).toList());
@@ -130,6 +140,24 @@ public class FoodMapService {
                 .map(member -> member.withContacts(contacts.getOrDefault(member.userId(), List.of())))
                 .toList();
         return PageResponse.of(items, page, pageSize, result.total());
+    }
+
+    /**
+     * 保持既有内部调用默认包含查看者。
+     *
+     * @param viewerId 当前查看用户主键
+     * @param cityCode 受控城市编码
+     * @param keyword 可选名称关键字
+     * @param status 可选状态
+     * @param tag 可选标签
+     * @param page 页码
+     * @param pageSize 每页数量
+     * @return 成员分页
+     * @author LJD
+     */
+    public PageResponse<FoodMapMemberResponse> members(UUID viewerId, String cityCode, String keyword,
+            AvailabilityStatus status, FoodTag tag, int page, int pageSize) {
+        return members(viewerId, cityCode, keyword, status, tag, false, page, pageSize);
     }
 
     /**
@@ -194,7 +222,9 @@ public class FoodMapService {
             confirmedAt = OffsetDateTime.now(ZoneOffset.UTC);
         }
         repository.upsert(userId, request, version, confirmedAt);
-        return repository.findMine(userId).orElseThrow();
+        MyFoodMapProfileResponse saved = repository.findMine(userId).orElseThrow();
+        publishMapChange(userId, existing, saved);
+        return saved;
     }
 
     /**
@@ -212,11 +242,64 @@ public class FoodMapService {
         if (visible) {
             throw badRequest("开启地图展示需保存完整资料并确认当前隐私协议");
         }
+        MyFoodMapProfileResponse existing = repository.findMine(userId).orElseThrow(
+                () -> new BusinessException(ApiResultCode.NOT_FOUND, "地图资料不存在"));
+        if (!existing.visible()) {
+            return existing;
+        }
         if (!repository.updateOwnerVisibility(userId, false)) {
             throw new BusinessException(ApiResultCode.NOT_FOUND, "地图资料不存在");
         }
+        activityService.suppressFoodMapEvents(userId);
         return repository.findMine(userId).orElseThrow(
                 () -> new BusinessException(ApiResultCode.NOT_FOUND, "地图资料不存在"));
+    }
+
+    private void publishMapChange(UUID userId, MyFoodMapProfileResponse before, MyFoodMapProfileResponse after) {
+        if (!after.visible()) {
+            activityService.suppressFoodMapEvents(userId);
+            return;
+        }
+        MemberActivityType type;
+        if (before == null || !before.visible()) {
+            type = MemberActivityType.FOOD_MAP_JOINED;
+        } else if (before.availabilityStatus() != after.availabilityStatus()) {
+            type = MemberActivityType.FOOD_MAP_STATUS_CHANGED;
+        } else if (samePublicProfile(before, after)) {
+            return;
+        } else if (isPrecisionDowngrade(before.locationPrecision(), after.locationPrecision())
+                && sameNonLocationPublicProfile(before, after)) {
+            return;
+        } else {
+            type = MemberActivityType.FOOD_MAP_UPDATED;
+        }
+        activityService.record(userId, type, MemberActivityScope.FOOD_MAP);
+    }
+
+    private static boolean samePublicProfile(
+            MyFoodMapProfileResponse before, MyFoodMapProfileResponse after) {
+        return Objects.equals(before.cityCode(), after.cityCode())
+                && before.locationPrecision() == after.locationPrecision()
+                && sameDecimal(before.locationLat(), after.locationLat())
+                && sameDecimal(before.locationLng(), after.locationLng())
+                && Objects.equals(before.locationText(), after.locationText())
+                && before.availabilityStatus() == after.availabilityStatus()
+                && new HashSet<>(before.foodTags()).equals(new HashSet<>(after.foodTags()))
+                && Objects.equals(before.message(), after.message())
+                && before.visible() == after.visible();
+    }
+
+    private static boolean sameNonLocationPublicProfile(
+            MyFoodMapProfileResponse before, MyFoodMapProfileResponse after) {
+        return Objects.equals(before.cityCode(), after.cityCode())
+                && before.availabilityStatus() == after.availabilityStatus()
+                && new HashSet<>(before.foodTags()).equals(new HashSet<>(after.foodTags()))
+                && Objects.equals(before.message(), after.message())
+                && before.visible() == after.visible();
+    }
+
+    private static boolean sameDecimal(BigDecimal first, BigDecimal second) {
+        return first == null ? second == null : second != null && first.compareTo(second) == 0;
     }
 
     /**
@@ -234,6 +317,16 @@ public class FoodMapService {
                     || requestedPrecision == LocationPrecision.PRECISE;
             case DISTRICT -> requestedPrecision == LocationPrecision.PRECISE;
             case PRECISE -> false;
+        };
+    }
+
+    private static boolean isPrecisionDowngrade(LocationPrecision existingPrecision,
+            LocationPrecision requestedPrecision) {
+        return switch (existingPrecision) {
+            case CITY -> false;
+            case DISTRICT -> requestedPrecision == LocationPrecision.CITY;
+            case PRECISE -> requestedPrecision == LocationPrecision.DISTRICT
+                    || requestedPrecision == LocationPrecision.CITY;
         };
     }
 

@@ -120,6 +120,21 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void membersCanExcludeViewerFromItemsAndTotal() {
+        HttpHeaders headers = bearerHeaders("map-owner@example.com");
+
+        Map<String, Object> included = data(get(
+                "/api/v1/food-map/members?cityCode=310100&page=1&pageSize=10", headers));
+        Map<String, Object> excluded = data(get(
+                "/api/v1/food-map/members?cityCode=310100&excludeSelf=true&page=1&pageSize=10", headers));
+
+        assertThat(included).containsEntry("total", 2);
+        assertThat(excluded).containsEntry("total", 1);
+        assertThat((List<Map<String, Object>>) excluded.get("items"))
+                .noneMatch(member -> "星河".equals(member.get("nickname")));
+    }
+
+    @Test
     void nonActiveUsersAndInvalidQueriesCannotReadMapData() {
         assertThat(get("/api/v1/food-map/cities", bearerHeaders("map-pending@example.com")).getStatusCode())
                 .isEqualTo(HttpStatus.FORBIDDEN);
