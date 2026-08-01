@@ -70,7 +70,8 @@ bash deploy/scripts/verify-local-infra.sh
 
 ### 3. 导入本地调试账号（可选）
 
-先启动一次后端并等待 Flyway 完成迁移，然后执行：
+先按第 4 节刷新完整应用容器，或按第 2、6 节启动基础设施与本机后端，并等待 Flyway
+完成迁移，然后执行：
 
 ```bash
 bash deploy/scripts/seed-local-debug-data.sh
@@ -101,14 +102,68 @@ bash deploy/scripts/seed-local-debug-data.sh
 bash deploy/scripts/seed-local-debug-data.sh --help
 ```
 
-### 4. 启动前端开发服务
+### 4. 一键刷新完整应用容器（按需）
+
+拉取代码、切换分支、合并功能或修改前后端源码后，如需通过
+`http://127.0.0.1:<FRONTEND_PORT>` 运行生产式容器，执行（样例环境默认端口为 `80`，
+本机 `.env` 可自定义，例如 `18080`）：
+
+```bash
+bash deploy/scripts/refresh-local-app.sh
+```
+
+脚本会从**当前工作树**重新构建 backend、frontend，复用 Docker 构建缓存，启动完整
+Compose 应用栈并等待 PostgreSQL、MinIO、backend、frontend 全部健康。应用镜像会记录
+构建时的 Git 提交和 `clean` / `dirty` 工作树状态，启动后脚本还会核对容器标签，帮助识别
+提交版本漂移；`up --build` 负责根据当前构建上下文和缓存失效规则刷新实际镜像内容。已有
+`postgres_data`、`minio_data` 命名卷会保留；脚本不会清库，也不会执行 `docker compose down -v`。
+
+较慢机器可延长健康等待时间；自定义环境文件或完整 Compose 文件时使用：
+
+```bash
+bash deploy/scripts/refresh-local-app.sh --wait-timeout 360
+bash deploy/scripts/refresh-local-app.sh \
+  --env-file .env.local \
+  --compose-file docker-compose.yml
+```
+
+完整参数见：
+
+```bash
+bash deploy/scripts/refresh-local-app.sh --help
+```
+
+本地运行方式按场景选择：
+
+| 场景 | 推荐入口 | 原因 |
+|---|---|---|
+| 高频开发、需要热更新 | `docker compose up -d`，再分别启动前后端开发服务 | 避免每次源码修改都重建生产式镜像 |
+| 拉取、合并、切换分支后验证完整容器 | `bash deploy/scripts/refresh-local-app.sh` | 自动重建、等待健康并校验代码版本标签 |
+| 只需要 PostgreSQL、MinIO | `docker compose up -d` | 不启动应用容器，资源占用更低 |
+| 正式候选验收与证据留存 | [`acceptance-up.mjs`](deploy/scripts/acceptance-up.mjs) | 使用隔离 project、端口、卷、凭据和冻结候选上下文 |
+
+`dirty` 标签只说明构建发生时仓库存在未提交改动，不是工作树内容指纹；它适合开发提示，
+不能作为干净提交的发布候选证据。
+脚本不会自动导入本地调试账号；需要调试数据时仍应单独执行第 3 节的种子脚本。
+
+若 Docker Desktop 报错 `/forwards/expose returned unexpected status: 500`，且宿主机没有其他
+进程占用 5432，可在根目录 `.env` 中改用其他宿主机端口后重新刷新：
+
+```dotenv
+POSTGRES_PORT=15432
+```
+
+该变量只改变宿主机访问 PostgreSQL 的端口；应用容器仍通过 Compose 内部网络连接
+`postgres:5432`，`youth-memory_postgres_data` 命名卷及已有数据不会因此改变。
+
+### 5. 启动前端开发服务
 
 ```bash
 pnpm --dir frontend install
 pnpm --dir frontend dev:h5
 ```
 
-### 5. 启动后端服务
+### 6. 启动后端服务
 
 ```bash
 set -a
@@ -130,7 +185,7 @@ curl -fsS http://localhost:8080/actuator/health
 | 用途 | 入口 | 服务边界 |
 |---|---|---|
 | 默认基础设施 | `docker compose up -d` | PostgreSQL、MinIO |
-| 完整应用 | `docker compose --profile app up -d --build` | 默认基础设施、backend、frontend |
+| 完整应用 | `bash deploy/scripts/refresh-local-app.sh` | 默认基础设施、backend、frontend；重建后等待健康并核对当前代码版本 |
 | 本地数据库管理 | `docker compose --profile dev up -d` | 默认基础设施、pgAdmin |
 | 隔离候选验收 | 由 [`acceptance-up.mjs`](deploy/scripts/acceptance-up.mjs) 按[隔离验收环境](docs/隔离验收环境.md)启动 | PostgreSQL、MinIO、minio-init、Mailpit、backend、frontend |
 

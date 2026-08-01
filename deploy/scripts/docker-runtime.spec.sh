@@ -25,12 +25,24 @@ test -x "${project_root}/deploy/scripts/preview-design.mjs"
 test -f "${project_root}/deploy/scripts/preview-design.spec.mjs"
 test -x "${project_root}/deploy/scripts/sync-postgres-credentials.sh"
 test -x "${project_root}/deploy/scripts/verify-local-infra.sh"
+test -x "${project_root}/deploy/scripts/refresh-local-app.sh"
+test -x "${project_root}/deploy/scripts/refresh-local-app.spec.sh"
 
 compose_files="$(find "${project_root}" -maxdepth 1 -type f -name 'docker-compose*.yml' -printf '%f\n' | sort)"
 test "${compose_files}" = "docker-compose.yml"
 
 grep -Fq 'MANAGEMENT_HEALTH_MAIL_ENABLED: ${MANAGEMENT_HEALTH_MAIL_ENABLED:-false}' \
   "${project_root}/docker-compose.yml"
+grep -Fq '127.0.0.1:${ACCEPTANCE_POSTGRES_PORT:-${POSTGRES_PORT:-5432}}:5432' \
+  "${project_root}/docker-compose.yml"
+grep -Fq 'http://127.0.0.1:${ACCEPTANCE_MINIO_PORT:-9000}' \
+  "${project_root}/deploy/scripts/verify-local-infra.sh"
+grep -Fq 'APP_REVISION: ${APP_REVISION:-unknown}' "${project_root}/docker-compose.yml"
+grep -Fq 'APP_SOURCE_STATE: ${APP_SOURCE_STATE:-unknown}' "${project_root}/docker-compose.yml"
+grep -Fq 'org.opencontainers.image.revision="${APP_REVISION}"' "${project_root}/backend/Dockerfile"
+grep -Fq 'org.opencontainers.image.revision="${APP_REVISION}"' "${project_root}/frontend/Dockerfile"
+grep -Fq 'com.youthmemory.source-state="${APP_SOURCE_STATE}"' "${project_root}/backend/Dockerfile"
+grep -Fq 'com.youthmemory.source-state="${APP_SOURCE_STATE}"' "${project_root}/frontend/Dockerfile"
 grep -Fxq 'MANAGEMENT_HEALTH_MAIL_ENABLED=false' "${project_root}/.env.example"
 test ! -e "${project_root}/frontend/.env.example"
 grep -Fxq 'VITE_API_BASE_URL=/api/v1' "${project_root}/.env.example"
@@ -64,13 +76,16 @@ fi
 
 "${project_root}/deploy/scripts/sync-postgres-credentials.sh" --help >/dev/null
 "${project_root}/deploy/scripts/verify-local-infra.sh" --help >/dev/null
+"${project_root}/deploy/scripts/refresh-local-app.sh" --help >/dev/null
 node "${project_root}/deploy/scripts/configure-local-amap.mjs" --help >/dev/null
 node "${project_root}/deploy/scripts/preview-design.mjs" --help >/dev/null
 grep -Fq 'node deploy/scripts/preview-design.mjs' "${project_root}/README.md"
+grep -Fq 'bash deploy/scripts/refresh-local-app.sh' "${project_root}/README.md"
 
 for script in \
   "${project_root}/deploy/scripts/sync-postgres-credentials.sh" \
-  "${project_root}/deploy/scripts/verify-local-infra.sh"; do
+  "${project_root}/deploy/scripts/verify-local-infra.sh" \
+  "${project_root}/deploy/scripts/refresh-local-app.sh"; do
   grep -Fq 'Usage:' "${script}"
   grep -Fq '[--compose-file <path>]' "${script}"
   if grep -Fq '[--compose-file <path>]...' "${script}"; then
@@ -94,4 +109,5 @@ for script in \
 done
 
 "${project_root}/deploy/scripts/amap-runtime-config.spec.sh"
+"${project_root}/deploy/scripts/refresh-local-app.spec.sh"
 node "${project_root}/deploy/scripts/scan-amap-secret-boundary.mjs"

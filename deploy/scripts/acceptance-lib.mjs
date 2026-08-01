@@ -43,6 +43,8 @@ export const ACCEPTANCE_ENVIRONMENT_KEYS = Object.freeze([
   'E2E_ADMIN_PASSWORD',
   'VITE_API_BASE_URL',
   'AMAP_ENABLED',
+  'APP_REVISION',
+  'APP_SOURCE_STATE',
   'ACCEPTANCE_RUNTIME_CONTEXT',
   'ACCEPTANCE_RESTART_POLICY',
   'SPRING_PROFILES_ACTIVE',
@@ -419,6 +421,8 @@ export async function writeAcceptanceEnvironment({
     E2E_ADMIN_PASSWORD: applicationConfiguration.ADMIN_BOOTSTRAP_PASSWORD,
     VITE_API_BASE_URL: '/api/v1',
     AMAP_ENABLED: 'false',
+    APP_REVISION: sha,
+    APP_SOURCE_STATE: 'clean',
     ACCEPTANCE_RUNTIME_CONTEXT: join(ownedRunDirectory, 'runtime-context'),
     ACCEPTANCE_RESTART_POLICY: 'no',
     SPRING_PROFILES_ACTIVE: 'prod',
@@ -497,6 +501,9 @@ export async function readOwnedState(stateFile, repositoryRoot, options = {}) {
   }
   if (environment.ACCEPTANCE_RUNTIME_CONTEXT !== state.runtimeContext) {
     throw new Error('Acceptance runtime context environment binding is invalid')
+  }
+  if (environment.APP_REVISION !== state.candidateSha) {
+    throw new Error('Acceptance image revision does not match candidate SHA')
   }
   if (options.requireRuntimeContext !== false) {
     await assertCandidateRuntimeContext(state)
@@ -842,6 +849,7 @@ function assertExactAcceptanceEnvironment(environment) {
     MINIO_REGION: 'us-east-1',
     JWT_EXPIRE_SECONDS: '7200',
     ADMIN_BOOTSTRAP_ENABLED: 'true',
+    APP_SOURCE_STATE: 'clean',
     SPRING_MAIL_HOST: 'mailpit',
     SPRING_MAIL_PORT: '1025',
     SPRING_MAIL_USERNAME: '',
@@ -852,7 +860,8 @@ function assertExactAcceptanceEnvironment(environment) {
   }
   const expectedMinioPublicEndpoint = `http://127.0.0.1:${environment.ACCEPTANCE_MINIO_PORT}`
   if (Object.entries(fixedControls).some(([key, value]) => environment[key] !== value)
-      || environment.MINIO_PUBLIC_ENDPOINT !== expectedMinioPublicEndpoint) {
+      || environment.MINIO_PUBLIC_ENDPOINT !== expectedMinioPublicEndpoint
+      || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(environment.APP_REVISION)) {
     throw new Error('Acceptance environment control values do not match the exact schema')
   }
 }

@@ -86,7 +86,7 @@ test('the single Compose file preserves local defaults and isolates the acceptan
   for (const portLine of compose.split(/\r?\n/).filter((line) => /^\s+- ".*:\d+"\s*$/.test(line))) {
     assert.match(portLine, /- "127\.0\.0\.1:/)
   }
-  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_POSTGRES_PORT:-5432\}:5432/)
+  assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_POSTGRES_PORT:-\$\{POSTGRES_PORT:-5432\}\}:5432/)
   assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_MINIO_PORT:-9000\}:9000/)
   assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_MAILPIT_HTTP_PORT:-8025\}:8025/)
   assert.match(compose, /127\.0\.0\.1:\$\{ACCEPTANCE_BACKEND_PORT:-\$\{BACKEND_PORT:-8080\}\}:8080/)
@@ -618,6 +618,8 @@ test('acceptance environment uses an exact key schema and cannot inject process 
   assert.equal(environment.ADMIN_BOOTSTRAP_ENABLED, 'true')
   assert.equal(environment.SPRING_PROFILES_ACTIVE, 'prod')
   assert.equal(environment.AMAP_ENABLED, 'false')
+  assert.equal(environment.APP_REVISION, runtime.candidateSha)
+  assert.equal(environment.APP_SOURCE_STATE, 'clean')
   assert.equal(Object.hasOwn(environment, 'VITE_AMAP_WEB_KEY'), false)
   assert.equal(environment.MINIO_PUBLIC_ENDPOINT, `http://127.0.0.1:${environment.ACCEPTANCE_MINIO_PORT}`)
   assert.equal(environment.SPRING_MAIL_HOST, 'mailpit')
@@ -630,6 +632,8 @@ test('acceptance environment uses an exact key schema and cannot inject process 
     SPRING_PROFILES_ACTIVE: 'attacker',
     MINIO_PUBLIC_ENDPOINT: 'https://attacker.invalid',
     SPRING_MAIL_HOST: 'attacker.invalid',
+    APP_REVISION: 'attacker',
+    APP_SOURCE_STATE: 'dirty',
   }, environment)
   assert.equal(merged.PATH, '/trusted/bin')
   assert.equal(merged.HOME, '/trusted/home')
@@ -637,6 +641,8 @@ test('acceptance environment uses an exact key schema and cannot inject process 
   assert.equal(merged.SPRING_PROFILES_ACTIVE, 'prod')
   assert.equal(merged.MINIO_PUBLIC_ENDPOINT, environment.MINIO_PUBLIC_ENDPOINT)
   assert.equal(merged.SPRING_MAIL_HOST, 'mailpit')
+  assert.equal(merged.APP_REVISION, runtime.candidateSha)
+  assert.equal(merged.APP_SOURCE_STATE, 'clean')
 
   const mutations = [
     original.replace(/^POSTGRES_USER=.*\n/m, ''),
@@ -647,6 +653,8 @@ test('acceptance environment uses an exact key schema and cannot inject process 
     `${original}COMPOSE_FILE=/tmp/attacker.yml\n`,
     `${original}COMPOSE_PROFILES=attacker\n`,
     `${original}ILLEGAL-KEY=value\n`,
+    original.replace(/^APP_REVISION=.*$/m, 'APP_REVISION=attacker'),
+    original.replace(/^APP_SOURCE_STATE=clean$/m, 'APP_SOURCE_STATE=dirty'),
     original.replace(/^ACCEPTANCE_RESTART_POLICY=no$/m, 'ACCEPTANCE_RESTART_POLICY=unless-stopped'),
     original.replace(/^ADMIN_BOOTSTRAP_ENABLED=true$/m, 'ADMIN_BOOTSTRAP_ENABLED=false'),
     original.replace(/^SPRING_PROFILES_ACTIVE=prod$/m, 'SPRING_PROFILES_ACTIVE=dev'),

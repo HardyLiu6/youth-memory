@@ -12,6 +12,12 @@ FROM eclipse-temurin:21-jre-alpine@sha256:3f08b13888f595cc49edabea7250ba69499ba2
 
 WORKDIR /app
 
+ARG APP_REVISION=unknown
+ARG APP_SOURCE_STATE=unknown
+
+LABEL org.opencontainers.image.revision="${APP_REVISION}" \
+      com.youthmemory.source-state="${APP_SOURCE_STATE}"
+
 RUN addgroup -S youthmemory && adduser -S youthmemory -G youthmemory
 
 COPY --from=build /workspace/target/*.jar /app/app.jar

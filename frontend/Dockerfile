@@ -16,6 +16,12 @@ RUN pnpm build:h5
 
 FROM nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
 
+ARG APP_REVISION=unknown
+ARG APP_SOURCE_STATE=unknown
+
+LABEL org.opencontainers.image.revision="${APP_REVISION}" \
+      com.youthmemory.source-state="${APP_SOURCE_STATE}"
+
 COPY deploy/nginx/frontend.conf /etc/nginx/conf.d/default.conf
 COPY deploy/nginx/amap-disabled.conf /etc/nginx/amap-location.conf
 COPY deploy/nginx/render-amap-runtime.sh /docker-entrypoint.d/40-render-amap-runtime.sh

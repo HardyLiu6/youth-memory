@@ -2,8 +2,8 @@
 #
 # 默认启动基础设施（postgres + minio）：
 #   docker compose up -d
-# 启动应用：
-#   docker compose --profile app up -d --build
+# 从当前工作树重建并刷新完整应用：
+#   bash deploy/scripts/refresh-local-app.sh
 # 启动 pgAdmin：
 #   docker compose --profile dev up -d
 #
@@ -21,7 +21,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-youth_memory}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     ports:
-      - "127.0.0.1:${ACCEPTANCE_POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${ACCEPTANCE_POSTGRES_PORT:-${POSTGRES_PORT:-5432}}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ${ACCEPTANCE_RUNTIME_CONTEXT:-.}/deploy/postgres:/docker-entrypoint-initdb.d:ro
@@ -89,6 +89,9 @@ services:
     build:
       context: ${ACCEPTANCE_RUNTIME_CONTEXT:-.}/backend
       dockerfile: Dockerfile
+      args:
+        APP_REVISION: ${APP_REVISION:-unknown}
+        APP_SOURCE_STATE: ${APP_SOURCE_STATE:-unknown}
     restart: ${ACCEPTANCE_RESTART_POLICY:-unless-stopped}
     depends_on:
       postgres:
@@ -138,6 +141,8 @@ services:
       context: ${ACCEPTANCE_RUNTIME_CONTEXT:-.}
       dockerfile: frontend/Dockerfile
       args:
+        APP_REVISION: ${APP_REVISION:-unknown}
+        APP_SOURCE_STATE: ${APP_SOURCE_STATE:-unknown}
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
     restart: ${ACCEPTANCE_RESTART_POLICY:-unless-stopped}
     environment:

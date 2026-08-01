@@ -10,7 +10,7 @@ environment without printing secret values.
 
 Optional environment:
   MINIO_VERIFY_ENDPOINT  MinIO URL reachable from the host. Defaults to
-                         http://127.0.0.1:9000.
+                         http://127.0.0.1:<ACCEPTANCE_MINIO_PORT>, or 9000.
   VERIFY_HEALTH_TIMEOUT_SECONDS
                          Seconds to wait for container health. Defaults to 60.
 EOF
@@ -141,7 +141,7 @@ compose exec -T \
   minio \
   sh -c '[ "${MINIO_ROOT_USER}" = "${EXPECTED_MINIO_ACCESS}" ] && [ "${MINIO_ROOT_PASSWORD}" = "${EXPECTED_MINIO_SECRET}" ]' >/dev/null
 
-MINIO_VERIFY_ENDPOINT="${MINIO_VERIFY_ENDPOINT:-http://127.0.0.1:9000}"
+MINIO_VERIFY_ENDPOINT="${MINIO_VERIFY_ENDPOINT:-http://127.0.0.1:${ACCEPTANCE_MINIO_PORT:-9000}}"
 export MINIO_VERIFY_ENDPOINT
 
 python - <<'PY' >/dev/null
