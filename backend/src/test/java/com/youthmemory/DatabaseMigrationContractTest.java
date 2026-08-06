@@ -35,7 +35,8 @@ class DatabaseMigrationContractTest {
             "invite_codes",
             "admin_audit_logs",
             "contact_view_logs",
-            "member_activity_events");
+            "member_activity_events",
+            "district_catalog");
 
     private static final Map<String, Set<String>> V1_TABLE_COLUMNS = Map.ofEntries(
             Map.entry("city_catalog", Set.of(
@@ -270,11 +271,13 @@ class DatabaseMigrationContractTest {
     }
 
     @Test
-    void currentMigrationsContainExactlyTenTablesAndV5OnlyAddsSafeActivityFacts() throws Exception {
+    void currentMigrationsContainExactlyElevenTablesAndV5OnlyAddsSafeActivityFacts() throws Exception {
         String v1 = migrationSql("db/migration/V1__init_schema.sql");
         String v5 = migrationSql("db/migration/V5__create_member_activity_events.sql");
+        String v6 = migrationSql("db/migration/V6__create_district_catalog.sql");
         Set<String> current = new TreeSet<>(createdTables(v1));
         current.addAll(createdTables(v5));
+        current.addAll(createdTables(v6));
         String normalized = normalize(v5);
 
         assertThat(current).containsExactlyInAnyOrderElementsOf(CURRENT_TABLES);
@@ -307,6 +310,43 @@ class DatabaseMigrationContractTest {
                 .doesNotContain("LOCATION_LAT")
                 .doesNotContain("LOCATION_LNG")
                 .doesNotContain("LOCATION_TEXT");
+    }
+
+    @Test
+    void v6CreatesControlledDistrictCatalogAndProtectsLegacyDistrictProfiles() throws Exception {
+        String v6 = migrationSql("db/migration/V6__create_district_catalog.sql");
+        String normalized = normalize(v6);
+        String districtCatalog = tableBlock(normalized, "district_catalog");
+
+        assertThat(createdTables(v6)).containsExactly("district_catalog");
+        assertThat(districtCatalog)
+                .contains("DISTRICT_CODE VARCHAR(12) NOT NULL")
+                .contains("CITY_CODE VARCHAR(12) NOT NULL")
+                .contains("DISTRICT_NAME VARCHAR(64) NOT NULL")
+                .contains("ENABLED BOOLEAN NOT NULL DEFAULT TRUE")
+                .contains("CREATED_AT TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP")
+                .contains("UPDATED_AT TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP")
+                .contains("CONSTRAINT UK_DISTRICT_CATALOG_DISTRICT_CODE UNIQUE (DISTRICT_CODE)")
+                .contains("FOREIGN KEY (CITY_CODE) REFERENCES CITY_CATALOG(CITY_CODE)");
+        assertThat(normalized)
+                .contains("CREATE INDEX IDX_DISTRICT_CATALOG_CITY_ENABLED")
+                .contains("ALTER TABLE FOOD_MAP_PROFILES ADD COLUMN DISTRICT_CODE VARCHAR(12)")
+                .contains("CONSTRAINT FK_FOOD_MAP_PROFILES_DISTRICT FOREIGN KEY (DISTRICT_CODE) REFERENCES DISTRICT_CATALOG(DISTRICT_CODE)")
+                .contains("CREATE INDEX IDX_FOOD_MAP_PROFILES_DISTRICT_VISIBLE")
+                .contains("UPDATE FOOD_MAP_PROFILES")
+                .contains("LOCATION_PRECISION <> 'CITY'")
+                .contains("DISTRICT_CODE IS NULL")
+                .contains("VISIBLE = FALSE")
+                .contains("'110101', '东城区', '110100'")
+                .contains("'310101', '黄浦区', '310100'")
+                .contains("'440103', '荔湾区', '440100'")
+                .contains("'440303', '罗湖区', '440300'")
+                .contains("'330102', '上城区', '330100'")
+                .contains("'320102', '玄武区', '320100'")
+                .contains("'510104', '锦江区', '510100'")
+                .contains("'420102', '江岸区', '420100'")
+                .contains("'610102', '新城区', '610100'")
+                .contains("'500101', '万州区', '500100'");
     }
 
     private static String migrationSql() throws Exception {
