@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -37,6 +38,17 @@ class DatabaseMigrationContractTest {
             "contact_view_logs",
             "member_activity_events",
             "district_catalog");
+    private static final Map<String, Integer> V6_DISTRICT_COUNTS_BY_CITY = Map.of(
+            "110100", 16,
+            "310100", 16,
+            "440100", 11,
+            "440300", 9,
+            "330100", 13,
+            "320100", 11,
+            "510100", 20,
+            "420100", 13,
+            "610100", 13,
+            "500100", 26);
 
     private static final Map<String, Set<String>> V1_TABLE_COLUMNS = Map.ofEntries(
             Map.entry("city_catalog", Set.of(
@@ -330,6 +342,10 @@ class DatabaseMigrationContractTest {
                 .contains("CHECK (DISTRICT_CODE ~ '^[0-9]{6}$')")
                 .contains("FOREIGN KEY (CITY_CODE) REFERENCES CITY_CATALOG(CITY_CODE)");
         assertThat(normalized)
+                .contains("CREATE FUNCTION TRG_SET_DISTRICT_CATALOG_UPDATED_AT()")
+                .contains("IF NEW.UPDATED_AT IS NOT DISTINCT FROM OLD.UPDATED_AT THEN")
+                .contains("NEW.UPDATED_AT = CURRENT_TIMESTAMP")
+                .contains("EXECUTE FUNCTION TRG_SET_DISTRICT_CATALOG_UPDATED_AT()")
                 .contains("CREATE INDEX IDX_DISTRICT_CATALOG_CITY_CODE ON DISTRICT_CATALOG(CITY_CODE, DISTRICT_CODE)")
                 .contains("ALTER TABLE FOOD_MAP_PROFILES ADD COLUMN DISTRICT_CODE VARCHAR(6)")
                 .contains("CONSTRAINT FK_FOOD_MAP_PROFILES_DISTRICT FOREIGN KEY (DISTRICT_CODE) REFERENCES DISTRICT_CATALOG(DISTRICT_CODE)")
@@ -349,6 +365,25 @@ class DatabaseMigrationContractTest {
                 .contains("'420102', '江岸区', '420100'")
                 .contains("'610102', '新城区', '610100'")
                 .contains("'500101', '万州区', '500100'");
+    }
+
+    @Test
+    void v6SeedsEveryDistrictExactlyOnceForTheTenEnabledCities() throws Exception {
+        String v6 = migrationSql("db/migration/V6__create_district_catalog.sql");
+        Matcher matcher = Pattern.compile("\\('([0-9]{6})',\\s*'[^']+',\\s*'([0-9]{6})'\\)").matcher(v6);
+        Set<String> districtCodes = new TreeSet<>();
+        Map<String, Integer> countsByCity = new HashMap<>();
+        int tupleCount = 0;
+
+        while (matcher.find()) {
+            tupleCount++;
+            districtCodes.add(matcher.group(1));
+            countsByCity.merge(matcher.group(2), 1, Integer::sum);
+        }
+
+        assertThat(tupleCount).isEqualTo(148);
+        assertThat(districtCodes).hasSize(148);
+        assertThat(countsByCity).containsExactlyInAnyOrderEntriesOf(V6_DISTRICT_COUNTS_BY_CITY);
     }
 
     private static String migrationSql() throws Exception {

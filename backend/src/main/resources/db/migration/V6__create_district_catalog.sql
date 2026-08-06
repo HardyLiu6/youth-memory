@@ -17,9 +17,19 @@ CREATE TABLE district_catalog (
 CREATE INDEX idx_district_catalog_city_code
     ON district_catalog(city_code, district_code);
 
+CREATE FUNCTION trg_set_district_catalog_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF NEW.updated_at IS NOT DISTINCT FROM OLD.updated_at THEN
+        NEW.updated_at = current_timestamp;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
 CREATE TRIGGER trg_district_catalog_updated_at
     BEFORE UPDATE ON district_catalog
-    FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
+    FOR EACH ROW EXECUTE FUNCTION trg_set_district_catalog_updated_at();
 
 CREATE TRIGGER trg_district_catalog_block_delete
     BEFORE DELETE ON district_catalog

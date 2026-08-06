@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.youthmemory.support.PostgresTestContainerSupport;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -70,6 +71,29 @@ class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
                 String.class);
 
         assertThat(tableNames).containsExactlyInAnyOrderElementsOf(P0_TABLES);
+    }
+
+    @Test
+    void districtCatalogSupportsUpdatesAndRejectsUncontrolledDistrictCodes() {
+        assertThat(jdbcTemplate.update(
+                "UPDATE district_catalog SET enabled = false, district_name = '东城更新' WHERE district_code = '110101'"))
+                .isEqualTo(1);
+        assertThat(jdbcTemplate.queryForMap(
+                "SELECT enabled, district_name FROM district_catalog WHERE district_code = '110101'"))
+                .containsEntry("enabled", false)
+                .containsEntry("district_name", "东城更新");
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        "INSERT INTO district_catalog (district_code, district_name, city_code) "
+                                + "VALUES ('11010A', '非法区县', '110100')"))
+                .isInstanceOf(DataAccessException.class);
+
+        UUID userId = seedUser(seedCity(), "district-foreign-key@example.test");
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        "INSERT INTO food_map_profiles (user_id, city_code, district_code, availability_status) "
+                                + "VALUES (?, '110100', '999999', 'OPEN_TO_MEET')",
+                        userId))
+                .isInstanceOf(DataAccessException.class);
     }
 
     @Test
@@ -274,6 +298,62 @@ class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void v6DisablesVisibleLegacyNonCityProfilesWithoutChangingLocationFields() {
+        String schema = "district_upgrade_" + UUID.randomUUID().toString().replace("-", "");
+        jdbcTemplate.execute("CREATE SCHEMA " + schema);
+        String separator = POSTGRES.getJdbcUrl().contains("?") ? "&" : "?";
+        DataSource dataSource = DataSourceBuilder.create()
+                .url(POSTGRES.getJdbcUrl() + separator + "currentSchema=" + schema)
+                .username(POSTGRES.getUsername())
+                .password(POSTGRES.getPassword())
+                .driverClassName(POSTGRES.getDriverClassName())
+                .build();
+        Flyway.configure()
+                .dataSource(dataSource)
+                .schemas(schema)
+                .defaultSchema(schema)
+                .locations("classpath:db/migration")
+                .target(MigrationVersion.fromVersion("5"))
+                .load()
+                .migrate();
+        JdbcTemplate v5Jdbc = new JdbcTemplate(dataSource);
+        UUID cityProfileId = insertLegacyVisibleFoodMapProfile(
+                v5Jdbc, "legacy-city@example.test", "CITY", null, null, "北京市");
+        UUID districtProfileId = insertLegacyVisibleFoodMapProfile(
+                v5Jdbc, "legacy-district@example.test", "DISTRICT", 39.90403, 116.407526, "东城区");
+        UUID preciseProfileId = insertLegacyVisibleFoodMapProfile(
+                v5Jdbc, "legacy-precise@example.test", "PRECISE", 39.91403, 116.417526, "校园门口");
+        List<Map<String, Object>> locationBefore = v5Jdbc.queryForList(
+                "SELECT id, location_precision, location_lat, location_lng, location_text "
+                        + "FROM food_map_profiles ORDER BY location_precision");
+
+        Flyway.configure()
+                .dataSource(dataSource)
+                .schemas(schema)
+                .defaultSchema(schema)
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
+
+        assertThat(v5Jdbc.queryForObject(
+                "SELECT visible FROM food_map_profiles WHERE id = ?", Boolean.class, cityProfileId)).isTrue();
+        assertThat(v5Jdbc.queryForObject(
+                "SELECT visible FROM food_map_profiles WHERE id = ?", Boolean.class, districtProfileId)).isFalse();
+        assertThat(v5Jdbc.queryForObject(
+                "SELECT visible FROM food_map_profiles WHERE id = ?", Boolean.class, preciseProfileId)).isFalse();
+        assertThat(v5Jdbc.queryForList(
+                "SELECT id, location_precision, location_lat, location_lng, location_text "
+                        + "FROM food_map_profiles ORDER BY location_precision"))
+                .containsExactlyElementsOf(locationBefore);
+        assertThat(v5Jdbc.queryForList(
+                "SELECT district_code FROM food_map_profiles WHERE id IN (?, ?, ?)",
+                String.class,
+                cityProfileId,
+                districtProfileId,
+                preciseProfileId)).containsOnlyNulls();
+    }
+
+    @Test
     void foodMapProfileTagsRejectsSixthActiveTag() {
         String cityCode = seedCity();
         UUID userId = seedUser(cityCode, "tag-limit-user@example.test");
@@ -371,6 +451,31 @@ class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
                 UUID.class,
                 userId,
                 cityCode);
+    }
+
+    private static UUID insertLegacyVisibleFoodMapProfile(
+            JdbcTemplate targetJdbc,
+            String email,
+            String locationPrecision,
+            Double locationLat,
+            Double locationLng,
+            String locationText) {
+        UUID userId = targetJdbc.queryForObject(
+                "INSERT INTO users (real_name, email_normalized, password_hash, account_status, current_city_code) "
+                        + "VALUES ('迁移资料', ?, 'test-password-hash', 'ACTIVE', '110100') RETURNING id",
+                UUID.class,
+                email);
+        return targetJdbc.queryForObject(
+                "INSERT INTO food_map_profiles (user_id, city_code, location_precision, location_lat, location_lng, "
+                        + "location_text, availability_status, visible, privacy_policy_version, privacy_confirmed_at) "
+                        + "VALUES (?, '110100', ?, ?, ?, ?, 'OPEN_TO_MEET', true, 'v5-privacy', current_timestamp) "
+                        + "RETURNING id",
+                UUID.class,
+                userId,
+                locationPrecision,
+                locationLat,
+                locationLng,
+                locationText);
     }
 
     private static void insertDisabledUser(
