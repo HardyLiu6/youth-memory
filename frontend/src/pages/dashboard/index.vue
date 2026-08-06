@@ -64,7 +64,9 @@
                 @click="onToggleMap"
                 @keydown.enter.prevent="onToggleMap"
                 @keydown.space.prevent="onToggleMap"
-              />
+              >
+                <view class="switch-track" aria-hidden="true" />
+              </button>
             </view>
           </view>
 
@@ -514,7 +516,7 @@ onMounted(initializeDashboard)
 .city-dependency.error, .dependency-state.error, .privacy-map-state.error { color: var(--ym-danger); }
 .inline-retry { width: auto; min-height: 44px; margin: 0; padding: 8px; border: 0; background: transparent; color: var(--ym-primary); font-size: 12px; line-height: 24px; }
 .dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 18px; }
-.primary-grid { grid-template-columns: 1.04fr .96fr; align-items: stretch; }
+.primary-grid { grid-template-columns: 1.04fr .96fr; align-items: start; }
 .card { background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 18px; box-shadow: 0 1px 2px rgba(55,42,28,.04), 0 8px 24px -8px rgba(55,42,28,.1); }
 .dash-fm, .dash-quick, .dash-privacy, .dash-recent, .dash-nearby { padding: 24px 26px; }
 .fm-head, .section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
@@ -524,10 +526,10 @@ onMounted(initializeDashboard)
 button { font-family: inherit; }
 button::after { border: 0; }
 .switch { width: 46px; min-width: 46px; height: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; position: relative; cursor: pointer; transition: .22s; }
-.switch::after { content: ''; position: absolute; inset: 8px 0; border-radius: 999px; background: var(--ym-border-light); transition: .22s; }
-.switch::before { content: ''; position: absolute; z-index: 1; top: 12px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.22); transition: .22s cubic-bezier(.34,1.56,.64,1); }
-.switch.on::after { background: var(--ym-primary); }
-.switch.on::before { transform: translateX(18px); }
+.switch-track { position: absolute; top: 10px; left: 0; width: 46px; height: 24px; border-radius: 999px; background: var(--ym-border-light); transition: .22s; }
+.switch-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.22); transition: .22s cubic-bezier(.34,1.56,.64,1); }
+.switch.on .switch-track { background: var(--ym-primary); }
+.switch.on .switch-track::after { transform: translateX(22px); }
 .switch:disabled { cursor: wait; opacity: .58; }
 .switch:focus-visible, .btn-q:focus-visible, .qk-item:focus-visible, .nb-card:focus-visible, .text-action:focus-visible { outline: 3px solid rgba(157,100,59,.28); outline-offset: 3px; }
 .fm-body { display: flex; align-items: center; gap: 20px; }
@@ -578,11 +580,11 @@ button::after { border: 0; }
 .section-state { min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 20px; color: var(--ym-text-sub); font-size: 13px; line-height: 1.7; text-align: center; }
 .section-state.compact { min-height: 76px; }
 .section-state.error { color: var(--ym-danger); }
-.section-state.empty { min-height: 230px; }
+.section-state.empty { min-height: 160px; }
 .empty-ic { width: 54px; height: 54px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--ym-primary-light); color: var(--ym-primary); }
 .empty-title { color: var(--ym-text-main); font-family: var(--display); font-size: 18px; font-weight: 700; }
 .empty-copy { max-width: 340px; }
-@media (prefers-reduced-motion: reduce) { .screen { animation: none; } .qk-item, .nb-card, .switch, .switch::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .screen { animation: none; } .qk-item, .nb-card, .switch, .switch-track, .switch-track::after { transition: none; } }
 @media (max-width: 900px) {
   .screen { padding: 22px 16px 48px; }
   .dash-grid, .primary-grid { grid-template-columns: 1fr; }

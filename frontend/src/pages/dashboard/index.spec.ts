@@ -194,6 +194,16 @@ describe('dashboard page integration', () => {
     expect(pageSource).toMatch(/\.text-action\s*\{[^}]*min-height:\s*44px/s)
   })
 
+  it('keeps the map switch track pill-shaped and lets primary cards size to content', () => {
+    expect(pageSource).toContain('<view class="switch-track" aria-hidden="true" />')
+    expect(pageSource).not.toMatch(/\.switch::after\s*\{/)
+    expect(pageSource).toMatch(/\.switch-track\s*\{[^}]*width:\s*46px;[^}]*height:\s*24px;[^}]*border-radius:\s*999px;/s)
+    expect(pageSource).toMatch(/\.switch-track::after\s*\{[^}]*width:\s*20px;[^}]*height:\s*20px;[^}]*border-radius:\s*50%;/s)
+    expect(pageSource).toMatch(/\.switch\.on\s+\.switch-track::after\s*\{[^}]*translateX\(22px\)/s)
+    expect(pageSource).toMatch(/\.primary-grid\s*\{[^}]*align-items:\s*start;/s)
+    expect(pageSource).toMatch(/\.section-state\.empty\s*\{[^}]*min-height:\s*160px;/s)
+  })
+
   it('uses one same-city member card per row at 375px', () => {
     expect(pageSource).toMatch(/@media \(max-width: 480px\)[\s\S]*?\.nb-list\s*\{\s*grid-template-columns:\s*1fr;/)
   })
