@@ -34,7 +34,8 @@ class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
             "invite_codes",
             "admin_audit_logs",
             "contact_view_logs",
-            "member_activity_events");
+            "member_activity_events",
+            "district_catalog");
 
     private static JdbcTemplate jdbcTemplate;
 

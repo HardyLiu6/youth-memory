@@ -1,21 +1,21 @@
 -- 受控区县目录。区县名称和六位行政区划编码与前端 china-pca-code.json 保持一致。
 CREATE TABLE district_catalog (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    district_code VARCHAR(12) NOT NULL,
+    district_code VARCHAR(6) NOT NULL,
     city_code VARCHAR(12) NOT NULL,
     district_name VARCHAR(64) NOT NULL,
     enabled BOOLEAN NOT NULL DEFAULT true,
     created_at TIMESTAMPTZ NOT NULL DEFAULT current_timestamp,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT current_timestamp,
     CONSTRAINT uk_district_catalog_district_code UNIQUE (district_code),
+    CONSTRAINT ck_district_catalog_district_code CHECK (district_code ~ '^[0-9]{6}$'),
     CONSTRAINT fk_district_catalog_city
         FOREIGN KEY (city_code) REFERENCES city_catalog(city_code)
         ON UPDATE CASCADE ON DELETE RESTRICT
 );
 
-CREATE INDEX idx_district_catalog_city_enabled
-    ON district_catalog(city_code, district_name)
-    WHERE enabled = true;
+CREATE INDEX idx_district_catalog_city_code
+    ON district_catalog(city_code, district_code);
 
 CREATE TRIGGER trg_district_catalog_updated_at
     BEFORE UPDATE ON district_catalog
@@ -177,24 +177,20 @@ INSERT INTO district_catalog (district_code, district_name, city_code) VALUES
 ON CONFLICT (district_code) DO NOTHING;
 
 ALTER TABLE food_map_profiles
-    ADD COLUMN district_code VARCHAR(12),
+    ADD COLUMN district_code VARCHAR(6),
     ADD CONSTRAINT fk_food_map_profiles_district
         FOREIGN KEY (district_code) REFERENCES district_catalog(district_code)
-        ON UPDATE CASCADE ON DELETE RESTRICT;
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    ADD CONSTRAINT ck_food_map_profiles_district_code CHECK (district_code IS NULL OR district_code ~ '^[0-9]{6}$');
 
-CREATE INDEX idx_food_map_profiles_district_visible
-    ON food_map_profiles(district_code, updated_at DESC, id DESC)
-    WHERE deleted_at IS NULL
-      AND visible = true
-      AND moderation_status = 'NORMAL'
-      AND district_code IS NOT NULL;
+CREATE INDEX idx_food_map_profiles_district_code
+    ON food_map_profiles(district_code);
 
 -- 旧数据没有受控区县编码时不能安全回填，先停止其区县或精确级公开展示。
 UPDATE food_map_profiles
 SET visible = false,
     updated_at = current_timestamp
-WHERE deleted_at IS NULL
-  AND visible = true
+WHERE visible = true
   AND location_precision <> 'CITY'
   AND district_code IS NULL;
 
