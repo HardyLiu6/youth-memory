@@ -12,6 +12,7 @@ import java.util.List;
  * 当前用户自己的完整地图资料；治理状态仅用于提示本人，不影响其编辑值。
  *
  * @param cityCode 城市编码
+ * @param districtCode 区县编码，城市级位置为空
  * @param locationLat 纬度
  * @param locationLng 经度
  * @param locationText 位置文本
@@ -26,14 +27,20 @@ import java.util.List;
  * @param updatedAt 更新时间
  * @author LJD
  */
-public record MyFoodMapProfileResponse(String cityCode, BigDecimal locationLat, BigDecimal locationLng,
-        String locationText, LocationPrecision locationPrecision, AvailabilityStatus availabilityStatus,
+public record MyFoodMapProfileResponse(String cityCode, String districtCode,
+        BigDecimal locationLat, BigDecimal locationLng, String locationText,
+        LocationPrecision locationPrecision, AvailabilityStatus availabilityStatus,
         List<FoodTag> foodTags, String message, boolean visible, ModerationStatus moderationStatus,
         String privacyPolicyVersion, OffsetDateTime privacyConfirmedAt, OffsetDateTime updatedAt) {
 
-    /** 返回尚未创建资料时的稳定表单默认值。 */
+    /**
+     * 返回尚未创建资料时的稳定表单默认值。
+     *
+     * @return 空地图资料
+     * @author LJD
+     */
     public static MyFoodMapProfileResponse empty() {
-        return new MyFoodMapProfileResponse(null, null, null, null, LocationPrecision.CITY, null,
+        return new MyFoodMapProfileResponse(null, null, null, null, null, LocationPrecision.CITY, null,
                 List.of(), null, false, ModerationStatus.NORMAL, null, null, null);
     }
 }

@@ -103,7 +103,7 @@ class RequestNormalizationBranchTest {
     @Test
     void foodMapUpdateDefaultsNullableCollectionAndPrecision() {
         UpdateFoodMapProfileRequest request = new UpdateFoodMapProfileRequest(
-                "310100", null, null, null, null, AvailabilityStatus.OPEN_TO_MEET,
+                "310100", null, null, null, null, null, AvailabilityStatus.OPEN_TO_MEET,
                 null, null, true, "v1");
 
         assertThat(request.locationPrecision()).isEqualTo(LocationPrecision.CITY);
@@ -114,11 +114,13 @@ class RequestNormalizationBranchTest {
     void foodMapUpdateCopiesProvidedTagsToAnImmutableList() {
         List<FoodTag> source = new ArrayList<>(List.of(FoodTag.HOT_POT));
         UpdateFoodMapProfileRequest request = new UpdateFoodMapProfileRequest(
-                "310100", null, null, null, LocationPrecision.DISTRICT, AvailabilityStatus.OPEN_TO_MEET,
+                "310100", "310115", null, null, "  公司  ", LocationPrecision.DISTRICT,
+                AvailabilityStatus.OPEN_TO_MEET,
                 source, null, true, "v1");
         source.clear();
 
         assertThat(request.foodTags()).containsExactly(FoodTag.HOT_POT);
+        assertThat(request.markerLabel()).isEqualTo("公司");
         assertThatThrownBy(() -> request.foodTags().clear()).isInstanceOf(UnsupportedOperationException.class);
     }
 

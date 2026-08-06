@@ -36,7 +36,8 @@ class FoodMapControllerTest {
     void visibilityPatchReturnsTheStoredProfileWithoutChangingModerationProjection() throws Exception {
         OffsetDateTime updatedAt = OffsetDateTime.parse("2026-07-15T08:00:00Z");
         MyFoodMapProfileResponse hidden = new MyFoodMapProfileResponse(
-                "310100", new BigDecimal("31.2300"), new BigDecimal("121.5000"), "上海 · 浦东",
+                "310100", "310115", new BigDecimal("31.2300"), new BigDecimal("121.5000"),
+                "上海市 · 浦东新区",
                 LocationPrecision.DISTRICT, AvailabilityStatus.OPEN_TO_MEET, List.of(), "周末可约",
                 false, ModerationStatus.HIDDEN, "2026-07-v1", updatedAt.minusDays(1), updatedAt);
         when(service.updateVisibility(USER_ID, false)).thenReturn(hidden);

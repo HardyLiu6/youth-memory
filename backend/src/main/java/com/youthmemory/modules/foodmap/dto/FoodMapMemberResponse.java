@@ -16,6 +16,7 @@ import java.util.UUID;
  * @param realName 允许展示时的真实姓名
  * @param avatarAssetId 允许展示时的头像资源主键
  * @param cityCode 受控城市编码
+ * @param districtCode 区县或精确位置模式允许展示的受控区县编码
  * @param locationLat 仅精确位置模式允许展示的纬度
  * @param locationLng 仅精确位置模式允许展示的经度
  * @param locationText 区级或精确位置模式允许展示的位置文本
@@ -27,7 +28,7 @@ import java.util.UUID;
  * @author LJD
  */
 public record FoodMapMemberResponse(UUID userId, String nickname, String realName, UUID avatarAssetId,
-        String cityCode, BigDecimal locationLat, BigDecimal locationLng, String locationText,
+        String cityCode, String districtCode, BigDecimal locationLat, BigDecimal locationLng, String locationText,
         AvailabilityStatus availabilityStatus, List<FoodTag> foodTags, String message,
         List<UserContactResponse> contacts, OffsetDateTime updatedAt) {
 
@@ -40,7 +41,7 @@ public record FoodMapMemberResponse(UUID userId, String nickname, String realNam
      */
     public FoodMapMemberResponse withContacts(List<UserContactResponse> maskedContacts) {
         return new FoodMapMemberResponse(
-                userId, nickname, realName, avatarAssetId, cityCode, locationLat, locationLng,
+                userId, nickname, realName, avatarAssetId, cityCode, districtCode, locationLat, locationLng,
                 locationText, availabilityStatus, foodTags, message,
                 maskedContacts == null ? List.of() : List.copyOf(maskedContacts), updatedAt);
     }

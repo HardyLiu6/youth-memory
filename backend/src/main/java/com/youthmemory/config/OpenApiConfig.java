@@ -38,6 +38,7 @@ public class OpenApiConfig {
     private static final Set<String> PUBLIC_AUTHORIZATION_FAILURES = Set.of(
             key(PathItem.HttpMethod.POST, "/api/v1/auth/login"));
     private static final Set<String> NOT_FOUND_OPERATIONS = Set.of(
+            key(PathItem.HttpMethod.GET, "/api/v1/cities/{cityCode}/districts"),
             key(PathItem.HttpMethod.GET, "/api/v1/food-map/members"),
             key(PathItem.HttpMethod.PUT, "/api/v1/food-map/me"),
             key(PathItem.HttpMethod.PATCH, "/api/v1/food-map/me/visibility"),

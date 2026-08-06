@@ -6,6 +6,7 @@ import com.youthmemory.common.api.PageResponse;
 import com.youthmemory.modules.foodmap.config.FoodMapProperties;
 import com.youthmemory.modules.foodmap.dto.CityAggregationResponse;
 import com.youthmemory.modules.foodmap.dto.CityCatalogResponse;
+import com.youthmemory.modules.foodmap.dto.DistrictCatalogResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapMemberResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapOptionsResponse;
 import com.youthmemory.modules.foodmap.dto.MyFoodMapProfileResponse;
@@ -26,6 +27,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -65,6 +67,22 @@ public class FoodMapController {
     @GetMapping("/cities")
     public ApiResponse<List<CityCatalogResponse>> cities(@AuthenticationPrincipal Jwt jwt) {
         return ApiResponseFactory.success(service.listCities(userId(jwt)));
+    }
+
+    /**
+     * 获取指定启用城市下的受控区县目录。
+     *
+     * @param jwt 已认证用户的 JWT
+     * @param cityCode 城市编码
+     * @return 启用区县目录
+     * @throws com.youthmemory.common.exception.BusinessException
+     *         当前用户不具备访问权限或城市不存在、未启用时抛出
+     * @author LJD
+     */
+    @GetMapping("/cities/{cityCode}/districts")
+    public ApiResponse<List<DistrictCatalogResponse>> districts(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String cityCode) {
+        return ApiResponseFactory.success(service.listDistricts(userId(jwt), cityCode));
     }
 
     /**

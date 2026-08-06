@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -14,6 +15,7 @@ import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUserService;
 import com.youthmemory.modules.activity.service.MemberActivityService;
 import com.youthmemory.modules.foodmap.config.FoodMapProperties;
+import com.youthmemory.modules.foodmap.dto.DistrictCatalogResponse;
 import com.youthmemory.modules.foodmap.dto.MyFoodMapProfileResponse;
 import com.youthmemory.modules.foodmap.dto.UpdateFoodMapProfileRequest;
 import com.youthmemory.modules.foodmap.repository.FoodMapRepository;
@@ -48,25 +50,28 @@ class FoodMapServiceBranchTest {
             activityService);
 
     @Test
-    void nonCityPrecisionRequiresBothCoordinatesAndNonBlankDescription() {
+    void nonCityPrecisionRequiresBothCoordinatesAndPreciseMarkerLabel() {
         when(repository.enabledCityExists("310100")).thenReturn(true);
+        allowShanghaiDistrict();
 
-        assertInvalid(profile(LocationPrecision.DISTRICT, null, bd("121"), "Pudong", null));
-        assertInvalid(profile(LocationPrecision.DISTRICT, bd("31"), null, "Pudong", null));
-        assertInvalid(profile(LocationPrecision.DISTRICT, bd("31"), bd("121"), null, null));
-        assertInvalid(profile(LocationPrecision.DISTRICT, bd("31"), bd("121"), "  ", null));
+        assertInvalid(profile(LocationPrecision.DISTRICT, null, bd("121"), null, null));
+        assertInvalid(profile(LocationPrecision.DISTRICT, bd("31"), null, null, null));
+        assertInvalid(profile(LocationPrecision.PRECISE, bd("31"), bd("121"), null, null));
+        assertInvalid(profile(LocationPrecision.PRECISE, bd("31"), bd("121"), "  ", null));
+        assertInvalid(profile(LocationPrecision.PRECISE, bd("31"), bd("121"), "点".repeat(81), null));
 
-        verify(repository, never()).upsert(any(), any(), any(), any());
+        verify(repository, never()).upsert(any(), any(), any(), any(), any());
     }
 
     @Test
     void coordinatesOutsideSupportedBoundsAreRejectedAtEachBoundary() {
         when(repository.enabledCityExists("310100")).thenReturn(true);
+        allowShanghaiDistrict();
 
-        assertInvalid(profile(LocationPrecision.CITY, bd("2.99"), null, null, null));
-        assertInvalid(profile(LocationPrecision.CITY, bd("54.01"), null, null, null));
-        assertInvalid(profile(LocationPrecision.CITY, null, bd("72.99"), null, null));
-        assertInvalid(profile(LocationPrecision.CITY, null, bd("136.01"), null, null));
+        assertInvalid(profile(LocationPrecision.DISTRICT, bd("2.99"), bd("121"), null, null));
+        assertInvalid(profile(LocationPrecision.DISTRICT, bd("54.01"), bd("121"), null, null));
+        assertInvalid(profile(LocationPrecision.DISTRICT, bd("31"), bd("72.99"), null, null));
+        assertInvalid(profile(LocationPrecision.DISTRICT, bd("31"), bd("136.01"), null, null));
     }
 
     @Test
@@ -80,7 +85,7 @@ class FoodMapServiceBranchTest {
 
         UpdateFoodMapProfileRequest request = profile(LocationPrecision.CITY, null, null, null, null);
         assertThat(service.updateMine(USER_ID, request)).isEqualTo(stored);
-        verify(repository).upsert(USER_ID, request, null, null);
+        verify(repository).upsert(USER_ID, request, null, null, null);
     }
 
     @Test
@@ -88,26 +93,27 @@ class FoodMapServiceBranchTest {
         when(repository.enabledCityExists("310100")).thenReturn(true);
         OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
         MyFoodMapProfileResponse existing = new MyFoodMapProfileResponse(
-                "310100", null, null, null, LocationPrecision.CITY, AvailabilityStatus.OPEN_TO_MEET,
+                "310100", null, null, null, null, LocationPrecision.CITY, AvailabilityStatus.OPEN_TO_MEET,
                 List.of(), null, true, ModerationStatus.NORMAL, POLICY_VERSION, confirmedAt, confirmedAt);
         when(repository.findMine(USER_ID)).thenReturn(Optional.of(existing), Optional.of(existing));
         UpdateFoodMapProfileRequest request = visibleProfile("stale-client-version");
 
         assertThat(service.updateMine(USER_ID, request)).isEqualTo(existing);
 
-        verify(repository).upsert(USER_ID, request, POLICY_VERSION, confirmedAt);
+        verify(repository).upsert(USER_ID, request, null, POLICY_VERSION, confirmedAt);
     }
 
     @Test
     void numericallyEqualCoordinatesWithDifferentScaleAreAPublicNoOp() {
         when(repository.enabledCityExists("310100")).thenReturn(true);
+        allowShanghaiDistrict();
         OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
         MyFoodMapProfileResponse existing = new MyFoodMapProfileResponse(
-                "310100", bd("31.2300"), bd("121.5000"), "上海 · 浦东",
+                "310100", "310115", bd("31.2300"), bd("121.5000"), "上海市 · 浦东新区",
                 LocationPrecision.DISTRICT, AvailabilityStatus.OPEN_TO_MEET, List.of(), null,
                 true, ModerationStatus.NORMAL, POLICY_VERSION, confirmedAt, confirmedAt);
         MyFoodMapProfileResponse saved = new MyFoodMapProfileResponse(
-                "310100", bd("31.2300000"), bd("121.5000000"), "上海 · 浦东",
+                "310100", "310115", bd("31.2300000"), bd("121.5000000"), "上海市 · 浦东新区",
                 LocationPrecision.DISTRICT, AvailabilityStatus.OPEN_TO_MEET, List.of(), null,
                 true, ModerationStatus.NORMAL, POLICY_VERSION, confirmedAt, confirmedAt.plusMinutes(1));
         when(repository.findMine(USER_ID)).thenReturn(Optional.of(existing), Optional.of(saved));
@@ -124,6 +130,7 @@ class FoodMapServiceBranchTest {
     void visiblePrecisionUpgradeRequiresCurrentPolicyWithoutUpsert(LocationPrecision existingPrecision,
             LocationPrecision requestedPrecision, String suppliedPolicyVersion) {
         when(repository.enabledCityExists("310100")).thenReturn(true);
+        allowShanghaiDistrict();
         OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
         MyFoodMapProfileResponse existing = stored(existingPrecision, true, POLICY_VERSION, confirmedAt);
         when(repository.findMine(USER_ID)).thenReturn(Optional.of(existing));
@@ -135,7 +142,7 @@ class FoodMapServiceBranchTest {
                     assertThat(exception).hasMessageContaining("隐私协议");
                 });
 
-        verify(repository, never()).upsert(any(), any(), any(), any());
+        verify(repository, never()).upsert(any(), any(), any(), any(), any());
     }
 
     @ParameterizedTest(name = "{0} -> {1} 刷新确认时间")
@@ -143,6 +150,7 @@ class FoodMapServiceBranchTest {
     void visiblePrecisionUpgradeWithCurrentPolicyRefreshesConfirmation(LocationPrecision existingPrecision,
             LocationPrecision requestedPrecision) {
         when(repository.enabledCityExists("310100")).thenReturn(true);
+        allowShanghaiDistrict();
         OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
         MyFoodMapProfileResponse existing = stored(existingPrecision, true, POLICY_VERSION, confirmedAt);
         MyFoodMapProfileResponse saved = stored(requestedPrecision, true, POLICY_VERSION, confirmedAt.plusDays(1));
@@ -152,7 +160,7 @@ class FoodMapServiceBranchTest {
         assertThat(service.updateMine(USER_ID, request)).isEqualTo(saved);
 
         ArgumentCaptor<OffsetDateTime> confirmedAtCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
-        verify(repository).upsert(eq(USER_ID), eq(request), eq(POLICY_VERSION), confirmedAtCaptor.capture());
+        verify(repository).upsert(eq(USER_ID), eq(request), any(), eq(POLICY_VERSION), confirmedAtCaptor.capture());
         assertThat(confirmedAtCaptor.getValue()).isAfter(confirmedAt);
     }
 
@@ -161,6 +169,7 @@ class FoodMapServiceBranchTest {
     void samePrecisionDowngradeAndHiddenUpdatesKeepExistingConfirmation(LocationPrecision existingPrecision,
             LocationPrecision requestedPrecision, boolean visible) {
         when(repository.enabledCityExists("310100")).thenReturn(true);
+        allowShanghaiDistrict();
         OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
         MyFoodMapProfileResponse existing = stored(existingPrecision, true, POLICY_VERSION, confirmedAt);
         MyFoodMapProfileResponse saved = stored(requestedPrecision, visible, POLICY_VERSION, confirmedAt);
@@ -169,7 +178,7 @@ class FoodMapServiceBranchTest {
 
         assertThat(service.updateMine(USER_ID, request)).isEqualTo(saved);
 
-        verify(repository).upsert(USER_ID, request, POLICY_VERSION, confirmedAt);
+        verify(repository).upsert(eq(USER_ID), eq(request), any(), eq(POLICY_VERSION), eq(confirmedAt));
     }
 
     @Test
@@ -181,17 +190,17 @@ class FoodMapServiceBranchTest {
         assertThatThrownBy(() -> service.updateMine(USER_ID, visibleProfile("old-version")))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("隐私协议");
-        verify(repository, never()).upsert(any(), any(), any(), any());
+        verify(repository, never()).upsert(any(), any(), any(), any(), any());
     }
 
     @Test
     void visibilityPatchClosesOnlyAnExistingOwnerProfileAndReturnsStoredHiddenState() {
         MyFoodMapProfileResponse visible = new MyFoodMapProfileResponse(
-                "310100", bd("31.2300"), bd("121.5000"), "上海 · 浦东",
+                "310100", "310115", bd("31.2300"), bd("121.5000"), "上海市 · 浦东新区",
                 LocationPrecision.DISTRICT, AvailabilityStatus.OPEN_TO_MEET, List.of(), "周末可约",
                 true, ModerationStatus.HIDDEN, POLICY_VERSION, null, null);
         MyFoodMapProfileResponse hidden = new MyFoodMapProfileResponse(
-                "310100", bd("31.2300"), bd("121.5000"), "上海 · 浦东",
+                "310100", "310115", bd("31.2300"), bd("121.5000"), "上海市 · 浦东新区",
                 LocationPrecision.DISTRICT, AvailabilityStatus.OPEN_TO_MEET, List.of(), "周末可约",
                 false, ModerationStatus.HIDDEN, POLICY_VERSION, null, null);
         when(repository.updateOwnerVisibility(USER_ID, false)).thenReturn(true);
@@ -201,7 +210,7 @@ class FoodMapServiceBranchTest {
 
         verify(accountService).lockActiveAccount(USER_ID);
         verify(repository).updateOwnerVisibility(USER_ID, false);
-        verify(repository, never()).upsert(any(), any(), any(), any());
+        verify(repository, never()).upsert(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -233,7 +242,7 @@ class FoodMapServiceBranchTest {
         assertThat(service.updateMine(USER_ID, request)).isEqualTo(saved);
 
         ArgumentCaptor<OffsetDateTime> confirmedAtCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
-        verify(repository).upsert(eq(USER_ID), eq(request), eq(POLICY_VERSION), confirmedAtCaptor.capture());
+        verify(repository).upsert(eq(USER_ID), eq(request), isNull(), eq(POLICY_VERSION), confirmedAtCaptor.capture());
         assertThat(confirmedAtCaptor.getValue()).isAfter(confirmedAt);
     }
 
@@ -272,13 +281,14 @@ class FoodMapServiceBranchTest {
     }
 
     private static UpdateFoodMapProfileRequest profile(LocationPrecision precision, BigDecimal lat,
-            BigDecimal lng, String text, String message) {
-        return new UpdateFoodMapProfileRequest("310100", lat, lng, text, precision,
+            BigDecimal lng, String markerLabel, String message) {
+        String districtCode = precision == LocationPrecision.CITY ? null : "310115";
+        return new UpdateFoodMapProfileRequest("310100", districtCode, lat, lng, markerLabel, precision,
                 AvailabilityStatus.OPEN_TO_MEET, List.of(), message, false, null);
     }
 
     private static UpdateFoodMapProfileRequest visibleProfile(String policyVersion) {
-        return new UpdateFoodMapProfileRequest("310100", null, null, null, LocationPrecision.CITY,
+        return new UpdateFoodMapProfileRequest("310100", null, null, null, null, LocationPrecision.CITY,
                 AvailabilityStatus.OPEN_TO_MEET, List.of(), null, true, policyVersion);
     }
 
@@ -286,8 +296,9 @@ class FoodMapServiceBranchTest {
             String policyVersion) {
         BigDecimal lat = precision == LocationPrecision.CITY ? null : bd("31.2300");
         BigDecimal lng = precision == LocationPrecision.CITY ? null : bd("121.5000");
-        String text = precision == LocationPrecision.CITY ? null : "上海 · 浦东";
-        return new UpdateFoodMapProfileRequest("310100", lat, lng, text, precision,
+        String districtCode = precision == LocationPrecision.CITY ? null : "310115";
+        String markerLabel = precision == LocationPrecision.PRECISE ? "公司" : null;
+        return new UpdateFoodMapProfileRequest("310100", districtCode, lat, lng, markerLabel, precision,
                 AvailabilityStatus.OPEN_TO_MEET, List.of(), null, visible, policyVersion);
     }
 
@@ -299,10 +310,21 @@ class FoodMapServiceBranchTest {
             String policyVersion, OffsetDateTime confirmedAt) {
         BigDecimal lat = precision == LocationPrecision.CITY ? null : bd("31.2300");
         BigDecimal lng = precision == LocationPrecision.CITY ? null : bd("121.5000");
-        String text = precision == LocationPrecision.CITY ? null : "上海 · 浦东";
-        return new MyFoodMapProfileResponse("310100", lat, lng, text, precision,
+        String districtCode = precision == LocationPrecision.CITY ? null : "310115";
+        String text = switch (precision) {
+            case CITY -> null;
+            case DISTRICT -> "上海市 · 浦东新区";
+            case PRECISE -> "上海市 · 浦东新区 · 公司";
+        };
+        return new MyFoodMapProfileResponse("310100", districtCode, lat, lng, text, precision,
                 AvailabilityStatus.OPEN_TO_MEET, List.of(), null, visible, ModerationStatus.NORMAL,
                 policyVersion, confirmedAt, confirmedAt);
+    }
+
+    private void allowShanghaiDistrict() {
+        when(repository.findEnabledDistrict("310100", "310115"))
+                .thenReturn(Optional.of(new DistrictCatalogResponse(
+                        "310100", "上海市", "310115", "浦东新区")));
     }
 
     private static BigDecimal bd(String value) {

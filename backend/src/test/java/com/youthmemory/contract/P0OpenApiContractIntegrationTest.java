@@ -232,6 +232,11 @@ class P0OpenApiContractIntegrationTest {
                 "COFFEE", "MILK_TEA", "HOT_POT", "BBQ", "CANTEEN_MEMORY",
                 "CITY_WALK", "WEEKEND_MEAL", "OTHER");
 
+        assertSchemaFields(api, "UpdateFoodMapProfileRequest", "cityCode", "districtCode", "locationLat",
+                "locationLng", "markerLabel", "locationPrecision", "availabilityStatus", "foodTags",
+                "message", "visible", "privacyPolicyVersion");
+        assertThat(api.at("/paths/~1api~1v1~1cities~1{cityCode}~1districts/get").isObject()).isTrue();
+
         assertMultipartFile(api, "/api/v1/media", true);
         assertMultipartFile(api, "/api/v1/users/me/avatar", false);
 
@@ -292,11 +297,12 @@ class P0OpenApiContractIntegrationTest {
         assertSchemaFields(api, "MemberActivity", "id", "activityType", "actorDisplayName", "cityName",
                 "availabilityStatus", "createdAt");
         assertSchemaFields(api, "FoodMapMemberResponse", "userId", "nickname", "realName", "avatarAssetId",
-                "cityCode", "locationLat", "locationLng", "locationText", "availabilityStatus", "foodTags",
-                "message", "contacts", "updatedAt");
-        assertSchemaFields(api, "MyFoodMapProfileResponse", "cityCode", "locationLat", "locationLng",
+                "cityCode", "districtCode", "locationLat", "locationLng", "locationText", "availabilityStatus",
+                "foodTags", "message", "contacts", "updatedAt");
+        assertSchemaFields(api, "MyFoodMapProfileResponse", "cityCode", "districtCode", "locationLat", "locationLng",
                 "locationText", "locationPrecision", "availabilityStatus", "foodTags", "message", "visible",
                 "moderationStatus", "privacyPolicyVersion", "privacyConfirmedAt", "updatedAt");
+        assertSchemaFields(api, "DistrictCatalogResponse", "cityCode", "cityName", "districtCode", "districtName");
         assertSchemaFields(api, "AdminUserResponse", "userId", "realName", "nickname", "emailMasked", "role",
                 "accountStatus", "graduationYear", "className", "major", "rejectionReason", "createdAt",
                 "updatedAt");

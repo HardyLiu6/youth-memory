@@ -10,6 +10,7 @@ import com.youthmemory.modules.activity.service.MemberActivityType;
 import com.youthmemory.modules.foodmap.config.FoodMapProperties;
 import com.youthmemory.modules.foodmap.dto.CityAggregationResponse;
 import com.youthmemory.modules.foodmap.dto.CityCatalogResponse;
+import com.youthmemory.modules.foodmap.dto.DistrictCatalogResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapMemberResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapOptionsResponse;
 import com.youthmemory.modules.foodmap.dto.MyFoodMapProfileResponse;
@@ -79,6 +80,23 @@ public class FoodMapService {
     public List<CityCatalogResponse> listCities(UUID viewerId) {
         requireActive(viewerId);
         return repository.listEnabledCities();
+    }
+
+    /**
+     * 获取指定启用城市下的受控区县目录。
+     *
+     * @param viewerId 当前查看用户主键
+     * @param cityCode 城市编码
+     * @return 启用区县目录
+     * @throws BusinessException 当前用户不是 ACTIVE 或城市不存在、未启用时抛出
+     * @author LJD
+     */
+    public List<DistrictCatalogResponse> listDistricts(UUID viewerId, String cityCode) {
+        requireActive(viewerId);
+        if (!repository.enabledCityExists(cityCode)) {
+            throw new BusinessException(ApiResultCode.NOT_FOUND, "城市不存在或未启用");
+        }
+        return repository.listEnabledDistricts(cityCode);
     }
 
     /**
@@ -191,18 +209,26 @@ public class FoodMapService {
         if (new HashSet<>(request.foodTags()).size() != request.foodTags().size()) {
             throw badRequest("地图标签不可重复");
         }
-        if (request.locationPrecision() != LocationPrecision.CITY
-                && (request.locationLat() == null || request.locationLng() == null
-                || request.locationText() == null || request.locationText().isBlank())) {
-            throw badRequest("区级或精确位置必须提供坐标和位置描述");
-        }
-        if (request.locationLat() != null && (request.locationLat().doubleValue() < 3
-                || request.locationLat().doubleValue() > 54)) {
-            throw badRequest("位置坐标超出支持范围");
-        }
-        if (request.locationLng() != null && (request.locationLng().doubleValue() < 73
-                || request.locationLng().doubleValue() > 136)) {
-            throw badRequest("位置坐标超出支持范围");
+        DistrictCatalogResponse district = null;
+        String locationText = null;
+        if (request.locationPrecision() != LocationPrecision.CITY) {
+            district = repository.findEnabledDistrict(request.cityCode(), request.districtCode())
+                    .orElseThrow(() -> badRequest("区县不存在、未启用或不属于所选城市"));
+            if (request.locationLat() == null || request.locationLng() == null) {
+                throw badRequest("区级或精确位置必须同时提供坐标");
+            }
+            if (request.locationLat().doubleValue() < 3 || request.locationLat().doubleValue() > 54
+                    || request.locationLng().doubleValue() < 73 || request.locationLng().doubleValue() > 136) {
+                throw badRequest("位置坐标超出支持范围");
+            }
+            locationText = district.cityName() + " · " + district.districtName();
+            if (request.locationPrecision() == LocationPrecision.PRECISE) {
+                if (request.markerLabel() == null || request.markerLabel().isBlank()
+                        || request.markerLabel().length() > 80) {
+                    throw badRequest("精确标记点名称不能为空且不能超过80字");
+                }
+                locationText += " · " + request.markerLabel();
+            }
         }
         if (containsContact(request.message())) {
             throw badRequest("公开留言不得包含联系方式");
@@ -221,7 +247,7 @@ public class FoodMapService {
             version = properties.privacyPolicyVersion();
             confirmedAt = OffsetDateTime.now(ZoneOffset.UTC);
         }
-        repository.upsert(userId, request, version, confirmedAt);
+        repository.upsert(userId, request, locationText, version, confirmedAt);
         MyFoodMapProfileResponse saved = repository.findMine(userId).orElseThrow();
         publishMapChange(userId, existing, saved);
         return saved;
@@ -279,6 +305,7 @@ public class FoodMapService {
     private static boolean samePublicProfile(
             MyFoodMapProfileResponse before, MyFoodMapProfileResponse after) {
         return Objects.equals(before.cityCode(), after.cityCode())
+                && Objects.equals(before.districtCode(), after.districtCode())
                 && before.locationPrecision() == after.locationPrecision()
                 && sameDecimal(before.locationLat(), after.locationLat())
                 && sameDecimal(before.locationLng(), after.locationLng())
