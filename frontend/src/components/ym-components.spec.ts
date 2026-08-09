@@ -48,6 +48,10 @@ const componentCases = [
     props: ['modelValue'],
   },
   {
+    name: 'ym-map-point-picker',
+    props: ['center', 'expectedAddress', 'disabled'],
+  },
+  {
     name: 'ym-dialog',
     props: ['visible', 'title', 'content', 'confirmText', 'cancelText', 'tone'],
   },

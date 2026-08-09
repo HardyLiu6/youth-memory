@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import vue from '@vitejs/plugin-vue'
 import type { Plugin } from 'vite'
 
 function suppressSandboxWebSocketWarning(): Plugin {
@@ -24,7 +25,7 @@ function suppressSandboxWebSocketWarning(): Plugin {
 
 // Vitest 独立配置，不引入 uni-app 的 vite 插件，避免构建逻辑干扰单元测试。
 export default defineConfig({
-  plugins: [suppressSandboxWebSocketWarning()],
+  plugins: [vue(), suppressSandboxWebSocketWarning()],
   resolve: {
     alias: {
       '@': new URL('./src/', import.meta.url).pathname,
