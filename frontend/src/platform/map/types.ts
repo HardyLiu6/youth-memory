@@ -49,6 +49,18 @@ export interface MapCitySelectEvent {
   cityAdcode?: string;
 }
 
+/** 成员精确位置标记输入；仅用于后端已授权返回的 PRECISE 投影。 */
+export interface MapMemberMarker {
+  memberId: string;
+  longitude: number;
+  latitude: number;
+}
+
+/** 成员标记选择事件；不得携带成员资料或联系方式。 */
+export interface MapMemberSelectEvent {
+  memberId: string;
+}
+
 /** 地图渲染器适配接口 */
 export interface MapRenderer {
   /** 初始化地图容器 */
@@ -65,6 +77,10 @@ export interface MapRenderer {
   resetView(): void;
   /** 注册地图标记选择回调 */
   onCitySelect(handler: (event: MapCitySelectEvent) => void): void;
+  /** 设置成员精确位置标记 */
+  setMemberMarkers(markers: MapMemberMarker[]): void;
+  /** 注册成员标记选择回调 */
+  onMemberSelect(handler: (event: MapMemberSelectEvent) => void): void;
   /** 销毁地图实例 */
   destroy(): void;
 }

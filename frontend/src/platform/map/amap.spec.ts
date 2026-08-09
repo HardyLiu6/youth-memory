@@ -425,6 +425,35 @@ describe('AmapRenderer', () => {
     })
   })
 
+  describe('member markers', () => {
+    it('renders independent markers with static content and emits only the selected member id', async () => {
+      appendContainer()
+      const { mockAMap, mockMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+      const handler = vi.fn()
+
+      await renderer.init('container')
+      renderer.onMemberSelect(handler)
+      renderer.setMemberMarkers([{ memberId: 'member-1', longitude: 114.0579, latitude: 22.5431 }])
+
+      const memberMarker = mockAMap.Marker.mock.results[0].value
+      expect(mockAMap.Marker).toHaveBeenCalledWith(expect.objectContaining({
+        position: [114.0579, 22.5431],
+        content: expect.not.stringContaining('member-1'),
+      }))
+      expect(mockMap.add).toHaveBeenCalledWith([memberMarker])
+
+      const clickHandler = memberMarker.on.mock.calls.find((call: unknown[]) => call[0] === 'click')?.[1]
+      clickHandler()
+      expect(handler).toHaveBeenCalledWith({ memberId: 'member-1' })
+
+      renderer.destroy()
+      clickHandler()
+      expect(handler).toHaveBeenCalledTimes(1)
+    })
+  })
+
   describe('map controls', () => {
     it('zooms by delta with bounded zoom levels', async () => {
       appendContainer()

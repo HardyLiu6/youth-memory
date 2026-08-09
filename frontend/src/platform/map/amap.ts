@@ -2,6 +2,8 @@ import type {
   MapCityMarker,
   MapCitySelectEvent,
   MapLoadResult,
+  MapMemberMarker,
+  MapMemberSelectEvent,
   MapMarkerRenderOptions,
   MapRenderer,
   MapScope,
@@ -244,12 +246,18 @@ function buildCityMarkerContent(m: MapCityMarker, scope: MapScope, isSelected = 
   </div>`;
 }
 
+function buildMemberMarkerContent(): string {
+  return '<div class="amap-member-pin" aria-hidden="true"></div>';
+}
+
 export class AmapRenderer implements MapRenderer {
   private map: any = null;
   private markers: any[] = [];
+  private memberMarkers: any[] = [];
   private districtLayers: any[] = [];
   private boundaryOverlays: any[] = [];
   private selectHandler: ((event: MapCitySelectEvent) => void) | null = null;
+  private memberSelectHandler: ((event: MapMemberSelectEvent) => void) | null = null;
   private selectedCityCode: string | null = null;
   private scope: MapScope = { level: 'country' };
   private scopeVersion = 0;
@@ -315,6 +323,23 @@ export class AmapRenderer implements MapRenderer {
     if (markers.length > 0 && options.fitView !== false) {
       this.map.setFitView(this.getFitViewTargets(), false, [...FIT_VIEW_PADDING]);
     }
+  }
+
+  setMemberMarkers(markers: MapMemberMarker[]): void {
+    if (!this.map || !window.AMap) return;
+    const AMap = window.AMap;
+    this.memberMarkers.forEach((marker) => this.map.remove(marker));
+    this.memberMarkers = markers.map((markerInput) => {
+      const marker = new AMap.Marker({
+        position: [markerInput.longitude, markerInput.latitude],
+        content: buildMemberMarkerContent(),
+        offset: new AMap.Pixel(-10, -10),
+        topWhenClick: true,
+      });
+      marker.on('click', () => this.memberSelectHandler?.({ memberId: markerInput.memberId }));
+      return marker;
+    });
+    this.map.add(this.memberMarkers);
   }
 
   setScope(scope: MapScope): void {
@@ -454,9 +479,14 @@ export class AmapRenderer implements MapRenderer {
     this.selectHandler = handler;
   }
 
+  onMemberSelect(handler: (event: MapMemberSelectEvent) => void): void {
+    this.memberSelectHandler = handler;
+  }
+
   destroy(): void {
     this.cancelPendingMarkerSelect();
     this.markers = [];
+    this.memberMarkers = [];
     this.clearDistrictOverlays();
     if (this.map) {
       try {
@@ -468,6 +498,7 @@ export class AmapRenderer implements MapRenderer {
     this.releaseCanvasReadbackPatch?.();
     this.releaseCanvasReadbackPatch = null;
     this.selectHandler = null;
+    this.memberSelectHandler = null;
     this.selectedCityCode = null;
     this.scope = { level: 'country' };
     this.scopeVersion += 1;
