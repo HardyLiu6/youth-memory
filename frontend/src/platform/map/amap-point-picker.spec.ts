@@ -1,0 +1,277 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AddressCascadeValue } from '@/components/ym-address-cascade/address-data'
+
+type Point = [number, number]
+
+interface MockMap {
+  destroy: ReturnType<typeof vi.fn>
+  getCenter: ReturnType<typeof vi.fn>
+  off: ReturnType<typeof vi.fn>
+  on: ReturnType<typeof vi.fn>
+  setCenter: ReturnType<typeof vi.fn>
+}
+
+function createAddress(overrides: Partial<AddressCascadeValue> = {}): AddressCascadeValue {
+  return {
+    province: '上海市',
+    provinceCode: '310000',
+    city: '上海市',
+    cityCode: '310100',
+    cityAdcode: '310100',
+    district: '浦东新区',
+    districtCode: '310115',
+    ...overrides,
+  }
+}
+
+function createAmapMock() {
+  let center: Point = [121.5, 31.2]
+  const handlers = new Map<string, (event?: unknown) => void>()
+  const mockMap: MockMap = {
+    destroy: vi.fn(),
+    getCenter: vi.fn(() => ({
+      getLng: () => center[0],
+      getLat: () => center[1],
+    })),
+    off: vi.fn((event: string) => handlers.delete(event)),
+    on: vi.fn((event: string, handler: (event?: unknown) => void) => handlers.set(event, handler)),
+    setCenter: vi.fn((nextCenter: Point) => {
+      center = nextCenter
+    }),
+  }
+  const AMap = {
+    Map: vi.fn((_container: HTMLElement, options: { center: Point }) => {
+      center = options.center
+      return mockMap
+    }),
+  }
+
+  return {
+    AMap,
+    mockMap,
+    emit(event: 'click' | 'moveend', payload?: unknown) {
+      handlers.get(event)?.(payload)
+    },
+    setActualCenter(nextCenter: Point) {
+      center = nextCenter
+    },
+  }
+}
+
+function appendContainer(id = 'point-picker-map') {
+  const element = document.createElement('div')
+  element.id = id
+  document.body.appendChild(element)
+  return element
+}
+
+async function createPicker(options: {
+  reverseGeocodeAddress?: ReturnType<typeof vi.fn>,
+} = {}) {
+  const { AmapPointPicker } = await import('@/platform/map/amap-point-picker')
+  const amap = createAmapMock()
+  const reverseGeocodeAddress = options.reverseGeocodeAddress || vi.fn(async (longitude: number, latitude: number) => ({
+    longitude,
+    latitude,
+    address: createAddress(),
+  }))
+  const picker = new AmapPointPicker({
+    loadAmapSdk: vi.fn(async () => amap.AMap),
+    reverseGeocodeAddress,
+  })
+  return { amap, picker, reverseGeocodeAddress }
+}
+
+describe('AmapPointPicker', () => {
+  beforeEach(() => {
+    document.body.innerHTML = ''
+    vi.resetModules()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('sets the map center to the real click coordinate', async () => {
+    const container = appendContainer()
+    const { amap, picker } = await createPicker()
+
+    await picker.init(container, [121.5, 31.2])
+    amap.emit('click', {
+      lnglat: { getLng: () => 121.52, getLat: () => 31.21 },
+    })
+
+    expect(amap.mockMap.setCenter).toHaveBeenCalledWith([121.52, 31.21])
+  })
+
+  it('confirms the actual latest map center after moveend', async () => {
+    const { amap, picker, reverseGeocodeAddress } = await createPicker()
+
+    await picker.init(appendContainer(), [121.5, 31.2])
+    picker.setExpectedAddress({ cityCode: '310100', districtCode: '310115' })
+    amap.setActualCenter([121.533333, 31.244444])
+    amap.emit('moveend')
+
+    await expect(picker.confirmCenter()).resolves.toMatchObject({
+      longitude: 121.533333,
+      latitude: 31.244444,
+    })
+    expect(amap.mockMap.getCenter).toHaveBeenCalled()
+    expect(reverseGeocodeAddress).toHaveBeenCalledWith(121.533333, 31.244444)
+  })
+
+  it.each([
+    ['up', [121.5, 31.2005]],
+    ['down', [121.5, 31.1995]],
+    ['left', [121.4995, 31.2]],
+    ['right', [121.5005, 31.2]],
+  ] as const)('nudges %s predictably', async (direction, expectedCenter) => {
+    const { amap, picker } = await createPicker()
+
+    await picker.init(appendContainer(), [121.5, 31.2])
+    picker.nudge(direction)
+
+    expect(amap.mockMap.setCenter).toHaveBeenLastCalledWith(expectedCenter)
+  })
+
+  it('clamps a nudge to supported coordinate bounds', async () => {
+    const { amap, picker } = await createPicker()
+
+    await picker.init(appendContainer(), [136, 54])
+    picker.nudge('up')
+    picker.nudge('right')
+
+    expect(amap.mockMap.setCenter).toHaveBeenNthCalledWith(1, [136, 54])
+    expect(amap.mockMap.setCenter).toHaveBeenNthCalledWith(2, [136, 54])
+  })
+
+  it('explicitly reverse geocodes only when confirmation is requested', async () => {
+    const { picker, reverseGeocodeAddress } = await createPicker()
+
+    await picker.init(appendContainer(), [121.5, 31.2])
+    picker.setExpectedAddress({ cityCode: '310100', districtCode: '310115' })
+    expect(reverseGeocodeAddress).not.toHaveBeenCalled()
+
+    await picker.confirmCenter()
+
+    expect(reverseGeocodeAddress).toHaveBeenCalledTimes(1)
+  })
+
+  it('accepts only a reverse-geocoded address matching both expected codes', async () => {
+    const { picker } = await createPicker()
+
+    await picker.init(appendContainer(), [121.5, 31.2])
+    picker.setExpectedAddress({ cityCode: '310100', districtCode: '310115' })
+
+    await expect(picker.confirmCenter()).resolves.toMatchObject({
+      address: { cityCode: '310100', districtCode: '310115' },
+    })
+  })
+
+  it('rejects an address that mismatches the expected district without changing the expectation', async () => {
+    const { picker } = await createPicker({
+      reverseGeocodeAddress: vi.fn(async () => ({
+        longitude: 121.5,
+        latitude: 31.2,
+        address: createAddress({ district: '黄浦区', districtCode: '310101' }),
+      })),
+    })
+
+    await picker.init(appendContainer(), [121.5, 31.2])
+    picker.setExpectedAddress({ cityCode: '310100', districtCode: '310115' })
+
+    await expect(picker.confirmCenter()).rejects.toThrow('选点不在所选城市或区县内')
+  })
+
+  it('rejects when expected address has not been set', async () => {
+    const { picker } = await createPicker()
+
+    await picker.init(appendContainer(), [121.5, 31.2])
+
+    await expect(picker.confirmCenter()).rejects.toThrow('请先选择所在城市和区县')
+  })
+
+  it('surfaces SDK loading and reverse-geocode failures', async () => {
+    const { AmapPointPicker } = await import('@/platform/map/amap-point-picker')
+    const picker = new AmapPointPicker({
+      loadAmapSdk: vi.fn(async () => { throw new Error('SDK 加载失败') }),
+    })
+
+    await expect(picker.init(appendContainer(), [121.5, 31.2])).rejects.toThrow('SDK 加载失败')
+
+    const failing = await createPicker({
+      reverseGeocodeAddress: vi.fn(async () => { throw new Error('逆地理编码失败') }),
+    })
+    await failing.picker.init(appendContainer('second'), [121.5, 31.2])
+    failing.picker.setExpectedAddress({ cityCode: '310100', districtCode: '310115' })
+
+    await expect(failing.picker.confirmCenter()).rejects.toThrow('逆地理编码失败')
+  })
+
+  it('invalidates an older concurrent confirmation when its reverse geocode resolves late', async () => {
+    let resolveFirst: ((value: { longitude: number, latitude: number, address: AddressCascadeValue }) => void) | undefined
+    const reverseGeocodeAddress = vi.fn()
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve }))
+      .mockResolvedValueOnce({ longitude: 121.5, latitude: 31.2, address: createAddress() })
+    const { picker } = await createPicker({ reverseGeocodeAddress })
+
+    await picker.init(appendContainer(), [121.5, 31.2])
+    picker.setExpectedAddress({ cityCode: '310100', districtCode: '310115' })
+    const first = picker.confirmCenter()
+    const second = picker.confirmCenter()
+
+    await expect(second).resolves.toMatchObject({ address: { districtCode: '310115' } })
+    resolveFirst?.({ longitude: 121.5, latitude: 31.2, address: createAddress() })
+    await expect(first).rejects.toThrow('选点结果已过期')
+  })
+
+  it('invalidates in-flight confirmation and cleans map listeners when destroyed', async () => {
+    let resolveReverse: ((value: { longitude: number, latitude: number, address: AddressCascadeValue }) => void) | undefined
+    const { amap, picker } = await createPicker({
+      reverseGeocodeAddress: vi.fn(() => new Promise((resolve) => { resolveReverse = resolve })),
+    })
+
+    await picker.init(appendContainer(), [121.5, 31.2])
+    picker.setExpectedAddress({ cityCode: '310100', districtCode: '310115' })
+    const confirmation = picker.confirmCenter()
+    picker.destroy()
+    picker.destroy()
+    resolveReverse?.({ longitude: 121.5, latitude: 31.2, address: createAddress() })
+
+    await expect(confirmation).rejects.toThrow('选点结果已过期')
+    expect(amap.mockMap.off).toHaveBeenCalledWith('click', expect.any(Function))
+    expect(amap.mockMap.off).toHaveBeenCalledWith('moveend', expect.any(Function))
+    expect(amap.mockMap.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects invalid coordinates and missing map containers without creating a map', async () => {
+    const { AmapPointPicker } = await import('@/platform/map/amap-point-picker')
+    const amap = createAmapMock()
+    const picker = new AmapPointPicker({ loadAmapSdk: vi.fn(async () => amap.AMap) })
+
+    await expect(picker.init('missing', [121.5, 31.2])).rejects.toThrow('地图容器不存在')
+    await expect(picker.init(appendContainer(), [137, 31.2])).rejects.toThrow('地图中心坐标无效')
+    expect(amap.AMap.Map).not.toHaveBeenCalled()
+  })
+
+  it('returns only controlled candidate data without raw formatted address, street, or POI fields', async () => {
+    const { picker } = await createPicker({
+      reverseGeocodeAddress: vi.fn(async () => ({
+        longitude: 121.5,
+        latitude: 31.2,
+        address: createAddress(),
+        formattedAddress: '世纪大道100号',
+        street: '世纪大道',
+        pois: [{ name: '东方明珠' }],
+      })),
+    })
+
+    await picker.init(appendContainer(), [121.5, 31.2])
+    picker.setExpectedAddress({ cityCode: '310100', districtCode: '310115' })
+    const candidate = await picker.confirmCenter()
+
+    expect(JSON.stringify(candidate)).not.toContain('世纪大道100号')
+    expect(JSON.stringify(candidate)).not.toContain('世纪大道')
+    expect(JSON.stringify(candidate)).not.toContain('东方明珠')
+  })
+})
