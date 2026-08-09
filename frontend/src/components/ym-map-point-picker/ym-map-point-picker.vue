@@ -16,7 +16,6 @@
         :aria-label="control.label"
         :disabled="disabled"
         @click="nudge(control.direction)"
-        @keydown.enter.prevent="nudge(control.direction)"
       >
         {{ control.symbol }}
       </button>
@@ -123,7 +122,7 @@ watch(
 )
 
 watch(
-  () => props.center,
+  () => [props.center[0], props.center[1]] as const,
   () => {
     invalidateCandidate()
     void initializePicker()
@@ -158,6 +157,7 @@ async function initializePicker() {
       nextPicker.destroy()
       return
     }
+    nextPicker.setExpectedAddress(props.expectedAddress)
     picker = nextPicker
     initialized.value = true
   } catch (error) {

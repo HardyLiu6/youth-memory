@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import type { AddressCascadeValue } from '@/components/ym-address-cascade/address-data'
 import type { MapPointCandidate } from '@/platform/map/point-picker-types'
 
@@ -122,7 +123,7 @@ describe('YmMapPointPicker', () => {
     expect(wrapper.get('[data-testid="map-crosshair"]').attributes('aria-hidden')).toBe('true')
   })
 
-  it('provides four labelled keyboard buttons that nudge the adapter and revoke a candidate', async () => {
+  it('provides four labelled native buttons that nudge the adapter and revoke a candidate', async () => {
     pickerMock.setConfirmCenter(vi.fn(async () => candidate()))
     const wrapper = await mountPicker()
     await useCenter(wrapper)
@@ -135,7 +136,10 @@ describe('YmMapPointPicker', () => {
       ['右移地图中心', 'right'],
     ] as const
     for (const [label, direction] of directions) {
-      await wrapper.get(`button[aria-label="${label}"]`).trigger('keydown.enter')
+      const button = wrapper.get(`button[aria-label="${label}"]`)
+      expect(button.element.tagName).toBe('BUTTON')
+      expect(button.attributes('type')).toBe('button')
+      await button.trigger('click')
       expect(pickerMock.instances[0].nudge).toHaveBeenLastCalledWith(direction)
     }
     expect(wrapper.text()).not.toContain('浦东新区')
@@ -215,6 +219,20 @@ describe('YmMapPointPicker', () => {
     expect(wrapper.text()).not.toContain('浦东新区')
   })
 
+  it('uses the latest expected address when an initialization resolves after the prop changes', async () => {
+    const pendingInitialization = deferred<void>()
+    pickerMock.setInitialize(vi.fn(() => pendingInitialization.promise))
+    const wrapper = await mountPicker()
+    const nextExpectedAddress = { cityCode: '310100', districtCode: '310101' }
+
+    await wrapper.setProps({ expectedAddress: nextExpectedAddress })
+    pendingInitialization.resolve()
+    await flushPromises()
+
+    expect(pickerMock.instances).toHaveLength(1)
+    expect(pickerMock.instances[0].setExpectedAddress).toHaveBeenLastCalledWith(nextExpectedAddress)
+  })
+
   it('destroys and creates a fresh adapter when the map center changes', async () => {
     pickerMock.setConfirmCenter(vi.fn(async () => candidate()))
     const wrapper = await mountPicker()
@@ -226,6 +244,27 @@ describe('YmMapPointPicker', () => {
     expect(first.destroy).toHaveBeenCalledTimes(1)
     expect(pickerMock.instances).toHaveLength(2)
     expect(pickerMock.instances[1].init).toHaveBeenCalledWith(expect.any(HTMLDivElement), [121.6, 31.3])
+  })
+
+  it('reinitializes when a parent mutates the same reactive center tuple', async () => {
+    pickerMock.setConfirmCenter(vi.fn(async () => candidate()))
+    const center = ref<[number, number]>([121.5, 31.2])
+    const Harness = defineComponent({
+      setup() {
+        return () => h(YmMapPointPicker, { center: center.value, expectedAddress })
+      },
+    })
+    const wrapper = mount(Harness)
+    await flushPromises()
+
+    center.value[0] = 121.6
+    center.value[1] = 31.3
+    await nextTick()
+    await flushPromises()
+
+    expect(pickerMock.instances).toHaveLength(2)
+    expect(pickerMock.instances[1].init).toHaveBeenCalledWith(expect.any(HTMLDivElement), [121.6, 31.3])
+    wrapper.unmount()
   })
 
   it('shows a recoverable initialization error and can reinitialize after the center changes', async () => {
@@ -273,6 +312,46 @@ describe('YmMapPointPicker', () => {
     expect(wrapper.get('[role="status"]').text()).toContain('当前中心点不可用')
   })
 
+  it.each(['resolve', 'reject'] as const)(
+    'does not update or emit when a pending final confirmation %ss after unmount',
+    async (outcome) => {
+      const pending = deferred<MapPointCandidate>()
+      pickerMock.setConfirmCenter(vi.fn()
+        .mockResolvedValueOnce(candidate())
+        .mockImplementationOnce(() => pending.promise))
+      const wrapper = await mountPicker()
+
+      await useCenter(wrapper)
+      const finalConfirmation = wrapper.get('button[aria-label="确认选点"]').trigger('click')
+      await flushPromises()
+      wrapper.unmount()
+      if (outcome === 'resolve') pending.resolve(candidate({ longitude: 121.6 }))
+      else pending.reject(new Error('迟到的校验失败'))
+      await finalConfirmation
+      await flushPromises()
+
+      expect(wrapper.emitted('confirm')).toBeUndefined()
+    },
+  )
+
+  it('ignores an old lookup rejection after a newer lookup has succeeded', async () => {
+    const first = deferred<MapPointCandidate>()
+    pickerMock.setConfirmCenter(vi.fn()
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValueOnce(candidate({ longitude: 121.6 })))
+    const wrapper = await mountPicker()
+
+    const oldLookup = wrapper.get('button[aria-label="使用地图中心点"]').trigger('click')
+    await flushPromises()
+    await useCenter(wrapper)
+    first.reject(new Error('迟到的逆地理失败'))
+    await oldLookup
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('121.600000')
+    expect(wrapper.get('[role="status"]').text()).toBe('')
+  })
+
   it('disables confirmation without a candidate and destroys the adapter on unmount', async () => {
     pickerMock.setConfirmCenter(vi.fn(async () => candidate()))
     const wrapper = await mountPicker({ disabled: true })
@@ -283,11 +362,23 @@ describe('YmMapPointPicker', () => {
     expect(pickerMock.instances[0].destroy).toHaveBeenCalledTimes(1)
   })
 
+  it('disables every nudge button and does not call the adapter when disabled', async () => {
+    const wrapper = await mountPicker({ disabled: true })
+
+    for (const label of ['上移地图中心', '下移地图中心', '左移地图中心', '右移地图中心']) {
+      const button = wrapper.get(`button[aria-label="${label}"]`)
+      expect(button.attributes('disabled')).toBeDefined()
+      await button.trigger('click')
+    }
+    expect(pickerMock.instances[0].nudge).not.toHaveBeenCalled()
+  })
+
   it('keeps the touch target, focus treatment and crosshair styling explicit', () => {
     const source = readFileSync(resolve(__dirname, 'ym-map-point-picker.vue'), 'utf8')
 
     expect(source).toMatch(/\.nudge-button\s*\{[^}]*min-width:\s*44px[^}]*min-height:\s*44px/su)
     expect(source).toContain('.nudge-button:focus-visible')
     expect(source).toContain('.map-crosshair')
+    expect(source).not.toContain('@keydown')
   })
 })
