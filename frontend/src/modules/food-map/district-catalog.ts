@@ -13,6 +13,7 @@ export function parseDistrictCatalogResponse(
     if (!isDistrictCatalogItem(valueItem)) return null
     const item = valueItem
     if (item.cityCode !== expectedCityCode
+      || !isDistrictOfCity(item.districtCode, expectedCityCode)
       || item.districtCode === item.cityCode
       || districtCodes.has(item.districtCode)) {
       return null
@@ -39,6 +40,11 @@ function isDistrictCatalogItem(value: unknown): value is Record<string, unknown>
 
 function isAdministrativeCode(value: unknown): value is string {
   return typeof value === 'string' && /^\d{6}$/u.test(value)
+}
+
+function isDistrictOfCity(districtCode: string, cityCode: string): boolean {
+  return districtCode.slice(0, 4) === cityCode.slice(0, 4)
+    && !districtCode.endsWith('00')
 }
 
 function isNonBlank(value: unknown): value is string {

@@ -31,6 +31,8 @@ describe('parseDistrictCatalogResponse', () => {
     ['non-array response', { ...validDistrict }],
     ['another city', [{ ...validDistrict, cityCode: '110100' }]],
     ['city-level district', [{ ...validDistrict, districtCode: '310100' }]],
+    ['province-level district', [{ ...validDistrict, districtCode: '310000' }]],
+    ['district from another city despite matching item city', [{ ...validDistrict, districtCode: '110105' }]],
     ['duplicate district', [validDistrict, { ...validDistrict, districtName: '黄浦区' }]],
     ['missing required field', [{ cityCode: '310100', cityName: '上海市', districtCode: '310115' }]],
   ])('rejects a %s response', (_scenario, response) => {
