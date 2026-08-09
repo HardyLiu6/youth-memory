@@ -32,6 +32,11 @@ const DISTRICT_LAYER_Z_INDEX = 8;
 const DISTRICT_HIGHLIGHT_Z_INDEX = 11;
 const DISTRICT_BOUNDARY_Z_INDEX = 12;
 const MARKER_CLICK_DELAY = 180;
+const MEMBER_MARKER_CONTENT = '<div class="amap-member-pin" aria-hidden="true" style="width: 18px; height: 18px; background: #d65f4a; border: 2px solid #ffffff; border-radius: 50%; box-shadow: 0 0 0 4px rgba(214, 95, 74, 0.24);"></div>';
+
+interface AmapMarkerInstance {
+  on(event: 'click' | 'dblclick', handler: () => void): void;
+}
 
 let canvasContextPatchRefCount = 0;
 let restoreCanvasContextPatch: (() => void) | null = null;
@@ -247,13 +252,13 @@ function buildCityMarkerContent(m: MapCityMarker, scope: MapScope, isSelected = 
 }
 
 function buildMemberMarkerContent(): string {
-  return '<div class="amap-member-pin" aria-hidden="true"></div>';
+  return MEMBER_MARKER_CONTENT;
 }
 
 export class AmapRenderer implements MapRenderer {
   private map: any = null;
   private markers: any[] = [];
-  private memberMarkers: any[] = [];
+  private memberMarkers: AmapMarkerInstance[] = [];
   private districtLayers: any[] = [];
   private boundaryOverlays: any[] = [];
   private selectHandler: ((event: MapCitySelectEvent) => void) | null = null;
@@ -330,7 +335,7 @@ export class AmapRenderer implements MapRenderer {
     const AMap = window.AMap;
     this.memberMarkers.forEach((marker) => this.map.remove(marker));
     this.memberMarkers = markers.map((markerInput) => {
-      const marker = new AMap.Marker({
+      const marker: AmapMarkerInstance = new AMap.Marker({
         position: [markerInput.longitude, markerInput.latitude],
         content: buildMemberMarkerContent(),
         offset: new AMap.Pixel(-10, -10),
@@ -485,16 +490,18 @@ export class AmapRenderer implements MapRenderer {
 
   destroy(): void {
     this.cancelPendingMarkerSelect();
-    this.markers = [];
-    this.memberMarkers = [];
-    this.clearDistrictOverlays();
     if (this.map) {
       try {
+        this.markers.forEach((marker) => this.map.remove(marker));
+        this.memberMarkers.forEach((marker) => this.map.remove(marker));
+        this.clearDistrictOverlays();
         this.map.destroy();
       } finally {
         this.map = null;
       }
     }
+    this.markers = [];
+    this.memberMarkers = [];
     this.releaseCanvasReadbackPatch?.();
     this.releaseCanvasReadbackPatch = null;
     this.selectHandler = null;

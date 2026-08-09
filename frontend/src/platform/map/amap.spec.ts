@@ -47,7 +47,7 @@ function createAmapMock(options: {
       options.onCreateMap?.(container, mapOptions)
       return mockMap
     }),
-    Marker: vi.fn(() => createMarker()),
+    Marker: vi.fn((_options: { content: string }) => createMarker()),
     Pixel: vi.fn((x: number, y: number) => ({ x, y })),
     Polygon: vi.fn(() => mockPolygon),
     DistrictLayer: {
@@ -440,8 +440,15 @@ describe('AmapRenderer', () => {
       const memberMarker = mockAMap.Marker.mock.results[0].value
       expect(mockAMap.Marker).toHaveBeenCalledWith(expect.objectContaining({
         position: [114.0579, 22.5431],
-        content: expect.not.stringContaining('member-1'),
+        content: expect.stringContaining('width: 18px'),
       }))
+      const content = mockAMap.Marker.mock.calls[0][0].content as string
+      expect(content).toContain('height: 18px')
+      expect(content).toContain('background:')
+      expect(content).toContain('border:')
+      expect(content).toContain('box-shadow:')
+      expect(content).not.toContain('member-1')
+      expect(content).not.toContain('李同学')
       expect(mockMap.add).toHaveBeenCalledWith([memberMarker])
 
       const clickHandler = memberMarker.on.mock.calls.find((call: unknown[]) => call[0] === 'click')?.[1]
@@ -451,6 +458,50 @@ describe('AmapRenderer', () => {
       renderer.destroy()
       clickHandler()
       expect(handler).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps city and member marker lifecycles isolated and clears both on destroy', async () => {
+      appendContainer()
+      const { mockAMap, mockMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
+      renderer.setMarkers([{
+        cityCode: 'shenzhen',
+        cityName: '深圳',
+        longitude: 114.0579,
+        latitude: 22.5431,
+        visibleMemberCount: 1,
+        openToMeetCount: 1,
+      }])
+      renderer.setMemberMarkers([{ memberId: 'member-1', longitude: 114.0579, latitude: 22.5431 }])
+      const firstCityMarker = mockAMap.Marker.mock.results[0].value
+      const firstMemberMarker = mockAMap.Marker.mock.results[1].value
+
+      mockMap.remove.mockClear()
+      renderer.setMemberMarkers([{ memberId: 'member-2', longitude: 114.058, latitude: 22.544 }])
+      const secondMemberMarker = mockAMap.Marker.mock.results[2].value
+      expect(mockMap.remove).toHaveBeenCalledWith(firstMemberMarker)
+      expect(mockMap.remove).not.toHaveBeenCalledWith(firstCityMarker)
+
+      mockMap.remove.mockClear()
+      renderer.setMarkers([{
+        cityCode: 'guangzhou',
+        cityName: '广州',
+        longitude: 113.2644,
+        latitude: 23.1291,
+        visibleMemberCount: 1,
+        openToMeetCount: 1,
+      }])
+      const secondCityMarker = mockAMap.Marker.mock.results[3].value
+      expect(mockMap.remove).toHaveBeenCalledWith(firstCityMarker)
+      expect(mockMap.remove).not.toHaveBeenCalledWith(secondMemberMarker)
+
+      mockMap.remove.mockClear()
+      renderer.destroy()
+      expect(mockMap.remove).toHaveBeenCalledWith(secondCityMarker)
+      expect(mockMap.remove).toHaveBeenCalledWith(secondMemberMarker)
     })
   })
 
