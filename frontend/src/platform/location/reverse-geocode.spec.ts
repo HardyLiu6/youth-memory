@@ -77,12 +77,22 @@ describe('受控逆地理编码', () => {
   ])('将%s归一为可格式化错误', async (_name, scenario, payload, expectedError) => {
     const getAddress = vi.fn((_point: number[], callback: AmapCallback) => {
       if (scenario === 'throw') throw new Error('sdk boom')
-      callback('error', payload)
+      callback(scenario, payload)
     })
 
     await expect(reverseGeocodeAddress(120.1551, 30.2741, {
       loadAmapPlugins: vi.fn().mockResolvedValue(createAmap(getAddress)),
     })).rejects.toThrow(expectedError)
+  })
+
+  it('将 Geocoder 构造器抛错归一为可格式化错误', async () => {
+    const Geocoder = vi.fn(() => {
+      throw new Error('sdk constructor boom')
+    })
+
+    await expect(reverseGeocodeAddress(120.1551, 30.2741, {
+      loadAmapPlugins: vi.fn().mockResolvedValue({ Geocoder }),
+    })).rejects.toThrow('逆地理编码失败')
   })
 
   it('超时后只 settle 一次并忽略迟到回调', async () => {
@@ -108,5 +118,35 @@ describe('受控逆地理编码', () => {
 
     callback?.('complete', successfulRegeocode('330106'))
     expect(clearTimeout).not.toHaveBeenCalled()
+  })
+
+  it('成功回调先完成时清理定时器并忽略随后触发的超时', async () => {
+    let callback: AmapCallback | undefined
+    let timeoutCallback: (() => void) | undefined
+    const timeoutHandle = 2 as unknown as ReturnType<typeof globalThis.setTimeout>
+    const setTimeout = vi.fn((handler: () => void) => {
+      timeoutCallback = handler
+      return timeoutHandle
+    })
+    const clearTimeout = vi.fn()
+    const getAddress = vi.fn((_point: number[], next: AmapCallback) => {
+      callback = next
+    })
+    const promise = reverseGeocodeAddress(120.1551, 30.2741, {
+      loadAmapPlugins: vi.fn().mockResolvedValue(createAmap(getAddress)),
+      setTimeout,
+      clearTimeout,
+    })
+
+    await Promise.resolve()
+    callback?.('complete', successfulRegeocode('330106'))
+    await expect(promise).resolves.toMatchObject({
+      address: { city: '杭州', district: '西湖区' },
+    })
+    expect(clearTimeout).toHaveBeenCalledTimes(1)
+    expect(clearTimeout).toHaveBeenCalledWith(timeoutHandle)
+
+    timeoutCallback?.()
+    expect(clearTimeout).toHaveBeenCalledTimes(1)
   })
 })
