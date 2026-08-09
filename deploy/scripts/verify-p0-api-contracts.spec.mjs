@@ -7,6 +7,13 @@ import test from 'node:test'
 const root = path.resolve(import.meta.dirname, '..', '..')
 const script = path.join(import.meta.dirname, 'verify-p0-api-contracts.mjs')
 const manifestPath = path.join(root, 'config', 'p0-api-contracts.json')
+const districtEvidenceDocuments = [
+  'docs/frontend.md',
+  'docs/隔离验收环境.md',
+  'docs/release-evidence/README.md',
+  'docs/release-evidence/P0首发真实浏览器与真机验收清单.md',
+  'docs/release-evidence/发布候选证据模板.md',
+].map((relativePath) => path.join(root, relativePath))
 const module = await import(`${new URL(`file://${script}`)}?test-suite`)
 const failureResponseComponents = {
   400: 'BadRequest',
@@ -136,6 +143,23 @@ test('rejects a failure response that references the component for a different s
   assert.deepEqual(report.gaps.responseContracts, [
     'POST /api/v1/auth/login invalid-failure-response-ref-400',
   ])
+})
+
+test('keeps maintained district privacy evidence documents aligned with the current delivery boundary', async () => {
+  const documents = await Promise.all(districtEvidenceDocuments.map((documentPath) => readFile(documentPath, 'utf8')))
+
+  for (const document of documents) {
+    assert.doesNotMatch(document, /后端尚未[^。\n]*DISTRICT/)
+    assert.match(document, /V6[\s\S]{0,80}district_catalog[\s\S]{0,80}(?:FK|外键)/)
+    assert.match(document, /受控[^。\n]*districtCode[^。\n]*服务端[^。\n]*locationText/)
+    assert.match(document, /DISTRICT[^。\n]*公开坐标[^。\n]*(?:清零|归零)/)
+    assert.match(document, /本地后端定向[^。\n]*迁移测试/)
+    assert.match(document, /前端[^。\n]*PRECISE[^。\n]*成员点层/)
+    assert.match(document, /真实手动选点/)
+    assert.match(document, /同一候选 SHA[^。\n]*真实浏览器\/API\/高德证据/)
+    assert.match(document, /未执行[^。\n]*NOT_RUN[^。\n]*可信执行[^。\n]*FAIL/)
+    assert.match(document, /场景 5[^。\n]*不能[^。\n]*PASS/)
+  }
 })
 
 async function matchingDocument() {

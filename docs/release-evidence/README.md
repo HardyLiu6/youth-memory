@@ -65,7 +65,7 @@ node deploy/scripts/init-release-evidence.mjs \
 
 当前有两个不能越过的已知边界：
 
-- P0 场景 5 的受控 `DISTRICT` 公开文本和经授权 `PRECISE` 成员点层尚未补齐，因此 CQ-01 不能标记为 `PASS`；未完整执行时保持 `NOT_RUN`，已执行并命中缺口时记为 `FAIL`。
+- P0 场景 5 的后端边界已完成：V6 `district_catalog` 及地图资料 FK、受控 `districtCode` 的服务端 `locationText` 归一化，以及 `DISTRICT` 公开坐标清零；本地后端定向与迁移测试已通过。场景 5 仍不能仅凭这些结果填写 `PASS`：前端经授权的 `PRECISE` 成员点层、真实手动选点及同一候选 SHA 的真实浏览器/API/高德证据尚未完成。未执行时保持 `NOT_RUN`；可信执行证明不满足预期时填写 `FAIL`。这不代表正式候选已经通过。
 - 依赖扫描 runner 目前没有安全、原子、不可覆盖的 SEC-03 发布证据归档入口。其诊断即使为 `PASS`，manifest 的 SEC-03 仍须保持 `NOT_RUN`；诊断为 `FAIL` 时继续阻断候选。禁止手工复制诊断报告到 SEC-03 gate 目录。
 
 ### 4. 归档 gate 专属原始证据
