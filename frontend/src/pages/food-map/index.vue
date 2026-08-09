@@ -228,9 +228,15 @@
             <scroll-view
               scroll-y
               class="drawer-list ym-scroll-y"
-              :scroll-into-view="selectedMemberAnchor"
+              :scroll-into-view="memberScrollTarget"
               @scrolltolower="handleDrawerScrollToLower"
             >
+              <text
+                class="member-selection-status"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+              >{{ selectedMemberAnnouncement }}</text>
               <template v-if="hasMemberScope">
                 <view v-if="fm.membersLoading.value && displayMembers.length === 0" class="loading-tip">加载中...</view>
                 <view v-else-if="fm.membersError.value && displayMembers.length === 0" class="loading-tip error-tip">
@@ -244,6 +250,7 @@
                   :key="m.userId"
                   class="card member"
                   :class="{ selected: selectedMemberId === m.userId }"
+                  :aria-current="selectedMemberId === m.userId ? 'location' : undefined"
                 >
                   <view class="member-top">
                     <image v-if="avatarUrl(m)" class="avatar av avatar-image" :src="avatarUrl(m)" mode="aspectFill" @error="handleAvatarError(m)" />
@@ -310,9 +317,9 @@ import {
   getCityColor,
 } from '@/modules/food-map/config'
 import { getCityAdcode, getProvinceAdcode } from '@/modules/food-map/adcodes'
-import { buildMemberMarkers } from '@/modules/food-map/member-points'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
 import { createFoodMapMemberRuntime } from './member-card-runtime'
+import { createFoodMapMemberLayerRuntime, memberCardAnchorId } from './member-layer-runtime'
 import { createFoodMapRendererRuntime } from './map-renderer-runtime'
 import { getFoodMapOpenCount } from './map-summary-runtime'
 import {
@@ -412,10 +419,25 @@ const memberMarkerCityCode = computed(() =>
   fm.selectedMemberRegion.value ? null : fm.selectedCity.value?.cityCode || null,
 )
 const selectedMemberId = ref<string | null>(null)
-const selectedMemberAnchor = computed(() => {
-  if (!selectedMemberId.value) return ''
-  const index = displayMembers.value.findIndex((member) => member.userId === selectedMemberId.value)
-  return index < 0 ? '' : memberCardAnchorId(selectedMemberId.value, index)
+const memberScrollTarget = ref('')
+const selectedMemberAnnouncement = computed(() => (
+  selectedMemberId.value ? '已定位到当前成员卡片' : ''
+))
+const memberLayerRuntime = createFoodMapMemberLayerRuntime({
+  setMemberMarkers(markers) {
+    if (!renderer) return false
+    renderer.setMemberMarkers(markers)
+    return true
+  },
+  nextTick: async () => {
+    await nextTick()
+  },
+  setSelectedMemberId(memberId) {
+    selectedMemberId.value = memberId
+  },
+  setScrollTarget(target) {
+    memberScrollTarget.value = target
+  },
 })
 const provinceAggregations = computed(() => buildProvinceAggregations(fm.cities.value))
 const hasMemberScope = computed(() => Boolean(fm.selectedCity.value || fm.selectedMemberRegion.value))
@@ -582,21 +604,11 @@ function memberColor(m: FoodMapMember) {
   const idx = memberName(m).charCodeAt(0) % colors.length
   return colors[idx]
 }
-function memberCardAnchorId(userId: string, index: number) {
-  const safeMemberId = userId.replace(/[^A-Za-z0-9_-]/g, '')
-  return `food-map-member-${index}-${safeMemberId || 'member'}`
-}
-function reconcileSelectedMember(members: FoodMapMember[]) {
-  if (selectedMemberId.value && !members.some((member) => member.userId === selectedMemberId.value)) {
-    selectedMemberId.value = null
-  }
-}
 function syncMemberMarkers() {
-  renderer?.setMemberMarkers(buildMemberMarkers(memberMarkerCityCode.value, displayMembers.value))
+  memberLayerRuntime.sync(memberMarkerCityCode.value, displayMembers.value)
 }
 function onMapMemberSelect(event: MapMemberSelectEvent) {
-  if (!displayMembers.value.some((member) => member.userId === event.memberId)) return
-  selectedMemberId.value = event.memberId
+  void memberLayerRuntime.select(event.memberId, displayMembers.value)
 }
 function memberCityName(m: FoodMapMember) {
   return fm.cities.value.find((city) => city.cityCode === m.cityCode)?.cityName
@@ -1003,6 +1015,7 @@ async function initMapRenderer() {
 
   await mapRendererRuntime.initialize(el, (acquired) => {
     renderer = acquired
+    memberLayerRuntime.reset()
     acquired.onCitySelect(onMapMarkerSelect)
     acquired.onMemberSelect(onMapMemberSelect)
     renderMarkers(true)
@@ -1056,7 +1069,6 @@ watch([memberMarkerCityCode, displayMembers], () => {
   syncMemberMarkers()
 })
 watch(displayMembers, (currentMembers) => {
-  reconcileSelectedMember(currentMembers)
   void memberRuntime.syncAvatars(currentMembers)
 }, { immediate: true })
 
@@ -1076,6 +1088,7 @@ onUnmounted(() => {
   dismissNotice()
   mapObserver?.disconnect()
   mapObserver = null
+  memberLayerRuntime.destroy()
   mapRendererRuntime.cleanup()
   renderer = null
   memberRuntime.cleanup()
@@ -1808,6 +1821,17 @@ onUnmounted(() => {
 .drawer-list :deep(.uni-scroll-view),
 .drawer-list :deep(.uni-scroll-view-view) {
   height: 100% !important;
+}
+.member-selection-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 .loading-tip {
   text-align: center;

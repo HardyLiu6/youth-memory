@@ -7,6 +7,7 @@ import { createFoodMapRendererRuntime } from './map-renderer-runtime'
 import { getFoodMapOpenCount } from './map-summary-runtime'
 
 const pageSource = readFileSync(resolve(__dirname, 'index.vue'), 'utf8')
+const amapSource = readFileSync(resolve(__dirname, '../../platform/map/amap.ts'), 'utf8')
 
 function productionSources(directory: string): string[] {
   return readdirSync(directory).flatMap((entry) => {
@@ -71,31 +72,36 @@ describe('food map page layout', () => {
     expect(pageSource).not.toContain('mockCity')
   })
 
-  it('wires only the already loaded single-city members into the renderer point layer', () => {
-    expect(pageSource).toContain("import { buildMemberMarkers } from '@/modules/food-map/member-points'")
+  it('delegates loaded single-city member points and selection to the member-layer runtime', () => {
+    expect(pageSource).toContain("import { createFoodMapMemberLayerRuntime, memberCardAnchorId } from './member-layer-runtime'")
     expect(pageSource).toContain('const memberMarkerCityCode = computed(() =>')
     expect(pageSource).toContain('fm.selectedMemberRegion.value ? null : fm.selectedCity.value?.cityCode || null')
-    expect(pageSource).toContain('renderer?.setMemberMarkers(buildMemberMarkers(memberMarkerCityCode.value, displayMembers.value))')
+    expect(pageSource).toContain('memberLayerRuntime.sync(memberMarkerCityCode.value, displayMembers.value)')
     expect(pageSource).toContain('watch([memberMarkerCityCode, displayMembers], () =>')
     expect(pageSource).toContain('acquired.onMemberSelect(onMapMemberSelect)')
+    expect(pageSource).toContain('memberLayerRuntime.reset()')
+    expect(pageSource).toContain('memberLayerRuntime.destroy()')
+    expect(pageSource).not.toContain("import { buildMemberMarkers } from '@/modules/food-map/member-points'")
     expect(pageSource).not.toContain('listMembers(')
   })
 
-  it('keeps member marker selection inside the loaded drawer cards without PII DOM ids', () => {
-    expect(pageSource).toContain(':scroll-into-view="selectedMemberAnchor"')
+  it('keeps member marker selection accessible inside loaded cards without PII DOM ids', () => {
+    expect(pageSource).toContain(':scroll-into-view="memberScrollTarget"')
     expect(pageSource).toContain('v-for="(m, index) in displayMembers"')
     expect(pageSource).toContain(':id="memberCardAnchorId(m.userId, index)"')
     expect(pageSource).toContain(":class=\"{ selected: selectedMemberId === m.userId }\"")
+    expect(pageSource).toContain(":aria-current=\"selectedMemberId === m.userId ? 'location' : undefined\"")
+    expect(pageSource).toContain('aria-live="polite"')
+    expect(pageSource).toContain('已定位到当前成员卡片')
+    expect(amapSource).toContain('class="amap-member-pin" aria-hidden="true"')
     expect(pageSource).toContain('function onMapMemberSelect')
-    expect(pageSource).toContain('if (!displayMembers.value.some((member) => member.userId === event.memberId)) return')
-    expect(pageSource).toContain("const safeMemberId = userId.replace(/[^A-Za-z0-9_-]/g, '')")
+    expect(pageSource).toContain('void memberLayerRuntime.select(event.memberId, displayMembers.value)')
     expect(pageSource).not.toContain('memberCardAnchorId(memberName')
   })
 
   it('reconciles member-point state after late renderer initialization and member list changes', () => {
     expect(pageSource).toContain('syncMemberMarkers()')
     expect(pageSource).toContain('watch(displayMembers, (currentMembers) =>')
-    expect(pageSource).toContain('reconcileSelectedMember(currentMembers)')
     expect(pageSource).toContain('mapRendererRuntime.cleanup()')
   })
 
