@@ -37,7 +37,15 @@ public class FoodMapRepository {
             u.account_status='ACTIVE' AND u.deleted_at IS NULL
             AND p.visible=true AND p.moderation_status='NORMAL' AND p.deleted_at IS NULL
             AND p.privacy_policy_version=?
-            AND (p.location_precision='CITY' OR p.district_code IS NOT NULL)
+            AND (
+                p.location_precision='CITY'
+                OR EXISTS (
+                    SELECT 1 FROM district_catalog d
+                    WHERE d.district_code=p.district_code
+                      AND d.city_code=p.city_code
+                      AND d.enabled=true
+                )
+            )
             """;
     private final JdbcTemplate jdbcTemplate;
     private final NamedParameterJdbcTemplate namedJdbcTemplate;

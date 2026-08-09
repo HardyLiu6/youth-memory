@@ -133,6 +133,7 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
         assertThat(member)
                 .containsEntry("nickname", "星河")
                 .containsEntry("realName", null)
+                .containsEntry("districtCode", null)
                 .containsEntry("locationText", null)
                 .containsEntry("locationLat", null)
                 .containsEntry("locationLng", null);
@@ -158,6 +159,7 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
 
     @Test
     void districtMembersExposeControlledTextWithoutCoordinatesAndLegacyRowsAreExcluded() {
+        insertLegacyDistrictProfile();
         HttpHeaders headers = bearerHeaders("map-old@example.com");
 
         Map<String, Object> page = data(get(
@@ -172,6 +174,44 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
                         .containsEntry("locationText", "上海市 · 浦东新区")
                         .containsEntry("locationLat", null)
                         .containsEntry("locationLng", null));
+    }
+
+    @Test
+    void disabledDistrictHidesStoredDistrictAndPreciseProfilesFromAllPublicReads() {
+        jdbcTemplate.update("""
+                UPDATE food_map_profiles
+                SET district_code='310115', location_precision='PRECISE',
+                    location_lat=31.2100000, location_lng=121.4900000,
+                    location_text='上海市 · 浦东新区 · 公司'
+                WHERE user_id=(SELECT id FROM users WHERE email_normalized='map-owner@example.com')
+                """);
+        jdbcTemplate.update("UPDATE district_catalog SET enabled=false WHERE district_code='310115'");
+        HttpHeaders headers = bearerHeaders("map-viewer@example.com");
+
+        assertThat((List<Map<String, Object>>) get("/api/v1/food-map/cities", headers).getBody().get("data"))
+                .isEmpty();
+        Map<String, Object> members = data(get(
+                "/api/v1/food-map/members?cityCode=310100&page=1&pageSize=10", headers));
+        assertThat(members).containsEntry("total", 0);
+        assertThat((List<?>) members.get("items")).isEmpty();
+    }
+
+    @Test
+    void cityDistrictMismatchInStoredProfileIsExcludedFromAggregationAndMembers() {
+        jdbcTemplate.update("""
+                UPDATE food_map_profiles
+                SET city_code='110100'
+                WHERE user_id=(SELECT id FROM users WHERE email_normalized='map-open@example.com')
+                """);
+        HttpHeaders headers = bearerHeaders("map-viewer@example.com");
+
+        List<Map<String, Object>> aggregations = (List<Map<String, Object>>)
+                get("/api/v1/food-map/cities", headers).getBody().get("data");
+        assertThat(aggregations).noneMatch(row -> "110100".equals(row.get("cityCode")));
+        Map<String, Object> members = data(get(
+                "/api/v1/food-map/members?cityCode=110100&page=1&pageSize=10", headers));
+        assertThat(members).containsEntry("total", 0);
+        assertThat((List<?>) members.get("items")).isEmpty();
     }
 
     @Test
@@ -252,7 +292,7 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
 
     @Test
     void districtUpdateIgnoresLegacyLocationTextAndUsesControlledCatalogNames() {
-        HttpHeaders headers = bearerHeaders("map-legacy@example.com");
+        HttpHeaders headers = bearerHeaders("map-old@example.com");
         Map<String, Object> payload = new java.util.LinkedHashMap<>();
         payload.put("cityCode", "310100");
         payload.put("districtCode", "310115");
@@ -264,19 +304,20 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
         payload.put("availabilityStatus", "OPEN_TO_MEET");
         payload.put("foodTags", List.of("COFFEE"));
         payload.put("visible", true);
+        payload.put("privacyPolicyVersion", "2026-07-v1");
 
         ResponseEntity<Map> saved = put("/api/v1/food-map/me", headers, payload);
 
         assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(data(saved)).containsEntry("districtCode", "310115")
                 .containsEntry("locationText", "上海市 · 浦东新区");
-        assertThat(storedProfile("map-legacy@example.com"))
+        assertThat(storedProfile("map-old@example.com"))
                 .containsEntry("district_code", "310115")
                 .containsEntry("location_text", "上海市 · 浦东新区");
         assertThat(data(get("/api/v1/food-map/me", headers)))
                 .containsEntry("locationText", "上海市 · 浦东新区");
         Map<String, Object> memberPage = data(get(
-                "/api/v1/food-map/members?cityCode=310100&keyword=遗留区级", bearerHeaders("map-old@example.com")));
+                "/api/v1/food-map/members?cityCode=310100&keyword=旧版", bearerHeaders("map-open@example.com")));
         assertThat((List<Map<String, Object>>) memberPage.get("items"))
                 .singleElement()
                 .satisfies(member -> assertThat(member)
@@ -309,12 +350,23 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
         HttpHeaders headers = bearerHeaders("map-open@example.com");
         Map<String, Object> payload = validNonCityPayload("PRECISE");
         payload.put("markerLabel", "  公司  ");
+        payload.put("visible", true);
+        payload.put("privacyPolicyVersion", "2026-07-v1");
 
         ResponseEntity<Map> saved = put("/api/v1/food-map/me", headers, payload);
 
         assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(data(saved)).containsEntry("districtCode", "310115")
                 .containsEntry("locationText", "上海市 · 浦东新区 · 公司");
+        Map<String, Object> memberPage = data(get(
+                "/api/v1/food-map/members?cityCode=310100&keyword=晨光", bearerHeaders("map-old@example.com")));
+        assertThat((List<Map<String, Object>>) memberPage.get("items"))
+                .singleElement()
+                .satisfies(member -> assertThat(member)
+                        .containsEntry("districtCode", "310115")
+                        .containsEntry("locationText", "上海市 · 浦东新区 · 公司")
+                        .containsEntry("locationLat", 31.22)
+                        .containsEntry("locationLng", 121.48));
 
         payload.put("markerLabel", "   ");
         assertThat(put("/api/v1/food-map/me", headers, payload).getStatusCode())
@@ -439,6 +491,25 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
 
     private Integer adminAuditCount() {
         return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM admin_audit_logs", Integer.class);
+    }
+
+    private void insertLegacyDistrictProfile() {
+        jdbcTemplate.update("""
+                INSERT INTO users (id,real_name,nickname,email_normalized,password_hash,role,account_status,
+                    directory_visible,show_real_name,show_avatar,current_city_code)
+                VALUES ('82000000-0000-0000-0000-000000000007','遗留资料','遗留区级',
+                    'map-legacy@example.com','$2a$10$9y8gNrjkh25TcuWz4Erh8Onv3fASoIsBxG3SZtc8xyN0Kgl/AUrl2',
+                    'USER','ACTIVE',true,true,false,'310100')
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO food_map_profiles (id,user_id,city_code,district_code,location_precision,
+                    location_lat,location_lng,location_text,availability_status,visible,moderation_status,
+                    privacy_policy_version,privacy_confirmed_at)
+                VALUES ('83000000-0000-0000-0000-000000000005',
+                    '82000000-0000-0000-0000-000000000007','310100',null,'DISTRICT',
+                    31.2000000,121.4000000,'不可信遗留文本','OPEN_TO_MEET',true,'NORMAL',
+                    '2026-07-v1',current_timestamp)
+                """);
     }
 
     private static Map<String, Object> validNonCityPayload(String precision) {
