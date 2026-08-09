@@ -10,23 +10,35 @@ const pickerMock = vi.hoisted(() => {
   type PickerMock = {
     init: ReturnType<typeof vi.fn>
     setExpectedAddress: ReturnType<typeof vi.fn>
+    onCenterChange: ReturnType<typeof vi.fn>
     nudge: ReturnType<typeof vi.fn>
     confirmCenter: ReturnType<typeof vi.fn>
     destroy: ReturnType<typeof vi.fn>
+    notifyCenterChange: () => void
   }
   const instances: PickerMock[] = []
   let confirmCenter = vi.fn<() => Promise<MapPointCandidate>>()
   let initialize = vi.fn<() => Promise<void>>(async () => undefined)
 
   class AmapPointPicker {
+    private centerChangeHandler: (() => void) | null = null
     readonly init = vi.fn(() => initialize())
     readonly setExpectedAddress = vi.fn()
-    readonly nudge = vi.fn()
+    readonly onCenterChange = vi.fn((handler: () => void) => {
+      this.centerChangeHandler = handler
+    })
+    readonly nudge = vi.fn(() => {
+      this.centerChangeHandler?.()
+    })
     readonly confirmCenter = vi.fn(() => confirmCenter())
     readonly destroy = vi.fn()
 
     constructor() {
       instances.push(this as PickerMock)
+    }
+
+    notifyCenterChange() {
+      this.centerChangeHandler?.()
     }
   }
 
@@ -181,7 +193,7 @@ describe('YmMapPointPicker', () => {
 
     expect(wrapper.text()).toContain('浦东新区')
     expect(wrapper.get('[role="status"]').attributes('aria-live')).toBe('polite')
-    expect(wrapper.get('[role="status"]').text()).toContain('逆地理编码暂不可用')
+    expect(wrapper.get('[role="status"]').text()).toBe('位置解析失败，请重新尝试')
   })
 
   it('ignores a late older lookup instead of replacing a newer candidate or error state', async () => {
@@ -233,6 +245,38 @@ describe('YmMapPointPicker', () => {
     expect(pickerMock.instances[0].setExpectedAddress).toHaveBeenLastCalledWith(nextExpectedAddress)
   })
 
+  it.each(['click', 'moveend'] as const)(
+    'revokes a candidate without emitting when the map reports a native %s center change',
+    async () => {
+      pickerMock.setConfirmCenter(vi.fn(async () => candidate()))
+      const wrapper = await mountPicker()
+
+      await useCenter(wrapper)
+      expect(wrapper.text()).toContain('浦东新区')
+      pickerMock.instances[0].notifyCenterChange()
+      await nextTick()
+
+      expect(wrapper.text()).not.toContain('浦东新区')
+      expect(wrapper.emitted('confirm')).toBeUndefined()
+    },
+  )
+
+  it('ignores a stale center-change notification from a replaced picker', async () => {
+    pickerMock.setConfirmCenter(vi.fn(async () => candidate({ longitude: 121.6 })))
+    const wrapper = await mountPicker()
+    const stalePicker = pickerMock.instances[0]
+    await wrapper.setProps({ center: [121.6, 31.3] })
+    await flushPromises()
+    await useCenter(wrapper)
+
+    expect(stalePicker.onCenterChange).toHaveBeenCalledTimes(1)
+    expect(pickerMock.instances[1].onCenterChange).toHaveBeenCalledTimes(1)
+    stalePicker.notifyCenterChange()
+    await nextTick()
+
+    expect(wrapper.text()).toContain('121.600000')
+  })
+
   it('destroys and creates a fresh adapter when the map center changes', async () => {
     pickerMock.setConfirmCenter(vi.fn(async () => candidate()))
     const wrapper = await mountPicker()
@@ -273,7 +317,7 @@ describe('YmMapPointPicker', () => {
       .mockResolvedValueOnce(undefined))
     const wrapper = await mountPicker()
 
-    expect(wrapper.get('[role="status"]').text()).toContain('地图服务暂不可用')
+    expect(wrapper.get('[role="status"]').text()).toBe('地图暂时无法加载，请稍后重试')
     await wrapper.setProps({ center: [121.6, 31.3] })
     await flushPromises()
 
@@ -309,7 +353,37 @@ describe('YmMapPointPicker', () => {
 
     expect(wrapper.emitted('confirm')).toBeUndefined()
     expect(wrapper.text()).toContain('浦东新区')
-    expect(wrapper.get('[role="status"]').text()).toContain('当前中心点不可用')
+    expect(wrapper.get('[role="status"]').text()).toBe('地图中心校验失败，请重新尝试')
+  })
+
+  it.each([
+    ['选点不在所选城市或区县内', '选点不在所选城市或区县内'],
+    ['请先选择所在城市和区县', '请先选择所在城市和区县'],
+    ['选点结果已过期', '地图位置已变化，请重新确认'],
+    ['AMap request timeout', '地图服务响应超时，请重新尝试'],
+    ['SDK 加载失败', '地图暂时无法加载，请稍后重试'],
+    ['逆地理编码失败', '位置解析失败，请重新尝试'],
+    ['地图中心坐标无效', '地图中心校验失败，请重新尝试'],
+  ])('maps the known error %s to controlled copy', async (rawMessage, expectedMessage) => {
+    pickerMock.setConfirmCenter(vi.fn(async () => { throw new Error(rawMessage) }))
+    const wrapper = await mountPicker()
+
+    await useCenter(wrapper)
+
+    expect(wrapper.get('[role="status"]').text()).toBe(expectedMessage)
+  })
+
+  it('never renders an unknown technical error message', async () => {
+    const technicalError = 'GET https://map.example/121.500000,31.200000 technical-secret'
+    pickerMock.setConfirmCenter(vi.fn(async () => { throw new Error(technicalError) }))
+    const wrapper = await mountPicker()
+
+    await useCenter(wrapper)
+
+    expect(wrapper.get('[role="status"]').text()).toBe('地图中心校验失败，请重新尝试')
+    expect(wrapper.text()).not.toContain('https://')
+    expect(wrapper.text()).not.toContain('121.500000')
+    expect(wrapper.text()).not.toContain('technical-secret')
   })
 
   it.each(['resolve', 'reject'] as const)(
@@ -373,6 +447,34 @@ describe('YmMapPointPicker', () => {
     expect(pickerMock.instances[0].nudge).not.toHaveBeenCalled()
   })
 
+  it('blocks the map surface with an inert full-cover overlay when disabled', async () => {
+    const wrapper = await mountPicker({ disabled: true })
+    const overlay = wrapper.get('[data-testid="map-disabled-overlay"]')
+
+    expect(overlay.attributes('aria-hidden')).toBe('true')
+    expect(wrapper.get('.map-stage').element.contains(overlay.element)).toBe(true)
+  })
+
+  it('invalidates an in-flight final confirmation when disabled without clearing the prior candidate', async () => {
+    const pending = deferred<MapPointCandidate>()
+    pickerMock.setConfirmCenter(vi.fn()
+      .mockResolvedValueOnce(candidate())
+      .mockImplementationOnce(() => pending.promise))
+    const wrapper = await mountPicker()
+
+    await useCenter(wrapper)
+    const finalConfirmation = wrapper.get('button[aria-label="确认选点"]').trigger('click')
+    await flushPromises()
+    await wrapper.setProps({ disabled: true })
+    pending.resolve(candidate({ longitude: 121.6 }))
+    await finalConfirmation
+    await flushPromises()
+
+    expect(wrapper.emitted('confirm')).toBeUndefined()
+    expect(wrapper.text()).toContain('121.500000')
+    expect(wrapper.text()).not.toContain('121.600000')
+  })
+
   it('keeps the touch target, focus treatment and crosshair styling explicit', () => {
     const source = readFileSync(resolve(__dirname, 'ym-map-point-picker.vue'), 'utf8')
 
@@ -380,5 +482,6 @@ describe('YmMapPointPicker', () => {
     expect(source).toContain('.nudge-button:focus-visible')
     expect(source).toContain('.map-crosshair')
     expect(source).not.toContain('@keydown')
+    expect(source).toMatch(/\.map-disabled-overlay\s*\{[^}]*position:\s*absolute[^}]*inset:\s*0[^}]*z-index:\s*\d+[^}]*pointer-events:\s*auto[^}]*touch-action:\s*none/su)
   })
 })

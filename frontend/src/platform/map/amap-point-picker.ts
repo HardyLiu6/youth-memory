@@ -66,6 +66,7 @@ export class AmapPointPicker implements MapPointPicker {
   private map: AmapMapLike | null = null
   private clickHandler: ((event?: unknown) => void) | null = null
   private moveendHandler: ((event?: unknown) => void) | null = null
+  private centerChangeHandler: (() => void) | null = null
   private expectedAddress: ExpectedAddressCodes | null = null
   private generation = 0
   private initializationGeneration = 0
@@ -78,7 +79,9 @@ export class AmapPointPicker implements MapPointPicker {
 
   async init(container: HTMLElement | string, center: Point): Promise<void> {
     assertSupportedPoint(center[0], center[1], '地图中心坐标无效')
+    const centerChangeHandler = this.centerChangeHandler
     this.destroy()
+    this.centerChangeHandler = centerChangeHandler
     const initializationGeneration = ++this.initializationGeneration
     let map: AmapMapLike | null = null
     let clickHandler: ((event?: unknown) => void) | null = null
@@ -104,12 +107,14 @@ export class AmapPointPicker implements MapPointPicker {
         if (!point || !isSupportedPoint(point[0], point[1])) return
         createdMap.setCenter(point)
         this.selectionGeneration += 1
+        this.notifyCenterChange(initializationGeneration, createdMap)
       }
       moveendHandler = () => {
         // 高德惯性移动后以真实地图中心为准；确认时仍会再次读取 getCenter。
         try {
           readMapCenter(createdMap)
           this.selectionGeneration += 1
+          this.notifyCenterChange(initializationGeneration, createdMap)
         } catch {
           // SDK 异常事件不应影响地图自身的后续交互。
         }
@@ -141,12 +146,17 @@ export class AmapPointPicker implements MapPointPicker {
     this.generation += 1
   }
 
+  onCenterChange(handler: () => void): void {
+    this.centerChangeHandler = handler
+  }
+
   nudge(direction: MapPointNudgeDirection): void {
     const map = this.requireMap()
     const [longitude, latitude] = readMapCenter(map)
     const next = nudgePoint(longitude, latitude, direction)
     map.setCenter(next)
     this.selectionGeneration += 1
+    this.notifyCenterChange(this.initializationGeneration, map)
   }
 
   async confirmCenter(): Promise<MapPointCandidate> {
@@ -191,6 +201,7 @@ export class AmapPointPicker implements MapPointPicker {
     this.map = null
     this.clickHandler = null
     this.moveendHandler = null
+    this.centerChangeHandler = null
     cleanupMap(map, clickHandler, Boolean(clickHandler), moveendHandler, Boolean(moveendHandler))
   }
 
@@ -214,6 +225,11 @@ export class AmapPointPicker implements MapPointPicker {
     if (initializationGeneration !== this.initializationGeneration) {
       throw new Error('地图选点器初始化已过期')
     }
+  }
+
+  private notifyCenterChange(initializationGeneration: number, map: AmapMapLike): void {
+    if (initializationGeneration !== this.initializationGeneration || map !== this.map) return
+    this.centerChangeHandler?.()
   }
 }
 

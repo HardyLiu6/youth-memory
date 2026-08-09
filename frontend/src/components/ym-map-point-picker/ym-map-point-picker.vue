@@ -2,6 +2,14 @@
   <section class="ym-map-point-picker" aria-label="手动地图选点">
     <div class="map-stage">
       <div ref="mapContainer" class="map-native-container" data-testid="map-native-container" />
+      <div
+        v-if="disabled"
+        class="map-disabled-overlay"
+        data-testid="map-disabled-overlay"
+        aria-hidden="true"
+      >
+        <span>地图选点已停用</span>
+      </div>
       <div class="map-crosshair" data-testid="map-crosshair" aria-hidden="true">
         <span />
       </div>
@@ -129,9 +137,20 @@ watch(
   },
 )
 
+watch(
+  () => props.disabled,
+  (disabled) => {
+    if (disabled) invalidateRequest()
+  },
+)
+
 function invalidateCandidate() {
-  requestGeneration += 1
+  invalidateRequest()
   candidate.value = null
+}
+
+function invalidateRequest() {
+  requestGeneration += 1
   loading.value = false
   errorMessage.value = ''
 }
@@ -151,6 +170,10 @@ async function initializePicker() {
 
   const nextPicker = new AmapPointPicker()
   nextPicker.setExpectedAddress(props.expectedAddress)
+  nextPicker.onCenterChange(() => {
+    if (isUnmounted || generation !== lifecycleGeneration || picker !== nextPicker) return
+    invalidateCandidate()
+  })
   try {
     await nextPicker.init(container, [...props.center] as [number, number])
     if (isUnmounted || generation !== lifecycleGeneration) {
@@ -171,7 +194,6 @@ function nudge(direction: MapPointNudgeDirection) {
   if (props.disabled || !picker) return
   try {
     picker.nudge(direction)
-    invalidateCandidate()
   } catch (error) {
     errorMessage.value = toErrorMessage(error, '地图中心暂时无法微调')
   }
@@ -212,7 +234,16 @@ function isCurrentRequest(generation: number, currentPicker: AmapPointPicker): b
 
 function toErrorMessage(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message.trim() : ''
-  return message || fallback
+  if (message === '选点不在所选城市或区县内') return '选点不在所选城市或区县内'
+  if (message === '请先选择所在城市和区县') return '请先选择所在城市和区县'
+  if (message.includes('过期')) return '地图位置已变化，请重新确认'
+  if (/超时|timeout/iu.test(message)) return '地图服务响应超时，请重新尝试'
+  if (message.includes('逆地理')) return '位置解析失败，请重新尝试'
+  if (message.includes('中心')) return '地图中心校验失败，请重新尝试'
+  if (/SDK|初始化|尚未初始化|地图容器|地图服务|地图加载/u.test(message)) {
+    return '地图暂时无法加载，请稍后重试'
+  }
+  return fallback
 }
 
 function toControlledCandidate(value: MapPointCandidate): MapPointCandidate {
@@ -251,6 +282,27 @@ function toControlledCandidate(value: MapPointCandidate): MapPointCandidate {
 .map-native-container {
   position: absolute;
   inset: 0;
+}
+
+.map-disabled-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: auto;
+  touch-action: none;
+  display: grid;
+  place-items: end center;
+  padding: 16px;
+  color: var(--ym-text-sub);
+  font-size: 12px;
+  background: rgba(255, 253, 248, 0.16);
+  box-sizing: border-box;
+}
+
+.map-disabled-overlay span {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.88);
 }
 
 .map-crosshair {

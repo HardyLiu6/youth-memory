@@ -57,6 +57,9 @@ function createAmapMock() {
     emit(event: 'click' | 'moveend', payload?: unknown) {
       handlers.get(event)?.(payload)
     },
+    getHandler(event: 'click' | 'moveend') {
+      return handlers.get(event)
+    },
     setActualCenter(nextCenter: Point) {
       center = nextCenter
     },
@@ -121,6 +124,49 @@ describe('AmapPointPicker', () => {
     })
 
     expect(amap.mockMap.setCenter).toHaveBeenCalledWith([121.52, 31.21])
+  })
+
+  it('notifies the latest center-change handler without SDK data for click, nudge, and valid moveend', async () => {
+    const { amap, picker } = await createPicker()
+    const firstHandler = vi.fn()
+    const latestHandler = vi.fn()
+
+    picker.onCenterChange(firstHandler)
+    await picker.init(appendContainer(), [121.5, 31.2])
+    amap.emit('click', {
+      lnglat: { getLng: () => 121.52, getLat: () => 31.21 },
+      technicalSecret: 'sdk-payload',
+    })
+    expect(firstHandler).toHaveBeenCalledTimes(1)
+    expect(firstHandler).toHaveBeenLastCalledWith()
+
+    picker.onCenterChange(latestHandler)
+    picker.nudge('up')
+    amap.setActualCenter([121.53, 31.22])
+    amap.emit('moveend', { technicalSecret: 'sdk-payload' })
+
+    expect(firstHandler).toHaveBeenCalledTimes(1)
+    expect(latestHandler).toHaveBeenCalledTimes(2)
+    expect(latestHandler).toHaveBeenNthCalledWith(1)
+    expect(latestHandler).toHaveBeenNthCalledWith(2)
+  })
+
+  it('does not notify from invalid or destroyed map events', async () => {
+    const { amap, picker } = await createPicker()
+    const handler = vi.fn()
+
+    picker.onCenterChange(handler)
+    await picker.init(appendContainer(), [121.5, 31.2])
+    amap.emit('click', { lnglat: { getLng: () => 181, getLat: () => 91 } })
+    amap.setActualCenter([181, 91])
+    amap.emit('moveend')
+    expect(handler).not.toHaveBeenCalled()
+
+    const staleClickHandler = amap.getHandler('click')
+    picker.destroy()
+    staleClickHandler?.({ lnglat: { getLng: () => 121.52, getLat: () => 31.21 } })
+
+    expect(handler).not.toHaveBeenCalled()
   })
 
   it('expires a pending confirmation when a valid click changes the selection', async () => {
