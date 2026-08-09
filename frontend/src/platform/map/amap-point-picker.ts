@@ -50,6 +50,9 @@ const CHINA_LONGITUDE_RANGE = [73, 136] as const
 const CHINA_LATITUDE_RANGE = [3, 54] as const
 const DEFAULT_ZOOM = 15
 const NUDGE_DELTA = 0.0005
+const CONTAINER_WAIT_TIMEOUT = 3000
+const CONTAINER_WAIT_INTERVAL = 50
+const NATIVE_CONTAINER_CLASS = 'amap-point-picker-native-container'
 
 /**
  * 高德地图手动选点适配器。
@@ -66,6 +69,7 @@ export class AmapPointPicker implements MapPointPicker {
   private expectedAddress: ExpectedAddressCodes | null = null
   private generation = 0
   private initializationGeneration = 0
+  private selectionGeneration = 0
 
   constructor(dependencies: AmapPointPickerDependencies = {}) {
     this.loadSdk = dependencies.loadAmapSdk || loadAmapSdk
@@ -73,7 +77,6 @@ export class AmapPointPicker implements MapPointPicker {
   }
 
   async init(container: HTMLElement | string, center: Point): Promise<void> {
-    const element = resolveContainer(container)
     assertSupportedPoint(center[0], center[1], '地图中心坐标无效')
     this.destroy()
     const initializationGeneration = ++this.initializationGeneration
@@ -84,9 +87,12 @@ export class AmapPointPicker implements MapPointPicker {
     let hasMoveendHandler = false
 
     try {
+      const element = await resolveContainer(container)
+      this.assertCurrentInitialization(initializationGeneration)
+      const mapContainer = ensureNativeDivContainer(element)
       const AMap = await this.loadSdk()
       this.assertCurrentInitialization(initializationGeneration)
-      const createdMap = new AMap.Map(element, {
+      const createdMap = new AMap.Map(mapContainer, {
         center: normalizePoint(center[0], center[1]),
         zoom: DEFAULT_ZOOM,
         mapStyle: 'amap://styles/whitesmoke',
@@ -97,10 +103,16 @@ export class AmapPointPicker implements MapPointPicker {
         const point = extractClickPoint(event)
         if (!point || !isSupportedPoint(point[0], point[1])) return
         createdMap.setCenter(point)
+        this.selectionGeneration += 1
       }
       moveendHandler = () => {
         // 高德惯性移动后以真实地图中心为准；确认时仍会再次读取 getCenter。
-        readMapCenter(createdMap)
+        try {
+          readMapCenter(createdMap)
+          this.selectionGeneration += 1
+        } catch {
+          // SDK 异常事件不应影响地图自身的后续交互。
+        }
       }
 
       hasClickHandler = true
@@ -134,6 +146,7 @@ export class AmapPointPicker implements MapPointPicker {
     const [longitude, latitude] = readMapCenter(map)
     const next = nudgePoint(longitude, latitude, direction)
     map.setCenter(next)
+    this.selectionGeneration += 1
   }
 
   async confirmCenter(): Promise<MapPointCandidate> {
@@ -144,15 +157,16 @@ export class AmapPointPicker implements MapPointPicker {
     }
 
     const generation = ++this.generation
+    const selectionGeneration = this.selectionGeneration
     const [longitude, latitude] = readMapCenter(map)
     let result: ReverseGeocodedAddress
     try {
       result = await this.reverseGeocode(longitude, latitude)
     } catch (error) {
-      this.assertCurrentGeneration(generation)
+      this.assertCurrentConfirmation(generation, selectionGeneration)
       throw error
     }
-    this.assertCurrentGeneration(generation)
+    this.assertCurrentConfirmation(generation, selectionGeneration)
 
     if (
       result.address.cityCode !== expected.cityCode
@@ -171,12 +185,13 @@ export class AmapPointPicker implements MapPointPicker {
   destroy(): void {
     this.generation += 1
     this.initializationGeneration += 1
-    if (this.map && this.clickHandler) this.map.off?.('click', this.clickHandler)
-    if (this.map && this.moveendHandler) this.map.off?.('moveend', this.moveendHandler)
-    this.map?.destroy()
+    const map = this.map
+    const clickHandler = this.clickHandler
+    const moveendHandler = this.moveendHandler
     this.map = null
     this.clickHandler = null
     this.moveendHandler = null
+    cleanupMap(map, clickHandler, Boolean(clickHandler), moveendHandler, Boolean(moveendHandler))
   }
 
   private requireMap(): AmapMapLike {
@@ -186,6 +201,13 @@ export class AmapPointPicker implements MapPointPicker {
 
   private assertCurrentGeneration(generation: number): void {
     if (generation !== this.generation) throw new Error('选点结果已过期')
+  }
+
+  private assertCurrentConfirmation(generation: number, selectionGeneration: number): void {
+    this.assertCurrentGeneration(generation)
+    if (selectionGeneration !== this.selectionGeneration) {
+      throw new Error('选点结果已过期')
+    }
   }
 
   private assertCurrentInitialization(initializationGeneration: number): void {
@@ -203,9 +225,17 @@ function cleanupMap(
   hasMoveendHandler: boolean,
 ): void {
   if (!map) return
-  if (hasClickHandler && clickHandler) map.off?.('click', clickHandler)
-  if (hasMoveendHandler && moveendHandler) map.off?.('moveend', moveendHandler)
-  map.destroy()
+  if (hasClickHandler && clickHandler) runRelease(() => map.off?.('click', clickHandler))
+  if (hasMoveendHandler && moveendHandler) runRelease(() => map.off?.('moveend', moveendHandler))
+  runRelease(() => map.destroy())
+}
+
+function runRelease(release: () => void): void {
+  try {
+    release()
+  } catch {
+    // 销毁是幂等的 best-effort 操作，单个 SDK 释放失败不能中止其他资源释放。
+  }
 }
 
 function toControlledAddress(address: AddressCascadeValue): AddressCascadeValue {
@@ -220,20 +250,59 @@ function toControlledAddress(address: AddressCascadeValue): AddressCascadeValue 
   }
 }
 
-function resolveContainer(container: HTMLElement | string): HTMLElement {
+async function resolveContainer(container: HTMLElement | string): Promise<HTMLElement> {
   if (typeof container !== 'string') {
     if (isElement(container)) return container
     throw new Error('地图容器不存在')
   }
 
   const id = container.trim()
-  const element = id && typeof document !== 'undefined' ? document.getElementById(id) : null
+  if (!id || typeof document === 'undefined') throw new Error('地图容器不存在')
+  const deadline = Date.now() + CONTAINER_WAIT_TIMEOUT
+  do {
+    const element = document.getElementById(id)
+    if (isElement(element)) return element
+    await delay(CONTAINER_WAIT_INTERVAL)
+  } while (Date.now() < deadline)
+
+  const element = document.getElementById(id)
   if (!isElement(element)) throw new Error('地图容器不存在')
   return element
 }
 
 function isElement(value: unknown): value is HTMLElement {
   return Boolean(value && typeof value === 'object' && (value as { nodeType?: unknown }).nodeType === 1)
+}
+
+function isDivElement(value: unknown): value is HTMLDivElement {
+  return isElement(value) && value.tagName.toLowerCase() === 'div'
+}
+
+function ensureNativeDivContainer(element: HTMLElement): HTMLDivElement {
+  if (isDivElement(element)) return element
+
+  const existing = Array.from(element.children).find((child): child is HTMLDivElement => (
+    isDivElement(child) && child.classList.contains(NATIVE_CONTAINER_CLASS)
+  ))
+  if (existing) return existing
+
+  const nativeContainer = document.createElement('div')
+  nativeContainer.className = NATIVE_CONTAINER_CLASS
+  Object.assign(nativeContainer.style, {
+    position: 'absolute',
+    inset: '0',
+    width: '100%',
+    height: '100%',
+  })
+  if (window.getComputedStyle(element).position === 'static') {
+    element.style.position = 'relative'
+  }
+  element.appendChild(nativeContainer)
+  return nativeContainer
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds))
 }
 
 function extractClickPoint(event: unknown): Point | null {

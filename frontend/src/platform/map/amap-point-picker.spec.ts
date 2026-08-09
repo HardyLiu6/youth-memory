@@ -26,6 +26,7 @@ function createAddress(overrides: Partial<AddressCascadeValue> = {}): AddressCas
 
 function createAmapMock() {
   let center: Point = [121.5, 31.2]
+  let mapContainer: HTMLElement | null = null
   const handlers = new Map<string, (event?: unknown) => void>()
   const mockMap: MockMap = {
     destroy: vi.fn(),
@@ -40,8 +41,9 @@ function createAmapMock() {
     }),
   }
   const AMap = {
-    Map: vi.fn((_container: HTMLElement, options: { center: Point }) => {
+    Map: vi.fn((container: HTMLElement, options: { center: Point }) => {
       center = options.center
+      mapContainer = container
       return mockMap
     }),
   }
@@ -49,6 +51,9 @@ function createAmapMock() {
   return {
     AMap,
     mockMap,
+    getMapContainer() {
+      return mapContainer
+    },
     emit(event: 'click' | 'moveend', payload?: unknown) {
       handlers.get(event)?.(payload)
     },
@@ -102,6 +107,7 @@ describe('AmapPointPicker', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -115,6 +121,52 @@ describe('AmapPointPicker', () => {
     })
 
     expect(amap.mockMap.setCenter).toHaveBeenCalledWith([121.52, 31.21])
+  })
+
+  it('expires a pending confirmation when a valid click changes the selection', async () => {
+    const pendingReverse = createDeferred<{ longitude: number, latitude: number, address: AddressCascadeValue }>()
+    const { amap, picker } = await createPicker({
+      reverseGeocodeAddress: vi.fn(() => pendingReverse.promise),
+    })
+
+    await picker.init(appendContainer(), [121.5, 31.2])
+    picker.setExpectedAddress({ cityCode: '310100', districtCode: '310115' })
+    const confirmation = picker.confirmCenter()
+    amap.emit('click', { lnglat: { getLng: () => 121.51, getLat: () => 31.21 } })
+    pendingReverse.resolve({ longitude: 121.5, latitude: 31.2, address: createAddress() })
+
+    await expect(confirmation).rejects.toThrow('选点结果已过期')
+  })
+
+  it('expires a pending confirmation when a nudge changes the selection', async () => {
+    const pendingReverse = createDeferred<{ longitude: number, latitude: number, address: AddressCascadeValue }>()
+    const { picker } = await createPicker({
+      reverseGeocodeAddress: vi.fn(() => pendingReverse.promise),
+    })
+
+    await picker.init(appendContainer(), [121.5, 31.2])
+    picker.setExpectedAddress({ cityCode: '310100', districtCode: '310115' })
+    const confirmation = picker.confirmCenter()
+    picker.nudge('up')
+    pendingReverse.resolve({ longitude: 121.5, latitude: 31.2, address: createAddress() })
+
+    await expect(confirmation).rejects.toThrow('选点结果已过期')
+  })
+
+  it('expires a pending confirmation when moveend changes the selection', async () => {
+    const pendingReverse = createDeferred<{ longitude: number, latitude: number, address: AddressCascadeValue }>()
+    const { amap, picker } = await createPicker({
+      reverseGeocodeAddress: vi.fn(() => pendingReverse.promise),
+    })
+
+    await picker.init(appendContainer(), [121.5, 31.2])
+    picker.setExpectedAddress({ cityCode: '310100', districtCode: '310115' })
+    const confirmation = picker.confirmCenter()
+    amap.setActualCenter([121.51, 31.21])
+    amap.emit('moveend')
+    pendingReverse.resolve({ longitude: 121.5, latitude: 31.2, address: createAddress() })
+
+    await expect(confirmation).rejects.toThrow('选点结果已过期')
   })
 
   it('confirms the actual latest map center after moveend', async () => {
@@ -252,25 +304,54 @@ describe('AmapPointPicker', () => {
     expect(amap.mockMap.destroy).not.toHaveBeenCalled()
   })
 
+  it('waits for a delayed string id container before creating the map', async () => {
+    vi.useFakeTimers()
+    const { amap, picker } = await createPicker()
+    const initializing = picker.init('late-map', [121.5, 31.2])
+    setTimeout(() => appendContainer('late-map'), 60)
+
+    await vi.advanceTimersByTimeAsync(100)
+    await initializing
+
+    expect(amap.AMap.Map).toHaveBeenCalledWith(document.getElementById('late-map'), expect.any(Object))
+  })
+
+  it('creates an internal native div for a non-div map host', async () => {
+    const host = document.createElement('uni-view') as HTMLElement
+    document.body.appendChild(host)
+    const { amap, picker } = await createPicker()
+
+    await picker.init(host, [121.5, 31.2])
+
+    const nativeContainer = amap.getMapContainer()
+    expect(nativeContainer).not.toBe(host)
+    expect(nativeContainer?.tagName).toBe('DIV')
+    expect(host.contains(nativeContainer)).toBe(true)
+  })
+
   it('keeps a newer initialization when an older SDK load completes late', async () => {
     const { AmapPointPicker } = await import('@/platform/map/amap-point-picker')
     const firstSdk = createDeferred<any>()
     const secondSdk = createDeferred<any>()
     const firstAmap = createAmapMock()
     const secondAmap = createAmapMock()
+    const loadAmapSdk = vi.fn()
+      .mockImplementationOnce(() => firstSdk.promise)
+      .mockImplementationOnce(() => secondSdk.promise)
     const picker = new AmapPointPicker({
-      loadAmapSdk: vi.fn()
-        .mockImplementationOnce(() => firstSdk.promise)
-        .mockImplementationOnce(() => secondSdk.promise),
+      loadAmapSdk,
     })
 
     const firstInitialization = picker.init(appendContainer('first'), [121.5, 31.2])
+    await Promise.resolve()
+    expect(loadAmapSdk).toHaveBeenCalledTimes(1)
     const secondInitialization = picker.init(appendContainer('second'), [121.6, 31.3])
     secondSdk.resolve(secondAmap.AMap)
     await secondInitialization
+    const firstRejection = expect(firstInitialization).rejects.toThrow('地图选点器初始化已过期')
     firstSdk.resolve(firstAmap.AMap)
 
-    await expect(firstInitialization).rejects.toThrow('地图选点器初始化已过期')
+    await firstRejection
     expect(firstAmap.AMap.Map).not.toHaveBeenCalled()
     picker.nudge('up')
     expect(secondAmap.mockMap.setCenter).toHaveBeenLastCalledWith([121.6, 31.3005])
@@ -327,12 +408,50 @@ describe('AmapPointPicker', () => {
     expect(amap.mockMap.destroy).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['click', 'moveend', 'destroy'] as const)(
+    'continues best-effort cleanup and can reinitialize when %s release throws',
+    async (failingRelease) => {
+      const { amap, picker } = await createPicker()
+      await picker.init(appendContainer(), [121.5, 31.2])
+      amap.mockMap.off.mockImplementation((event: string) => {
+        if (event === failingRelease) throw new Error(`${event} 清理失败`)
+      })
+      if (failingRelease === 'destroy') {
+        amap.mockMap.destroy.mockImplementation(() => { throw new Error('销毁失败') })
+      }
+
+      expect(() => picker.destroy()).not.toThrow()
+      expect(amap.mockMap.off).toHaveBeenCalledWith('click', expect.any(Function))
+      expect(amap.mockMap.off).toHaveBeenCalledWith('moveend', expect.any(Function))
+      expect(amap.mockMap.destroy).toHaveBeenCalledTimes(1)
+      await expect(picker.init(appendContainer(`retry-${failingRelease}`), [121.5, 31.2])).resolves.toBeUndefined()
+    },
+  )
+
+  it('preserves a listener registration failure when best-effort cleanup also fails', async () => {
+    const { AmapPointPicker } = await import('@/platform/map/amap-point-picker')
+    const amap = createAmapMock()
+    amap.mockMap.on.mockImplementation(() => { throw new Error('监听注册失败') })
+    amap.mockMap.off.mockImplementation(() => { throw new Error('解绑失败') })
+    amap.mockMap.destroy.mockImplementation(() => { throw new Error('销毁失败') })
+    const picker = new AmapPointPicker({ loadAmapSdk: vi.fn(async () => amap.AMap) })
+
+    await expect(picker.init(appendContainer(), [121.5, 31.2])).rejects.toThrow('监听注册失败')
+
+    expect(amap.mockMap.off).toHaveBeenCalledWith('click', expect.any(Function))
+    expect(amap.mockMap.destroy).toHaveBeenCalledTimes(1)
+  })
+
   it('rejects invalid coordinates and missing map containers without creating a map', async () => {
+    vi.useFakeTimers()
     const { AmapPointPicker } = await import('@/platform/map/amap-point-picker')
     const amap = createAmapMock()
     const picker = new AmapPointPicker({ loadAmapSdk: vi.fn(async () => amap.AMap) })
 
-    await expect(picker.init('missing', [121.5, 31.2])).rejects.toThrow('地图容器不存在')
+    const missing = picker.init('missing', [121.5, 31.2])
+    const missingRejection = expect(missing).rejects.toThrow('地图容器不存在')
+    await vi.advanceTimersByTimeAsync(3100)
+    await missingRejection
     await expect(picker.init(appendContainer(), [137, 31.2])).rejects.toThrow('地图中心坐标无效')
     expect(amap.AMap.Map).not.toHaveBeenCalled()
   })
