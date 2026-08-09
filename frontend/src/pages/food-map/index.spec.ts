@@ -71,6 +71,34 @@ describe('food map page layout', () => {
     expect(pageSource).not.toContain('mockCity')
   })
 
+  it('wires only the already loaded single-city members into the renderer point layer', () => {
+    expect(pageSource).toContain("import { buildMemberMarkers } from '@/modules/food-map/member-points'")
+    expect(pageSource).toContain('const memberMarkerCityCode = computed(() =>')
+    expect(pageSource).toContain('fm.selectedMemberRegion.value ? null : fm.selectedCity.value?.cityCode || null')
+    expect(pageSource).toContain('renderer?.setMemberMarkers(buildMemberMarkers(memberMarkerCityCode.value, displayMembers.value))')
+    expect(pageSource).toContain('watch([memberMarkerCityCode, displayMembers], () =>')
+    expect(pageSource).toContain('acquired.onMemberSelect(onMapMemberSelect)')
+    expect(pageSource).not.toContain('listMembers(')
+  })
+
+  it('keeps member marker selection inside the loaded drawer cards without PII DOM ids', () => {
+    expect(pageSource).toContain(':scroll-into-view="selectedMemberAnchor"')
+    expect(pageSource).toContain('v-for="(m, index) in displayMembers"')
+    expect(pageSource).toContain(':id="memberCardAnchorId(m.userId, index)"')
+    expect(pageSource).toContain(":class=\"{ selected: selectedMemberId === m.userId }\"")
+    expect(pageSource).toContain('function onMapMemberSelect')
+    expect(pageSource).toContain('if (!displayMembers.value.some((member) => member.userId === event.memberId)) return')
+    expect(pageSource).toContain("const safeMemberId = userId.replace(/[^A-Za-z0-9_-]/g, '')")
+    expect(pageSource).not.toContain('memberCardAnchorId(memberName')
+  })
+
+  it('reconciles member-point state after late renderer initialization and member list changes', () => {
+    expect(pageSource).toContain('syncMemberMarkers()')
+    expect(pageSource).toContain('watch(displayMembers, (currentMembers) =>')
+    expect(pageSource).toContain('reconcileSelectedMember(currentMembers)')
+    expect(pageSource).toContain('mapRendererRuntime.cleanup()')
+  })
+
   it('contains no production data-demo switches or fallback fixtures', () => {
     const sourceRoot = resolve(__dirname, '../..')
     const forbidden = [
