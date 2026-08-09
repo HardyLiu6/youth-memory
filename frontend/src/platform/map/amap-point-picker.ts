@@ -65,6 +65,7 @@ export class AmapPointPicker implements MapPointPicker {
   private moveendHandler: ((event?: unknown) => void) | null = null
   private expectedAddress: ExpectedAddressCodes | null = null
   private generation = 0
+  private initializationGeneration = 0
 
   constructor(dependencies: AmapPointPickerDependencies = {}) {
     this.loadSdk = dependencies.loadAmapSdk || loadAmapSdk
@@ -75,31 +76,47 @@ export class AmapPointPicker implements MapPointPicker {
     const element = resolveContainer(container)
     assertSupportedPoint(center[0], center[1], '地图中心坐标无效')
     this.destroy()
+    const initializationGeneration = ++this.initializationGeneration
+    let map: AmapMapLike | null = null
+    let clickHandler: ((event?: unknown) => void) | null = null
+    let moveendHandler: ((event?: unknown) => void) | null = null
+    let hasClickHandler = false
+    let hasMoveendHandler = false
 
     try {
       const AMap = await this.loadSdk()
-      const map = new AMap.Map(element, {
+      this.assertCurrentInitialization(initializationGeneration)
+      const createdMap = new AMap.Map(element, {
         center: normalizePoint(center[0], center[1]),
         zoom: DEFAULT_ZOOM,
         mapStyle: 'amap://styles/whitesmoke',
       })
-      const clickHandler = (event?: unknown) => {
+      map = createdMap
+      this.assertCurrentInitialization(initializationGeneration)
+      clickHandler = (event?: unknown) => {
         const point = extractClickPoint(event)
         if (!point || !isSupportedPoint(point[0], point[1])) return
-        map.setCenter(point)
+        createdMap.setCenter(point)
       }
-      const moveendHandler = () => {
+      moveendHandler = () => {
         // 高德惯性移动后以真实地图中心为准；确认时仍会再次读取 getCenter。
-        readMapCenter(map)
+        readMapCenter(createdMap)
       }
 
-      map.on('click', clickHandler)
-      map.on('moveend', moveendHandler)
+      hasClickHandler = true
+      createdMap.on('click', clickHandler)
+      this.assertCurrentInitialization(initializationGeneration)
+      hasMoveendHandler = true
+      createdMap.on('moveend', moveendHandler)
+      this.assertCurrentInitialization(initializationGeneration)
       this.map = map
       this.clickHandler = clickHandler
       this.moveendHandler = moveendHandler
     } catch (error) {
-      this.destroy()
+      cleanupMap(map, clickHandler, hasClickHandler, moveendHandler, hasMoveendHandler)
+      if (initializationGeneration !== this.initializationGeneration) {
+        throw new Error('地图选点器初始化已过期')
+      }
       throw error
     }
   }
@@ -147,12 +164,13 @@ export class AmapPointPicker implements MapPointPicker {
     return {
       longitude: normalizeCoordinate(result.longitude),
       latitude: normalizeCoordinate(result.latitude),
-      address: result.address,
+      address: toControlledAddress(result.address),
     }
   }
 
   destroy(): void {
     this.generation += 1
+    this.initializationGeneration += 1
     if (this.map && this.clickHandler) this.map.off?.('click', this.clickHandler)
     if (this.map && this.moveendHandler) this.map.off?.('moveend', this.moveendHandler)
     this.map?.destroy()
@@ -168,6 +186,37 @@ export class AmapPointPicker implements MapPointPicker {
 
   private assertCurrentGeneration(generation: number): void {
     if (generation !== this.generation) throw new Error('选点结果已过期')
+  }
+
+  private assertCurrentInitialization(initializationGeneration: number): void {
+    if (initializationGeneration !== this.initializationGeneration) {
+      throw new Error('地图选点器初始化已过期')
+    }
+  }
+}
+
+function cleanupMap(
+  map: AmapMapLike | null,
+  clickHandler: ((event?: unknown) => void) | null,
+  hasClickHandler: boolean,
+  moveendHandler: ((event?: unknown) => void) | null,
+  hasMoveendHandler: boolean,
+): void {
+  if (!map) return
+  if (hasClickHandler && clickHandler) map.off?.('click', clickHandler)
+  if (hasMoveendHandler && moveendHandler) map.off?.('moveend', moveendHandler)
+  map.destroy()
+}
+
+function toControlledAddress(address: AddressCascadeValue): AddressCascadeValue {
+  return {
+    province: address.province,
+    provinceCode: address.provinceCode,
+    city: address.city,
+    cityCode: address.cityCode,
+    cityAdcode: address.cityAdcode,
+    district: address.district,
+    districtCode: address.districtCode,
   }
 }
 
