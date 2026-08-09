@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MapCityMarker } from '@/platform/map/types'
 
+interface AmapMarkerOptions {
+  content: string;
+  position: [number, number];
+}
+
 async function importAmapModule() {
   vi.resetModules()
   return import('@/platform/map/amap')
@@ -24,6 +29,10 @@ function createAmapMock(options: {
     on: vi.fn(),
     setLabel: vi.fn(),
   })
+  const markerEntries: Array<{
+    options: AmapMarkerOptions;
+    marker: ReturnType<typeof createMarker>;
+  }> = []
   const mockCountryLayer = {
     setStyles: vi.fn(),
   }
@@ -47,7 +56,11 @@ function createAmapMock(options: {
       options.onCreateMap?.(container, mapOptions)
       return mockMap
     }),
-    Marker: vi.fn((_options: { content: string }) => createMarker()),
+    Marker: vi.fn((options: AmapMarkerOptions) => {
+      const marker = createMarker()
+      markerEntries.push({ options, marker })
+      return marker
+    }),
     Pixel: vi.fn((x: number, y: number) => ({ x, y })),
     Polygon: vi.fn(() => mockPolygon),
     DistrictLayer: {
@@ -64,6 +77,11 @@ function createAmapMock(options: {
     mockProvinceLayer,
     mockPolygon,
     mockDistrictSearch,
+    findMarker(predicate: (options: AmapMarkerOptions) => boolean) {
+      const entry = markerEntries.find(({ options }) => predicate(options))
+      if (!entry) throw new Error('Expected marker was not created')
+      return entry.marker
+    },
   }
 }
 
@@ -428,7 +446,7 @@ describe('AmapRenderer', () => {
   describe('member markers', () => {
     it('renders independent markers with static content and emits only the selected member id', async () => {
       appendContainer()
-      const { mockAMap, mockMap } = installAmapMock()
+      const { mockAMap, mockMap, findMarker } = installAmapMock()
       const { AmapRenderer } = await importAmapModule()
       const renderer = new AmapRenderer()
       const handler = vi.fn()
@@ -437,10 +455,15 @@ describe('AmapRenderer', () => {
       renderer.onMemberSelect(handler)
       renderer.setMemberMarkers([{ memberId: 'member-1', longitude: 114.0579, latitude: 22.5431 }])
 
-      const memberMarker = mockAMap.Marker.mock.results[0].value
+      const memberMarker = findMarker((options) =>
+        options.content.includes('amap-member-pin')
+        && options.position[0] === 114.0579
+        && options.position[1] === 22.5431,
+      )
       expect(mockAMap.Marker).toHaveBeenCalledWith(expect.objectContaining({
         position: [114.0579, 22.5431],
         content: expect.stringContaining('width: 18px'),
+        zIndex: 130,
       }))
       const content = mockAMap.Marker.mock.calls[0][0].content as string
       expect(content).toContain('height: 18px')
@@ -462,7 +485,7 @@ describe('AmapRenderer', () => {
 
     it('keeps city and member marker lifecycles isolated and clears both on destroy', async () => {
       appendContainer()
-      const { mockAMap, mockMap } = installAmapMock()
+      const { findMarker, mockMap } = installAmapMock()
       const { AmapRenderer } = await importAmapModule()
       const renderer = new AmapRenderer()
 
@@ -476,12 +499,24 @@ describe('AmapRenderer', () => {
         openToMeetCount: 1,
       }])
       renderer.setMemberMarkers([{ memberId: 'member-1', longitude: 114.0579, latitude: 22.5431 }])
-      const firstCityMarker = mockAMap.Marker.mock.results[0].value
-      const firstMemberMarker = mockAMap.Marker.mock.results[1].value
+      const firstCityMarker = findMarker((options) =>
+        options.content.includes('amap-city-pin')
+        && options.position[0] === 114.0579
+        && options.position[1] === 22.5431,
+      )
+      const firstMemberMarker = findMarker((options) =>
+        options.content.includes('amap-member-pin')
+        && options.position[0] === 114.0579
+        && options.position[1] === 22.5431,
+      )
 
       mockMap.remove.mockClear()
       renderer.setMemberMarkers([{ memberId: 'member-2', longitude: 114.058, latitude: 22.544 }])
-      const secondMemberMarker = mockAMap.Marker.mock.results[2].value
+      const secondMemberMarker = findMarker((options) =>
+        options.content.includes('amap-member-pin')
+        && options.position[0] === 114.058
+        && options.position[1] === 22.544,
+      )
       expect(mockMap.remove).toHaveBeenCalledWith(firstMemberMarker)
       expect(mockMap.remove).not.toHaveBeenCalledWith(firstCityMarker)
 
@@ -494,7 +529,11 @@ describe('AmapRenderer', () => {
         visibleMemberCount: 1,
         openToMeetCount: 1,
       }])
-      const secondCityMarker = mockAMap.Marker.mock.results[3].value
+      const secondCityMarker = findMarker((options) =>
+        options.content.includes('amap-city-pin')
+        && options.position[0] === 113.2644
+        && options.position[1] === 23.1291,
+      )
       expect(mockMap.remove).toHaveBeenCalledWith(firstCityMarker)
       expect(mockMap.remove).not.toHaveBeenCalledWith(secondMemberMarker)
 
@@ -502,6 +541,63 @@ describe('AmapRenderer', () => {
       renderer.destroy()
       expect(mockMap.remove).toHaveBeenCalledWith(secondCityMarker)
       expect(mockMap.remove).toHaveBeenCalledWith(secondMemberMarker)
+    })
+
+    it('removes members without replacing city markers or adding an empty marker layer', async () => {
+      appendContainer()
+      const { findMarker, mockMap } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+
+      await renderer.init('container')
+      renderer.setMarkers([{
+        cityCode: 'shenzhen',
+        cityName: '深圳',
+        longitude: 114.0579,
+        latitude: 22.5431,
+        visibleMemberCount: 1,
+        openToMeetCount: 1,
+      }])
+      renderer.setMemberMarkers([{ memberId: 'member-1', longitude: 114.0579, latitude: 22.5431 }])
+      const cityMarker = findMarker((options) => options.content.includes('amap-city-pin'))
+      const memberMarker = findMarker((options) => options.content.includes('amap-member-pin'))
+
+      mockMap.remove.mockClear()
+      mockMap.add.mockClear()
+      renderer.setMemberMarkers([])
+
+      expect(mockMap.remove).toHaveBeenCalledWith(memberMarker)
+      expect(mockMap.remove).not.toHaveBeenCalledWith(cityMarker)
+      expect(mockMap.add).not.toHaveBeenCalled()
+    })
+
+    it('ignores click events from member markers replaced by a newer layer', async () => {
+      appendContainer()
+      const { findMarker } = installAmapMock()
+      const { AmapRenderer } = await importAmapModule()
+      const renderer = new AmapRenderer()
+      const handler = vi.fn()
+
+      await renderer.init('container')
+      renderer.onMemberSelect(handler)
+      renderer.setMemberMarkers([{ memberId: 'member-old', longitude: 114.0579, latitude: 22.5431 }])
+      const oldMarker = findMarker((options) =>
+        options.content.includes('amap-member-pin')
+        && options.position[0] === 114.0579,
+      )
+      const oldClickHandler = oldMarker.on.mock.calls.find((call: unknown[]) => call[0] === 'click')?.[1]
+
+      renderer.setMemberMarkers([{ memberId: 'member-current', longitude: 114.058, latitude: 22.544 }])
+      const currentMarker = findMarker((options) =>
+        options.content.includes('amap-member-pin')
+        && options.position[0] === 114.058,
+      )
+      const currentClickHandler = currentMarker.on.mock.calls.find((call: unknown[]) => call[0] === 'click')?.[1]
+
+      oldClickHandler()
+      expect(handler).not.toHaveBeenCalled()
+      currentClickHandler()
+      expect(handler).toHaveBeenCalledWith({ memberId: 'member-current' })
     })
   })
 

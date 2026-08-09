@@ -31,6 +31,7 @@ const FIT_VIEW_PADDING = [60, 60, 60, 60] as const;
 const DISTRICT_LAYER_Z_INDEX = 8;
 const DISTRICT_HIGHLIGHT_Z_INDEX = 11;
 const DISTRICT_BOUNDARY_Z_INDEX = 12;
+const MEMBER_MARKER_Z_INDEX = 130;
 const MARKER_CLICK_DELAY = 180;
 const MEMBER_MARKER_CONTENT = '<div class="amap-member-pin" aria-hidden="true" style="width: 18px; height: 18px; background: #d65f4a; border: 2px solid #ffffff; border-radius: 50%; box-shadow: 0 0 0 4px rgba(214, 95, 74, 0.24);"></div>';
 
@@ -263,6 +264,7 @@ export class AmapRenderer implements MapRenderer {
   private boundaryOverlays: any[] = [];
   private selectHandler: ((event: MapCitySelectEvent) => void) | null = null;
   private memberSelectHandler: ((event: MapMemberSelectEvent) => void) | null = null;
+  private memberMarkerGeneration = 0;
   private selectedCityCode: string | null = null;
   private scope: MapScope = { level: 'country' };
   private scopeVersion = 0;
@@ -331,6 +333,7 @@ export class AmapRenderer implements MapRenderer {
   }
 
   setMemberMarkers(markers: MapMemberMarker[]): void {
+    const generation = ++this.memberMarkerGeneration;
     if (!this.map || !window.AMap) return;
     const AMap = window.AMap;
     this.memberMarkers.forEach((marker) => this.map.remove(marker));
@@ -340,11 +343,17 @@ export class AmapRenderer implements MapRenderer {
         content: buildMemberMarkerContent(),
         offset: new AMap.Pixel(-10, -10),
         topWhenClick: true,
+        zIndex: MEMBER_MARKER_Z_INDEX,
       });
-      marker.on('click', () => this.memberSelectHandler?.({ memberId: markerInput.memberId }));
+      marker.on('click', () => {
+        if (generation !== this.memberMarkerGeneration) return;
+        this.memberSelectHandler?.({ memberId: markerInput.memberId });
+      });
       return marker;
     });
-    this.map.add(this.memberMarkers);
+    if (this.memberMarkers.length > 0) {
+      this.map.add(this.memberMarkers);
+    }
   }
 
   setScope(scope: MapScope): void {
@@ -490,6 +499,7 @@ export class AmapRenderer implements MapRenderer {
 
   destroy(): void {
     this.cancelPendingMarkerSelect();
+    this.memberMarkerGeneration += 1;
     if (this.map) {
       try {
         this.markers.forEach((marker) => this.map.remove(marker));

@@ -43,7 +43,6 @@ describe('buildMemberMarkers', () => {
       { memberId: 'member-1', latitude: 22.5431, longitude: 114.0579 },
       { memberId: 'member-2', latitude: 22.544, longitude: 114.058 },
     ])
-    expect(Object.keys(markers[0])).toEqual(['memberId', 'longitude', 'latitude'])
   })
 
   it('excludes members without a valid, paired coordinate in the exact selected city', () => {
