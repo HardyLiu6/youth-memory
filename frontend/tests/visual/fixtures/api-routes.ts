@@ -477,9 +477,18 @@ export async function installVisualApiRoutes(
         : payload.locationPrecision
       const isDetailedLocation = locationPrecision === 'DISTRICT' || locationPrecision === 'PRECISE'
       const district = isDetailedLocation ? findControlledDistrict(cityCode, payload.districtCode) : null
-      const markerLabel = typeof payload.markerLabel === 'string' ? payload.markerLabel.trim() : ''
+      const markerLabel = typeof payload.markerLabel === 'string' ? payload.markerLabel.trim() : null
       const hasValidCoordinates = isSupportedCoordinate(payload.locationLat, 3, 54)
         && isSupportedCoordinate(payload.locationLng, 73, 136)
+      const canReusePreciseLocationText = locationPrecision === 'PRECISE'
+        && markerLabel === null
+        && currentFoodMapProfile.locationPrecision === 'PRECISE'
+        && currentFoodMapProfile.locationText !== null
+        && currentFoodMapProfile.locationText.trim().length > 0
+        && currentFoodMapProfile.cityCode === cityCode
+        && currentFoodMapProfile.districtCode === district?.districtCode
+        && currentFoodMapProfile.locationLat === payload.locationLat
+        && currentFoodMapProfile.locationLng === payload.locationLng
       const valid = foodMapOptions.availabilityStatuses.includes(availabilityStatus as never)
         && foodTags?.every(tag => foodMapOptions.foodTags.includes(tag as never))
         && foodTags.length <= 5
@@ -487,12 +496,15 @@ export async function installVisualApiRoutes(
         && typeof visible === 'boolean'
         && ['CITY', 'DISTRICT', 'PRECISE'].includes(String(locationPrecision))
         && (!isDetailedLocation || (district !== null && hasValidCoordinates))
-        && (locationPrecision !== 'PRECISE' || (markerLabel.length >= 1 && markerLabel.length <= 80))
+        && (locationPrecision !== 'PRECISE' || canReusePreciseLocationText
+          || (markerLabel !== null && markerLabel.length >= 1 && markerLabel.length <= 80))
         && (!visible || payload.privacyPolicyVersion === foodMapOptions.privacyPolicyVersion)
       if (!valid) return fulfillError(route, 400, 40000, '蹭饭资料参数无效')
       const generatedLocationText = !isDetailedLocation
         ? null
-        : `${district?.cityName} · ${district?.districtName}${locationPrecision === 'PRECISE' ? ` · ${markerLabel}` : ''}`
+        : canReusePreciseLocationText
+          ? currentFoodMapProfile.locationText
+          : `${district?.cityName} · ${district?.districtName}${locationPrecision === 'PRECISE' ? ` · ${markerLabel}` : ''}`
       currentFoodMapProfile = {
         ...currentFoodMapProfile,
         cityCode,

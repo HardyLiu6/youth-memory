@@ -377,6 +377,43 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void preciseProfileReusesOnlySameLocationTextWhenMarkerLabelIsOmitted() {
+        HttpHeaders headers = bearerHeaders("map-old@example.com");
+        Map<String, Object> payload = validNonCityPayload("PRECISE");
+        payload.put("markerLabel", "公司");
+
+        ResponseEntity<Map> created = put("/api/v1/food-map/me", headers, payload);
+
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(data(created)).containsEntry("locationText", "上海市 · 浦东新区 · 公司");
+
+        payload.put("locationLat", 31.2200000);
+        payload.put("locationLng", 121.4800000);
+        payload.remove("markerLabel");
+        payload.put("message", "只改留言");
+        payload.put("locationText", "恶意旧位置文本");
+        ResponseEntity<Map> reused = put("/api/v1/food-map/me", headers, payload);
+
+        assertThat(reused.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(data(reused)).containsEntry("locationText", "上海市 · 浦东新区 · 公司")
+                .containsEntry("message", "只改留言");
+        assertThat(storedProfile("map-old@example.com"))
+                .containsEntry("location_text", "上海市 · 浦东新区 · 公司");
+
+        payload.put("locationLat", 31.23);
+        assertThat(put("/api/v1/food-map/me", headers, payload).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        payload.put("locationLat", 31.2200000);
+        payload.put("markerLabel", "   ");
+        assertThat(put("/api/v1/food-map/me", headers, payload).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        payload.put("markerLabel", "新公司");
+        ResponseEntity<Map> renamed = put("/api/v1/food-map/me", headers, payload);
+        assertThat(renamed.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(data(renamed)).containsEntry("locationText", "上海市 · 浦东新区 · 新公司");
+    }
+
+    @Test
     void visibleCityProfileRequiresFreshConfirmationBeforeUpgradingPrecision() {
         HttpHeaders headers = bearerHeaders("map-owner@example.com");
         OffsetDateTime originalConfirmedAt = OffsetDateTime.parse("2026-06-01T08:00:00Z");

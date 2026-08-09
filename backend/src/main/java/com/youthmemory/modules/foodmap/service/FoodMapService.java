@@ -209,6 +209,7 @@ public class FoodMapService {
         if (new HashSet<>(request.foodTags()).size() != request.foodTags().size()) {
             throw badRequest("地图标签不可重复");
         }
+        MyFoodMapProfileResponse existing = repository.findMine(userId).orElse(null);
         DistrictCatalogResponse district = null;
         String locationText = null;
         if (request.locationPrecision() != LocationPrecision.CITY) {
@@ -223,17 +224,19 @@ public class FoodMapService {
             }
             locationText = district.cityName() + " · " + district.districtName();
             if (request.locationPrecision() == LocationPrecision.PRECISE) {
-                if (request.markerLabel() == null || request.markerLabel().isBlank()
+                if (canReusePreciseLocationText(existing, request)) {
+                    locationText = existing.locationText();
+                } else if (request.markerLabel() == null || request.markerLabel().isBlank()
                         || request.markerLabel().length() > 80) {
                     throw badRequest("精确标记点名称不能为空且不能超过80字");
+                } else {
+                    locationText += " · " + request.markerLabel();
                 }
-                locationText += " · " + request.markerLabel();
             }
         }
         if (containsContact(request.message())) {
             throw badRequest("公开留言不得包含联系方式");
         }
-        MyFoodMapProfileResponse existing = repository.findMine(userId).orElse(null);
         boolean precisionUpgrade = existing != null
                 && isPrecisionUpgrade(existing.locationPrecision(), request.locationPrecision());
         boolean confirmationRequired = request.visible() && (existing == null || !existing.visible()
@@ -327,6 +330,28 @@ public class FoodMapService {
 
     private static boolean sameDecimal(BigDecimal first, BigDecimal second) {
         return first == null ? second == null : second != null && first.compareTo(second) == 0;
+    }
+
+    /**
+     * 判断精确位置请求是否可不解析原文本地复用已保存的受控位置文本。
+     *
+     * @param existing 已保存资料，可为空
+     * @param request 当前完整更新请求
+     * @return 仅既有精确位置身份完全一致、文本非空且请求省略标记名称时返回 {@code true}
+     * @author LJD
+     */
+    private static boolean canReusePreciseLocationText(
+            MyFoodMapProfileResponse existing, UpdateFoodMapProfileRequest request) {
+        return request.locationPrecision() == LocationPrecision.PRECISE
+                && request.markerLabel() == null
+                && existing != null
+                && existing.locationPrecision() == LocationPrecision.PRECISE
+                && existing.locationText() != null
+                && !existing.locationText().isBlank()
+                && Objects.equals(existing.cityCode(), request.cityCode())
+                && Objects.equals(existing.districtCode(), request.districtCode())
+                && sameDecimal(existing.locationLat(), request.locationLat())
+                && sameDecimal(existing.locationLng(), request.locationLng());
     }
 
     /**

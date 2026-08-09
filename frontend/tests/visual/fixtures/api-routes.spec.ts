@@ -241,6 +241,16 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       locationLat: 39.95, locationLng: 116.31, markerLabel: '  学院南门  ', locationText: '恶意精确位置',
       availabilityStatus: 'LIMITED_AVAILABILITY', foodTags: ['COFFEE'], visible: false,
     })
+    const reusePreciseFoodMapWithoutMarkerLabel = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
+      cityCode: '110100', districtCode: '110108', locationPrecision: 'PRECISE',
+      locationLat: 39.9500, locationLng: 116.3100, locationText: '恶意旧位置文本',
+      availabilityStatus: 'LIMITED_AVAILABILITY', foodTags: ['COFFEE'], message: '只改非位置字段', visible: false,
+    })
+    const invalidPreciseLocationChangeWithoutMarkerLabel = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
+      cityCode: '110100', districtCode: '110108', locationPrecision: 'PRECISE',
+      locationLat: 39.96, locationLng: 116.3100,
+      availabilityStatus: 'LIMITED_AVAILABILITY', foodTags: ['COFFEE'], visible: false,
+    })
     const invalidPreciseEmptyLabel = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
       cityCode: '110100', districtCode: '110108', locationPrecision: 'PRECISE',
       locationLat: 39.95, locationLng: 116.31, markerLabel: '   ',
@@ -320,6 +330,8 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       invalidUnknownDistrict,
       updateFoodMap,
       updatePreciseFoodMap,
+      reusePreciseFoodMapWithoutMarkerLabel,
+      invalidPreciseLocationChangeWithoutMarkerLabel,
       invalidPreciseEmptyLabel,
       replaceFoodMapWithCityDefaults,
       invalidEnableVisibility,
@@ -452,6 +464,21 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
         locationText: '北京市 · 海淀区 · 学院南门',
       },
     },
+  })
+  expect(result.reusePreciseFoodMapWithoutMarkerLabel).toMatchObject({
+    status: 200,
+    body: {
+      code: 0,
+      data: {
+        locationPrecision: 'PRECISE',
+        locationText: '北京市 · 海淀区 · 学院南门',
+        message: '只改非位置字段',
+      },
+    },
+  })
+  expect(result.invalidPreciseLocationChangeWithoutMarkerLabel).toMatchObject({
+    status: 400,
+    body: { code: 40000, data: null },
   })
   expect(result.invalidPreciseEmptyLabel).toMatchObject({ status: 400, body: { code: 40000, data: null } })
   expect(result.replaceFoodMapWithCityDefaults).toMatchObject({
