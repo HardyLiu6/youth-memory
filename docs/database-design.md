@@ -158,7 +158,7 @@ P1 回忆墙开始时，通过新增迁移把 `MEMORY_IMAGE`、`MEMORY`、回忆
 |---|---|---|
 | 认证与审核 | `users` 保存账号、审核与基本资料；`invite_codes` 保存邀请码哈希和使用状态；短时邮箱验证码不进入业务表 | 不建立独立 dashboard 或审核快照表来复制权威状态 |
 | 资料与同学录 | `users` 保存展示开关和个人资料，`user_contacts` 保存逐类加密联系方式，`media_assets` 保存头像引用元数据 | 登录邮箱不得复制为公开联系方式；视图和 DTO 不得绕过展示开关 |
-| 蹭饭地图 | `city_catalog` 提供受控城市；`food_map_profiles` 保存三档精度、展示与治理状态；`food_map_profile_tags` 保存最多 5 个标签 | 不把成员坐标用于城市聚合；不把自由输入城市名作为关联键 |
+| 蹭饭地图 | `city_catalog` 与 V6 `district_catalog` 提供受控行政区划；`food_map_profiles` 保存三档精度、区县外键、展示与治理状态；`food_map_profile_tags` 保存最多 5 个标签 | 不把成员坐标用于城市聚合；不把自由输入城市名或区县名作为关联键 |
 | 联系方式明文查看 | `contact_view_logs` 只追加记录查看者、目标、类型、来源和时间 | 不记录联系方式明文或密文 |
 | 后台治理 | `admin_audit_logs` 只追加记录脱敏操作语义 | 不复制密码、邀请码原文、完整联系方式、对象 Key 或短时 URL |
 | 成员动态 | `member_activity_events` 只保存受控类型、成员、公开表面范围、创建时间和永久抑制时间；读取时联合当前权威资料判断可见性 | 不保存自由文本、登录邮箱、联系方式值、留言、坐标、位置详情或公开资料快照，不从生产历史推断回填 |
@@ -216,6 +216,21 @@ CREATE INDEX idx_city_catalog_enabled_name
 - `CHECK catalog_version >= 1`
 
 城市下线时只写 `enabled = false`。已有用户资料保留原 `city_code`，下次编辑时提示重新选择，不得静默改写为其他城市。
+
+#### 5.1.1 `district_catalog` - 区县目录（V6）
+
+V6 新增受控区县目录，使用唯一六位 `district_code` 作为业务键，并以 `city_code` 外键关联所属城市。`enabled = false` 的区县保留历史数据但不得用于新的非 `CITY` 地图资料，也不得让已有非 `CITY` 资料继续进入公开地图或成员动态投影。
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | `uuid` | PK | 区县目录内部 ID |
+| `district_code` | `varchar(6)` | NOT NULL UNIQUE，六位数字 CHECK | 区县业务键，供 API 与地图资料外键使用 |
+| `city_code` | `varchar(12)` | NOT NULL FK `city_catalog(city_code)` | 所属受控城市 |
+| `district_name` | `varchar(64)` | NOT NULL | 用于生成 `DISTRICT` 公开文本的受控名称 |
+| `enabled` | `boolean` | NOT NULL DEFAULT `true` | 是否可被选择和公开投影 |
+| `created_at`、`updated_at` | `timestamptz` | NOT NULL | 更新时间由 V6 触发器维护 |
+
+`food_map_profiles.district_code` 是 V6 新增的可空外键，引用 `district_catalog(district_code)`；`CITY` 保持为空，`DISTRICT` 和 `PRECISE` 必须在应用层同时校验区县启用且与资料 `city_code` 同属一城。数据库外键保证编码存在，公开读取仍必须重校验目录当前状态与同城归属。
 
 ### 5.2 `users` - 用户主表
 
@@ -338,6 +353,7 @@ CREATE INDEX idx_user_contacts_user
 | `id` | `uuid` | PK | 地图资料 ID |
 | `user_id` | `uuid` | NOT NULL FK `users(id)` | 所属用户；有效资料由部分唯一索引保证一对一 |
 | `city_code` | `varchar(12)` | NOT NULL FK `city_catalog(city_code)` | 用户选择的城市 |
+| `district_code` | `varchar(6)` | NULL FK `district_catalog(district_code)` | V6 受控区县编码；`CITY` 为空，非 `CITY` 由应用层校验启用且归属所选城市 |
 | `location_precision` | `varchar(16)` | NOT NULL DEFAULT `'CITY'` | 位置精度：`CITY` / `DISTRICT` / `PRECISE`，默认城市级 |
 | `location_lat` | `decimal(10,7)` | NULL | 标记点纬度，`CITY` 时必须为空，`DISTRICT` / `PRECISE` 时有值 |
 | `location_lng` | `decimal(10,7)` | NULL | 标记点经度，`CITY` 时必须为空，`DISTRICT` / `PRECISE` 时有值 |
@@ -400,7 +416,7 @@ CREATE INDEX idx_food_map_profiles_moderation
 
 三档精度的落库能力不等于完整隐私链路已经闭合：
 
-- `DISTRICT` 的用户确认坐标按需求只供内部保存，不能进入成员响应、聚合或地图点层；公开文本必须由受控区县目录生成或校验。当前表只有自由文本 `location_text`，Flyway 未建立区县编码列或区县目录外键，因此数据库约束尚不能证明文本已规范化，后端也仍需补齐权威校验。
+- `DISTRICT` 的用户确认坐标按需求只供内部保存，不能进入成员响应、聚合或地图点层；V6 的 `district_code` 外键与后端目录校验共同保证公开文本由受控区县生成。目录当前是否启用、区县与资料城市是否匹配仍属于读取时的应用授权裁决，不能仅由外键替代。
 - `PRECISE` 的坐标列、精度枚举和配对约束已由数据库承载；选中城市后的成员点层属于后端返回过滤与前端 `MapRenderer` 的职责。当前前端成员点层未落地是前端/架构实现差异，不能误写成数据库已经解决或数据库结构缺失。
 
 ### 5.5 `food_map_profile_tags` - 地图资料标签
@@ -710,7 +726,8 @@ WHERE deleted_at IS NULL
 4. `food_map_profiles.moderation_status = 'NORMAL'`；
 5. `food_map_profiles.privacy_policy_version = 当前后端隐私文案版本`；
 6. 相关行 `deleted_at IS NULL`；
-7. 返回字段再按用户资料和联系方式开关白名单组装。
+7. 非 `CITY` 资料还须存在启用且与 `food_map_profiles.city_code` 相同的 `district_catalog` 行；失效或错属资料不得进入公开结果。
+8. 返回字段再按用户资料和联系方式开关白名单组装。
 
 因为“当前隐私文案版本”可能来自后端配置，数据库视图不强行固化版本号。实现时可使用参数化查询或后端 Repository 统一方法封装，不允许各 Controller 自行拼接条件。
 
@@ -719,7 +736,7 @@ WHERE deleted_at IS NULL
 动态列表先要求查看者为 `ACTIVE`，再对每条事件按当前状态过滤：
 
 1. 事件未被永久抑制，事件成员仍为 `ACTIVE` 且未删除；
-2. `DIRECTORY` 范围要求成员当前仍在同学录公开；`FOOD_MAP` 范围要求地图展示、治理状态和当前隐私版本均有效；`ANY_MEMBER_SURFACE` 至少满足其中一个公开表面；
+2. `DIRECTORY` 范围要求成员当前仍在同学录公开；`FOOD_MAP` 范围要求地图展示、治理状态、当前隐私版本及非 `CITY` 区县启用/同城校验均有效；`ANY_MEMBER_SURFACE` 至少满足其中一个公开表面；
 3. 联系方式事件还要求当前至少有一项联系方式公开，头像事件还要求当前头像存在且公开；
 4. 名称、城市和约饭状态均从当前允许展示的权威字段投影，不读取历史快照；
 5. 按 `created_at DESC, id DESC` 稳定分页。
@@ -970,13 +987,13 @@ V5 是向前兼容的加表迁移，旧应用版本不会使用该表，常规�
 
 ## 17. 实现映射与已知差异
 
-当前 Flyway 已实现 P0 10 张业务表、UUID 主键、受长度约束的 `varchar(N) + CHECK` 枚举、核心唯一/外键/检查约束、部分索引、标签上限、业务物理删除阻断、两类只追加日志、成员动态事实不可变/永久抑制和同学录安全视图。联系方式密文及密钥版本、邀请码哈希、对象私有定位和地图隐私版本均有对应持久化字段。具体 SQL 仍以迁移目录为准，本文不把历史验证结果当成当前候选证据。
+当前 Flyway 已实现 P0 11 张业务表、UUID 主键、受长度约束的 `varchar(N) + CHECK` 枚举、核心唯一/外键/检查约束、部分索引、标签上限、业务物理删除阻断、两类只追加日志、成员动态事实不可变/永久抑制和同学录安全视图。V6 已加入受控 `district_catalog` 及地图资料区县外键；联系方式密文及密钥版本、邀请码哈希、对象私有定位和地图隐私版本均有对应持久化字段。具体 SQL 仍以迁移目录为准，本文不把历史验证结果当成当前候选证据。
 
 以下差异必须保持显式，不能由设计目标推断为已经落地：
 
 | 差异 | 当前事实 | 收敛原则 |
 |---|---|---|
-| `DISTRICT` 受控文本 | Flyway 可保存内部坐标与 `location_text`，但没有区县编码/目录约束；后端尚未把直接 API 输入规范化为受控区县文本 | 先在后端建立受控目录裁决与隐私测试；如需新增区县键，再以新迁移增加字段、约束和回填 |
+| `DISTRICT` 受控文本 | V6 已提供区县目录与 `food_map_profiles.district_code` 外键；后端已按受控目录生成文本并在公开读取时重校验启用/同城关系 | 继续以目录数据治理和 API 隐私回归维护，不以自由文本旁路区县裁决 |
 | `PRECISE` 成员点层 | 数据库已具备精度、坐标和配对约束；当前前端 `MapRenderer` 尚无成员点层接口/渲染 | 这是前端与架构实现缺口，不新增数据库旁路结构 |
 | 运行角色权限 | V1 有删除阻断触发器，但未创建角色或迁移 `GRANT` / `REVOKE` | 部署先使用最小权限账号；如纳入数据库版本管理，以新迁移和环境验证落地 |
 | 外键索引 | 核心查询外键已有索引；`users.approved_by`、`users.disabled_by`、`users.avatar_asset_id`、`food_map_profiles.hidden_by`、`invite_codes.disabled_by` 当前没有专用索引 | 在真实查询/更新计划和容量增长前复核；需要时以新迁移补齐，不改写 V1 |

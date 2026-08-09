@@ -542,6 +542,7 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 | `POST` | `/api/v1/users/{userId}/contacts/reveal` | `ACTIVE` | 查看目标用户某联系方式的明文；校验权限、频率，记录审计日志 |
 | `GET` | `/api/v1/activities` | `ACTIVE` | 分页读取当前仍可见的可信成员动态；默认 `page=1`、`pageSize=4` |
 | `GET` | `/api/v1/cities` | `ACTIVE` | 获取启用城市目录 |
+| `GET` | `/api/v1/cities/{cityCode}/districts` | `ACTIVE` | 获取指定启用城市下的启用受控区县目录 |
 | `GET` | `/api/v1/food-map/cities` | `ACTIVE` | 获取城市聚合；支持 `status`、`tag` |
 | `GET` | `/api/v1/food-map/members` | `ACTIVE` | 按 `cityCode` 查询城市成员；支持 `keyword`、`status`、`tag`、分页，以及可选 `excludeSelf=true` 同时从结果和总数排除当前用户 |
 | `GET` | `/api/v1/food-map/me` | `ACTIVE` | 获取我的地图资料，包括管理员隐藏提示 |
@@ -562,7 +563,7 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 | `PATCH` | `/api/v1/admin/media-assets/{assetId}` | 管理员 | 将指定 ACTIVE 媒体标记为待删除（canonical item PATCH） |
 | `GET` | `/api/v1/admin/audit-logs` | 管理员 | 查看审计日志 |
 
-P0 canonical 清单共 34 个操作。为兼容旧管理端请求，后端暂时保留 `PATCH /api/v1/admin/users`、`PATCH /api/v1/admin/invite-codes`、`PATCH /api/v1/admin/media-assets`、`PATCH /api/v1/admin/food-map-profiles` 四个 collection PATCH；它们仅作为兼容入口，不计入 canonical 分母，新客户端必须使用上表的 item PATCH。
+P0 canonical 清单共 35 个操作。为兼容旧管理端请求，后端暂时保留 `PATCH /api/v1/admin/users`、`PATCH /api/v1/admin/invite-codes`、`PATCH /api/v1/admin/media-assets`、`PATCH /api/v1/admin/food-map-profiles` 四个 collection PATCH；它们仅作为兼容入口，不计入 canonical 分母，新客户端必须使用上表的 item PATCH。
 
 P1 新增 `/api/v1/memories` 与对应后台审核接口。图片上传不同时保留专用的 `/memories/upload` 接口，统一由媒体接口处理，减少重复权限和类型校验逻辑。
 
@@ -715,7 +716,7 @@ H5 TabBar 建议为“蹭饭地图 / 同学录 / 我的”；回忆墙在 P1 开
 - 仓库验证能力、门禁阈值与证据规则以[项目质量保证与验收标准](项目质量保证与验收标准.md)为准，具体操作引用[隔离验收环境](隔离验收环境.md)及其中链接的专项手册。能力、入口、测试代码或历史结果存在，均不能证明某个候选通过；Playwright 确定性夹具只服务视觉回归，不进入生产业务依赖，也不证明真实后端或基础设施联通。
 - 真实 API E2E 分为五个域：准入、资料/同学录、地图、媒体，以及第五个域“后台治理”；账号停用后的旧 JWT 失效属于第五个域，不单独计为第六域。
 - 当前 `frontend/src/platform/map/types.ts` 的 `MapRenderer` 只支持省/城市聚合标记，成员 `PRECISE` 标记层尚未落地。在对应实现与同候选浏览器证据形成前，涉及成员确认点展示的 P0 验收场景 5 不得记为 `PASS`。
-- 当前后端对非 `CITY` 的 `locationText` 只校验非空，尚未按受控区县目录生成或校验 `DISTRICT` 公开文本；直接 API 可提交包含过细地址的文本，而成员查询会原样返回该文本。后续实现须由后端以受控区县目录生成或验证公开文本，并增加直接 API 隐私测试；该缺口修复前，P0 验收场景 5 同样不得记为 `PASS`。
+- 后端已通过受控区县目录校验 `DISTRICT` 归属、启用状态并生成公开文本；失效或错属的非 `CITY` 地图资料及其派生动态不会对外投影。前端 `MapRenderer` 的成员 `PRECISE` 点层和真实选点流程仍未完成；在对应实现与同 SHA 浏览器/API 隐私证据形成前，P0 验收场景 5 仍不得记为 `PASS`。
 - 每个发布候选必须以同一完整 SHA、干净工作树初始化并重跑全部适用门禁，归档且复核门禁专属原始证据；任何代码、测试、文档或快照变更都会产生新候选，旧 SHA 的证据不得继承或拼接，源文档、脚本、模板或历史摘要不得替代 `PASS` 证据。
 - 真实浏览器/真机、远程 CI、缺陷 ledger 与负责人签署等外部证据按[发布证据目录与校验流程](release-evidence/README.md)及其清单留存；未形成同 SHA 证据时保持 `NOT_RUN`，不得宣称“P0 MVP 可交付”。
 

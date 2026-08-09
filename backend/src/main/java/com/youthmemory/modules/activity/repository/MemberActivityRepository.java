@@ -17,6 +17,19 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class MemberActivityRepository {
 
+    private static final String MAP_PROFILE_PUBLIC = """
+            p.visible = true AND p.moderation_status = 'NORMAL'
+            AND p.deleted_at IS NULL AND p.privacy_policy_version = ?
+            AND (
+                p.location_precision = 'CITY'
+                OR EXISTS (
+                    SELECT 1 FROM district_catalog d
+                    WHERE d.district_code = p.district_code
+                      AND d.city_code = p.city_code
+                      AND d.enabled = true
+                )
+            )
+            """;
     private final JdbcTemplate jdbcTemplate;
     private final FoodMapProperties foodMapProperties;
 
@@ -61,16 +74,15 @@ public class MemberActivityRepository {
                     (e.visibility_scope = 'DIRECTORY' AND u.directory_visible = true)
                     OR (
                         e.visibility_scope = 'FOOD_MAP'
-                        AND p.visible = true AND p.moderation_status = 'NORMAL'
-                        AND p.deleted_at IS NULL AND p.privacy_policy_version = ?
+                        AND
+                """ + MAP_PROFILE_PUBLIC + """
                     )
                     OR (
                         e.visibility_scope = 'ANY_MEMBER_SURFACE'
                         AND (
                             u.directory_visible = true
                             OR (
-                                p.visible = true AND p.moderation_status = 'NORMAL'
-                                AND p.deleted_at IS NULL AND p.privacy_policy_version = ?
+                """ + MAP_PROFILE_PUBLIC + """
                             )
                         )
                     )
@@ -83,8 +95,8 @@ public class MemberActivityRepository {
                  LEFT JOIN city_catalog c ON c.city_code = CASE
                      WHEN e.visibility_scope = 'FOOD_MAP' THEN p.city_code
                      WHEN e.visibility_scope = 'DIRECTORY' THEN u.current_city_code
-                     WHEN p.visible = true AND p.moderation_status = 'NORMAL'
-                          AND p.privacy_policy_version = ? THEN p.city_code
+                     WHEN
+                """ + MAP_PROFILE_PUBLIC + " THEN p.city_code\n" + """
                      ELSE u.current_city_code
                  END
                  WHERE
@@ -100,8 +112,8 @@ public class MemberActivityRepository {
                        COALESCE(NULLIF(u.nickname, ''), CASE WHEN u.show_real_name THEN u.real_name END, '同学'),
                        c.city_name,
                        CASE WHEN e.visibility_scope IN ('FOOD_MAP','ANY_MEMBER_SURFACE')
-                            AND p.visible = true AND p.moderation_status = 'NORMAL'
-                            AND p.privacy_policy_version = ? THEN p.availability_status END,
+                            AND
+                """ + MAP_PROFILE_PUBLIC + " THEN p.availability_status END,\n" + """
                        e.created_at
                 """ + from + " ORDER BY e.created_at DESC,e.id DESC LIMIT ? OFFSET ?",
                 (rs, rowNum) -> new MemberActivity(
@@ -132,19 +144,13 @@ public class MemberActivityRepository {
             case FOOD_MAP -> """
                     EXISTS (
                         SELECT 1 FROM food_map_profiles p
-                        WHERE p.user_id = u.id AND p.visible = true
-                          AND p.moderation_status = 'NORMAL' AND p.deleted_at IS NULL
-                          AND p.privacy_policy_version = ?
-                    )
-                    """;
+                        WHERE p.user_id = u.id AND
+                    """ + MAP_PROFILE_PUBLIC + ")";
             case ANY_MEMBER_SURFACE -> """
                     u.directory_visible = true OR EXISTS (
                         SELECT 1 FROM food_map_profiles p
-                        WHERE p.user_id = u.id AND p.visible = true
-                          AND p.moderation_status = 'NORMAL' AND p.deleted_at IS NULL
-                          AND p.privacy_policy_version = ?
-                    )
-                    """;
+                        WHERE p.user_id = u.id AND
+                    """ + MAP_PROFILE_PUBLIC + ")";
         };
         String sql = """
                 INSERT INTO member_activity_events (
@@ -185,10 +191,8 @@ public class MemberActivityRepository {
                         AND NOT EXISTS (
                             SELECT 1 FROM food_map_profiles p
                             WHERE p.user_id = e.actor_user_id
-                              AND p.visible = true
-                              AND p.moderation_status = 'NORMAL'
-                              AND p.deleted_at IS NULL
-                              AND p.privacy_policy_version = ?
+                              AND
+                """ + MAP_PROFILE_PUBLIC + """
                         )
                     )
                   )

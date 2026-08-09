@@ -5,6 +5,8 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.reset;
 
 import com.youthmemory.modules.activity.repository.MemberActivityRepository;
+import com.youthmemory.modules.activity.service.MemberActivityScope;
+import com.youthmemory.modules.activity.service.MemberActivityType;
 import com.youthmemory.modules.auth.service.JwtTokenService;
 import com.youthmemory.modules.user.service.UserAccountSnapshot;
 import com.youthmemory.support.PostgresTestContainerSupport;
@@ -12,6 +14,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -98,6 +101,11 @@ class MemberActivityApiIntegrationTest extends PostgresTestContainerSupport {
                 ACTOR_ID, PASSWORD_HASH,
                 ADMIN_ID, PASSWORD_HASH,
                 INACTIVE_ID, PASSWORD_HASH);
+    }
+
+    @AfterEach
+    void restoreDistrictFixture() {
+        jdbc.update("UPDATE district_catalog SET enabled = true WHERE district_code = '310115'");
     }
 
     @Test
@@ -480,6 +488,76 @@ class MemberActivityApiIntegrationTest extends PostgresTestContainerSupport {
         assertThat(eventCount(ACTOR_ID)).isEqualTo(2);
     }
 
+    @Test
+    void foodMapActivitiesRequireEnabledSameCityDistrictAtReadAndWriteTime() {
+        UUID profileId = insertVisibleControlledProfile("DISTRICT", "310100", "310115");
+        insertEvent(ACTOR_ID, "FOOD_MAP_UPDATED", "FOOD_MAP", "2026-07-29T08:00:00Z", null);
+        HttpHeaders viewer = bearerHeaders("activity-viewer@example.com");
+
+        assertThat(data(getActivities(viewer, 1, 10))).containsEntry("total", 1);
+        assertThat(activityRepository.recordIfVisible(
+                ACTOR_ID, MemberActivityType.FOOD_MAP_UPDATED, MemberActivityScope.FOOD_MAP)).isTrue();
+
+        jdbc.update("UPDATE district_catalog SET enabled = false WHERE district_code = '310115'");
+        assertThat(data(getActivities(viewer, 1, 10))).containsEntry("total", 0);
+        int eventCountBeforeInvalidWrite = eventCount(ACTOR_ID);
+        assertThat(activityRepository.recordIfVisible(
+                ACTOR_ID, MemberActivityType.FOOD_MAP_UPDATED, MemberActivityScope.FOOD_MAP)).isFalse();
+        assertThat(eventCount(ACTOR_ID)).isEqualTo(eventCountBeforeInvalidWrite);
+
+        jdbc.update("UPDATE district_catalog SET enabled = true WHERE district_code = '310115'");
+        jdbc.update("UPDATE food_map_profiles SET city_code = '110100' WHERE id = ?", profileId);
+        assertThat(data(getActivities(viewer, 1, 10))).containsEntry("total", 0);
+        assertThat(activityRepository.recordIfVisible(
+                ACTOR_ID, MemberActivityType.FOOD_MAP_UPDATED, MemberActivityScope.FOOD_MAP)).isFalse();
+    }
+
+    @Test
+    void invalidFoodMapDistrictCannotSupplyAnySurfaceCityOrAvailabilityProjection() {
+        insertVisibleControlledProfile("DISTRICT", "310100", "310115");
+        jdbc.update("UPDATE users SET current_city_code = '110100' WHERE id = ?", ACTOR_ID);
+        insertEvent(ACTOR_ID, "PROFILE_UPDATED", "ANY_MEMBER_SURFACE", "2026-07-29T08:00:00Z", null);
+        HttpHeaders viewer = bearerHeaders("activity-viewer@example.com");
+
+        Map<String, Object> validItem = ((List<Map<String, Object>>) data(getActivities(viewer, 1, 10))
+                .get("items")).getFirst();
+        assertThat(validItem)
+                .containsEntry("cityName", "上海市")
+                .containsEntry("availabilityStatus", "OPEN_TO_MEET");
+
+        jdbc.update("UPDATE district_catalog SET enabled = false WHERE district_code = '310115'");
+        Map<String, Object> invalidItem = ((List<Map<String, Object>>) data(getActivities(viewer, 1, 10))
+                .get("items")).getFirst();
+        assertThat(invalidItem)
+                .containsEntry("cityName", "北京市")
+                .containsEntry("availabilityStatus", null);
+        jdbc.update("UPDATE district_catalog SET enabled = true WHERE district_code = '310115'");
+    }
+
+    @Test
+    void cityAndEnabledPreciseProfilesRemainEligibleForFoodMapActivities() {
+        UUID profileId = insertVisibleProfile();
+        insertEvent(ACTOR_ID, "FOOD_MAP_UPDATED", "FOOD_MAP", "2026-07-29T08:00:00Z", null);
+        HttpHeaders viewer = bearerHeaders("activity-viewer@example.com");
+
+        jdbc.update("UPDATE district_catalog SET enabled = false WHERE district_code = '310115'");
+        assertThat(data(getActivities(viewer, 1, 10))).containsEntry("total", 1);
+        assertThat(activityRepository.recordIfVisible(
+                ACTOR_ID, MemberActivityType.FOOD_MAP_UPDATED, MemberActivityScope.FOOD_MAP)).isTrue();
+
+        jdbc.update("UPDATE district_catalog SET enabled = true WHERE district_code = '310115'");
+        jdbc.update("""
+                UPDATE food_map_profiles
+                SET district_code = '310115', location_precision = 'PRECISE',
+                    location_lat = 31.2304000, location_lng = 121.4737000,
+                    location_text = '上海市 · 浦东新区 · 公司'
+                WHERE id = ?
+                """, profileId);
+        assertThat(data(getActivities(viewer, 1, 10))).containsEntry("total", 2);
+        assertThat(activityRepository.recordIfVisible(
+                ACTOR_ID, MemberActivityType.FOOD_MAP_UPDATED, MemberActivityScope.FOOD_MAP)).isTrue();
+    }
+
     private UUID insertVisibleProfile() {
         return jdbc.queryForObject("""
                 INSERT INTO food_map_profiles (
@@ -489,6 +567,18 @@ class MemberActivityApiIntegrationTest extends PostgresTestContainerSupport {
                     '2026-07-v1', current_timestamp, ?, ?)
                 RETURNING id
                 """, UUID.class, ACTOR_ID, ACTOR_ID, ACTOR_ID);
+    }
+
+    private UUID insertVisibleControlledProfile(String precision, String cityCode, String districtCode) {
+        return jdbc.queryForObject("""
+                INSERT INTO food_map_profiles (
+                    user_id, city_code, district_code, location_precision, location_lat, location_lng, location_text,
+                    availability_status, visible, moderation_status, privacy_policy_version, privacy_confirmed_at,
+                    created_by, updated_by
+                ) VALUES (?, ?, ?, ?, 31.2304000, 121.4737000, '上海市 · 浦东新区',
+                    'OPEN_TO_MEET', true, 'NORMAL', '2026-07-v1', current_timestamp, ?, ?)
+                RETURNING id
+                """, UUID.class, ACTOR_ID, cityCode, districtCode, precision, ACTOR_ID, ACTOR_ID);
     }
 
     private UUID insertEvent(
@@ -586,9 +676,13 @@ class MemberActivityApiIntegrationTest extends PostgresTestContainerSupport {
         result.put("cityCode", "310100");
         result.put("locationPrecision", precision);
         if (latitude != null) {
+            result.put("districtCode", "310115");
             result.put("locationLat", latitude);
             result.put("locationLng", longitude);
             result.put("locationText", locationText);
+            if ("PRECISE".equals(precision)) {
+                result.put("markerLabel", "黄浦江边");
+            }
         }
         result.put("availabilityStatus", availabilityStatus);
         result.put("foodTags", List.of("COFFEE"));

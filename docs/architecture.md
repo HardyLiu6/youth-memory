@@ -76,8 +76,8 @@ youth-memory/
 | `auth` | 注册、登录、JWT、邀请码校验、账号状态入口 | `user` 的受控服务接口、`common` |
 | `invite` | 邀请码校验、次数核销与注册准入协作 | `common` |
 | `user` | 个人资料、隐私开关、同学录、联系方式 | `common`、`media`、`activity` 的受控接口 |
-| `foodmap` | 城市目录、地图资料、聚合、成员查询、隐私确认 | `user` 的展示策略、`activity` 的受控接口、`common` |
-| `activity` | 受控成员事件写入、当前公开表面读取投影与永久抑制 | `common`；以只读白名单投影联合 `users`、`user_contacts`、`food_map_profiles`、`city_catalog` 判断当前可见性 |
+| `foodmap` | 城市与受控区县目录、地图资料、聚合、成员查询、隐私确认；非 `CITY` 公开文本由区县目录裁决 | `user` 的展示策略、`activity` 的受控接口、`common` |
+| `activity` | 受控成员事件写入、当前公开表面读取投影与永久抑制 | `common`；以只读白名单投影联合 `users`、`user_contacts`、`food_map_profiles`、`city_catalog`、`district_catalog` 判断当前可见性 |
 | `media` | 上传校验、EXIF 清除、MinIO 对象、短时访问授权 | `common`、配置接口 |
 | `admin` | 审核、禁用、邀请码治理、地图与媒体治理、审计日志 | 各业务模块暴露的应用服务和安全 DTO，不直接访问其他模块的 Entity / Repository |
 | `memory`（P1） | 回忆发布、查询、删除、内容治理 | `user`、`media`、`common` |
@@ -184,6 +184,6 @@ youth-memory/
 - 已实现后端业务域以 `backend/src/main/java/com/youthmemory/modules/` 为准，前端路由以 `frontend/src/pages.json` 为准，数据库结构以 `backend/src/main/resources/db/migration/` 中的 Flyway 迁移为准；本文不维护易漂移的版本号或完整库存快照。
 - 当前仓库尚无 P1 `memory` / `memories` 模块、表或迁移；P1 启动前不得把回忆墙职责塞入 `user` 或 `foodmap`。
 - 当前 `frontend/src/platform/map/types.ts` 的 `MapRenderer` 只定义省/城市聚合标记，尚未定义或渲染选中城市后的成员 `PRECISE` 标记层；该差异补齐并形成同候选浏览器证据前，对应 P0 验收项不能记为 `PASS`。
-- 当前后端只校验非 `CITY` 的 `locationText` 非空，尚未用受控区县目录规范化或校验 `DISTRICT` 公开文本；直接 API 可提交过细地址，成员查询会原样返回该文本。后续应由后端生成或验证受控区县文本并增加直接 API 隐私测试；该差异补齐前，P0 场景 5 不能记为 `PASS`。
+- 后端已用受控区县目录规范化 `DISTRICT` 公开文本，并在公开地图与成员动态读取时重校验非 `CITY` 资料的区县启用状态和同城归属。前端成员 `PRECISE` 点层及真实选点流程仍未实现；在同候选浏览器/API 隐私证据齐全前，P0 场景 5 不能记为 `PASS`。
 - 视觉测试夹具只属于测试依赖图；前后端页面、API 契约、Compose profile 或验收脚本存在，均不能替代真实浏览器到候选后端及基础设施的同 SHA 证据。
 - 成员主页生产实现通过 `modules/dashboard` 调用真实业务 API；顶部导航保持液态玻璃胶囊和功能/页面级搜索，搜索不承担同学或城市业务检索，也不显示数字角标。

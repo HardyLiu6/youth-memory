@@ -33,9 +33,9 @@ test('accepts a matching OpenAPI document from a file path', async () => {
 
     assert.equal(report.status, 'ok')
     assert.deepEqual(report.counts, {
-      canonicalExpected: 34,
+      canonicalExpected: 35,
       compatibilityExpected: 4,
-      documented: 38,
+      documented: 39,
     })
     assert.deepEqual(report.gaps, {
       manifest: [],
