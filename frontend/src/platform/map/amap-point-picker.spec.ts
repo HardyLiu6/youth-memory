@@ -9,6 +9,7 @@ interface MockMap {
   off: ReturnType<typeof vi.fn>
   on: ReturnType<typeof vi.fn>
   setCenter: ReturnType<typeof vi.fn>
+  setStatus?: ReturnType<typeof vi.fn>
 }
 
 function createAddress(overrides: Partial<AddressCascadeValue> = {}): AddressCascadeValue {
@@ -39,6 +40,7 @@ function createAmapMock() {
     setCenter: vi.fn((nextCenter: Point) => {
       center = nextCenter
     }),
+    setStatus: vi.fn(),
   }
   const AMap = {
     Map: vi.fn((container: HTMLElement, options: { center: Point }) => {
@@ -124,6 +126,67 @@ describe('AmapPointPicker', () => {
     })
 
     expect(amap.mockMap.setCenter).toHaveBeenCalledWith([121.52, 31.21])
+  })
+
+  it('applies a pre-init disabled interaction state and preserves it across reinitialization', async () => {
+    const { amap, picker } = await createPicker()
+    const disabledStatus = {
+      dragEnable: false,
+      keyboardEnable: false,
+      doubleClickZoom: false,
+      zoomEnable: false,
+      scrollWheel: false,
+      touchZoom: false,
+      jogEnable: false,
+    }
+
+    expect(() => picker.setInteractionEnabled(false)).not.toThrow()
+    await picker.init(appendContainer(), [121.5, 31.2])
+    expect(amap.mockMap.setStatus).toHaveBeenLastCalledWith(disabledStatus)
+
+    await picker.init(appendContainer('replacement'), [121.6, 31.3])
+    expect(amap.mockMap.setStatus).toHaveBeenCalledTimes(2)
+    expect(amap.mockMap.setStatus).toHaveBeenLastCalledWith(disabledStatus)
+  })
+
+  it('synchronizes initialized map interactions when enabled state changes', async () => {
+    const { amap, picker } = await createPicker()
+    await picker.init(appendContainer(), [121.5, 31.2])
+
+    expect(amap.mockMap.setStatus).toHaveBeenLastCalledWith(expect.objectContaining({
+      dragEnable: true,
+      keyboardEnable: true,
+      doubleClickZoom: true,
+      zoomEnable: true,
+      scrollWheel: true,
+    }))
+
+    picker.setInteractionEnabled(false)
+    expect(amap.mockMap.setStatus).toHaveBeenLastCalledWith(expect.objectContaining({
+      dragEnable: false,
+      keyboardEnable: false,
+      doubleClickZoom: false,
+      zoomEnable: false,
+      scrollWheel: false,
+    }))
+
+    picker.setInteractionEnabled(true)
+    expect(amap.mockMap.setStatus).toHaveBeenLastCalledWith(expect.objectContaining({
+      dragEnable: true,
+      keyboardEnable: true,
+      doubleClickZoom: true,
+      zoomEnable: true,
+      scrollWheel: true,
+    }))
+  })
+
+  it('safely degrades when the SDK map has no setStatus capability', async () => {
+    const { amap, picker } = await createPicker()
+    delete amap.mockMap.setStatus
+
+    picker.setInteractionEnabled(false)
+    await expect(picker.init(appendContainer(), [121.5, 31.2])).resolves.toBeUndefined()
+    expect(() => picker.setInteractionEnabled(true)).not.toThrow()
   })
 
   it('notifies the latest center-change handler without SDK data for click, nudge, and valid moveend', async () => {

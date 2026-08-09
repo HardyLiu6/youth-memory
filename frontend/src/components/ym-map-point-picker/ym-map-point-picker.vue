@@ -1,7 +1,13 @@
 <template>
   <section class="ym-map-point-picker" aria-label="手动地图选点">
     <div class="map-stage">
-      <div ref="mapContainer" class="map-native-container" data-testid="map-native-container" />
+      <div
+        ref="mapContainer"
+        class="map-native-container"
+        data-testid="map-native-container"
+        :inert="disabled || undefined"
+        :aria-disabled="disabled ? 'true' : undefined"
+      />
       <div
         v-if="disabled"
         class="map-disabled-overlay"
@@ -140,6 +146,7 @@ watch(
 watch(
   () => props.disabled,
   (disabled) => {
+    picker?.setInteractionEnabled(!disabled)
     if (disabled) invalidateRequest()
   },
 )
@@ -169,6 +176,7 @@ async function initializePicker() {
   if (!container) return
 
   const nextPicker = new AmapPointPicker()
+  nextPicker.setInteractionEnabled(!props.disabled)
   nextPicker.setExpectedAddress(props.expectedAddress)
   nextPicker.onCenterChange(() => {
     if (isUnmounted || generation !== lifecycleGeneration || picker !== nextPicker) return
@@ -181,6 +189,7 @@ async function initializePicker() {
       return
     }
     nextPicker.setExpectedAddress(props.expectedAddress)
+    nextPicker.setInteractionEnabled(!props.disabled)
     picker = nextPicker
     initialized.value = true
   } catch (error) {

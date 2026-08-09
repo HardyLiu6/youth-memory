@@ -10,6 +10,7 @@ const pickerMock = vi.hoisted(() => {
   type PickerMock = {
     init: ReturnType<typeof vi.fn>
     setExpectedAddress: ReturnType<typeof vi.fn>
+    setInteractionEnabled: ReturnType<typeof vi.fn>
     onCenterChange: ReturnType<typeof vi.fn>
     nudge: ReturnType<typeof vi.fn>
     confirmCenter: ReturnType<typeof vi.fn>
@@ -24,6 +25,7 @@ const pickerMock = vi.hoisted(() => {
     private centerChangeHandler: (() => void) | null = null
     readonly init = vi.fn(() => initialize())
     readonly setExpectedAddress = vi.fn()
+    readonly setInteractionEnabled = vi.fn()
     readonly onCenterChange = vi.fn((handler: () => void) => {
       this.centerChangeHandler = handler
     })
@@ -245,6 +247,20 @@ describe('YmMapPointPicker', () => {
     expect(pickerMock.instances[0].setExpectedAddress).toHaveBeenLastCalledWith(nextExpectedAddress)
   })
 
+  it('uses the latest interaction state when initialization resolves after disabled changes', async () => {
+    const pendingInitialization = deferred<void>()
+    pickerMock.setInitialize(vi.fn(() => pendingInitialization.promise))
+    const wrapper = await mountPicker()
+
+    expect(pickerMock.instances[0].setInteractionEnabled).toHaveBeenLastCalledWith(true)
+    await wrapper.setProps({ disabled: true })
+    pendingInitialization.resolve()
+    await flushPromises()
+
+    expect(pickerMock.instances).toHaveLength(1)
+    expect(pickerMock.instances[0].setInteractionEnabled).toHaveBeenLastCalledWith(false)
+  })
+
   it.each(['click', 'moveend'] as const)(
     'revokes a candidate without emitting when the map reports a native %s center change',
     async () => {
@@ -450,9 +466,22 @@ describe('YmMapPointPicker', () => {
   it('blocks the map surface with an inert full-cover overlay when disabled', async () => {
     const wrapper = await mountPicker({ disabled: true })
     const overlay = wrapper.get('[data-testid="map-disabled-overlay"]')
+    const nativeContainer = wrapper.get('[data-testid="map-native-container"]')
+    const focusableChild = document.createElement('button')
+    nativeContainer.element.appendChild(focusableChild)
 
     expect(overlay.attributes('aria-hidden')).toBe('true')
     expect(wrapper.get('.map-stage').element.contains(overlay.element)).toBe(true)
+    expect(nativeContainer.element.hasAttribute('inert')).toBe(true)
+    expect(nativeContainer.attributes('aria-disabled')).toBe('true')
+    expect(focusableChild.closest('[inert]')).toBe(nativeContainer.element)
+    expect(pickerMock.instances[0].setInteractionEnabled).toHaveBeenLastCalledWith(false)
+
+    await wrapper.setProps({ disabled: false })
+
+    expect(nativeContainer.element.hasAttribute('inert')).toBe(false)
+    expect(nativeContainer.attributes('aria-disabled')).toBeUndefined()
+    expect(pickerMock.instances[0].setInteractionEnabled).toHaveBeenLastCalledWith(true)
   })
 
   it('invalidates an in-flight final confirmation when disabled without clearing the prior candidate', async () => {

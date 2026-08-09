@@ -18,6 +18,7 @@ export type MapPointNudgeDirection = 'up' | 'down' | 'left' | 'right'
 export interface MapPointPicker {
   init(container: HTMLElement | string, center: [number, number]): Promise<void>
   setExpectedAddress(value: Pick<AddressCascadeValue, 'cityCode' | 'districtCode'>): void
+  setInteractionEnabled(enabled: boolean): void
   onCenterChange(handler: () => void): void
   nudge(direction: MapPointNudgeDirection): void
   confirmCenter(): Promise<MapPointCandidate>

@@ -25,6 +25,17 @@ interface AmapMapLike {
   off?(event: 'click' | 'moveend', handler: (event?: unknown) => void): void
   on(event: 'click' | 'moveend', handler: (event?: unknown) => void): void
   setCenter(center: Point): void
+  setStatus?(status: AmapInteractionStatus): void
+}
+
+interface AmapInteractionStatus {
+  dragEnable: boolean
+  keyboardEnable: boolean
+  doubleClickZoom: boolean
+  zoomEnable: boolean
+  scrollWheel: boolean
+  touchZoom: boolean
+  jogEnable: boolean
 }
 
 interface AmapSdkLike {
@@ -68,6 +79,7 @@ export class AmapPointPicker implements MapPointPicker {
   private moveendHandler: ((event?: unknown) => void) | null = null
   private centerChangeHandler: (() => void) | null = null
   private expectedAddress: ExpectedAddressCodes | null = null
+  private interactionEnabled = true
   private generation = 0
   private initializationGeneration = 0
   private selectionGeneration = 0
@@ -102,6 +114,7 @@ export class AmapPointPicker implements MapPointPicker {
       })
       map = createdMap
       this.assertCurrentInitialization(initializationGeneration)
+      applyInteractionStatus(createdMap, this.interactionEnabled)
       clickHandler = (event?: unknown) => {
         const point = extractClickPoint(event)
         if (!point || !isSupportedPoint(point[0], point[1])) return
@@ -144,6 +157,11 @@ export class AmapPointPicker implements MapPointPicker {
       districtCode: value.districtCode?.trim() || '',
     }
     this.generation += 1
+  }
+
+  setInteractionEnabled(enabled: boolean): void {
+    this.interactionEnabled = enabled
+    applyInteractionStatus(this.map, enabled)
   }
 
   onCenterChange(handler: () => void): void {
@@ -251,6 +269,23 @@ function runRelease(release: () => void): void {
     release()
   } catch {
     // 销毁是幂等的 best-effort 操作，单个 SDK 释放失败不能中止其他资源释放。
+  }
+}
+
+function applyInteractionStatus(map: AmapMapLike | null, enabled: boolean): void {
+  if (!map?.setStatus) return
+  try {
+    map.setStatus({
+      dragEnable: enabled,
+      keyboardEnable: enabled,
+      doubleClickZoom: enabled,
+      zoomEnable: enabled,
+      scrollWheel: enabled,
+      touchZoom: enabled,
+      jogEnable: enabled,
+    })
+  } catch {
+    // 不同高德 SDK 版本的交互控制能力不一致，缺失或拒绝更新时安全降级。
   }
 }
 
