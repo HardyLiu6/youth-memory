@@ -414,6 +414,30 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
     }
 
     @Test
+    void v6LegacyPreciseProfileWithoutDistrictCannotReuseTextWhenDistrictIsSupplied() {
+        jdbcTemplate.update("""
+                UPDATE food_map_profiles
+                SET district_code=null, location_precision='PRECISE',
+                    location_lat=31.2200000, location_lng=121.4800000,
+                    location_text='世纪大道100号 联系方式 13900000000', visible=false
+                WHERE user_id=(SELECT id FROM users WHERE email_normalized='map-old@example.com')
+                """);
+        HttpHeaders ownerHeaders = bearerHeaders("map-old@example.com");
+        Map<String, Object> before = storedProfile("map-old@example.com");
+        Map<String, Object> payload = validNonCityPayload("PRECISE");
+
+        ResponseEntity<Map> rejected = put("/api/v1/food-map/me", ownerHeaders, payload);
+
+        assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(rejected.getBody()).containsEntry("message", "精确标记点名称不能为空且不能超过80字");
+        assertThat(storedProfile("map-old@example.com")).containsAllEntriesOf(before);
+        Map<String, Object> publicMembers = data(get(
+                "/api/v1/food-map/members?cityCode=310100&keyword=旧版", bearerHeaders("map-viewer@example.com")));
+        assertThat(publicMembers).containsEntry("total", 0);
+        assertThat(publicMembers.toString()).doesNotContain("世纪大道100号", "13900000000");
+    }
+
+    @Test
     void visibleCityProfileRequiresFreshConfirmationBeforeUpgradingPrecision() {
         HttpHeaders headers = bearerHeaders("map-owner@example.com");
         OffsetDateTime originalConfirmedAt = OffsetDateTime.parse("2026-06-01T08:00:00Z");

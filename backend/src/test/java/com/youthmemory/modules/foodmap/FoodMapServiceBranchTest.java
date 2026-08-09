@@ -127,15 +127,15 @@ class FoodMapServiceBranchTest {
     }
 
     @Test
-    void preciseProfileReusesOpaqueLocationTextForSameLocationWithoutMarkerLabel() {
+    void preciseProfileReusesExistingControlledLocationTextForSameLocationWithoutMarkerLabel() {
         when(repository.enabledCityExists("310100")).thenReturn(true);
         allowShanghaiDistrict();
         MyFoodMapProfileResponse existing = new MyFoodMapProfileResponse(
-                "310100", "310115", bd("31.2300"), bd("121.5000"), "遗留文本，不可解析",
+                "310100", "310115", bd("31.2300"), bd("121.5000"), "上海市 · 浦东新区 · 公司",
                 LocationPrecision.PRECISE, AvailabilityStatus.OPEN_TO_MEET, List.of(), "原留言",
                 false, ModerationStatus.NORMAL, POLICY_VERSION, null, null);
         MyFoodMapProfileResponse saved = new MyFoodMapProfileResponse(
-                "310100", "310115", bd("31.2300000"), bd("121.5000000"), "遗留文本，不可解析",
+                "310100", "310115", bd("31.2300000"), bd("121.5000000"), "上海市 · 浦东新区 · 公司",
                 LocationPrecision.PRECISE, AvailabilityStatus.OPEN_TO_MEET, List.of(), "新留言",
                 false, ModerationStatus.NORMAL, POLICY_VERSION, null, null);
         when(repository.findMine(USER_ID)).thenReturn(Optional.of(existing), Optional.of(saved));
@@ -145,7 +145,7 @@ class FoodMapServiceBranchTest {
 
         assertThat(service.updateMine(USER_ID, request)).isEqualTo(saved);
 
-        verify(repository).upsert(USER_ID, request, "遗留文本，不可解析", POLICY_VERSION, null);
+        verify(repository).upsert(USER_ID, request, "上海市 · 浦东新区 · 公司", POLICY_VERSION, null);
     }
 
     @ParameterizedTest(name = "{0} -> {1} 使用 {2} 时拒绝")
