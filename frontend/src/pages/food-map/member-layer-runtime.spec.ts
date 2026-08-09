@@ -21,6 +21,7 @@ function createMember(overrides: Partial<FoodMapMember> = {}): FoodMapMember {
     contacts: [],
     updatedAt: '2026-08-09T00:00:00.000Z',
     ...overrides,
+    districtCode: overrides.districtCode ?? null,
   }
 }
 

@@ -39,6 +39,14 @@ export interface CityCatalogItem {
   latitude: number;
 }
 
+/** 区县目录项（GET /cities/{cityCode}/districts） */
+export interface DistrictCatalogItem {
+  cityCode: string;
+  cityName: string;
+  districtCode: string;
+  districtName: string;
+}
+
 /** 城市聚合统计 */
 export interface CityAggregation {
   cityCode: string;
@@ -58,6 +66,7 @@ export interface CityAggregation {
 /** 我的地图资料（GET /food-map/me） */
 export interface MyFoodMapProfile {
   cityCode: string | null;
+  districtCode: string | null;
   locationLat: number | null;
   locationLng: number | null;
   locationText: string | null;
@@ -79,6 +88,7 @@ export interface FoodMapMember {
   realName: string | null;
   avatarAssetId: string | null;
   cityCode: string;
+  districtCode: string | null;
   /** 根据 owner 的 location_precision 返回：CITY 只返回 cityCode，DISTRICT 返回 locationText 到区级，PRECISE 返回经纬度 */
   locationLat: number | null;
   locationLng: number | null;
@@ -102,9 +112,12 @@ export interface FoodMapOptions {
 /** 更新我的地图资料 */
 export interface UpdateFoodMapProfilePayload {
   cityCode: string;
-  locationLat?: number;
-  locationLng?: number;
+  districtCode?: string | null;
+  locationLat?: number | null;
+  locationLng?: number | null;
+  /** @deprecated 仅兼容旧页面，Task6 页面接线删除 */
   locationText?: string;
+  markerLabel?: string | null;
   locationPrecision?: LocationPrecision;
   availabilityStatus: AvailabilityStatus;
   foodTags: FoodTag[];

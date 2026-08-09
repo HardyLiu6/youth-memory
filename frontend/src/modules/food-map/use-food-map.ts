@@ -4,6 +4,7 @@ import type {
   AvailabilityStatus,
   CityAggregation,
   CityCatalogItem,
+  DistrictCatalogItem,
   FoodMapMember,
   FoodMapOptions,
   FoodTag,
@@ -13,6 +14,7 @@ import type {
 } from '@/types'
 import { withCityAdcodes } from './adcodes'
 import { parseCityCatalogResponse } from './city-catalog'
+import { parseDistrictCatalogResponse } from './district-catalog'
 import { hasValidFoodMapOptions } from './options'
 
 export interface FoodMapMemberRegion {
@@ -89,6 +91,13 @@ export function useFoodMap() {
   const cityCatalogLoaded = ref(false)
   const cityCatalogError = ref('')
   let cityCatalogGeneration = 0
+
+  const districtCatalog = ref<DistrictCatalogItem[]>([])
+  const districtCatalogLoading = ref(false)
+  const districtCatalogLoaded = ref(false)
+  const districtCatalogError = ref('')
+  const activeDistrictCityCode = ref<string | null>(null)
+  let districtCatalogGeneration = 0
 
   const options = ref<FoodMapOptions | null>(null)
   const optionsLoading = ref(false)
@@ -375,6 +384,49 @@ export function useFoodMap() {
     }
   }
 
+  async function loadDistrictCatalog(cityCode: string) {
+    const generation = ++districtCatalogGeneration
+    const normalizedCityCode = cityCode.trim()
+    const isValidCityCode = /^\d{6}$/u.test(normalizedCityCode)
+    const nextCityCode = isValidCityCode ? normalizedCityCode : null
+    const cityChanged = activeDistrictCityCode.value !== nextCityCode
+
+    activeDistrictCityCode.value = nextCityCode
+    districtCatalogLoading.value = false
+    districtCatalogLoaded.value = false
+    districtCatalogError.value = ''
+    if (cityChanged || !isValidCityCode) districtCatalog.value = []
+    if (!isValidCityCode) {
+      districtCatalogError.value = '城市编码无效，请重新选择城市'
+      return
+    }
+
+    districtCatalogLoading.value = true
+    try {
+      const result = await foodMapApi.listDistricts(normalizedCityCode)
+      if (generation !== districtCatalogGeneration) return
+      const validated = parseDistrictCatalogResponse(result, normalizedCityCode)
+      if (!validated) {
+        districtCatalog.value = []
+        districtCatalogError.value = '区县目录数据无效，请稍后重试'
+        return
+      }
+      if (validated.length === 0) {
+        districtCatalog.value = []
+        districtCatalogError.value = '暂未开放区县'
+        return
+      }
+      districtCatalog.value = validated
+      districtCatalogLoaded.value = true
+    } catch {
+      if (generation !== districtCatalogGeneration) return
+      districtCatalog.value = []
+      districtCatalogError.value = '暂时无法加载区县目录，请稍后重试'
+    } finally {
+      if (generation === districtCatalogGeneration) districtCatalogLoading.value = false
+    }
+  }
+
   async function loadOptions() {
     const generation = ++optionsGeneration
     optionsLoading.value = true
@@ -453,6 +505,8 @@ export function useFoodMap() {
     myProfile, myProfileLoading, myProfileSaving, myProfileError,
     loadMyProfile, saveMyProfile, hideMyProfile,
     cityCatalog, cityCatalogLoading, cityCatalogLoaded, cityCatalogError, loadCityCatalog,
+    districtCatalog, districtCatalogLoading, districtCatalogLoaded, districtCatalogError,
+    activeDistrictCityCode, loadDistrictCatalog,
     options, optionsLoading, optionsError, loadOptions,
     viewMode, mapAvailable, setViewMode, setMapUnavailable,
   }

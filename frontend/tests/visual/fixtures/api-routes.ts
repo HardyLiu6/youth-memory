@@ -84,6 +84,7 @@ const cities: CityCatalogItem[] = [{
 
 const foodMapProfile: MyFoodMapProfile = {
   cityCode: '110100',
+  districtCode: '110108',
   locationLat: 39.95,
   locationLng: 116.31,
   locationText: '北京市·海淀区',
@@ -117,6 +118,7 @@ const foodMapMember: FoodMapMember = {
   realName: publicProfile.realName,
   avatarAssetId: null,
   cityCode: '110100',
+  districtCode: '110108',
   locationLat: null,
   locationLng: null,
   locationText: '海淀区',

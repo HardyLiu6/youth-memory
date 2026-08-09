@@ -100,6 +100,7 @@ const options: FoodMapOptions = {
 }
 const profile: MyFoodMapProfile = {
   cityCode: '310100',
+  districtCode: '310115',
   locationLat: 31.2,
   locationLng: 121.4,
   locationText: '旧位置',

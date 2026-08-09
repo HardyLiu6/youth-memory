@@ -13,6 +13,7 @@ vi.mock('@/api', () => ({
   },
   foodMapApi: {
     listCities: vi.fn(),
+    listDistricts: vi.fn(),
     listCityAggregations: vi.fn(),
     listMembers: vi.fn(),
     getMyProfile: vi.fn(),
@@ -65,6 +66,11 @@ describe('useFoodMap composable', () => {
         myProfileLoading,
         myProfileError,
         options,
+        districtCatalog,
+        districtCatalogLoading,
+        districtCatalogLoaded,
+        districtCatalogError,
+        activeDistrictCityCode,
         viewMode,
         mapAvailable,
       } = useFoodMap()
@@ -85,6 +91,11 @@ describe('useFoodMap composable', () => {
       expect(myProfileLoading.value).toBe(false)
       expect(myProfileError.value).toBe('')
       expect(options.value).toBeNull()
+      expect(districtCatalog.value).toEqual([])
+      expect(districtCatalogLoading.value).toBe(false)
+      expect(districtCatalogLoaded.value).toBe(false)
+      expect(districtCatalogError.value).toBe('')
+      expect(activeDistrictCityCode.value).toBeNull()
       expect(viewMode.value).toBe('map')
       expect(mapAvailable.value).toBe(true)
     })
@@ -617,6 +628,106 @@ describe('useFoodMap composable', () => {
       expect(map.cityCatalogLoaded.value).toBe(false)
       expect(map.cityCatalog.value).toEqual([])
       expect(map.cityCatalogError.value).toBe('城市目录数据无效，请稍后重试')
+    })
+  })
+
+  describe('loadDistrictCatalog', () => {
+    const shanghaiDistrict = {
+      cityCode: '310100', cityName: ' 上海市 ', districtCode: '310115', districtName: ' 浦东新区 ', extra: 'drop me',
+    }
+
+    it('loads a selected city district catalog through the validated contract', async () => {
+      vi.mocked(foodMapApi.listDistricts).mockResolvedValue([shanghaiDistrict] as never)
+      const map = useFoodMap()
+
+      await map.loadDistrictCatalog(' 310100 ')
+
+      expect(foodMapApi.listDistricts).toHaveBeenCalledWith('310100')
+      expect(map.activeDistrictCityCode.value).toBe('310100')
+      expect(map.districtCatalog.value).toEqual([{
+        cityCode: '310100', cityName: '上海市', districtCode: '310115', districtName: '浦东新区',
+      }])
+      expect(map.districtCatalogLoaded.value).toBe(true)
+      expect(map.districtCatalogError.value).toBe('')
+      expect(map.districtCatalogLoading.value).toBe(false)
+    })
+
+    it('clears the former catalog on a city switch and discards the late response', async () => {
+      let resolveStale: ((value: unknown) => void) | undefined
+      vi.mocked(foodMapApi.listDistricts)
+        .mockResolvedValueOnce([shanghaiDistrict] as never)
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveStale = resolve }) as never)
+        .mockResolvedValueOnce([{
+          cityCode: '110100', cityName: '北京市', districtCode: '110105', districtName: '朝阳区',
+        }] as never)
+      const map = useFoodMap()
+
+      await map.loadDistrictCatalog('310100')
+      const staleRequest = map.loadDistrictCatalog('310100')
+      const latestRequest = map.loadDistrictCatalog('110100')
+
+      expect(map.activeDistrictCityCode.value).toBe('110100')
+      expect(map.districtCatalog.value).toEqual([])
+      expect(map.districtCatalogLoaded.value).toBe(false)
+
+      await latestRequest
+      resolveStale?.([shanghaiDistrict])
+      await staleRequest
+
+      expect(map.activeDistrictCityCode.value).toBe('110100')
+      expect(map.districtCatalog.value).toEqual([{
+        cityCode: '110100', cityName: '北京市', districtCode: '110105', districtName: '朝阳区',
+      }])
+      expect(map.districtCatalogLoaded.value).toBe(true)
+      expect(map.districtCatalogLoading.value).toBe(false)
+    })
+
+    it.each([
+      ['invalid city code', 'bad-code', undefined, '城市编码无效，请重新选择城市'],
+      ['dirty response', '310100', [{ ...shanghaiDistrict, cityCode: '110100' }], '区县目录数据无效，请稍后重试'],
+      ['empty response', '310100', [], '暂未开放区县'],
+    ])('keeps %s gated with a fixed user message', async (_scenario, cityCode, response, expectedError) => {
+      if (response !== undefined) vi.mocked(foodMapApi.listDistricts).mockResolvedValue(response as never)
+      const map = useFoodMap()
+
+      await map.loadDistrictCatalog(cityCode)
+
+      expect(map.districtCatalog.value).toEqual([])
+      expect(map.districtCatalogLoaded.value).toBe(false)
+      expect(map.districtCatalogError.value).toBe(expectedError)
+      expect(map.districtCatalogLoading.value).toBe(false)
+      if (response === undefined) expect(foodMapApi.listDistricts).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      new ApiError(50000, '后端原始错误不应展示', 500),
+      new Error('network'),
+    ])('uses the fixed load message for request errors', async (error) => {
+      vi.mocked(foodMapApi.listDistricts).mockRejectedValue(error)
+      const map = useFoodMap()
+
+      await map.loadDistrictCatalog('310100')
+
+      expect(map.districtCatalog.value).toEqual([])
+      expect(map.districtCatalogLoaded.value).toBe(false)
+      expect(map.districtCatalogError.value).toBe('暂时无法加载区县目录，请稍后重试')
+      expect(map.districtCatalogLoading.value).toBe(false)
+    })
+
+    it('clears loading in finally after a successful request', async () => {
+      let resolveRequest: ((value: unknown) => void) | undefined
+      vi.mocked(foodMapApi.listDistricts).mockImplementationOnce(
+        () => new Promise((resolve) => { resolveRequest = resolve }) as never,
+      )
+      const map = useFoodMap()
+
+      const request = map.loadDistrictCatalog('310100')
+      expect(map.districtCatalogLoading.value).toBe(true)
+
+      resolveRequest?.([shanghaiDistrict])
+      await request
+
+      expect(map.districtCatalogLoading.value).toBe(false)
     })
   })
 

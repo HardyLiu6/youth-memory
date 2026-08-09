@@ -46,6 +46,27 @@ describe('foodMapApi', () => {
     })
   })
 
+  describe('listDistricts', () => {
+    it('trims the city code, encodes the path segment and calls the district endpoint', async () => {
+      const encodeSpy = vi.spyOn(globalThis, 'encodeURIComponent')
+      const districts = [{ cityCode: '310100', districtCode: '310115' }] as never
+      vi.mocked(http.get).mockResolvedValue(districts)
+
+      const result = await foodMapApi.listDistricts(' 310100 ')
+
+      expect(encodeSpy).toHaveBeenCalledWith('310100')
+      expect(http.get).toHaveBeenCalledWith('/cities/310100/districts')
+      expect(result).toEqual(districts)
+      encodeSpy.mockRestore()
+    })
+
+    it.each(['', '31010', '310100x', '310100/'])('rejects invalid city code %j before making a request', async (cityCode) => {
+      await expect(foodMapApi.listDistricts(cityCode)).rejects.toThrow('城市编码必须为 6 位数字')
+
+      expect(http.get).not.toHaveBeenCalled()
+    })
+  })
+
   describe('listCityAggregations', () => {
     it('should call GET /food-map/cities with params', async () => {
       const mockCities = [{ cityCode: 'BJ', visibleMemberCount: 5 }] as never

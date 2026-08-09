@@ -2,6 +2,7 @@ import { http } from './request';
 import type {
   CityAggregation,
   CityCatalogItem,
+  DistrictCatalogItem,
   FoodMapMember,
   FoodMapOptions,
   MyFoodMapProfile,
@@ -16,6 +17,16 @@ export const foodMapApi = {
   /** 获取启用城市目录 */
   listCities() {
     return http.get<CityCatalogItem[]>('/cities');
+  },
+  /** 获取指定启用城市的受控区县目录 */
+  async listDistricts(cityCode: string) {
+    const normalizedCityCode = cityCode.trim();
+    if (!/^\d{6}$/u.test(normalizedCityCode)) {
+      throw new Error('城市编码必须为 6 位数字');
+    }
+    return http.get<DistrictCatalogItem[]>(
+      `/cities/${encodeURIComponent(normalizedCityCode)}/districts`,
+    );
   },
   /** 城市聚合；支持状态、标签过滤 */
   listCityAggregations(params: { status?: string; tag?: string }) {

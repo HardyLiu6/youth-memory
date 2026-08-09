@@ -127,6 +127,7 @@ describe('region drill state', () => {
         realName: null,
         avatarAssetId: null,
         cityCode: 'guangzhou',
+        districtCode: null,
         locationLat: null,
         locationLng: null,
         locationText: null,

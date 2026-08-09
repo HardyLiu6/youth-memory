@@ -28,6 +28,7 @@ const profile: MyProfile = {
 
 const mapProfile: MyFoodMapProfile = {
   cityCode: '310100',
+  districtCode: null,
   locationLat: null,
   locationLng: null,
   locationText: null,

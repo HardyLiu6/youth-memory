@@ -105,7 +105,7 @@ const mapOptions: FoodMapOptions = {
   privacyPolicyText: '当前地图隐私说明',
 }
 const existingMapProfile: MyFoodMapProfile = {
-  cityCode: '310100', locationLat: null, locationLng: null, locationText: null,
+  cityCode: '310100', districtCode: null, locationLat: null, locationLng: null, locationText: null,
   locationPrecision: 'CITY', availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE'],
   message: '周末有空', visible: true, moderationStatus: 'NORMAL',
   privacyPolicyVersion: 'policy-current', privacyConfirmedAt: null, updatedAt: null,
