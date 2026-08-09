@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  buildLocatedAddressFromAmap,
   formatLocationError,
   locateCurrentAddress,
 } from './current-address'
@@ -9,32 +8,6 @@ describe('current address location helper', () => {
   afterEach(() => {
     delete (window as any).AMap
     vi.restoreAllMocks()
-  })
-
-  it('maps AMap reverse geocoding adcodes into controlled address values', () => {
-    const located = buildLocatedAddressFromAmap(121.507255, 31.245944, {
-      formattedAddress: '上海市浦东新区世纪大道',
-      addressComponent: {
-        adcode: '310115',
-        province: '上海市',
-        city: [],
-        district: '浦东新区',
-      },
-    })
-
-    expect(located).toMatchObject({
-      source: 'amap',
-      longitude: 121.507255,
-      latitude: 31.245944,
-      formattedAddress: '上海市浦东新区世纪大道',
-      adcode: '310115',
-      address: {
-        province: '上海',
-        city: '上海',
-        cityCode: '310100',
-        district: '浦东新区',
-      },
-    })
   })
 
   it('locates through AMap Geolocation and Geocoder plugins', async () => {
@@ -67,7 +40,8 @@ describe('current address location helper', () => {
 
     const located = await locateCurrentAddress()
 
-    expect((window as any).AMap.plugin).toHaveBeenCalledWith(['AMap.Geolocation', 'AMap.Geocoder'], expect.any(Function))
+    expect((window as any).AMap.plugin).toHaveBeenNthCalledWith(1, ['AMap.Geolocation'], expect.any(Function))
+    expect((window as any).AMap.plugin).toHaveBeenNthCalledWith(2, ['AMap.Geocoder'], expect.any(Function))
     expect(getCurrentPosition).toHaveBeenCalled()
     expect(getAddress).toHaveBeenCalledWith([113.934, 22.531], expect.any(Function))
     expect(located.address).toMatchObject({
@@ -76,6 +50,8 @@ describe('current address location helper', () => {
       cityCode: '440300',
       district: '南山区',
     })
+    expect(located.formattedAddress).toBe('广东深圳南山区')
+    expect(located.adcode).toBe('440305')
   })
 
   it('keeps location failures as short product-facing copy', () => {

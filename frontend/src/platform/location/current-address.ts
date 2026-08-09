@@ -1,9 +1,9 @@
 import type { AddressCascadeValue } from '@/components/ym-address-cascade/address-data'
-import {
-  findAddressByAdcode,
-  findAddressByLabels,
-} from '@/components/ym-address-cascade/address-data'
 import { loadAmapPlugins } from '@/platform/amap-loader'
+import {
+  reverseGeocodeAddress,
+  type ReverseGeocodedAddress,
+} from './reverse-geocode'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -16,48 +16,26 @@ export interface LocatedAddress {
   address: AddressCascadeValue | null
 }
 
-interface AmapRegeocodeLike {
-  formattedAddress?: string
-  addressComponent?: {
-    adcode?: string | number
-    province?: string | string[]
-    city?: string | string[]
-    district?: string | string[]
-  }
-}
-
 const LOCATION_TIMEOUT = 10000
-const REGEOCODE_TIMEOUT = 8000
 
 export async function locateCurrentAddress(): Promise<LocatedAddress> {
-  const AMap = await loadAmapPlugins(['AMap.Geolocation', 'AMap.Geocoder'])
+  const AMap = await loadAmapPlugins('AMap.Geolocation')
   const point = await getCurrentPosition(AMap)
-  const regeocode = await reverseGeocode(AMap, point.longitude, point.latitude)
-  const located = buildLocatedAddressFromAmap(point.longitude, point.latitude, regeocode)
-  if (!located.address) {
-    throw new Error('当前位置不在可选城市目录中')
-  }
-  return located
+  const reversed = await reverseGeocodeAddress(point.longitude, point.latitude)
+  return buildLocatedAddress(reversed)
 }
 
-export function buildLocatedAddressFromAmap(
-  longitude: number,
-  latitude: number,
-  regeocode: AmapRegeocodeLike,
+function buildLocatedAddress(
+  reversed: ReverseGeocodedAddress,
 ): LocatedAddress {
-  const component = regeocode.addressComponent || {}
-  const adcode = toText(component.adcode)
-  const province = toText(component.province)
-  const city = toText(component.city)
-  const district = toText(component.district)
-  const address = findAddressByAdcode(adcode) || findAddressByLabels(province, city, district)
+  const { address } = reversed
 
   return {
     source: 'amap',
-    longitude: toFixedCoord(longitude),
-    latitude: toFixedCoord(latitude),
-    formattedAddress: regeocode.formattedAddress || [province, city, district].filter(Boolean).join(''),
-    adcode: adcode || undefined,
+    longitude: reversed.longitude,
+    latitude: reversed.latitude,
+    formattedAddress: [address.province, address.city, address.district].filter(Boolean).join(''),
+    adcode: address.districtCode,
     address,
   }
 }
@@ -103,41 +81,6 @@ async function getCurrentPosition(AMap: any): Promise<{ longitude: number, latit
   })
 }
 
-async function reverseGeocode(
-  AMap: any,
-  longitude: number,
-  latitude: number,
-): Promise<AmapRegeocodeLike> {
-  if (typeof AMap.Geocoder !== 'function') {
-    throw new Error('高德逆地理编码插件不可用')
-  }
-
-  const geocoder = new AMap.Geocoder({
-    city: '全国',
-    extensions: 'base',
-  })
-
-  return new Promise((resolve, reject) => {
-    let settled = false
-    const timeout = setTimeout(() => {
-      if (settled) return
-      settled = true
-      reject(new Error('逆地理编码超时'))
-    }, REGEOCODE_TIMEOUT)
-
-    geocoder.getAddress([longitude, latitude], (status: string, result: any) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timeout)
-      if (status === 'complete' && result?.regeocode) {
-        resolve(result.regeocode)
-        return
-      }
-      reject(new Error(result?.message || result?.info || '逆地理编码失败'))
-    })
-  })
-}
-
 function readLngLat(position: any): { longitude: number, latitude: number } {
   const longitude = typeof position.getLng === 'function'
     ? Number(position.getLng())
@@ -154,14 +97,4 @@ function readLngLat(position: any): { longitude: number, latitude: number } {
     longitude,
     latitude,
   }
-}
-
-function toFixedCoord(value: number): number {
-  return Number(value.toFixed(6))
-}
-
-function toText(value: unknown): string {
-  if (Array.isArray(value)) return String(value[0] || '')
-  if (value == null) return ''
-  return String(value)
 }
