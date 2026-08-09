@@ -12,6 +12,7 @@ import type {
   CurrentAccount,
   ContactRevealResponse,
   DirectoryUser,
+  DistrictCatalogItem,
   FoodMapMember,
   FoodMapOptions,
   LoginResult,
@@ -72,15 +73,31 @@ const publicProfile: DirectoryUser = {
   contacts: [{ type: 'WECHAT', maskedValue: 'memory_****_26', visibleToActiveUsers: true }],
 }
 
-const cities: CityCatalogItem[] = [{
-  cityCode: '110100',
-  cityName: '北京市',
-  provinceName: '北京市',
-  provinceAdcode: '110000',
-  cityAdcode: '110100',
-  longitude: 116.4074,
-  latitude: 39.9042,
-}]
+const cities: CityCatalogItem[] = [
+  {
+    cityCode: '110100',
+    cityName: '北京市',
+    provinceName: '北京市',
+    provinceAdcode: '110000',
+    cityAdcode: '110100',
+    longitude: 116.4074,
+    latitude: 39.9042,
+  },
+  {
+    cityCode: '310100',
+    cityName: '上海市',
+    provinceName: '上海市',
+    provinceAdcode: '310000',
+    cityAdcode: '310100',
+    longitude: 121.4737,
+    latitude: 31.2304,
+  },
+]
+
+const districts: DistrictCatalogItem[] = [
+  { cityCode: '110100', cityName: '北京市', districtCode: '110108', districtName: '海淀区' },
+  { cityCode: '310100', cityName: '上海市', districtCode: '310115', districtName: '浦东新区' },
+]
 
 const foodMapProfile: MyFoodMapProfile = {
   cityCode: '110100',
@@ -255,6 +272,7 @@ const ADMIN_USER_PATTERN = new RegExp(`^/api/v1/admin/users/${UUID_PATTERN}$`, '
 const ADMIN_INVITE_PATTERN = new RegExp(`^/api/v1/admin/invite-codes/${UUID_PATTERN}$`, 'i')
 const ADMIN_FOOD_MAP_PATTERN = new RegExp(`^/api/v1/admin/food-map-profiles/${UUID_PATTERN}$`, 'i')
 const ADMIN_MEDIA_PATTERN = new RegExp(`^/api/v1/admin/media-assets/${UUID_PATTERN}$`, 'i')
+const DISTRICT_CATALOG_PATTERN = /^\/api\/v1\/cities\/(\d{6})\/districts$/u
 
 type VisualHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH'
 interface VisualRouteDefinition {
@@ -277,6 +295,7 @@ export const VISUAL_ROUTE_MATRIX: readonly VisualRouteDefinition[] = [
   { methods: ['GET'], path: USER_DETAIL_PATTERN },
   { methods: ['POST'], path: CONTACT_REVEAL_PATTERN },
   { methods: ['GET'], path: '/api/v1/cities' },
+  { methods: ['GET'], path: DISTRICT_CATALOG_PATTERN },
   { methods: ['GET'], path: '/api/v1/food-map/cities' },
   { methods: ['GET'], path: '/api/v1/food-map/members' },
   { methods: ['GET'], path: '/api/v1/food-map/options' },
@@ -318,6 +337,17 @@ function supportsMethod(definition: VisualRouteDefinition, method: string): bool
   return definition.methods.some((allowedMethod) => allowedMethod === method)
 }
 
+function isSupportedCoordinate(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+}
+
+function findControlledDistrict(cityCode: string, districtCode: unknown): DistrictCatalogItem | null {
+  if (typeof districtCode !== 'string') return null
+  return districts.find((district) => (
+    district.cityCode === cityCode && district.districtCode === districtCode
+  )) ?? null
+}
+
 async function fulfillError(route: Route, status: number, code: number, message: string) {
   await route.fulfill({
     status,
@@ -346,6 +376,9 @@ export async function installVisualApiRoutes(
     ? {
         ...foodMapProfile,
         cityCode: null,
+        districtCode: null,
+        locationLat: null,
+        locationLng: null,
         locationText: null,
         availabilityStatus: null,
         foodTags: [],
@@ -420,10 +453,20 @@ export async function installVisualApiRoutes(
       return fulfill(route, revealedContact)
     }
     if (method === 'GET' && path === '/api/v1/cities') return fulfill(route, cities)
+    const districtPath = DISTRICT_CATALOG_PATTERN.exec(path)
+    if (method === 'GET' && districtPath) {
+      const cityCode = districtPath[1]
+      if (!cities.some((city) => city.cityCode === cityCode)) {
+        return fulfillError(route, 404, 40400, '城市不存在或未启用')
+      }
+      return fulfill(route, districts.filter((district) => district.cityCode === cityCode))
+    }
     if (method === 'GET' && path === '/api/v1/food-map/me') return fulfill(route, currentFoodMapProfile)
     if (method === 'PUT' && path === '/api/v1/food-map/me') {
       const payload = request.postDataJSON() as Record<string, unknown>
       const cityCode = typeof payload.cityCode === 'string' ? payload.cityCode : ''
+      const city = cities.find((item) => item.cityCode === cityCode)
+      if (!city) return fulfillError(route, 404, 40400, '城市不存在或未启用')
       const availabilityStatus = typeof payload.availabilityStatus === 'string'
         ? payload.availabilityStatus
         : ''
@@ -432,32 +475,35 @@ export async function installVisualApiRoutes(
       const locationPrecision = payload.locationPrecision === undefined
         ? 'CITY'
         : payload.locationPrecision
-      const hasDetailedLocation = typeof payload.locationLat === 'number'
-        && Number.isFinite(payload.locationLat)
-        && typeof payload.locationLng === 'number'
-        && Number.isFinite(payload.locationLng)
-        && typeof payload.locationText === 'string'
-        && payload.locationText.trim().length > 0
-      const valid = cities.some(city => city.cityCode === cityCode)
-        && foodMapOptions.availabilityStatuses.includes(availabilityStatus as never)
+      const isDetailedLocation = locationPrecision === 'DISTRICT' || locationPrecision === 'PRECISE'
+      const district = isDetailedLocation ? findControlledDistrict(cityCode, payload.districtCode) : null
+      const markerLabel = typeof payload.markerLabel === 'string' ? payload.markerLabel.trim() : ''
+      const hasValidCoordinates = isSupportedCoordinate(payload.locationLat, 3, 54)
+        && isSupportedCoordinate(payload.locationLng, 73, 136)
+      const valid = foodMapOptions.availabilityStatuses.includes(availabilityStatus as never)
         && foodTags?.every(tag => foodMapOptions.foodTags.includes(tag as never))
         && foodTags.length <= 5
         && new Set(foodTags).size === foodTags.length
         && typeof visible === 'boolean'
         && ['CITY', 'DISTRICT', 'PRECISE'].includes(String(locationPrecision))
-        && (locationPrecision === 'CITY' || hasDetailedLocation)
+        && (!isDetailedLocation || (district !== null && hasValidCoordinates))
+        && (locationPrecision !== 'PRECISE' || (markerLabel.length >= 1 && markerLabel.length <= 80))
         && (!visible || payload.privacyPolicyVersion === foodMapOptions.privacyPolicyVersion)
       if (!valid) return fulfillError(route, 400, 40000, '蹭饭资料参数无效')
+      const generatedLocationText = !isDetailedLocation
+        ? null
+        : `${district?.cityName} · ${district?.districtName}${locationPrecision === 'PRECISE' ? ` · ${markerLabel}` : ''}`
       currentFoodMapProfile = {
         ...currentFoodMapProfile,
         cityCode,
+        districtCode: district?.districtCode ?? null,
         availabilityStatus: availabilityStatus as MyFoodMapProfile['availabilityStatus'],
         foodTags: [...(foodTags ?? [])] as MyFoodMapProfile['foodTags'],
         visible,
         locationPrecision: locationPrecision as MyFoodMapProfile['locationPrecision'],
-        locationLat: locationPrecision === 'CITY' ? null : payload.locationLat as number,
-        locationLng: locationPrecision === 'CITY' ? null : payload.locationLng as number,
-        locationText: locationPrecision === 'CITY' ? null : payload.locationText as string,
+        locationLat: isDetailedLocation ? payload.locationLat as number : null,
+        locationLng: isDetailedLocation ? payload.locationLng as number : null,
+        locationText: generatedLocationText,
         message: typeof payload.message === 'string' ? payload.message : null,
         privacyPolicyVersion: visible
           ? foodMapOptions.privacyPolicyVersion

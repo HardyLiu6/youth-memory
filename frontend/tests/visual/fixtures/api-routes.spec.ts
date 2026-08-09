@@ -33,6 +33,45 @@ test('登录响应中的会话令牌可继续读取当前账号', async ({ page 
   })
 })
 
+test('视觉 API 夹具为受控城市提供区县目录并执行路由边界', async ({ page }) => {
+  await installVisualApiRoutes(page)
+  await page.goto('/')
+
+  const result = await page.evaluate(async (authorizationHeader) => {
+    const fetchJson = async (path: string, init?: RequestInit) => {
+      const response = await fetch(path, init)
+      return { status: response.status, body: await response.json() }
+    }
+    const authenticatedGet = (path: string) => fetchJson(path, {
+      headers: { Authorization: authorizationHeader },
+    })
+    const [beijing, shanghai, unknown, unopened, missingAuthorization, wrongMethod, nearPath] = await Promise.all([
+      authenticatedGet('/api/v1/cities/110100/districts'),
+      authenticatedGet('/api/v1/cities/310100/districts'),
+      authenticatedGet('/api/v1/cities/999999/districts'),
+      authenticatedGet('/api/v1/cities/440100/districts'),
+      fetchJson('/api/v1/cities/110100/districts'),
+      fetchJson('/api/v1/cities/110100/districts', { method: 'POST', headers: { Authorization: authorizationHeader } }),
+      authenticatedGet('/api/v1/cities/110100/districts/extra'),
+    ])
+    return { beijing, shanghai, unknown, unopened, missingAuthorization, wrongMethod, nearPath }
+  }, authorization.Authorization)
+
+  expect(result.beijing).toMatchObject({
+    status: 200,
+    body: { code: 0, data: [{ cityCode: '110100', cityName: '北京市', districtCode: '110108', districtName: '海淀区' }] },
+  })
+  expect(result.shanghai).toMatchObject({
+    status: 200,
+    body: { code: 0, data: [{ cityCode: '310100', cityName: '上海市', districtCode: '310115', districtName: '浦东新区' }] },
+  })
+  expect(result.unknown).toMatchObject({ status: 404, body: { code: 40400, message: '城市不存在或未启用', data: null } })
+  expect(result.unopened).toMatchObject({ status: 404, body: { code: 40400, message: '城市不存在或未启用', data: null } })
+  expect(result.missingAuthorization).toMatchObject({ status: 401, body: { code: 40100, data: null } })
+  expect(result.wrongMethod).toMatchObject({ status: 405, body: { code: 40500, data: null } })
+  expect(result.nearPath).toMatchObject({ status: 501, body: { code: 50000, data: null } })
+})
+
 test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', async ({ page }) => {
   await installVisualApiRoutes(page)
   await page.goto('/')
@@ -50,6 +89,7 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       code: 0,
       data: {
         cityCode: '110100',
+        districtCode: '110108',
         locationPrecision: 'DISTRICT',
         locationLat: 39.95,
         locationLng: 116.31,
@@ -172,7 +212,16 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       foodTags: ['COFFEE'],
       visible: false,
       locationPrecision: 'DISTRICT',
+      districtCode: '110108',
       locationText: '海淀区',
+    })
+    const invalidMismatchedDistrict = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
+      cityCode: '110100', districtCode: '310115', locationPrecision: 'DISTRICT',
+      locationLat: 39.95, locationLng: 116.31, availabilityStatus: 'OPEN_TO_MEET', foodTags: [], visible: false,
+    })
+    const invalidUnknownDistrict = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
+      cityCode: '110100', districtCode: '110199', locationPrecision: 'DISTRICT',
+      locationLat: 39.95, locationLng: 116.31, availabilityStatus: 'OPEN_TO_MEET', foodTags: [], visible: false,
     })
     const updateFoodMap = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
       cityCode: '110100',
@@ -181,16 +230,32 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       visible: true,
       privacyPolicyVersion: '2026-07',
       locationPrecision: 'DISTRICT',
+      districtCode: '110108',
       locationLat: 39.95,
       locationLng: 116.31,
-      locationText: '海淀区',
+      locationText: '恶意旧位置文本',
       message: '新的视觉测试留言',
+    })
+    const updatePreciseFoodMap = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
+      cityCode: '110100', districtCode: '110108', locationPrecision: 'PRECISE',
+      locationLat: 39.95, locationLng: 116.31, markerLabel: '  学院南门  ', locationText: '恶意精确位置',
+      availabilityStatus: 'LIMITED_AVAILABILITY', foodTags: ['COFFEE'], visible: false,
+    })
+    const invalidPreciseEmptyLabel = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
+      cityCode: '110100', districtCode: '110108', locationPrecision: 'PRECISE',
+      locationLat: 39.95, locationLng: 116.31, markerLabel: '   ',
+      availabilityStatus: 'LIMITED_AVAILABILITY', foodTags: ['COFFEE'], visible: false,
     })
     const replaceFoodMapWithCityDefaults = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
       cityCode: '110100',
       availabilityStatus: 'PASSING_BY',
       foodTags: [],
       visible: false,
+      districtCode: '310115',
+      locationLat: 31.22,
+      locationLng: 121.48,
+      locationText: '不应保留的旧位置',
+      markerLabel: '不应保留的精确标记',
     })
     const invalidEnableVisibility = await authenticatedMutation('/api/v1/food-map/me/visibility', 'PATCH', { visible: true })
     const hideFoodMap = await authenticatedMutation('/api/v1/food-map/me/visibility', 'PATCH', { visible: false })
@@ -251,7 +316,11 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       invalidDuplicateTags,
       invalidTooManyTags,
       invalidDetailedLocation,
+      invalidMismatchedDistrict,
+      invalidUnknownDistrict,
       updateFoodMap,
+      updatePreciseFoodMap,
+      invalidPreciseEmptyLabel,
       replaceFoodMapWithCityDefaults,
       invalidEnableVisibility,
       hideFoodMap,
@@ -275,9 +344,10 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
     status: 200,
     body: { code: 0, data: { userId: VISUAL_MEMBER_ID, currentCityCode: '110100' } },
   })
-  expect(result.cities.body.data).toEqual([
+  expect(result.cities.body.data).toEqual(expect.arrayContaining([
     expect.objectContaining({ cityCode: '110100', cityName: '北京市' }),
-  ])
+    expect.objectContaining({ cityCode: '310100', cityName: '上海市' }),
+  ]))
   expect(result.foodMapCities.body.data).toEqual([
     expect.objectContaining({ cityCode: '110100', visibleMemberCount: 1 }),
   ])
@@ -352,12 +422,15 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
     status: 400,
     body: { code: 40000, data: null },
   })
+  expect(result.invalidMismatchedDistrict).toMatchObject({ status: 400, body: { code: 40000, data: null } })
+  expect(result.invalidUnknownDistrict).toMatchObject({ status: 400, body: { code: 40000, data: null } })
   expect(result.updateFoodMap).toMatchObject({
     status: 200,
     body: {
       code: 0,
       data: {
         cityCode: '110100',
+        districtCode: '110108',
         availabilityStatus: 'LIMITED_AVAILABILITY',
         foodTags: ['COFFEE'],
         visible: true,
@@ -365,17 +438,29 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
         locationPrecision: 'DISTRICT',
         locationLat: 39.95,
         locationLng: 116.31,
-        locationText: '海淀区',
+        locationText: '北京市 · 海淀区',
         message: '新的视觉测试留言',
       },
     },
   })
+  expect(result.updatePreciseFoodMap).toMatchObject({
+    status: 200,
+    body: {
+      code: 0,
+      data: {
+        cityCode: '110100', districtCode: '110108', locationPrecision: 'PRECISE',
+        locationText: '北京市 · 海淀区 · 学院南门',
+      },
+    },
+  })
+  expect(result.invalidPreciseEmptyLabel).toMatchObject({ status: 400, body: { code: 40000, data: null } })
   expect(result.replaceFoodMapWithCityDefaults).toMatchObject({
     status: 200,
     body: {
       code: 0,
       data: {
         cityCode: '110100',
+        districtCode: null,
         availabilityStatus: 'PASSING_BY',
         foodTags: [],
         visible: false,
