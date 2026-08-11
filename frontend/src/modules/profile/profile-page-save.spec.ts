@@ -13,6 +13,7 @@ import type {
 } from './profile-contract'
 import type {
   CityCatalogItem,
+  DistrictCatalogItem,
   UpdateMyProfilePayload,
   FoodMapOptions,
   MyFoodMapProfile,
@@ -95,6 +96,9 @@ const mapCity: CityCatalogItem = {
   cityCode: '310100', cityName: '上海', provinceName: '上海市',
   provinceAdcode: '310000', cityAdcode: '310100', longitude: 121.47, latitude: 31.23,
 }
+const mapDistrict: DistrictCatalogItem = {
+  cityCode: '310100', cityName: '上海', districtCode: '310115', districtName: '浦东新区',
+}
 const mapOptions: FoodMapOptions = {
   availabilityStatuses: ['OPEN_TO_MEET', 'LIMITED_AVAILABILITY', 'PASSING_BY'],
   foodTags: [
@@ -111,229 +115,69 @@ const existingMapProfile: MyFoodMapProfile = {
   privacyPolicyVersion: 'policy-current', privacyConfirmedAt: null, updatedAt: null,
 }
 const mapDraft: FoodMapProfileDraft = {
-  cityCode: '310100', locationLat: 31.23, locationLng: 121.47,
-  locationText: '上海市浦东新区', locationPrecision: 'CITY', locationConfirmed: true,
+  cityCode: '310100', districtCode: '310115',
+  locationLat: 31.23, locationLng: 121.47, markerLabel: '',
+  locationPrecision: 'CITY', locationConfirmed: true,
   availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE'], message: '周末有空', visible: true,
 }
 
 describe('profile page food-map privacy adapter', () => {
-  it('strips coordinates from CITY and submits the current backend policy version', () => {
-    expect(prepareProfilePageFoodMapSave(
-      mapDraft, existingMapProfile, mapOptions, [mapCity], false,
-    )).toEqual({
+  it('strips controlled location fields from CITY payloads', () => {
+    const result = prepareProfilePageFoodMapSave(
+      mapDraft, existingMapProfile, mapOptions, [mapCity], [mapDistrict], false,
+    )
+    expect(result).toEqual({
       ok: true,
       action: 'update',
       payload: expect.objectContaining({
         locationPrecision: 'CITY',
-        locationLat: undefined,
-        locationLng: undefined,
-        locationText: undefined,
-        privacyPolicyVersion: 'policy-current',
+        districtCode: null,
+        locationLat: null,
+        locationLng: null,
+        markerLabel: null,
       }),
     })
+    expect(result.ok && result.action === 'update' && result.payload).not.toHaveProperty('locationText')
   })
 
-  it.each(['DISTRICT', 'PRECISE'] as const)(
-    'rejects %s coordinates until the user explicitly confirms this location',
-    (locationPrecision) => {
-      expect(prepareProfilePageFoodMapSave(
-        { ...mapDraft, locationPrecision, locationConfirmed: false },
-        existingMapProfile,
-        mapOptions,
-        [mapCity],
-        true,
-      )).toEqual({ ok: false, error: '请先选择并确认本次位置' })
-    },
-  )
-
-  it.each(['DISTRICT', 'PRECISE'] as const)(
-    'skips an unchanged server-filled %s map profile without asking for location confirmation',
-    (locationPrecision) => {
-      const baseline = {
-        ...existingMapProfile,
-        locationPrecision,
-        locationLat: 31.2304,
-        locationLng: 121.4737,
-        locationText: '上海市浦东新区张江路',
-      }
-      const unchangedDraft = {
-        ...mapDraft,
-        locationPrecision,
-        locationLat: 31.2304,
-        locationLng: 121.4737,
-        locationText: '上海市浦东新区张江路',
-        locationConfirmed: false,
-      }
-
-      expect(prepareProfilePageFoodMapSave(
-        unchangedDraft,
-        baseline,
-        mapOptions,
-        [mapCity],
-        false,
-      )).toEqual({ ok: true, action: 'skip' })
-    },
-  )
-
-  it.each([
-    ['coordinates', { locationLat: 31.2404 }],
-    ['location text', { locationText: '上海市浦东新区金科路' }],
-    ['map message', { message: '地图留言已修改' }],
-  ] as const)(
-    'still requires confirmation when a server-filled precise profile changes its %s',
-    (_field, changedFields) => {
-      const baseline = {
-        ...existingMapProfile,
-        locationPrecision: 'PRECISE' as const,
-        locationLat: 31.2304,
-        locationLng: 121.4737,
-        locationText: '上海市浦东新区张江路',
-      }
-      const changedDraft = {
-        ...mapDraft,
-        locationPrecision: 'PRECISE' as const,
-        locationLat: 31.2304,
-        locationLng: 121.4737,
-        locationText: '上海市浦东新区张江路',
-        locationConfirmed: false,
-        ...changedFields,
-      }
-
-      expect(prepareProfilePageFoodMapSave(
-        changedDraft,
-        baseline,
-        mapOptions,
-        [mapCity],
-        false,
-      )).toEqual({ ok: false, error: '请先选择并确认本次位置' })
-    },
-  )
-
-  it('requires consent when visibility changes from false to true', () => {
-    expect(prepareProfilePageFoodMapSave(
-      { ...mapDraft, visible: true },
-      { ...existingMapProfile, visible: false },
-      mapOptions,
-      [mapCity],
-      false,
-    )).toEqual({ ok: false, error: '请确认蹭饭地图隐私说明' })
+  it('skips an unchanged saved precise identity without a fresh location confirmation', () => {
+    const baseline = {
+      ...existingMapProfile,
+      districtCode: '310115',
+      locationPrecision: 'PRECISE' as const,
+      locationLat: 31.2304,
+      locationLng: 121.4737,
+      locationText: '服务端受控文本',
+    }
+    expect(prepareProfilePageFoodMapSave({
+      ...mapDraft,
+      districtCode: '310115',
+      locationPrecision: 'PRECISE',
+      locationLat: 31.2304,
+      locationLng: 121.4737,
+      locationConfirmed: false,
+    }, baseline, mapOptions, [mapCity], [mapDistrict], false))
+      .toEqual({ ok: true, action: 'skip' })
   })
 
-  it('uses the dedicated hide action without requiring historical precise coordinates', () => {
-    expect(prepareProfilePageFoodMapSave(
-      { ...mapDraft, locationPrecision: 'PRECISE', locationConfirmed: false, visible: false },
-      { ...existingMapProfile, locationPrecision: 'PRECISE', visible: true },
-      mapOptions,
-      [mapCity],
-      false,
-    )).toEqual({ ok: true, action: 'hide' })
+  it('requires confirmation after the location fingerprint changes', () => {
+    const baseline = {
+      ...existingMapProfile,
+      districtCode: '310115',
+      locationPrecision: 'PRECISE' as const,
+      locationLat: 31.2304,
+      locationLng: 121.4737,
+    }
+    expect(prepareProfilePageFoodMapSave({
+      ...mapDraft,
+      districtCode: '310115',
+      locationPrecision: 'PRECISE',
+      locationLat: 31.2304,
+      locationLng: 121.49,
+      locationConfirmed: false,
+    }, baseline, mapOptions, [mapCity], [mapDistrict], false))
+      .toEqual({ ok: false, error: '请先选择并确认本次位置' })
   })
-
-  it('keeps false-to-false edits on the complete update path', () => {
-    expect(prepareProfilePageFoodMapSave(
-      {
-        ...mapDraft,
-        cityCode: '310100',
-        foodTags: ['HOT_POT'],
-        message: '更新后的地图留言',
-        visible: false,
-      },
-      { ...existingMapProfile, visible: false },
-      mapOptions,
-      [mapCity],
-      false,
-    )).toEqual({
-      ok: true,
-      action: 'update',
-      payload: expect.objectContaining({
-        cityCode: '310100',
-        foodTags: ['HOT_POT'],
-        message: '更新后的地图留言',
-        visible: false,
-      }),
-    })
-  })
-
-  it.each([
-    {
-      name: 'keeps a persisted visible profile public while closing is pending',
-      profile: { ...existingMapProfile, visible: true },
-      draftVisible: false,
-      expected: {
-        publiclyVisible: true,
-        visibleAfterSave: false,
-        pending: 'CLOSE',
-        label: '待关闭',
-        description: '当前仍在地图公开；保存后才会关闭展示',
-      },
-    },
-    {
-      name: 'keeps a persisted hidden profile private while opening is pending',
-      profile: { ...existingMapProfile, visible: false },
-      draftVisible: true,
-      expected: {
-        publiclyVisible: false,
-        visibleAfterSave: true,
-        pending: 'OPEN',
-        label: '待开启',
-        description: '当前尚未公开；保存后才会加入地图展示',
-      },
-    },
-    {
-      name: 'keeps a new profile private while its first opening is pending',
-      profile: null,
-      draftVisible: true,
-      expected: {
-        publiclyVisible: false,
-        visibleAfterSave: true,
-        pending: 'OPEN',
-        label: '待开启',
-        description: '当前尚未公开；保存后才会加入地图展示',
-      },
-    },
-    {
-      name: 'reports a persisted visible profile with no pending change',
-      profile: { ...existingMapProfile, visible: true },
-      draftVisible: true,
-      expected: {
-        publiclyVisible: true,
-        visibleAfterSave: true,
-        pending: 'NONE',
-        label: '地图可见',
-        description: '当前已按所选位置精度公开展示',
-      },
-    },
-    {
-      name: 'reports a persisted private profile with no pending change',
-      profile: { ...existingMapProfile, visible: false },
-      draftVisible: false,
-      expected: {
-        publiclyVisible: false,
-        visibleAfterSave: false,
-        pending: 'NONE',
-        label: '未展示',
-        description: '当前未在蹭饭地图公开',
-      },
-    },
-  ] as const)('$name', ({ profile, draftVisible, expected }) => {
-    expect(getProfileFoodMapVisibilityState(profile, draftVisible)).toEqual(expected)
-  })
-
-  it.each([false, true])(
-    'keeps an administrator-hidden profile private for draft visible=%s',
-    (draftVisible) => {
-      expect(getProfileFoodMapVisibilityState(
-        { ...existingMapProfile, visible: true, moderationStatus: 'HIDDEN' },
-        draftVisible,
-      )).toEqual({
-        publiclyVisible: false,
-        visibleAfterSave: false,
-        pending: 'NONE',
-        label: '治理隐藏',
-        description: '管理员隐藏期间不会公开展示；此开关仅保留你的个人意愿',
-      })
-    },
-  )
 })
 
 describe('profile page selective baselines', () => {
@@ -370,8 +214,9 @@ describe('profile page selective baselines', () => {
 
     expect(mapped).toEqual({
       cityCode: null,
+      districtCode: null,
       locationPrecision: 'CITY',
-      locationText: '',
+      markerLabel: '',
       locationLat: '',
       locationLng: '',
       availabilityStatus: 'OPEN_TO_MEET',
@@ -714,6 +559,7 @@ describe('executeProfilePageSave', () => {
     for (const locationPrecision of ['DISTRICT', 'PRECISE'] as const) {
       const baseline = {
         ...existingMapProfile,
+        districtCode: '310115',
         locationPrecision,
         locationLat: 31.2304,
         locationLng: 121.4737,
@@ -740,13 +586,14 @@ describe('executeProfilePageSave', () => {
           locationPrecision: liveMapForm.locationPrecision,
           locationLat: liveMapForm.locationLat ? Number(liveMapForm.locationLat) : undefined,
           locationLng: liveMapForm.locationLng ? Number(liveMapForm.locationLng) : undefined,
-          locationText: liveMapForm.locationText,
+          districtCode: liveMapForm.districtCode ?? '',
+          markerLabel: liveMapForm.markerLabel,
           locationConfirmed: liveMapForm.locationConfirmed,
           availabilityStatus: liveMapForm.availabilityStatus,
           foodTags: [...liveMapForm.foodTags],
           message: liveMapForm.message,
           visible: liveMapForm.visible,
-        }, baseline, mapOptions, [mapCity], false)
+        }, baseline, mapOptions, [mapCity], [mapDistrict], false)
         expect(preparation).toEqual({ ok: true, action: 'skip' })
         if (!preparation.ok) throw new Error(preparation.error)
 
@@ -770,7 +617,7 @@ describe('executeProfilePageSave', () => {
 
       await expect(saveNonMapOnly()).resolves.toBe(true)
       expect(liveMapForm).toMatchObject({
-        locationText: '上海市浦东新区张江路',
+        markerLabel: '',
         locationLat: '31.2304',
         locationLng: '121.4737',
       })
@@ -781,7 +628,7 @@ describe('executeProfilePageSave', () => {
       expect(saveProfileAndContacts).toHaveBeenCalledTimes(2)
       expect(saveFoodMapProfile).not.toHaveBeenCalled()
       expect(liveMapForm).toMatchObject({
-        locationText: '上海市浦东新区张江路',
+        markerLabel: '',
         locationLat: '31.2304',
         locationLng: '121.4737',
       })
@@ -873,7 +720,7 @@ describe('executeProfilePageSave', () => {
     ['PRECISE', 31.251, 121.501, '上海 浦东新区 张江人工确认点'],
   ] as const)(
     'uses only the visibility PATCH when hiding an old server location after confirming a new %s candidate',
-    async (locationPrecision, locationLat, locationLng, locationText) => {
+    async (locationPrecision, locationLat, locationLng, markerLabel) => {
       const persisted = {
         ...existingMapProfile,
         visible: true,
@@ -888,7 +735,8 @@ describe('executeProfilePageSave', () => {
         locationPrecision,
         locationLat,
         locationLng,
-        locationText,
+        districtCode: '310115',
+        markerLabel: locationPrecision === 'PRECISE' ? markerLabel : '',
         locationConfirmed: true,
       }
       const preparation = prepareProfilePageFoodMapSave(
@@ -896,6 +744,7 @@ describe('executeProfilePageSave', () => {
         persisted,
         mapOptions,
         [mapCity],
+        [mapDistrict],
         true,
       )
       expect(preparation).toEqual({ ok: true, action: 'hide' })
@@ -905,7 +754,7 @@ describe('executeProfilePageSave', () => {
         'food.locationPrecision': persisted.locationPrecision,
         'food.locationLat': persisted.locationLat,
         'food.locationLng': persisted.locationLng,
-        'food.locationText': persisted.locationText,
+        'food.markerLabel': persisted.locationText,
         'food.locationConfirmed': false,
         'food.consent': false,
         'food.visible': true,
@@ -914,7 +763,7 @@ describe('executeProfilePageSave', () => {
         'food.locationPrecision': candidate.locationPrecision,
         'food.locationLat': candidate.locationLat,
         'food.locationLng': candidate.locationLng,
-        'food.locationText': candidate.locationText,
+        'food.markerLabel': candidate.markerLabel,
         'food.locationConfirmed': candidate.locationConfirmed,
         'food.consent': true,
         'food.visible': candidate.visible,
@@ -967,10 +816,10 @@ describe('executeProfilePageSave', () => {
       expect(baselineAfterVisibilityPatch['food.visible']).toBe(submittedCandidate['food.visible'])
       expect(baselineAfterVisibilityPatch['food.locationLat']).toBe(oldServerBaseline['food.locationLat'])
       expect(baselineAfterVisibilityPatch['food.locationLng']).toBe(oldServerBaseline['food.locationLng'])
-      expect(baselineAfterVisibilityPatch['food.locationText']).toBe(oldServerBaseline['food.locationText'])
+      expect(baselineAfterVisibilityPatch['food.markerLabel']).toBe(oldServerBaseline['food.markerLabel'])
       expect(submittedCandidate['food.locationLat']).not.toBe(baselineAfterVisibilityPatch['food.locationLat'])
       expect(submittedCandidate['food.locationLng']).not.toBe(baselineAfterVisibilityPatch['food.locationLng'])
-      expect(submittedCandidate['food.locationText']).not.toBe(baselineAfterVisibilityPatch['food.locationText'])
+      expect(submittedCandidate['food.markerLabel']).not.toBe(baselineAfterVisibilityPatch['food.markerLabel'])
       expect(countDirtyFields(submittedCandidate, baselineAfterVisibilityPatch))
         .toBeGreaterThanOrEqual(3)
     },

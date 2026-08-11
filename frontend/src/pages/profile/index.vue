@@ -699,59 +699,18 @@
           <label v-if="foodForm.locationPrecision === 'PRECISE'" class="precise-marker-label">
             <text>标记点名称</text>
             <input
-              :value="preciseMarkerLabel"
+              :value="foodForm.markerLabel"
               maxlength="80"
               placeholder="例如：张江人工确认点"
               @input="onPreciseMarkerLabelInput"
             />
           </label>
-          <view class="controlled-location-notice">
-            以下坐标以所选城市中心为基准，由你手动选择，不代表区县中心或实时定位。
-          </view>
-          <view class="controlled-marker-grid" role="radiogroup" aria-label="选择大致标记点">
-            <button
-              v-for="marker in markerOptions"
-              :key="marker.id"
-              type="button"
-              tabindex="0"
-              class="controlled-marker-option"
-              :class="{ on: selectedMarkerId === marker.id }"
-              role="radio"
-              :aria-checked="selectedMarkerId === marker.id"
-              :aria-label="marker.label"
-              @click="selectControlledMarker(marker)"
-              @keydown.enter.prevent.stop="activateProfileControl($event, () => selectControlledMarker(marker))"
-              @keydown.space.prevent.stop="activateProfileControl($event, () => selectControlledMarker(marker))"
-            >
-              {{ marker.label }}
-            </button>
-          </view>
-          <view class="map-coord">
-            <text>{{ pickedPoint.label || '请选择一个大致标记点' }}</text>
-            <text v-if="pickedPoint.placed">位置坐标仅用于本次保存，不在页面直接展示</text>
-          </view>
-        </view>
-        <view class="map-modal-foot">
-          <button
-            type="button"
-            tabindex="0"
-            class="mm-action ghost"
-            @click="clearPickedPoint"
-            @keydown.enter.prevent.stop="activateProfileControl($event, clearPickedPoint)"
-            @keydown.space.prevent.stop="activateProfileControl($event, clearPickedPoint)"
-          >
-            清除选点
-          </button>
-          <button
-            type="button"
-            tabindex="0"
-            class="mm-action primary"
-            @click="confirmPickedPoint"
-            @keydown.enter.prevent.stop="activateProfileControl($event, confirmPickedPoint)"
-            @keydown.space.prevent.stop="activateProfileControl($event, confirmPickedPoint)"
-          >
-            确认选点
-          </button>
+          <YmMapPointPicker
+            :center="pointPickerCenter"
+            :expected-address="pointPickerExpectedAddress"
+            :disabled="foodMapMod.districtCatalogLoading.value"
+            @confirm="confirmPickedPoint"
+          />
         </view>
       </view>
     </view>
@@ -768,9 +727,10 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmAddressCascade from '@/components/ym-address-cascade/ym-address-cascade.vue'
+import YmMapPointPicker from '@/components/ym-map-point-picker/ym-map-point-picker.vue'
 import YmScrollPanel from '@/components/ym-scroll-panel/ym-scroll-panel.vue'
 import {
-  findAddressByCityCode,
+  findAddressByAdcode,
   type AddressCascadeValue,
 } from '@/components/ym-address-cascade/address-data'
 import {
@@ -805,8 +765,6 @@ import { useFoodMap } from '@/modules/food-map/use-food-map'
 import type { FoodMapProfileDraft } from '@/modules/food-map/profile-privacy'
 import { PRECISE_LOCATION_DISCLOSURE } from '@/pages/food-map/profile-controller'
 import {
-  buildControlledLocationSelection,
-  locationTextForPrecision,
   profileLocationSummary,
   publicLocationPrivacyLabel,
   resolveLocatedCityCode,
@@ -825,6 +783,7 @@ import { useAuthStore } from '@/stores/auth'
 import { AVAILABILITY_STATUS_CONFIG, FOOD_TAG_CONFIG } from '@/modules/food-map/config'
 import { getStatusLabel } from '@/modules/classmates/config'
 import { formatLocationError, locateCurrentAddress } from '@/platform/location'
+import type { MapPointCandidate } from '@/platform/map/point-picker-types'
 import {
   consumeProfileEntryTab,
   navigateBackOrReturnToProfileEntry,
@@ -877,8 +836,6 @@ const contactBaseline = ref<DirtySnapshot | null>(null)
 const previewOpen = ref(false)
 const mapPickerOpen = ref(false)
 const contactTypeMenuOpen = ref(false)
-const preciseMarkerLabel = ref('')
-const selectedMarkerId = ref('')
 const locatingAddress = ref(false)
 const locationAssistMessage = ref('')
 const locationAssistTone = ref<'idle' | 'success' | 'error'>('idle')
@@ -934,7 +891,7 @@ const foodForm = reactive({
   district: '',
   districtCode: '',
   locationPrecision: 'CITY' as LocationPrecision,
-  locationText: '',
+  markerLabel: '',
   lng: '',
   lat: '',
   status: 'OPEN_TO_MEET' as AvailabilityStatus,
@@ -1020,26 +977,6 @@ const contactTypes: Array<Pick<ContactDraft, 'type' | 'label' | 'color' | 'icon'
 ]
 
 const contacts = reactive<ContactDraft[]>([])
-
-const markerOptions = [
-  { id: 'north-west', label: '西北点', column: 0 as const, row: 0 as const },
-  { id: 'north', label: '北侧点', column: 1 as const, row: 0 as const },
-  { id: 'north-east', label: '东北点', column: 2 as const, row: 0 as const },
-  { id: 'west', label: '西侧点', column: 0 as const, row: 1 as const },
-  { id: 'center', label: '中心点', column: 1 as const, row: 1 as const },
-  { id: 'east', label: '东侧点', column: 2 as const, row: 1 as const },
-  { id: 'south-west', label: '西南点', column: 0 as const, row: 2 as const },
-  { id: 'south', label: '南侧点', column: 1 as const, row: 2 as const },
-  { id: 'south-east', label: '东南点', column: 2 as const, row: 2 as const },
-] as const
-type MarkerOption = typeof markerOptions[number]
-
-const pickedPoint = reactive({
-  placed: false,
-  lng: '',
-  lat: '',
-  label: '',
-})
 
 const navItems = [
   {
@@ -1173,6 +1110,24 @@ const currentCityName = computed(() => (
 const selectedControlledCity = computed(() => (
   foodMapMod.cityCatalog.value.find(city => city.cityCode === foodForm.cityCode) || null
 ))
+const selectedControlledDistrict = computed(() => (
+  foodMapMod.districtCatalog.value.find(district => (
+    district.cityCode === foodForm.cityCode
+    && district.districtCode === foodForm.districtCode
+  )) || null
+))
+const pointPickerCenter = computed<[number, number]>(() => {
+  const longitude = Number(foodForm.lng)
+  const latitude = Number(foodForm.lat)
+  return foodForm.lng !== '' && foodForm.lat !== ''
+    && Number.isFinite(longitude) && Number.isFinite(latitude)
+    ? [longitude, latitude]
+    : [selectedControlledCity.value?.longitude || 0, selectedControlledCity.value?.latitude || 0]
+})
+const pointPickerExpectedAddress = computed(() => ({
+  cityCode: foodForm.cityCode,
+  districtCode: foodForm.districtCode,
+}))
 const currentStatusLabel = computed(() => getStatusLabel(form.currentStatus ?? undefined) || '请选择')
 const availabilityLabel = computed(() => AVAILABILITY_STATUS_CONFIG[foodForm.status]?.label || '欢迎约饭')
 const addressValue = computed<AddressCascadeValue>(() => ({
@@ -1201,10 +1156,16 @@ const locationSummary = computed(() => profileLocationSummary({
   city: foodForm.city,
   district: foodForm.district,
   precision: foodForm.locationPrecision,
-  locationText: foodForm.locationText || pickedPoint.label,
   locationLng: foodForm.lng,
   locationLat: foodForm.lat,
-  hasCandidate: pickedPoint.placed,
+  hasCandidate: foodForm.locationPrecision !== 'CITY'
+    && Boolean(foodForm.lat && foodForm.lng)
+    && !(foodMapMod.myProfile.value?.cityCode === foodForm.cityCode
+      && foodMapMod.myProfile.value?.districtCode === foodForm.districtCode
+      && foodMapMod.myProfile.value?.locationPrecision === foodForm.locationPrecision
+      && foodMapMod.myProfile.value?.locationLat === Number(foodForm.lat)
+      && foodMapMod.myProfile.value?.locationLng === Number(foodForm.lng)
+      && foodForm.markerLabel.trim() === ''),
   locationConfirmed: foodForm.locationConfirmed,
 }))
 const previewInfoRows = computed(() => [
@@ -1386,7 +1347,23 @@ function onStatusPick(event: any) {
   markDirty()
 }
 
-function onAddressChange(value: AddressCascadeValue) {
+async function onAddressChange(value: AddressCascadeValue) {
+  const controlledCityCode = resolveLocatedCityCode(value, foodMapMod.cityCatalog.value)
+  if (!controlledCityCode || !value.districtCode) {
+    locationAssistTone.value = 'error'
+    locationAssistMessage.value = '当前城市或区县暂未开放，请重新选择'
+    return
+  }
+  await foodMapMod.loadDistrictCatalog(controlledCityCode)
+  const supported = foodMapMod.districtCatalog.value.some(district => (
+    district.cityCode === controlledCityCode && district.districtCode === value.districtCode
+  ))
+  if (!supported) {
+    locationAssistTone.value = 'error'
+    locationAssistMessage.value = foodMapMod.districtCatalogError.value
+      || '当前区县暂未开放，请重新选择'
+    return
+  }
   resetLocationSelection()
   if (!applyAddress(value)) return
   locationAssistMessage.value = ''
@@ -1413,6 +1390,7 @@ function applyAddress(value: AddressCascadeValue, syncProfileCity = true): boole
 }
 
 function setPrecision(value: LocationPrecision) {
+  if (foodForm.locationPrecision === value) return
   foodForm.locationPrecision = value
   resetLocationSelection()
   locationAssistMessage.value = ''
@@ -1421,7 +1399,7 @@ function setPrecision(value: LocationPrecision) {
 
 async function openMapPicker() {
   if (foodForm.locationPrecision === 'CITY') return
-  if (!selectedControlledCity.value || !foodForm.district.trim()) {
+  if (!selectedControlledCity.value || !selectedControlledDistrict.value) {
     ymToast({ title: '请先选择受支持的城市与区县', icon: 'none' })
     return
   }
@@ -1449,26 +1427,22 @@ async function useCurrentLocation() {
   try {
     const located = await locateCurrentAddress()
     if (!located.address) throw new Error('当前位置不在可选城市目录中')
-
-    if (!applyAddress(located.address)) throw new Error('当前位置不在可选城市目录中')
+    const controlledCityCode = resolveLocatedCityCode(located.address, foodMapMod.cityCatalog.value)
+    await foodMapMod.loadDistrictCatalog(controlledCityCode)
+    const supportedDistrict = foodMapMod.districtCatalog.value.some(district => (
+      district.cityCode === controlledCityCode
+      && district.districtCode === located.address?.districtCode
+    ))
+    if (!supportedDistrict || !applyAddress(located.address)) {
+      throw new Error('当前位置不在可选城市目录中')
+    }
     resetLocationSelection(false)
     const lng = located.longitude.toFixed(6)
     const lat = located.latitude.toFixed(6)
     if (foodForm.locationPrecision !== 'CITY') {
-      const nearbyLabel = locationTextForPrecision(foodForm.locationPrecision, {
-        formattedAddress: located.formattedAddress,
-        address: located.address,
-      })
-      pickedPoint.placed = true
-      selectedMarkerId.value = ''
-      pickedPoint.lng = lng
-      pickedPoint.lat = lat
-      pickedPoint.label = nearbyLabel
-      foodForm.locationText = nearbyLabel
       foodForm.lng = lng
       foodForm.lat = lat
     } else {
-      foodForm.locationText = ''
       foodForm.lng = ''
       foodForm.lat = ''
     }
@@ -1554,71 +1528,33 @@ function removeContact(id: string) {
 }
 
 function onPreciseMarkerLabelInput(event: any) {
-  preciseMarkerLabel.value = event?.detail?.value || ''
-  if (pickedPoint.placed || foodForm.locationConfirmed) resetLocationSelection(false)
-}
-
-function selectControlledMarker(marker: MarkerOption) {
-  const city = selectedControlledCity.value
-  const districtName = foodForm.district.trim()
-  if (!city || !districtName || foodForm.locationPrecision === 'CITY') {
-    ymToast({ title: '请先选择受支持的城市与区县', icon: 'none' })
-    return
-  }
-  const selected = buildControlledLocationSelection({
-    city,
-    districtName,
-    precision: foodForm.locationPrecision,
-    markerColumn: marker.column,
-    markerRow: marker.row,
-    preciseLabel: preciseMarkerLabel.value,
-  })
-  if (!selected) {
-    ymToast({
-      title: foodForm.locationPrecision === 'PRECISE' ? '请填写标记点名称' : '位置数据无效，请重新选择',
-      icon: 'none',
-    })
-    return
-  }
-  pickedPoint.placed = true
-  pickedPoint.lng = String(selected.longitude)
-  pickedPoint.lat = String(selected.latitude)
-  pickedPoint.label = selected.formattedAddress
-  selectedMarkerId.value = marker.id
-  foodForm.locationText = selected.formattedAddress
+  foodForm.markerLabel = event?.detail?.value || ''
   foodForm.locationConfirmed = false
   foodForm.consent = false
-}
-
-function clearPickedPoint() {
-  resetLocationSelection(false)
+  markDirty()
 }
 
 function resetLocationSelection(clearPreciseLabel = true) {
-  clearLocationCandidateVisuals(clearPreciseLabel)
-  foodForm.locationText = ''
   foodForm.lng = ''
   foodForm.lat = ''
   foodForm.locationConfirmed = false
   foodForm.consent = false
+  if (clearPreciseLabel) foodForm.markerLabel = ''
 }
 
-function clearLocationCandidateVisuals(clearPreciseLabel = true) {
-  pickedPoint.placed = false
-  pickedPoint.lng = ''
-  pickedPoint.lat = ''
-  pickedPoint.label = ''
-  selectedMarkerId.value = ''
-  if (clearPreciseLabel) preciseMarkerLabel.value = ''
-}
-
-async function confirmPickedPoint() {
-  if (!pickedPoint.placed) {
-    ymToast({ title: '请先选择位置', icon: 'none' })
+async function confirmPickedPoint(candidate: MapPointCandidate) {
+  if (candidate.address.cityCode !== foodForm.cityCode
+    || candidate.address.districtCode !== foodForm.districtCode) {
+    ymToast({ title: '选点不在所选城市或区县内', icon: 'none' })
     return
   }
-  foodForm.lng = pickedPoint.lng
-  foodForm.lat = pickedPoint.lat
+  if (foodForm.locationPrecision === 'PRECISE'
+    && (foodForm.markerLabel.trim().length < 1 || foodForm.markerLabel.trim().length > 80)) {
+    ymToast({ title: '请填写 1 至 80 个字的标记点名称', icon: 'none' })
+    return
+  }
+  foodForm.lng = String(candidate.longitude)
+  foodForm.lat = String(candidate.latitude)
   foodForm.locationConfirmed = true
   foodForm.consent = false
   markDirty()
@@ -1700,7 +1636,7 @@ function buildDirtySource(): Record<string, unknown> {
     'food.lng': foodForm.lng,
     'food.locationPrecision': foodForm.locationPrecision,
     'food.locationConfirmed': foodForm.locationConfirmed,
-    'food.locationText': foodForm.locationText,
+    'food.markerLabel': foodForm.markerLabel,
     'food.message': foodForm.message,
     'food.province': foodForm.province,
     'food.provinceCode': foodForm.provinceCode,
@@ -1770,21 +1706,21 @@ function resetDirtyBaseline() {
 }
 
 function applyFoodMapProfile(foodProfile: MyFoodMapProfile) {
-  clearLocationCandidateVisuals()
+  foodForm.markerLabel = ''
   const patch = buildProfileFoodMapFormPatch(foodProfile)
   const addressPatch = buildProfileFoodMapAddressPatch(
     patch.cityCode,
     cityCode => {
       // 服务端城市码不在受控目录时保持地址为空，不得回填成其他城市。
-      const address = findAddressByCityCode(cityCode, patch.locationText || undefined)
+      const address = findAddressByAdcode(patch.districtCode || cityCode)
       return {
         province: address?.province ?? '',
         provinceCode: address?.provinceCode ?? '',
         city: address?.city ?? '',
         cityCode: address?.cityCode ?? '',
         cityAdcode: address?.cityAdcode ?? '',
-        district: address?.district ?? '',
-        districtCode: address?.districtCode ?? '',
+        district: patch.districtCode ? address?.district ?? '' : '',
+        districtCode: patch.districtCode ? address?.districtCode ?? '' : '',
       }
     },
   )
@@ -1799,7 +1735,7 @@ function applyFoodMapProfile(foodProfile: MyFoodMapProfile) {
     foodForm.districtCode = addressPatch.districtCode
   }
   foodForm.locationPrecision = patch.locationPrecision
-  foodForm.locationText = patch.locationText
+  foodForm.markerLabel = patch.markerLabel
   foodForm.lat = patch.locationLat
   foodForm.lng = patch.locationLng
   foodForm.status = patch.availabilityStatus
@@ -1814,11 +1750,14 @@ const foodMapDependencies = createProfileFoodMapDependenciesController({
   loadOptions: () => foodMapMod.loadOptions(),
   loadCities: () => foodMapMod.loadCityCatalog(),
   loadProfile: () => foodMapMod.loadMyProfile(),
+  loadDistricts: cityCode => foodMapMod.loadDistrictCatalog(cityCode),
   getOptions: () => foodMapMod.options.value,
   getCities: () => foodMapMod.cityCatalog.value,
   getProfile: () => foodMapMod.myProfile.value,
+  getDistricts: () => foodMapMod.districtCatalog.value,
   getError: () => foodMapMod.optionsError.value
     || foodMapMod.cityCatalogError.value
+    || foodMapMod.districtCatalogError.value
     || foodMapMod.myProfileError.value,
   applyProfile: applyFoodMapProfile,
   commitFoodMapBaseline: () => {
@@ -1868,12 +1807,11 @@ async function executeSaveAll() {
     : (() => {
       const foodMapDraft: FoodMapProfileDraft = {
         cityCode: controlledFoodMapCityCode,
+        districtCode: foodForm.districtCode,
         locationPrecision: foodForm.locationPrecision,
         locationLng: foodForm.lng ? Number(foodForm.lng) : undefined,
         locationLat: foodForm.lat ? Number(foodForm.lat) : undefined,
-        locationText: foodForm.locationPrecision === 'CITY'
-          ? undefined
-          : (foodForm.locationText || undefined),
+        markerLabel: foodForm.markerLabel,
         locationConfirmed: foodForm.locationConfirmed,
         availabilityStatus: foodForm.status,
         foodTags: [...foodForm.tags],
@@ -1885,6 +1823,7 @@ async function executeSaveAll() {
         baselineFoodMapProfile,
         currentFoodMapOptions,
         foodMapMod.cityCatalog.value,
+        foodMapMod.districtCatalog.value,
         foodForm.consent,
       )
     })()
@@ -1930,7 +1869,7 @@ async function executeSaveAll() {
     syncProfileFields: applyProfileFields,
     replaceContactsWithSavedMasks,
     resetBaseline: () => {
-      clearLocationCandidateVisuals()
+      foodForm.markerLabel = ''
       foodForm.locationConfirmed = false
       resetDirtyBaseline()
     },
@@ -2059,7 +1998,7 @@ onShow(() => {
   position: relative;
   z-index: 20;
 }
-.tb-l, .tb-r, .brand, .crumb-back, .tb-btn, .mh-l, .mh-r, .nav-item, .mn-item, .fg-with-switch, .precision-row, .mp-btn, .vis-row, .vl, .ci-head, .ci-type-wrap, .ci-actions, .hf-capsule, .dc-head, .lt, .contact-row, .map-coord, .map-modal-foot { display: flex; align-items: center; }
+.tb-l, .tb-r, .brand, .crumb-back, .tb-btn, .mh-l, .mh-r, .nav-item, .mn-item, .fg-with-switch, .precision-row, .mp-btn, .vis-row, .vl, .ci-head, .ci-type-wrap, .ci-actions, .hf-capsule, .dc-head, .lt, .contact-row { display: flex; align-items: center; }
 .tb-l { gap: 16px; }
 .tb-r { gap: 10px; }
 .brand { gap: 9px; font-family: var(--display); font-weight: 700; font-size: 15px; }
@@ -2359,7 +2298,7 @@ button.tb-btn::after { border: 0; }
 .ph-title, .mm-title { font-family: var(--display); font-size: 14px; font-weight: 600; display: block; }
 .ph-sub, .mm-sub { font-size: 10px; color: var(--ym-text-light); font-family: var(--mono); margin-top: 2px; display: block; }
 .ph-close, .mm-close { width: 44px; height: 44px; margin: 0; padding: 0; line-height: normal; border-radius: 9px; border: 1px solid var(--ym-border-faint); background: var(--ym-bg-soft); display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--ym-text-sub); }
-.ph-close::after, .mm-close::after, .mm-action::after { border: 0; }
+.ph-close::after, .mm-close::after { border: 0; }
 .preview-body { flex: 1; overflow-y: auto; padding: 18px 20px; }
 .profile-stage { max-width: 800px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .public-tabs { display: flex; gap: 3px; padding: 5px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 16px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); flex-shrink: 0; }
@@ -2394,17 +2333,6 @@ button.tb-btn::after { border: 0; }
 .controlled-location-desc { font-size: 10.5px; color: var(--ym-text-sub); }
 .precise-marker-label { display: flex; flex-direction: column; gap: 7px; font-size: 11.5px; font-weight: 600; color: var(--ym-text-sub); }
 .precise-marker-label input { box-sizing: border-box; width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--ym-border-faint); border-radius: 10px; background: var(--ym-paper); color: var(--ym-text-main); font-family: var(--sans); font-size: 12.5px; }
-.controlled-location-notice { padding: 10px 12px; border-radius: 10px; background: rgba(79, 111, 143, 0.08); color: var(--ym-campus-blue); font-size: 10.5px; line-height: 1.6; }
-.controlled-marker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.controlled-marker-option { box-sizing: border-box; min-height: 44px; margin: 0; padding: 9px 8px; border: 1px solid var(--ym-border-faint); border-radius: 10px; background: var(--ym-bg-soft); color: var(--ym-text-sub); font-family: var(--sans); font-size: 11.5px; font-weight: 600; line-height: 1.3; }
-.controlled-marker-option::after { border: 0; }
-.controlled-marker-option.on { border-color: var(--ym-primary); background: var(--ym-primary-light); color: var(--ym-primary); }
-.map-coord { justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--ym-border-faint); border-radius: 10px; background: var(--ym-paper); font-size: 10.5px; color: var(--ym-text-sub); font-family: var(--mono); }
-.map-coord text:last-child { text-align: right; }
-.map-modal-foot { padding: 12px 20px; background: var(--ym-paper); border-top: 1px solid var(--ym-border-faint); justify-content: flex-end; gap: 10px; flex-shrink: 0; }
-.mm-action { display: inline-flex; align-items: center; min-height: 44px; margin: 0; gap: 6px; font-size: 12px; font-weight: 600; line-height: normal; padding: 9px 16px; border-radius: 10px; cursor: pointer; border: 1.2px solid transparent; }
-.mm-action.ghost { background: var(--ym-bg-soft); color: var(--ym-text-sub); border-color: var(--ym-border-faint); }
-.mm-action.primary { background: var(--ym-primary); color: #fff; box-shadow: 0 4px 12px -3px rgba(139, 94, 60, 0.4); }
 
 .seg-btn:focus-visible,
 .opt-card:focus-visible,
@@ -2420,8 +2348,6 @@ button.tb-btn::after { border: 0; }
 .mp-btn:focus-visible,
 .ph-close:focus-visible,
 .mm-close:focus-visible,
-.mm-action:focus-visible,
-.controlled-marker-option:focus-visible,
 .precise-marker-label input:focus-visible {
   outline: 3px solid var(--ym-focus-ring);
   outline-offset: 2px;

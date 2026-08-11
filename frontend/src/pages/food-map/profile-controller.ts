@@ -1,8 +1,10 @@
 import { computed, ref } from 'vue'
 import { parseCityCatalogResponse } from '@/modules/food-map/city-catalog'
+import { parseDistrictCatalogResponse } from '@/modules/food-map/district-catalog'
 import { hasValidFoodMapOptions } from '@/modules/food-map/options'
 import type {
   CityCatalogItem,
+  DistrictCatalogItem,
   FoodMapOptions,
   MyFoodMapProfile,
   UpdateFoodMapProfilePayload,
@@ -23,6 +25,7 @@ export interface FoodMapProfileControllerDependencies {
   getProfile: () => Promise<unknown>
   getOptions: () => Promise<unknown>
   listCities: () => Promise<unknown>
+  listDistricts: (cityCode: string) => Promise<unknown>
   updateProfile: (payload: UpdateFoodMapProfilePayload) => Promise<unknown>
   updateVisibility: (visible: false) => Promise<unknown>
 }
@@ -36,6 +39,9 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
   const profile = ref<MyFoodMapProfile | null>(null)
   const options = ref<FoodMapOptions | null>(null)
   const cities = ref<CityCatalogItem[]>([])
+  const districts = ref<DistrictCatalogItem[]>([])
+  const districtLoading = ref(false)
+  const districtError = ref('')
   const loading = ref(false)
   const saving = ref(false)
   const error = ref('')
@@ -45,6 +51,7 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
     && hasValidFoodMapOptions(options.value)
     && cities.value.length > 0)
   let loadGeneration = 0
+  let districtGeneration = 0
   let mutationInFlight = false
   let disposed = false
 
@@ -76,6 +83,14 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
       profile.value = normalizedProfile
       options.value = normalizedOptions
       cities.value = normalizedCities
+      if (normalizedProfile.cityCode) await loadDistricts(normalizedProfile.cityCode)
+      else {
+        districtGeneration++
+        districts.value = []
+        districtLoading.value = false
+        districtError.value = ''
+      }
+      if (!canWriteLoad(generation)) return false
       loaded.value = true
       if (serializeFoodMapDraft(draft) === draftSnapshot) {
         Object.assign(draft, createFoodMapProfileDraft(normalizedProfile))
@@ -103,7 +118,8 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
     let payload: UpdateFoodMapProfilePayload | null = null
     if (!isClosing) {
       const built = buildFoodMapProfilePayload(
-        draft, profile.value, options.value, cities.value, consentChecked,
+        draft, profile.value, options.value, cities.value, districts.value,
+        consentChecked,
       )
       if (!built.ok) return built
       payload = built.payload
@@ -159,19 +175,61 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
   function dispose(): void {
     disposed = true
     loadGeneration++
+    districtGeneration++
+  }
+
+  async function loadDistricts(cityCode: string): Promise<boolean> {
+    const normalizedCityCode = cityCode.trim()
+    const generation = ++districtGeneration
+    districts.value = []
+    districtLoading.value = false
+    districtError.value = ''
+    if (!/^\d{6}$/u.test(normalizedCityCode)) {
+      districtError.value = '城市编码无效，请重新选择城市'
+      return false
+    }
+    districtLoading.value = true
+    try {
+      const parsed = parseDistrictCatalogResponse(
+        await dependencies.listDistricts(normalizedCityCode),
+        normalizedCityCode,
+      )
+      if (disposed || generation !== districtGeneration) return false
+      if (!parsed) {
+        districtError.value = '区县目录数据无效，请稍后重试'
+        return false
+      }
+      if (parsed.length === 0) {
+        districtError.value = '暂未开放区县'
+        return false
+      }
+      districts.value = parsed
+      return true
+    } catch {
+      if (!disposed && generation === districtGeneration) {
+        districtError.value = '暂时无法加载区县目录，请稍后重试'
+      }
+      return false
+    } finally {
+      if (!disposed && generation === districtGeneration) districtLoading.value = false
+    }
   }
 
   function canWriteLoad(generation: number): boolean {
     return !disposed && generation === loadGeneration
   }
 
-  return { profile, options, cities, loading, saving, error, ready, load, save, dispose }
+  return {
+    profile, options, cities, districts, districtLoading, districtError,
+    loading, saving, error, ready, load, loadDistricts, save, dispose,
+  }
 }
 
 function parseProfileResponse(value: unknown): MyFoodMapProfile | null {
   if (!value || typeof value !== 'object') return null
   const item = value as Record<string, unknown>
   if ((item.cityCode !== null && typeof item.cityCode !== 'string')
+    || (item.districtCode !== null && typeof item.districtCode !== 'string')
     || !isPrecision(item.locationPrecision)
     || (item.availabilityStatus !== null && !isAvailability(item.availabilityStatus))
     || !Array.isArray(item.foodTags)

@@ -1,6 +1,7 @@
 import type {
   AvailabilityStatus,
   CityCatalogItem,
+  DistrictCatalogItem,
   FoodMapOptions,
   FoodTag,
   LocationPrecision,
@@ -11,9 +12,10 @@ import type {
 /** 两个地图资料编辑入口共享的隐私敏感草稿。 */
 export interface FoodMapProfileDraft {
   cityCode: string
+  districtCode: string
   locationLat?: number
   locationLng?: number
-  locationText?: string
+  markerLabel: string
   locationPrecision: LocationPrecision
   locationConfirmed: boolean
   availabilityStatus: AvailabilityStatus
@@ -52,6 +54,7 @@ export function buildFoodMapProfilePayload(
   baseline: MyFoodMapProfile | null,
   options: FoodMapOptions,
   cities: CityCatalogItem[],
+  districts: DistrictCatalogItem[],
   consentChecked: boolean,
 ): FoodMapPayloadResult {
   const availabilityStatuses = Array.isArray(options.availabilityStatuses)
@@ -73,24 +76,39 @@ export function buildFoodMapProfilePayload(
   if (needsPrivacyConfirmation(baseline, draft, options) && !consentChecked) {
     return { ok: false, error: '请确认蹭饭地图隐私说明' }
   }
-  if (draft.locationPrecision !== 'CITY' && !draft.locationConfirmed) {
+  const reusesSavedLocation = hasSameLocationIdentity(draft, baseline)
+  if (draft.locationPrecision !== 'CITY' && !draft.locationConfirmed && !reusesSavedLocation) {
     return { ok: false, error: '请先选择并确认本次位置' }
+  }
+  if (draft.locationPrecision !== 'CITY' && (
+    !districts.some(district => district.cityCode === draft.cityCode
+      && district.districtCode === draft.districtCode)
+  )) {
+    return { ok: false, error: '请选择受支持的区县' }
   }
   if (draft.locationPrecision !== 'CITY' && (
     !isValidCoordinate(draft.locationLat, 3, 54)
     || !isValidCoordinate(draft.locationLng, 73, 136)
-    || !draft.locationText?.trim()
   )) {
     return { ok: false, error: '位置数据无效，请重新选择' }
+  }
+  const markerLabel = draft.markerLabel.trim()
+  if (draft.locationPrecision === 'PRECISE'
+    && !reusesSavedLocation
+    && (markerLabel.length < 1 || markerLabel.length > 80)) {
+    return { ok: false, error: '请填写 1 至 80 个字的标记点名称' }
   }
 
   return {
     ok: true,
     payload: {
       cityCode: draft.cityCode,
-      locationLat: draft.locationPrecision === 'CITY' ? undefined : draft.locationLat,
-      locationLng: draft.locationPrecision === 'CITY' ? undefined : draft.locationLng,
-      locationText: draft.locationPrecision === 'CITY' ? undefined : draft.locationText?.trim(),
+      districtCode: draft.locationPrecision === 'CITY' ? null : draft.districtCode,
+      locationLat: draft.locationPrecision === 'CITY' ? null : draft.locationLat,
+      locationLng: draft.locationPrecision === 'CITY' ? null : draft.locationLng,
+      markerLabel: draft.locationPrecision === 'PRECISE' && !reusesSavedLocation
+        ? markerLabel
+        : null,
       locationPrecision: draft.locationPrecision,
       availabilityStatus: draft.availabilityStatus,
       foodTags: [...draft.foodTags],
@@ -99,6 +117,21 @@ export function buildFoodMapProfilePayload(
       privacyPolicyVersion: options.privacyPolicyVersion,
     },
   }
+}
+
+/** 服务端已保存的位置身份可以在非位置编辑时原样复用。 */
+export function hasSameLocationIdentity(
+  draft: FoodMapProfileDraft,
+  baseline: MyFoodMapProfile | null,
+): boolean {
+  return baseline !== null
+    && draft.locationPrecision !== 'CITY'
+    && baseline.locationPrecision === draft.locationPrecision
+    && baseline.cityCode === draft.cityCode
+    && baseline.districtCode === draft.districtCode
+    && baseline.locationLat === draft.locationLat
+    && baseline.locationLng === draft.locationLng
+    && (draft.locationPrecision !== 'PRECISE' || draft.markerLabel.trim() === '')
 }
 
 export function isLocationPrecision(value: unknown): value is LocationPrecision {

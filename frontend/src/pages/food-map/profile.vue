@@ -115,25 +115,27 @@
           <view class="fmp-district-list">
             <button
               v-for="district in districtOptions"
-              :key="district.code"
+              :key="district.districtCode"
               type="button"
               tabindex="0"
               class="fmp-district-option"
-              :class="{ active: selectedDistrictCode === district.code }"
-              :aria-pressed="selectedDistrictCode === district.code"
-              :data-district-code="district.code"
-              @tap="selectDistrict(district.code)"
-              @keydown.enter.prevent.stop="activateControl($event, () => selectDistrict(district.code))"
-              @keydown.space.prevent.stop="activateControl($event, () => selectDistrict(district.code))"
+              :class="{ active: form.districtCode === district.districtCode }"
+              :aria-pressed="form.districtCode === district.districtCode"
+              :data-district-code="district.districtCode"
+              @tap="selectDistrict(district.districtCode)"
+              @keydown.enter.prevent.stop="activateControl($event, () => selectDistrict(district.districtCode))"
+              @keydown.space.prevent.stop="activateControl($event, () => selectDistrict(district.districtCode))"
             >
-              {{ district.label }}
+              {{ district.districtName }}
             </button>
           </view>
+          <view v-if="districtLoading" class="fmp-visible-desc">正在加载区县目录…</view>
+          <view v-else-if="districtError" class="fmp-visible-desc">{{ districtError }}</view>
         </view>
         <label v-if="form.locationPrecision === 'PRECISE'" class="fmp-marker-label">
           <text class="fmp-visible-title">标记点名称</text>
           <input
-            v-model="preciseMarkerLabel"
+            v-model="form.markerLabel"
             maxlength="80"
             aria-label="标记点名称"
             class="fmp-marker-input"
@@ -141,39 +143,22 @@
             @input="handlePreciseMarkerLabelInput"
           >
         </label>
-        <view class="fmp-visible-info">
-          <view class="fmp-visible-title">选择大致标记点</view>
-          <view class="fmp-visible-desc">以下坐标以受控城市中心为基准，由你手动选择，不代表区县中心或实时定位。</view>
-        </view>
-        <view class="fmp-marker-grid" role="radiogroup" aria-label="选择大致标记点">
-          <button
-            v-for="marker in markerOptions"
-            :key="marker.id"
-            type="button"
-            tabindex="0"
-            class="fmp-marker-option"
-            :class="{ active: selectedMarkerId === marker.id }"
-            role="radio"
-            :aria-checked="selectedMarkerId === marker.id"
-            :aria-label="marker.label"
-            :data-marker-id="marker.id"
-            data-location-action="select-controlled-marker"
-            @click="selectControlledMarker(marker)"
-            @keydown.enter.prevent.stop="activateControl($event, () => selectControlledMarker(marker))"
-            @keydown.space.prevent.stop="activateControl($event, () => selectControlledMarker(marker))"
-          >
-            {{ marker.label }}
-          </button>
-        </view>
+        <YmMapPointPicker
+          v-if="pointPickerReady"
+          :center="pointPickerCenter"
+          :expected-address="pointPickerExpectedAddress"
+          :disabled="locating || districtLoading"
+          @confirm="handlePointConfirm"
+        />
         <view class="fmp-visible-info">
           <view class="fmp-visible-title">本次位置</view>
           <view class="fmp-visible-desc">
-            {{ form.locationText || '请主动选择一次位置，再确认用于本次保存' }}
+            {{ locationSummary }}
           </view>
         </view>
         <wd-button size="small" plain tabindex="0" :loading="locating" @click="locateOnceFromPage" @keydown.enter.prevent.stop="activateControl($event, locateOnceFromPage, locating)" @keydown.space.prevent.stop="activateControl($event, locateOnceFromPage, locating)">使用当前位置辅助</wd-button>
         <wd-button
-          v-if="form.locationText && !form.locationConfirmed"
+          v-if="form.locationLat !== undefined && form.locationLng !== undefined && !form.locationConfirmed"
           size="small"
           type="primary"
           tabindex="0"
@@ -307,14 +292,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, reactive, ref } from 'vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmNavbar from '@/components/ym-navbar/ym-navbar.vue'
+import YmMapPointPicker from '@/components/ym-map-point-picker/ym-map-point-picker.vue'
 import { ymShowModal, ymToast } from '@/modules/feedback/use-feedback'
 import { foodMapApi } from '@/api'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
-import { ADDRESS_CASCADE_OPTIONS } from '@/components/ym-address-cascade/address-data'
 import { formatLocationError, locateCurrentAddress } from '@/platform/location'
 import {
   AVAILABILITY_STATUS_CONFIG,
@@ -322,8 +307,10 @@ import {
 } from '@/modules/food-map/config'
 import {
   applyLocatedPosition,
-  buildControlledLocationSelection,
+  confirmLocatedPosition,
   createFoodMapProfileDraft,
+  hasSameLocationIdentity,
+  profileLocationSummary,
   setLocationPrecision,
 } from './profile-runtime'
 import {
@@ -349,17 +336,22 @@ import {
   type AccessibleKeyboardEvent,
 } from './profile-accessibility'
 import type { AvailabilityStatus, FoodTag, CityCatalogItem, LocationPrecision } from '@/types'
+import type { MapPointCandidate } from '@/platform/map/point-picker-types'
 
 const profileController = createFoodMapProfileController({
   getProfile: foodMapApi.getMyProfile,
   getOptions: foodMapApi.getOptions,
   listCities: foodMapApi.listCities,
+  listDistricts: foodMapApi.listDistricts,
   updateProfile: foodMapApi.updateMyProfile,
   updateVisibility: foodMapApi.updateMyVisibility,
 })
 const myProfile = profileController.profile
 const options = profileController.options
 const cityCatalog = profileController.cities
+const districtOptions = profileController.districts
+const districtLoading = profileController.districtLoading
+const districtError = profileController.districtError
 const dependenciesLoading = profileController.loading
 const profileDependenciesReady = profileController.ready
 const dependencyError = profileController.error
@@ -377,22 +369,7 @@ const {
 const consentChecked = ref(false)
 const showCityPicker = ref(false)
 const form = reactive(createFoodMapProfileDraft(null))
-const selectedDistrictCode = ref('')
-const selectedMarkerId = ref('')
-const preciseMarkerLabel = ref('')
 const precisionOptions: LocationPrecision[] = ['CITY', 'DISTRICT', 'PRECISE']
-const markerOptions = [
-  { id: 'north-west', label: '西北点', column: 0 as const, row: 0 as const },
-  { id: 'north', label: '北侧点', column: 1 as const, row: 0 as const },
-  { id: 'north-east', label: '东北点', column: 2 as const, row: 0 as const },
-  { id: 'west', label: '西侧点', column: 0 as const, row: 1 as const },
-  { id: 'center', label: '中心点', column: 1 as const, row: 1 as const },
-  { id: 'east', label: '东侧点', column: 2 as const, row: 1 as const },
-  { id: 'south-west', label: '西南点', column: 0 as const, row: 2 as const },
-  { id: 'south', label: '南侧点', column: 1 as const, row: 2 as const },
-  { id: 'south-east', label: '东南点', column: 2 as const, row: 2 as const },
-] as const
-type MarkerOption = typeof markerOptions[number]
 const statusOptions = computed<AvailabilityStatus[]>(() => {
   const statuses = options.value?.availabilityStatuses
   return Array.isArray(statuses) ? statuses : []
@@ -413,26 +390,32 @@ const selectedCityName = computed(() => {
 const selectedControlledCity = computed(() => (
   cityCatalog.value.find(city => city.cityCode === form.cityCode) || null
 ))
-const districtOptions = computed(() => {
-  for (const province of ADDRESS_CASCADE_OPTIONS) {
-    const city = province.cities.find(candidate => candidate.code === form.cityCode
-      || candidate.adcode === form.cityCode)
-    if (city) return city.districts
-  }
-  return []
-})
 const selectedDistrict = computed(() => (
-  districtOptions.value.find(district => district.code === selectedDistrictCode.value) || null
+  districtOptions.value.find(district => district.districtCode === form.districtCode) || null
 ))
-watch(
-  [() => form.cityCode, districtOptions],
-  () => {
-    if (!districtOptions.value.some(district => district.code === selectedDistrictCode.value)) {
-      selectedDistrictCode.value = districtOptions.value[0]?.code || ''
-    }
-  },
-  { immediate: true },
-)
+const pointPickerReady = computed(() => form.locationPrecision !== 'CITY'
+  && Boolean(selectedControlledCity.value && selectedDistrict.value))
+const pointPickerCenter = computed<[number, number]>(() => (
+  Number.isFinite(form.locationLng) && Number.isFinite(form.locationLat)
+    ? [form.locationLng as number, form.locationLat as number]
+    : [selectedControlledCity.value?.longitude || 0, selectedControlledCity.value?.latitude || 0]
+))
+const pointPickerExpectedAddress = computed(() => ({
+  cityCode: form.cityCode,
+  districtCode: form.districtCode,
+}))
+const locationSummary = computed(() => profileLocationSummary({
+  city: selectedCityName.value,
+  district: selectedDistrict.value?.districtName || '',
+  precision: form.locationPrecision,
+  locationLng: form.locationLng === undefined ? '' : String(form.locationLng),
+  locationLat: form.locationLat === undefined ? '' : String(form.locationLat),
+  hasCandidate: form.locationPrecision !== 'CITY'
+    && !hasSameLocationIdentity(form, myProfile.value)
+    && form.locationLat !== undefined
+    && form.locationLng !== undefined,
+  locationConfirmed: form.locationConfirmed,
+}))
 const h5ShiftKeyTracker = createH5ShiftKeyTracker()
 const cityPickerFocus = createCityPickerFocusController({
   setOpen: (open) => { showCityPicker.value = open },
@@ -461,6 +444,7 @@ const {
   consentChecked,
   canSave,
   cityCatalog,
+  districtCatalog: districtOptions,
   initializePageAccess,
   locateCurrentAddress,
   formatLocationError,
@@ -546,64 +530,72 @@ function handleCityDialogTab(event: AccessibleKeyboardEvent) {
 }
 
 async function selectCity(city: CityCatalogItem) {
+  if (form.cityCode === city.cityCode) {
+    await profileController.loadDistricts(city.cityCode)
+    await cityPickerFocus.close()
+    return
+  }
   form.cityCode = city.cityCode
-  selectedMarkerId.value = ''
+  form.districtCode = ''
+  form.locationLat = undefined
+  form.locationLng = undefined
+  form.markerLabel = ''
   if (form.locationPrecision !== 'CITY') {
     setLocationPrecision(form, form.locationPrecision)
   }
+  consentChecked.value = false
+  await profileController.loadDistricts(city.cityCode)
   await cityPickerFocus.close()
 }
 
 function changePrecision(precision: LocationPrecision) {
+  if (form.locationPrecision === precision) return
   setLocationPrecision(form, precision)
-  selectedMarkerId.value = ''
   consentChecked.value = false
 }
 
 function selectDistrict(districtCode: string) {
-  if (!districtOptions.value.some(district => district.code === districtCode)) return
-  selectedDistrictCode.value = districtCode
-  selectedMarkerId.value = ''
-  setLocationPrecision(form, form.locationPrecision)
+  if (!districtOptions.value.some(district => district.districtCode === districtCode)) return
+  if (form.districtCode === districtCode) return
+  form.districtCode = districtCode
+  form.locationLat = undefined
+  form.locationLng = undefined
+  form.markerLabel = ''
+  form.locationConfirmed = false
   consentChecked.value = false
 }
 
 function handlePreciseMarkerLabelInput() {
-  if (form.locationPrecision !== 'PRECISE'
-    || (!form.locationText && !form.locationConfirmed && !selectedMarkerId.value)) return
-  setLocationPrecision(form, 'PRECISE')
-  selectedMarkerId.value = ''
+  if (form.locationPrecision !== 'PRECISE') return
+  form.locationConfirmed = false
   consentChecked.value = false
 }
 
 async function locateOnceFromPage() {
-  selectedMarkerId.value = ''
   await locateOnceFromActions()
 }
 
-function selectControlledMarker(marker: MarkerOption) {
-  const city = selectedControlledCity.value
-  const district = selectedDistrict.value
-  if (!city || !district || form.locationPrecision === 'CITY') {
-    ymToast({ title: '请先选择受支持的城市与区县', icon: 'none' })
+function handlePointConfirm(candidate: MapPointCandidate) {
+  if (candidate.address.cityCode !== form.cityCode
+    || candidate.address.districtCode !== form.districtCode) {
+    ymToast({ title: '选点不在所选城市或区县内', icon: 'none' })
     return
   }
-  const selected = buildControlledLocationSelection({
-    city,
-    districtName: district.label,
-    precision: form.locationPrecision,
-    markerColumn: marker.column,
-    markerRow: marker.row,
-    preciseLabel: preciseMarkerLabel.value,
+  if (form.locationPrecision === 'PRECISE'
+    && (form.markerLabel.trim().length < 1 || form.markerLabel.trim().length > 80)) {
+    ymToast({ title: '请填写 1 至 80 个字的标记点名称', icon: 'none' })
+    return
+  }
+  const accepted = applyLocatedPosition(form, {
+    longitude: candidate.longitude,
+    latitude: candidate.latitude,
+    cityCode: candidate.address.cityCode,
+    districtCode: candidate.address.districtCode || '',
   })
-  if (!selected || !applyLocatedPosition(form, selected)) {
-    ymToast({
-      title: form.locationPrecision === 'PRECISE' ? '请填写标记点名称' : '位置数据无效，请重新选择',
-      icon: 'none',
-    })
+  if (!accepted || !confirmLocatedPosition(form)) {
+    ymToast({ title: '位置数据无效，请重新选择', icon: 'none' })
     return
   }
-  selectedMarkerId.value = marker.id
   consentChecked.value = false
 }
 
@@ -632,7 +624,6 @@ button.fmp-opt,
 button.fmp-chip,
 button.fmp-consent,
 button.fmp-district-option,
-button.fmp-marker-option,
 button.fmp-city-popup-item {
   margin: 0;
   padding-block: 0;
@@ -647,7 +638,6 @@ button.fmp-opt::after,
 button.fmp-chip::after,
 button.fmp-consent::after,
 button.fmp-district-option::after,
-button.fmp-marker-option::after,
 button.fmp-city-popup-item::after {
   border: 0;
 }
@@ -714,8 +704,7 @@ button.fmp-city-popup-item::after {
   padding-bottom: 4rpx;
 }
 
-.fmp-district-option,
-.fmp-marker-option {
+.fmp-district-option {
   margin: 0;
   color: var(--ym-text-sub);
   background: var(--ym-paper);
@@ -741,21 +730,7 @@ button.fmp-city-popup-item::after {
   border-radius: 16rpx;
 }
 
-.fmp-marker-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10rpx;
-}
-
-.fmp-marker-option {
-  min-height: 88rpx;
-  padding: 8rpx;
-  border-radius: 14rpx;
-  font-size: 21rpx;
-}
-
-.fmp-district-option.active,
-.fmp-marker-option.active {
+.fmp-district-option.active {
   color: #fff;
   background: var(--ym-primary);
   border-color: var(--ym-primary);

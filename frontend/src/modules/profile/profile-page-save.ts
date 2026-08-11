@@ -7,6 +7,7 @@ import type { SaveProfileAndContactsResult } from './use-profile'
 import type {
   AvailabilityStatus,
   CityCatalogItem,
+  DistrictCatalogItem,
   CurrentStatus,
   FoodTag,
   FoodMapOptions,
@@ -32,7 +33,8 @@ function isUnchangedFoodMapProfile(
   if (draft.locationPrecision === 'CITY') return false
   const sameLocation = draft.locationLat === baseline.locationLat
     && draft.locationLng === baseline.locationLng
-    && (draft.locationText ?? '').trim() === (baseline.locationText ?? '').trim()
+    && draft.districtCode === baseline.districtCode
+    && draft.markerLabel.trim() === ''
   return draft.cityCode === baseline.cityCode
     && draft.locationPrecision === baseline.locationPrecision
     && sameLocation
@@ -50,13 +52,16 @@ export function prepareProfilePageFoodMapSave(
   baseline: MyFoodMapProfile | null,
   options: FoodMapOptions,
   cities: CityCatalogItem[],
+  districts: DistrictCatalogItem[],
   consentChecked: boolean,
 ): ProfilePageFoodMapSavePreparation {
   if (baseline?.visible === true && draft.visible === false) return { ok: true, action: 'hide' }
   if (baseline && isUnchangedFoodMapProfile(draft, baseline, options.privacyPolicyVersion)) {
     return { ok: true, action: 'skip' }
   }
-  const built = buildFoodMapProfilePayload(draft, baseline, options, cities, consentChecked)
+  const built = buildFoodMapProfilePayload(
+    draft, baseline, options, cities, districts, consentChecked,
+  )
   if (!built.ok) return built
   return { ok: true, action: 'update', payload: built.payload }
 }
@@ -103,8 +108,9 @@ export function buildProfileFoodMapAddressPatch(
 /** 将服务端地图资料转换为表单字段，保留服务端的空值语义。 */
 export function buildProfileFoodMapFormPatch(profile: MyFoodMapProfile): {
   cityCode: string | null
+  districtCode: string | null
   locationPrecision: LocationPrecision
-  locationText: string
+  markerLabel: string
   locationLat: string
   locationLng: string
   availabilityStatus: AvailabilityStatus
@@ -114,8 +120,9 @@ export function buildProfileFoodMapFormPatch(profile: MyFoodMapProfile): {
 } {
   return {
     cityCode: profile.cityCode,
+    districtCode: profile.districtCode,
     locationPrecision: profile.locationPrecision,
-    locationText: profile.locationText ?? '',
+    markerLabel: '',
     locationLat: profile.locationPrecision === 'CITY' || profile.locationLat === null
       ? ''
       : String(profile.locationLat),
@@ -336,9 +343,11 @@ export interface ProfileFoodMapDependenciesControllerOptions {
   loadOptions: () => Promise<void>
   loadCities: () => Promise<void>
   loadProfile: () => Promise<void>
+  loadDistricts?: (cityCode: string) => Promise<void>
   getOptions: () => FoodMapOptions | null
   getCities: () => CityCatalogItem[]
   getProfile: () => MyFoodMapProfile | null
+  getDistricts?: () => DistrictCatalogItem[]
   getError: () => string
   applyProfile: (profile: MyFoodMapProfile) => void
   commitFoodMapBaseline: () => void
@@ -368,6 +377,16 @@ export function createProfileFoodMapDependenciesController(
         if (!hasValidFoodMapOptions(loadedOptions) || cities.length === 0 || !profile) {
           error.value = options.getError() || '暂时无法加载蹭饭资料，请稍后重试'
           return false
+        }
+        if (profile.cityCode && options.loadDistricts) {
+          await options.loadDistricts(profile.cityCode)
+          const districts = options.getDistricts?.() || []
+          if (profile.locationPrecision !== 'CITY'
+            && !districts.some(district => district.cityCode === profile.cityCode
+              && district.districtCode === profile.districtCode)) {
+            error.value = options.getError() || '暂时无法加载区县目录，请稍后重试'
+            return false
+          }
         }
         options.applyProfile(profile)
         options.commitFoodMapBaseline()

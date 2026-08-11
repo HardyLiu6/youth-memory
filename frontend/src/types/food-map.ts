@@ -115,8 +115,6 @@ export interface UpdateFoodMapProfilePayload {
   districtCode?: string | null;
   locationLat?: number | null;
   locationLng?: number | null;
-  /** @deprecated 仅兼容旧页面，Task6 页面接线删除 */
-  locationText?: string;
   markerLabel?: string | null;
   locationPrecision?: LocationPrecision;
   availabilityStatus: AvailabilityStatus;

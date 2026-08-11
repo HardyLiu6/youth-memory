@@ -247,35 +247,26 @@ describe('profile center design implementation', () => {
   it('keeps the address empty instead of fabricating one when the server city code is outside the controlled directory', () => {
     const apply = functionBlock('applyFoodMapProfile')
 
-    expect(apply).toContain('const address = findAddressByCityCode(cityCode, patch.locationText || undefined)')
+    expect(apply).toContain('const address = findAddressByAdcode(patch.districtCode || cityCode)')
     expect(apply).toContain("province: address?.province ?? ''")
     expect(apply).toContain("cityCode: address?.cityCode ?? ''")
-    expect(apply).toContain("district: address?.district ?? ''")
+    expect(apply).toContain("district: patch.districtCode ? address?.district ?? '' : ''")
+    expect(apply).toContain("districtCode: patch.districtCode ? address?.districtCode ?? '' : ''")
     // 只有解析成功才走 applyAddress；解析失败时统一走空地址回填分支
     expect(apply).toContain('if (addressPatch.cityCode) applyAddress(addressPatch, false)')
     expect(apply).not.toContain('if (patch.cityCode) applyAddress')
   })
 
-  it('uses the controlled city catalog for manual location selection', () => {
-    const marker = openingTagForClass('button', 'controlled-marker-option')
-
-    expect(pageSource).toContain('buildControlledLocationSelection')
+  it('uses the controlled district catalog and shared picker for manual location selection', () => {
     expect(pageSource).toContain('const selectedControlledCity = computed')
-    expect(pageSource).toContain('const markerOptions = [')
-    expect(pageSource).toContain('selectControlledMarker')
-    expect(marker).toContain('type="button"')
-    expect(marker).toContain('@click="selectControlledMarker(marker)"')
-    expect(marker).toContain('tabindex="0"')
-    expect(marker).toContain(
-      '@keydown.enter.prevent.stop="activateProfileControl($event, () => selectControlledMarker(marker))"',
-    )
-    expect(marker).toContain(
-      '@keydown.space.prevent.stop="activateProfileControl($event, () => selectControlledMarker(marker))"',
-    )
-    expect(marker).not.toContain('@tap=')
-    expect(pageSource).toContain('locationTextForPrecision')
+    expect(pageSource).toContain('const selectedControlledDistrict = computed')
+    expect(pageSource).toContain('<YmMapPointPicker')
+    expect(pageSource).toContain('@confirm="confirmPickedPoint"')
+    expect(pageSource).not.toContain('buildControlledLocationSelection')
+    expect(pageSource).not.toContain('const markerOptions = [')
+    expect(pageSource).not.toContain('selectControlledMarker')
     expect(pageSource).toContain("if (foodForm.locationPrecision !== 'CITY')")
-    expect(pageSource).toContain('if (pickedPoint.placed || foodForm.locationConfirmed) resetLocationSelection(false)')
+    expect(pageSource).toContain('foodForm.locationConfirmed = false')
     const locate = sourceBetween(
       'async function useCurrentLocation()',
       'function onFoodMessageInput',
@@ -296,9 +287,7 @@ describe('profile center design implementation', () => {
     )
     const requestIndex = locate.indexOf('const located = await locateCurrentAddress()')
     const successValidationIndex = locate.indexOf("if (!located.address) throw new Error('当前位置不在可选城市目录中')")
-    const addressValidationIndex = locate.indexOf(
-      "if (!applyAddress(located.address)) throw new Error('当前位置不在可选城市目录中')",
-    )
+    const addressValidationIndex = locate.indexOf('if (!supportedDistrict || !applyAddress(located.address))')
     const replacementIndex = locate.indexOf('resetLocationSelection(false)')
     const catchIndex = locate.indexOf('} catch (error) {')
     const catchBlock = locate.slice(catchIndex)
@@ -314,8 +303,8 @@ describe('profile center design implementation', () => {
     expect(catchBlock).not.toMatch(
       /resetLocationSelection|clearLocationCandidateVisuals|pickedPoint\.|selectedMarkerId\.value|foodForm\.(?:locationText|lng|lat|locationConfirmed)\s*=/u,
     )
-    expect(locate.slice(replacementIndex)).toMatch(/pickedPoint\.placed\s*=\s*true/u)
-    expect(locate.slice(replacementIndex)).toMatch(/selectedMarkerId\.value\s*=\s*''/u)
+    expect(locate.slice(replacementIndex)).toMatch(/foodForm\.lng\s*=\s*lng/u)
+    expect(locate.slice(replacementIndex)).toMatch(/foodForm\.lat\s*=\s*lat/u)
     expect(locate.slice(replacementIndex)).toMatch(/foodForm\.locationConfirmed\s*=\s*false/u)
   })
 
@@ -407,9 +396,6 @@ describe('profile center design implementation', () => {
     const save = openingTagForClass('button', 'profile-save-button')
     const previewClose = openingTagForId('profile-preview-close')
     const mapClose = openingTagForId('profile-map-picker-close')
-    const marker = openingTagForClass('button', 'controlled-marker-option')
-    const clearMarker = openingTagForClass('button', 'mm-action ghost')
-    const confirmMarker = openingTagForClass('button', 'mm-action primary')
     const cardPreview = openingTagForId('profile-card-preview-trigger')
 
     const controls = [
@@ -426,13 +412,10 @@ describe('profile center design implementation', () => {
       [consent, '@click="toggleFoodMapConsent"', 'activateProfileControl($event, toggleFoodMapConsent)'],
       [previewClose, '@click="closePreview"', 'activateProfileControl($event, closePreview)'],
       [mapClose, '@click="closeMapPicker"', 'activateProfileControl($event, closeMapPicker)'],
-      [marker, '@click="selectControlledMarker(marker)"', 'activateProfileControl($event, () => selectControlledMarker(marker))'],
-      [clearMarker, '@click="clearPickedPoint"', 'activateProfileControl($event, clearPickedPoint)'],
-      [confirmMarker, '@click="confirmPickedPoint"', 'activateProfileControl($event, confirmPickedPoint)'],
       [cardPreview, '@click="openPreview(\'profile-card-preview-trigger\')"', 'activateProfileControl($event, () => openPreview(\'profile-card-preview-trigger\'))'],
     ] as const
 
-    expect(controls).toHaveLength(17)
+    expect(controls).toHaveLength(14)
     for (const [control, clickBinding, activationExpression] of controls) {
       expectH5FocusableButton(control, clickBinding, activationExpression)
     }
@@ -461,10 +444,10 @@ describe('profile center design implementation', () => {
     expect(helper.match(/action\(\)/gu)?.length ?? 0).toBeLessThanOrEqual(1)
     expect(
       pageSource.match(/@keydown\.enter\.prevent\.stop="activateProfileControl/gu)?.length ?? 0,
-    ).toBe(17)
+    ).toBe(14)
     expect(
       pageSource.match(/@keydown\.space\.prevent\.stop="activateProfileControl/gu)?.length ?? 0,
-    ).toBe(17)
+    ).toBe(14)
     expect(pageSource).not.toContain('@keydown.enter="activateProfileControl')
     expect(pageSource).not.toContain('@keydown.space="activateProfileControl')
   })
@@ -517,12 +500,13 @@ describe('profile center design implementation', () => {
     expect(privateStatus).toContain('{{ foodMapVisibilityState.description }}')
   })
 
-  it('passes candidate confirmation state into the saved-versus-candidate location summary', () => {
+  it('passes explicit confirmation state into the controlled location summary', () => {
     const summaryCall = pageSource.match(
       /profileLocationSummary\(\{[\s\S]*?\n\}\)/u,
     )?.[0] ?? ''
-    expect(summaryCall).toContain('hasCandidate: pickedPoint.placed')
     expect(summaryCall).toContain('locationConfirmed: foodForm.locationConfirmed')
+    expect(summaryCall).toContain('hasCandidate: foodForm.locationPrecision')
+    expect(summaryCall).not.toContain('locationText')
   })
 
   it('keeps normal profile text readable on both page surfaces', () => {
@@ -617,8 +601,6 @@ describe('profile center design implementation', () => {
       '.avatar-upload-button',
       '.ph-close',
       '.mm-close',
-      '.mm-action',
-      '.controlled-marker-option',
     ]) {
       const rule = focusVisibleRule(selector)
       expect(rule, `${selector} needs an explicit focus-visible rule`)

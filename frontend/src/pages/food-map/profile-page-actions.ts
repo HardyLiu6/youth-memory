@@ -1,10 +1,9 @@
 import { onMounted, onUnmounted, ref, type Ref } from 'vue'
-import type { CityCatalogItem } from '@/types'
+import type { CityCatalogItem, DistrictCatalogItem } from '@/types'
 import type { LocatedAddress } from '@/platform/location'
 import {
   applyLocatedPosition,
   confirmLocatedPosition,
-  locationTextForPrecision,
   resolveLocatedCityCode,
   type FoodMapProfileDraft,
 } from './profile-runtime'
@@ -18,6 +17,7 @@ interface FoodMapProfilePageActionsDependencies {
   consentChecked: Ref<boolean>
   canSave: Readonly<Ref<boolean>>
   cityCatalog: Readonly<Ref<CityCatalogItem[]>>
+  districtCatalog: Readonly<Ref<DistrictCatalogItem[]>>
   initializePageAccess: (loader: () => void | Promise<void>) => Promise<boolean>
   locateCurrentAddress: () => Promise<LocatedAddress>
   formatLocationError: (error: unknown) => string
@@ -94,14 +94,15 @@ export function useFoodMapProfilePageActions(
         located.address,
         dependencies.cityCatalog.value,
       )
+      const controlledDistrict = dependencies.districtCatalog.value.find(district => (
+        district.cityCode === controlledCityCode
+        && district.districtCode === located.address?.districtCode
+      ))
       const accepted = applyLocatedPosition(dependencies.form, {
         longitude: located.longitude,
         latitude: located.latitude,
-        formattedAddress: locationTextForPrecision(
-          dependencies.form.locationPrecision as 'DISTRICT' | 'PRECISE',
-          located,
-        ),
         cityCode: controlledCityCode,
+        districtCode: controlledDistrict?.districtCode || '',
       })
       if (!accepted) {
         dependencies.showToast({

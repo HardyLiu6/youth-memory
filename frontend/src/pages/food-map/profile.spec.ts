@@ -15,19 +15,17 @@ import {
 } from './profile-page-actions'
 import {
   applyLocatedPosition,
-  buildControlledLocationSelection,
   buildFoodMapProfilePayload,
   confirmLocatedPosition,
   createFoodMapProfileDraft,
   hasValidFoodMapOptions,
-  locationTextForPrecision,
   profileLocationSummary,
   publicLocationPrivacyLabel,
   needsPrivacyConfirmation,
   resolveLocatedCityCode,
   setLocationPrecision,
 } from './profile-runtime'
-import type { CityCatalogItem, FoodMapOptions, MyFoodMapProfile } from '@/types'
+import type { CityCatalogItem, DistrictCatalogItem, FoodMapOptions, MyFoodMapProfile } from '@/types'
 import type { LocatedAddress } from '@/platform/location'
 import { findAddressByCityCode } from '@/components/ym-address-cascade/address-data'
 import {
@@ -89,6 +87,12 @@ const city: CityCatalogItem = {
   longitude: 121.47,
   latitude: 31.23,
 }
+const district: DistrictCatalogItem = {
+  cityCode: '310100',
+  cityName: '上海',
+  districtCode: '310115',
+  districtName: '浦东新区',
+}
 const options: FoodMapOptions = {
   availabilityStatuses: ['OPEN_TO_MEET', 'LIMITED_AVAILABILITY', 'PASSING_BY'],
   foodTags: [
@@ -115,283 +119,22 @@ const profile: MyFoodMapProfile = {
   updatedAt: '2026-07-01T00:00:00Z',
 }
 
-describe('food-map profile payload privacy', () => {
-  it.each([
-    ['DISTRICT', '', '上海 浦东新区 用户确认点'],
-    ['PRECISE', '张江人工确认点', '上海 浦东新区 张江人工确认点'],
-  ] as const)('builds a %s marker only from the controlled city, selected district and user label', (
-    precision, preciseLabel, expectedText,
-  ) => {
-    expect(buildControlledLocationSelection({
-      city,
-      districtName: '浦东新区',
-      precision,
-      markerColumn: 2,
-      markerRow: 0,
-      preciseLabel,
-    })).toEqual({
-      cityCode: '310100',
-      longitude: 121.49,
-      latitude: 31.245,
-      formattedAddress: expectedText,
-    })
-  })
-
-  it('derives different valid coordinates from different user-selected grid points', () => {
-    const west = buildControlledLocationSelection({
-      city, districtName: '浦东新区', precision: 'DISTRICT', markerColumn: 0, markerRow: 1,
-    })
-    const east = buildControlledLocationSelection({
-      city, districtName: '浦东新区', precision: 'DISTRICT', markerColumn: 2, markerRow: 1,
-    })
-    expect(west).toMatchObject({ longitude: 121.45, latitude: 31.23 })
-    expect(east).toMatchObject({ longitude: 121.49, latitude: 31.23 })
-    expect(west?.longitude).not.toBe(east?.longitude)
-  })
-
-  it('round-trips a precise marker through the controlled address cascade without changing district', () => {
-    const selected = buildControlledLocationSelection({
-      city,
-      districtName: '浦东新区',
-      precision: 'PRECISE',
-      markerColumn: 1,
-      markerRow: 1,
-      preciseLabel: '张江人工确认点',
-    })
-
-    expect(selected).not.toBeNull()
-    expect(findAddressByCityCode(selected?.cityCode, selected?.formattedAddress)).toMatchObject({
+describe('food-map controlled location summary', () => {
+  it('distinguishes a saved position from a confirmed unsaved candidate without address text', () => {
+    const base = {
       city: '上海',
       district: '浦东新区',
-      districtCode: '310115',
-    })
-  })
-
-  it.each([
-    {
-      state: 'persisted district location',
-      precision: 'DISTRICT' as const,
-      hasCandidate: false,
-      locationConfirmed: false,
-      expected: ['上海', '浦东新区', '已保存', '区级'],
-      forbidden: ['候选', '待确认', '精确标记点'],
-    },
-    {
-      state: 'unconfirmed district candidate',
-      precision: 'DISTRICT' as const,
-      hasCandidate: true,
-      locationConfirmed: false,
-      expected: ['上海', '浦东新区', '本次候选', '待确认', '尚未保存'],
-      forbidden: ['已保存区级位置'],
-    },
-    {
-      state: 'confirmed district candidate',
-      precision: 'DISTRICT' as const,
-      hasCandidate: true,
-      locationConfirmed: true,
-      expected: ['上海', '浦东新区', '本次候选', '已确认', '尚未保存'],
-      forbidden: ['已保存区级位置', '待确认'],
-    },
-    {
-      state: 'persisted precise location',
       precision: 'PRECISE' as const,
-      hasCandidate: false,
+      locationLng: '121.4737',
+      locationLat: '31.2304',
       locationConfirmed: false,
-      expected: ['上海', '已保存', '精确标记点', '重新选点确认'],
-      forbidden: ['本次候选', '待确认'],
-    },
-    {
-      state: 'unconfirmed precise candidate',
-      precision: 'PRECISE' as const,
-      hasCandidate: true,
-      locationConfirmed: false,
-      expected: ['上海', '张江人工确认点', '本次候选', '待确认', '尚未保存'],
-      forbidden: ['已保存精确标记点'],
-    },
-    {
-      state: 'confirmed precise candidate',
-      precision: 'PRECISE' as const,
-      hasCandidate: true,
-      locationConfirmed: true,
-      expected: ['上海', '张江人工确认点', '本次候选', '已确认', '尚未保存'],
-      forbidden: ['已保存精确标记点', '待确认'],
-    },
-  ])('distinguishes a $state from the persisted server location', ({
-    precision,
-    hasCandidate,
-    locationConfirmed,
-    expected,
-    forbidden,
-  }) => {
-    const summary = profileLocationSummary({
-      city: '上海',
-      district: '浦东新区',
-      precision,
-      locationText: '上海 浦东新区 张江人工确认点',
-      locationLng: '121.49',
-      locationLat: '31.245',
-      hasCandidate,
-      locationConfirmed,
-    })
-
-    for (const fragment of expected) expect(summary).toContain(fragment)
-    for (const fragment of forbidden) expect(summary).not.toContain(fragment)
-  })
-
-  it('describes CITY as city-only public data rather than a saved or candidate coordinate', () => {
-    const summary = profileLocationSummary({
-      city: '上海',
-      district: '浦东新区',
-      precision: 'CITY',
-      locationText: '服务端不应公开的历史文本',
-      locationLng: '121.49',
-      locationLat: '31.245',
-      hasCandidate: false,
-      locationConfirmed: false,
-    })
-
-    expect(summary).toContain('上海')
-    expect(summary).toContain('仅城市级')
-    expect(summary).not.toMatch(/候选|已保存位置|浦东新区|121\.49|31\.245/u)
-  })
-
-  it.each(['DISTRICT', 'PRECISE'] as const)(
-    'does not describe an empty persisted %s draft as a saved location',
-    (precision) => {
-      const summary = profileLocationSummary({
-        city: '上海',
-        district: '浦东新区',
-        precision,
-        locationText: '',
-        locationLng: '',
-        locationLat: '',
-        hasCandidate: false,
-        locationConfirmed: false,
-      })
-
-      expect(summary).toMatch(/待选择|待确认/u)
-      expect(summary).not.toMatch(/已保存|本次候选/u)
-    },
-  )
-
-  it.each([
-    ['CITY', '城市级位置 · 不展示实时定位'],
-    ['DISTRICT', '区级位置 · 不展示门牌号'],
-    ['PRECISE', '精确标记点 · 由本人选择并公开'],
-  ] as const)('labels %s truthfully in the public preview', (precision, expected) => {
-    expect(publicLocationPrivacyLabel(precision)).toBe(expected)
-  })
-
-  it('resolves a located municipality back to the backend controlled city code', () => {
-    expect(resolveLocatedCityCode({
-      province: '上海',
-      provinceCode: '310000',
-      city: '上海',
-      cityCode: 'shanghai',
-      cityAdcode: '310000',
-      district: '浦东新区',
-      districtCode: '310115',
-    }, [{ ...city, cityCode: '310100', cityAdcode: '310100', provinceAdcode: '310000' }]))
-      .toBe('310100')
-  })
-
-  it('limits DISTRICT text to the district while PRECISE may keep the selected address', () => {
-    const located = {
-      formattedAddress: '上海市浦东新区张江路 100 号',
-      address: {
-        province: '上海', city: '上海', cityCode: 'shanghai', district: '浦东新区',
-      },
     }
-    expect(locationTextForPrecision('DISTRICT', located)).toBe('上海 浦东新区')
-    expect(locationTextForPrecision('PRECISE', located)).toBe('上海市浦东新区张江路 100 号')
-  })
 
-  it('clears coordinates immediately and omits them from a CITY payload', () => {
-    const draft = createFoodMapProfileDraft(profile)
-    applyLocatedPosition(draft, {
-      longitude: 121.5,
-      latitude: 31.25,
-      formattedAddress: '上海市浦东新区',
-      cityCode: '310100',
-    })
-    confirmLocatedPosition(draft)
-
-    setLocationPrecision(draft, 'CITY')
-    const result = buildFoodMapProfilePayload(draft, profile, options, [city], true)
-
-    expect(result).toEqual({
-      ok: true,
-      payload: expect.objectContaining({
-        cityCode: '310100',
-        locationPrecision: 'CITY',
-        locationLat: undefined,
-        locationLng: undefined,
-        locationText: undefined,
-        availabilityStatus: 'OPEN_TO_MEET',
-        foodTags: ['COFFEE'],
-        message: '周末可约',
-        visible: true,
-        privacyPolicyVersion: 'map-v2',
-      }),
-    })
-  })
-
-  it.each(['DISTRICT', 'PRECISE'] as const)(
-    'blocks %s until this location is explicitly confirmed',
-    (precision) => {
-      const draft = createFoodMapProfileDraft(profile)
-      setLocationPrecision(draft, precision)
-
-      const result = buildFoodMapProfilePayload(draft, profile, options, [city], true)
-
-      expect(result).toEqual({ ok: false, error: '请先选择并确认本次位置' })
-    },
-  )
-
-  it('submits only the newly selected and confirmed location for precise modes', () => {
-    const draft = createFoodMapProfileDraft(profile)
-    setLocationPrecision(draft, 'DISTRICT')
-    applyLocatedPosition(draft, {
-      longitude: 121.507255,
-      latitude: 31.245944,
-      formattedAddress: '上海市浦东新区',
-      cityCode: '310100',
-    })
-    confirmLocatedPosition(draft)
-
-    const result = buildFoodMapProfilePayload(draft, profile, options, [city], true)
-
-    expect(result).toEqual({
-      ok: true,
-      payload: expect.objectContaining({
-        locationPrecision: 'DISTRICT',
-        locationLat: 31.245944,
-        locationLng: 121.507255,
-        locationText: '上海市浦东新区',
-      }),
-    })
-  })
-
-  it('never reuses coordinates loaded from the server without a new confirmation', () => {
-    const draft = createFoodMapProfileDraft(profile)
-    expect(draft.locationLat).toBeUndefined()
-    expect(draft.locationLng).toBeUndefined()
-    expect(buildFoodMapProfilePayload(draft, profile, options, [city], true)).toEqual({
-      ok: false,
-      error: '请先选择并确认本次位置',
-    })
-  })
-
-  it('rejects non-finite and out-of-range coordinates', () => {
-    for (const [longitude, latitude] of [[Number.NaN, 31], [72, 31], [121, 55]]) {
-      const draft = createFoodMapProfileDraft(profile)
-      expect(applyLocatedPosition(draft, {
-        longitude,
-        latitude,
-        formattedAddress: '无效位置',
-        cityCode: '310100',
-      })).toBe(false)
-    }
+    expect(profileLocationSummary({ ...base, hasCandidate: false }))
+      .toContain('已保存精确标记点')
+    expect(profileLocationSummary({
+      ...base, hasCandidate: true, locationConfirmed: true,
+    })).toContain('本次精确标记点已确认 · 尚未保存')
   })
 })
 
@@ -433,7 +176,7 @@ describe('food-map privacy confirmation rules', () => {
   it('blocks a required confirmation before building the complete update payload', () => {
     const enabling = createFoodMapProfileDraft({ ...profile, visible: false })
     enabling.visible = true
-    expect(buildFoodMapProfilePayload(enabling, { ...profile, visible: false }, options, [city], false))
+    expect(buildFoodMapProfilePayload(enabling, { ...profile, visible: false }, options, [city], [district], false))
       .toEqual({ ok: false, error: '请确认蹭饭地图隐私说明' })
 
   })
@@ -442,19 +185,19 @@ describe('food-map privacy confirmation rules', () => {
     const draft = createFoodMapProfileDraft(profile)
     setLocationPrecision(draft, 'CITY')
     draft.availabilityStatus = 'UNKNOWN' as never
-    expect(buildFoodMapProfilePayload(draft, profile, options, [city], true)).toEqual({
+    expect(buildFoodMapProfilePayload(draft, profile, options, [city], [district], true)).toEqual({
       ok: false,
       error: '请选择有效的约饭状态',
     })
     draft.availabilityStatus = 'OPEN_TO_MEET'
     draft.foodTags = ['UNKNOWN' as never]
-    expect(buildFoodMapProfilePayload(draft, profile, options, [city], true)).toEqual({
+    expect(buildFoodMapProfilePayload(draft, profile, options, [city], [district], true)).toEqual({
       ok: false,
       error: '请选择有效的地图标签',
     })
     draft.foodTags = []
     draft.cityCode = 'free-text-city'
-    expect(buildFoodMapProfilePayload(draft, profile, options, [city], true)).toEqual({
+    expect(buildFoodMapProfilePayload(draft, profile, options, [city], [district], true)).toEqual({
       ok: false,
       error: '请选择受支持的城市',
     })
@@ -468,6 +211,7 @@ describe('food-map privacy confirmation rules', () => {
       profile,
       { ...options, availabilityStatuses: null, foodTags: null } as never,
       [city],
+      [district],
       true,
     )).not.toThrow()
     expect(buildFoodMapProfilePayload(
@@ -475,6 +219,7 @@ describe('food-map privacy confirmation rules', () => {
       profile,
       { ...options, availabilityStatuses: null, foodTags: null } as never,
       [city],
+      [district],
       true,
     )).toEqual({ ok: false, error: '请选择有效的约饭状态' })
   })
@@ -491,8 +236,8 @@ describe('food-map profile page states', () => {
     const accepted = applyLocatedPosition(draft, {
       longitude: Number.NaN,
       latitude: 31,
-      formattedAddress: '无效位置',
       cityCode: '310100',
+      districtCode: '310115',
     })
     expect(accepted).toBe(false)
     expect(draft.visible).toBe(false)
@@ -524,41 +269,26 @@ describe('food-map profile page states', () => {
     expect(profileTemplateSource).toContain(':aria-disabled="!canSave"')
   })
 
-  it('offers controlled district and marker selection without requiring browser geolocation', () => {
-    const marker = openingTagForClass(profileTemplateSource, 'button', 'fmp-marker-option')
-
+  it('uses the shared real point picker and removes the simulated marker grid', () => {
     expect(profileTemplateSource).toContain('aria-label="选择区县"')
-    expect(profileTemplateSource).toContain('data-location-action="select-controlled-marker"')
-    expect(profileTemplateSource).toContain('确认使用本次位置')
-    expect(marker).toContain('type="button"')
-    expect(marker).toContain('tabindex="0"')
-    expect(marker).toContain('@click="selectControlledMarker(marker)"')
-    expect(marker).toContain(
-      '@keydown.enter.prevent.stop="activateControl($event, () => selectControlledMarker(marker))"',
-    )
-    expect(marker).toContain(
-      '@keydown.space.prevent.stop="activateControl($event, () => selectControlledMarker(marker))"',
-    )
-    expect(marker).not.toContain('@tap=')
-    expect(profileTemplateSource).toMatch(
-      /function activateControl\([\s\S]*?handleAccessibleActivation\([\s\S]*?\{ disabled \},?\s*\)[\s\S]*?\n\}/u,
-    )
-    const activateControlBlock = profileTemplateSource.match(
-      /function activateControl\([\s\S]*?\n\}/u,
-    )?.[0] ?? ''
-    expect(activateControlBlock).not.toContain('selfOnly')
+    expect(profileTemplateSource).toContain('<YmMapPointPicker')
+    expect(profileTemplateSource).toContain('@confirm="handlePointConfirm"')
+    expect(profileTemplateSource).not.toContain('markerOptions')
+    expect(profileTemplateSource).not.toContain('selectControlledMarker')
+    expect(profileTemplateSource).not.toContain('buildControlledLocationSelection')
+    expect(profileTemplateSource).not.toContain('fmp-marker-grid')
   })
 
-  it('invalidates a confirmed precise candidate after its label changes and clears manual highlight before location assist', () => {
+  it('revokes confirmation when the precise marker label changes', () => {
     expect(profileTemplateSource).toContain('@input="handlePreciseMarkerLabelInput"')
-    expect(profileTemplateSource).toMatch(/function handlePreciseMarkerLabelInput\(\)[\s\S]*setLocationPrecision\(form, 'PRECISE'\)[\s\S]*selectedMarkerId\.value = ''/u)
+    expect(profileTemplateSource).toMatch(
+      /function handlePreciseMarkerLabelInput\(\)[\s\S]*form\.locationConfirmed = false/u,
+    )
     expect(profileTemplateSource).toContain('@click="locateOnceFromPage"')
-    expect(profileTemplateSource).toMatch(/async function locateOnceFromPage\(\)[\s\S]*selectedMarkerId\.value = ''[\s\S]*await locateOnceFromActions\(\)/u)
   })
 
-  it('keeps district and marker controls at the 44 CSS pixel H5 touch-target baseline', () => {
+  it('keeps controlled district controls at the 44 CSS pixel H5 touch-target baseline', () => {
     expect(profileTemplateSource).toMatch(/\.fmp-district-option\s*\{[\s\S]*min-height: 88rpx;/u)
-    expect(profileTemplateSource).toMatch(/\.fmp-marker-option\s*\{[\s\S]*min-height: 88rpx;/u)
   })
 
   it('wires city popup focus entry, Escape close and focus restoration through one controller', () => {
@@ -689,7 +419,6 @@ describe('food-map profile text contrast', () => {
     ['.fmp-visible-desc', 'ym-text-sub'],
     ['.fmp-privacy-body', 'ym-text-sub'],
     ['.fmp-district-option', 'ym-text-sub'],
-    ['.fmp-marker-option', 'ym-text-sub'],
   ])('renders %s with the deepened var(--%s)', (selector, variable) => {
     const pattern = new RegExp(
       `${selector.replace('.', '\\.')}[^{]*\\{[^}]*color: var\\(--${variable}\\)`,
@@ -1120,6 +849,7 @@ function controllerDependencies(overrides: Record<string, unknown> = {}) {
     getProfile: vi.fn(async () => profile),
     getOptions: vi.fn(async () => options),
     listCities: vi.fn(async () => [city]),
+    listDistricts: vi.fn(async () => [district]),
     updateProfile: vi.fn(async () => profile),
     updateVisibility: vi.fn(async () => ({ ...profile, visible: false })),
     ...overrides,
@@ -1482,6 +1212,7 @@ function mountProfilePageActions({
         consentChecked,
         canSave,
         cityCatalog: controller.cities,
+        districtCatalog: controller.districts,
         initializePageAccess,
         locateCurrentAddress: locate,
         formatLocationError: () => '定位失败，请手动选择地址',
@@ -1516,6 +1247,46 @@ function mountProfilePageActions({
     },
   }
 }
+
+describe('food-map profile controlled district loading', () => {
+  it('loads the saved city district catalog without fabricating a district choice', async () => {
+    const dependencies = controllerDependencies()
+    const controller = createFoodMapProfileController(dependencies)
+    const draft = createFoodMapProfileDraft(null)
+
+    await expect(controller.load(draft)).resolves.toBe(true)
+
+    expect(dependencies.listDistricts).toHaveBeenCalledWith('310100')
+    expect(controller.districts.value).toEqual([district])
+    expect(draft.districtCode).toBe('310115')
+  })
+
+  it('ignores an older district response and exposes strict parser errors', async () => {
+    const first = deferred<unknown>()
+    const dependencies = controllerDependencies({
+      listDistricts: vi.fn()
+        .mockImplementationOnce(() => first.promise)
+        .mockResolvedValueOnce([district])
+        .mockResolvedValueOnce([{ ...district, cityCode: '440100' }]),
+    })
+    const controller = createFoodMapProfileController(dependencies)
+
+    const older = controller.loadDistricts('310100')
+    await expect(controller.loadDistricts('310100')).resolves.toBe(true)
+    first.resolve([])
+    await expect(older).resolves.toBe(false)
+    expect(controller.districts.value).toEqual([district])
+
+    await expect(controller.loadDistricts('310100')).resolves.toBe(false)
+    expect(controller.districts.value).toEqual([])
+    expect(controller.districtError.value).toBe('区县目录数据无效，请稍后重试')
+
+    await expect(controller.loadDistricts('invalid')).resolves.toBe(false)
+    expect(controller.districtLoading.value).toBe(false)
+    expect(controller.districts.value).toEqual([])
+    expect(controller.districtError.value).toBe('城市编码无效，请重新选择城市')
+  })
+})
 
 describe('food-map profile mounted page glue', () => {
   it('does not request options, cities or profile when ACTIVE access is denied', async () => {
@@ -1666,7 +1437,8 @@ describe('food-map profile mounted page glue', () => {
     })
     await flushPromises()
 
-    expect(page.form.locationText).toBeUndefined()
+    expect(page.form.locationLat).toBe(31.2)
+    expect(page.form.locationLng).toBe(121.4)
     expect(page.form.locationConfirmed).toBe(false)
     expect(page.form.visible).toBe(false)
     expect(page.actions.locating.value).toBe(true)

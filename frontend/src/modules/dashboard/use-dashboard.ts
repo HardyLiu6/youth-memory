@@ -281,7 +281,10 @@ export function useDashboard(dependencies: DashboardDependencies = defaultDepend
         }
         if (current.locationLat != null) payload.locationLat = current.locationLat
         if (current.locationLng != null) payload.locationLng = current.locationLng
-        if (current.locationText) payload.locationText = current.locationText
+        if (current.locationPrecision !== 'CITY') {
+          if (current.districtCode != null) payload.districtCode = current.districtCode
+          payload.markerLabel = null
+        }
         if (current.message) payload.message = current.message
         mapProfile.value = await dependencies.updateMapProfile(payload)
       }
