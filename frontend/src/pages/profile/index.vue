@@ -30,16 +30,16 @@
           type="button"
           tabindex="0"
           class="tb-btn primary profile-save-button"
-          :class="{ loading: saveController.saving.value || profilePageLoad.loading.value }"
+          :class="{ loading: saveController.saving.value || profilePageLoad.loading.value || foodMapDependencies.loading.value }"
           :disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"
           :aria-disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"
-          :aria-busy="saveController.saving.value || profilePageLoad.loading.value"
+          :aria-busy="saveController.saving.value || profilePageLoad.loading.value || foodMapDependencies.loading.value"
           @click.stop="saveAll"
           @keydown.enter.prevent.stop="activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value)"
           @keydown.space.prevent.stop="activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value)"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
-          <text>{{ profilePageLoad.loading.value ? '加载中…' : profilePageLoad.error.value ? '个人资料未就绪' : foodMapDependencies.error.value ? '地图资料未就绪' : saveController.saving.value ? '保存中…' : '保存资料' }}</text>
+          <text>{{ profilePageLoad.loading.value || foodMapDependencies.loading.value ? '加载中…' : profilePageLoad.error.value ? '个人资料未就绪' : foodMapDependencies.error.value ? '地图资料未就绪' : saveController.saving.value ? '保存中…' : '保存资料' }}</text>
         </button>
       </view>
     </nav>
@@ -54,12 +54,12 @@
       <button type="button" class="foodmap-global-retry" @click="retryProfilePageLoad">重新加载个人资料</button>
     </view>
     <view
-      v-else-if="profilePageLoad.loading.value"
+      v-else-if="profilePageLoad.loading.value || foodMapDependencies.loading.value"
       class="foodmap-global-status"
       role="status"
       aria-live="polite"
     >
-      <text>正在加载个人资料与地图资料，加载完成后即可编辑保存</text>
+      <text>{{ profilePageLoad.loading.value ? '正在加载个人资料与地图资料，加载完成后即可编辑保存' : '正在重新加载地图资料，加载完成后即可保存' }}</text>
     </view>
     <view
       v-else-if="foodMapDependencies.error.value"
@@ -410,11 +410,12 @@
                       tabindex="0"
                       class="mp-btn locate-btn"
                       :class="{ loading: locatingAddress }"
-                      :disabled="locatingAddress"
+                      :disabled="!canUseCurrentLocation"
+                      :aria-disabled="!canUseCurrentLocation"
                       :aria-busy="locatingAddress"
                       @click="useCurrentLocation"
-                      @keydown.enter.prevent.stop="activateProfileControl($event, useCurrentLocation, locatingAddress)"
-                      @keydown.space.prevent.stop="activateProfileControl($event, useCurrentLocation, locatingAddress)"
+                      @keydown.enter.prevent.stop="activateProfileControl($event, useCurrentLocation, !canUseCurrentLocation)"
+                      @keydown.space.prevent.stop="activateProfileControl($event, useCurrentLocation, !canUseCurrentLocation)"
                     >
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M19.07 4.93l-2.12 2.12M7.05 16.95l-2.12 2.12" /></svg>
                       <text>{{ locatingAddress ? '定位中' : '使用当前位置' }}</text>
@@ -768,6 +769,7 @@ import {
   getProfileFoodMapVisibilityState,
   mergeDirtyBaselineAfterFoodMapHide,
   mergeDirtyBaselineAfterFoodMapReload,
+  mergeDirtyBaselineAfterProfileReload,
   normalizeFoodMapTransientFields,
   prepareProfilePageFoodMapSave,
 } from '@/modules/profile/profile-page-save'
@@ -1158,6 +1160,15 @@ const selectedControlledDistrict = computed(() => (
     && district.districtCode === foodForm.districtCode
   )) || null
 ))
+const hasControlledLocationSelection = computed(() => (
+  foodForm.locationPrecision !== 'CITY'
+  && foodMapMod.districtCatalogLoaded.value
+  && foodMapMod.activeDistrictCityCode.value === foodForm.cityCode
+  && selectedControlledDistrict.value !== null
+))
+const canUseCurrentLocation = computed(() => (
+  !locatingAddress.value && hasControlledLocationSelection.value
+))
 const pointPickerCenter = computed<[number, number]>(() => {
   return resolveLocationPickerCenter(foodForm.lng, foodForm.lat, {
     longitude: selectedControlledCity.value?.longitude || 0,
@@ -1495,6 +1506,11 @@ async function handleMapDialogEscape(event: AccessibleKeyboardEvent) {
 
 async function useCurrentLocation() {
   if (locatingAddress.value) return
+  if (!hasControlledLocationSelection.value) {
+    locationAssistTone.value = 'error'
+    locationAssistMessage.value = '请先选择受支持的城市与区县'
+    return
+  }
   const token = profileLocationCoordinator.start()
   const expectedSelection = {
     cityCode: foodForm.cityCode,
@@ -1509,6 +1525,10 @@ async function useCurrentLocation() {
       toFoodLocationEditDraft(),
       foodMapMod.districtCatalog.value,
       locateCurrentAddress,
+      {
+        loaded: foodMapMod.districtCatalogLoaded.value,
+        activeCityCode: foodMapMod.activeDistrictCityCode.value,
+      },
     )
     if (!locationRequest.ok) {
       throw new Error(locationRequest.error)
@@ -1820,6 +1840,15 @@ function resetDirtyBaseline() {
   dirtyBaseline.value = normalizeFoodMapTransientFields(currentDirtySnapshot.value)
 }
 
+function resetProfileDirtyBaseline() {
+  persistCardStyle()
+  const current = normalizeFoodMapTransientFields(currentDirtySnapshot.value)
+  dirtyBaseline.value = mergeDirtyBaselineAfterProfileReload(
+    normalizeFoodMapTransientFields(dirtyBaseline.value || current),
+    current,
+  )
+}
+
 function applyFoodMapProfile(foodProfile: MyFoodMapProfile) {
   invalidateProfileLocationEdit()
   foodForm.markerLabel = ''
@@ -1894,6 +1923,7 @@ const profilePageLoad = createProfilePageLoadController({
   replaceContacts: replaceContactsWithSavedMasks,
   restoreCardStyle,
   resetDirtyBaseline,
+  resetProfileDirtyBaseline,
 })
 
 function retryFoodMapDependencies() {

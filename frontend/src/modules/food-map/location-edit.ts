@@ -83,13 +83,22 @@ export type CurrentLocationRequestResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: string }
 
+export interface ControlledDistrictCatalogState {
+  loaded: boolean
+  activeCityCode: string | null
+}
+
 /** 仅当非城市级草稿已匹配后端区县目录时才调用定位能力。 */
 export async function requestCurrentLocationForSelection<T>(
   draft: Pick<LocationEditDraft, 'cityCode' | 'districtCode' | 'locationPrecision'>,
   districts: DistrictCatalogItem[],
   locate: () => Promise<T>,
+  catalogState?: ControlledDistrictCatalogState,
 ): Promise<CurrentLocationRequestResult<T>> {
-  const controlled = draft.locationPrecision !== 'CITY'
+  const activeCatalog = catalogState === undefined
+    || (catalogState.loaded && catalogState.activeCityCode === draft.cityCode)
+  const controlled = activeCatalog
+    && draft.locationPrecision !== 'CITY'
     && Boolean(draft.cityCode && draft.districtCode)
     && districts.some(district => district.cityCode === draft.cityCode
       && district.districtCode === draft.districtCode)

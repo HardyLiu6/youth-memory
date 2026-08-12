@@ -191,6 +191,47 @@ describe('profile page load lifecycle', () => {
     expect(controller.error.value).toBe('')
   })
 
+  it('retries only the failed profile domain without reloading or overwriting map edits', async () => {
+    let profile: MyProfile | null = null
+    let mapDraft = '服务端地图草稿'
+    let mapBaseline = '服务端地图基线'
+    const loadFoodMapDependencies = vi.fn(async () => {
+      mapDraft = '地图依赖回填'
+      mapBaseline = '地图依赖基线'
+      return true
+    })
+    const resetDirtyBaseline = vi.fn(() => {
+      mapBaseline = mapDraft
+    })
+    const resetProfileDirtyBaseline = vi.fn()
+    const controller = createProfilePageLoadController({
+      loadFoodMapDependencies,
+      loadProfile: vi.fn(async () => undefined),
+      getProfile: () => profile,
+      applyProfile: vi.fn(),
+      replaceContacts: vi.fn(),
+      restoreCardStyle: vi.fn(),
+      resetDirtyBaseline,
+      resetProfileDirtyBaseline,
+    })
+
+    await expect(controller.load()).resolves.toBe(false)
+    expect(loadFoodMapDependencies).toHaveBeenCalledOnce()
+    mapDraft = '用户未保存的地图修改'
+    mapBaseline = '初次加载后的地图基线'
+    profile = savedProfile
+
+    await expect(controller.retry()).resolves.toBe(true)
+
+    expect(loadFoodMapDependencies).toHaveBeenCalledOnce()
+    expect(mapDraft).toBe('用户未保存的地图修改')
+    expect(mapBaseline).toBe('初次加载后的地图基线')
+    expect(resetDirtyBaseline).not.toHaveBeenCalled()
+    expect(resetProfileDirtyBaseline).toHaveBeenCalledOnce()
+    expect(controller.profileReady.value).toBe(true)
+    expect(controller.mapReady.value).toBe(true)
+  })
+
   it('keeps a successful profile load distinct from a failed map dependency load', async () => {
     const controller = createProfilePageLoadController({
       loadFoodMapDependencies: vi.fn(async () => false),
@@ -347,6 +388,30 @@ describe('profile page food-map privacy adapter', () => {
 })
 
 describe('profile page selective baselines', () => {
+  it('commits profile fields after retry while preserving every prior food-map baseline field', () => {
+    const baseline = {
+      'form.nickname': '旧昵称',
+      'food.cityCode': '310100',
+      'food.message': '服务端地图基线',
+      'food.visible': 'true',
+    }
+    const current = {
+      'form.nickname': '服务端重试昵称',
+      'card.accent': 'film',
+      'food.cityCode': '110100',
+      'food.message': '用户未保存的地图修改',
+      'food.visible': 'false',
+    }
+
+    expect(profilePageSave.mergeDirtyBaselineAfterProfileReload(baseline, current)).toEqual({
+      'form.nickname': '服务端重试昵称',
+      'card.accent': 'film',
+      'food.cityCode': '310100',
+      'food.message': '服务端地图基线',
+      'food.visible': 'true',
+    })
+  })
+
   it('normalizes transient food-map confirmations before rebuilding a baseline', () => {
     const normalize = profilePageSave.normalizeFoodMapTransientFields
     expect(normalize).toBeTypeOf('function')

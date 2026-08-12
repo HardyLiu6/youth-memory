@@ -181,6 +181,22 @@ export function mergeDirtyBaselineAfterFoodMapReload(
   return merged
 }
 
+/** 个人资料单域重试只提交非地图基线，用户未保存的地图草稿仍相对旧地图基线保持 dirty。 */
+export function mergeDirtyBaselineAfterProfileReload(
+  baseline: DirtySnapshot,
+  current: DirtySnapshot,
+): DirtySnapshot {
+  const merged = { ...current }
+  const foodKeys = new Set(
+    [...Object.keys(baseline), ...Object.keys(current)].filter(key => key.startsWith('food.')),
+  )
+  for (const key of foodKeys) {
+    if (Object.prototype.hasOwnProperty.call(baseline, key)) merged[key] = baseline[key]
+    else delete merged[key]
+  }
+  return merged
+}
+
 /** 区分用户展示意愿与管理员治理后的实际公开状态。 */
 export function getProfileFoodMapVisibilityState(
   profile: MyFoodMapProfile | null,
@@ -361,6 +377,7 @@ export interface ProfilePageLoadControllerOptions {
   replaceContacts: (contacts: UserContact[]) => void
   restoreCardStyle: () => void
   resetDirtyBaseline: () => void
+  resetProfileDirtyBaseline?: () => void
 }
 
 /** 将个人中心全部初始回填纳入同一页面生命周期，卸载后迟到结果不得继续写草稿。 */
@@ -376,6 +393,21 @@ export function createProfilePageLoadController(options: ProfilePageLoadControll
 
   function isCurrent(loadGeneration: number): boolean {
     return !disposed && generation === loadGeneration
+  }
+
+  function applyLoadedProfile(loadGeneration: number, resetBaseline: () => void): boolean {
+    const profile = options.getProfile()
+    if (!profile) return false
+    options.applyProfile(profile)
+    if (!isCurrent(loadGeneration)) return false
+    options.replaceContacts(profile.contacts ?? [])
+    if (!isCurrent(loadGeneration)) return false
+    options.restoreCardStyle()
+    if (!isCurrent(loadGeneration)) return false
+    resetBaseline()
+    if (!isCurrent(loadGeneration)) return false
+    profileReady.value = true
+    return true
   }
 
   async function load(): Promise<boolean> {
@@ -396,21 +428,36 @@ export function createProfilePageLoadController(options: ProfilePageLoadControll
         return false
       }
 
-      const profile = options.getProfile()
-      if (!profile) {
+      if (!applyLoadedProfile(loadGeneration, options.resetDirtyBaseline)) {
         error.value = '个人资料加载失败，请重试'
         return false
       }
-      options.applyProfile(profile)
-      if (!isCurrent(loadGeneration)) return false
-      options.replaceContacts(profile.contacts ?? [])
-      if (!isCurrent(loadGeneration)) return false
-      options.restoreCardStyle()
-      if (!isCurrent(loadGeneration)) return false
-      options.resetDirtyBaseline()
-      if (!isCurrent(loadGeneration)) return false
-      profileReady.value = true
       return mapReady.value
+    } catch {
+      if (isCurrent(loadGeneration)) {
+        profileReady.value = false
+        error.value = '个人资料加载失败，请重试'
+      }
+      return false
+    } finally {
+      if (isCurrent(loadGeneration)) loading.value = false
+    }
+  }
+
+  async function retry(): Promise<boolean> {
+    const loadGeneration = ++generation
+    loading.value = true
+    profileReady.value = false
+    error.value = ''
+    try {
+      await options.loadProfile()
+      if (!isCurrent(loadGeneration)) return false
+      const resetBaseline = options.resetProfileDirtyBaseline ?? options.resetDirtyBaseline
+      if (!applyLoadedProfile(loadGeneration, resetBaseline)) {
+        error.value = '个人资料加载失败，请重试'
+        return false
+      }
+      return true
     } catch {
       if (isCurrent(loadGeneration)) {
         profileReady.value = false
@@ -438,7 +485,7 @@ export function createProfilePageLoadController(options: ProfilePageLoadControll
     error,
     canSave,
     load,
-    retry: load,
+    retry,
     dispose,
   }
 }

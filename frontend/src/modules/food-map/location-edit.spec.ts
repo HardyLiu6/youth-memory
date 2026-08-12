@@ -22,6 +22,32 @@ function draft(overrides: Partial<LocationEditDraft> = {}): LocationEditDraft {
 }
 
 describe('controlled current-location selection', () => {
+  it.each([
+    ['catalog not loaded', false, '310100'],
+    ['another active city', true, '110100'],
+  ])('does not locate with %s even when stale district rows still match', async (
+    _scenario,
+    loaded,
+    activeCityCode,
+  ) => {
+    const locate = vi.fn(async () => 'located')
+    const districts = [{
+      cityCode: '310100', cityName: '上海', districtCode: '310115', districtName: '浦东新区',
+    }]
+    const requestWithCatalogState = requestCurrentLocationForSelection as unknown as (
+      state: LocationEditDraft,
+      controlledDistricts: typeof districts,
+      request: () => Promise<string>,
+      catalogState: { loaded: boolean; activeCityCode: string | null },
+    ) => Promise<unknown>
+
+    await expect(requestWithCatalogState(draft(), districts, locate, {
+      loaded,
+      activeCityCode,
+    })).resolves.toEqual({ ok: false, error: '请先选择受支持的城市与区县' })
+    expect(locate).not.toHaveBeenCalled()
+  })
+
   it('does not invoke location before a controlled non-CITY selection exists', async () => {
     const locate = vi.fn(async () => 'located')
     const state = draft({ districtCode: '310106' })

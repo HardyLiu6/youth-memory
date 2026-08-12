@@ -6,6 +6,7 @@ import type {
   CityCatalogItem,
   DistrictCatalogItem,
   FoodMapOptions,
+  LocationPrecision,
   MyFoodMapProfile,
   UpdateFoodMapProfilePayload,
 } from '@/types'
@@ -40,6 +41,7 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
   const options = ref<FoodMapOptions | null>(null)
   const cities = ref<CityCatalogItem[]>([])
   const districts = ref<DistrictCatalogItem[]>([])
+  const activeDistrictCityCode = ref<string | null>(null)
   const districtLoading = ref(false)
   const districtError = ref('')
   const loading = ref(false)
@@ -97,10 +99,7 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
           return false
         }
       } else {
-        districtGeneration++
-        districts.value = []
-        districtLoading.value = false
-        districtError.value = ''
+        clearDistricts()
       }
       if (!canWriteLoad(generation)) return false
       profile.value = normalizedProfile
@@ -191,12 +190,37 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
     disposed = true
     loadGeneration++
     districtGeneration++
+    districtLoading.value = false
+  }
+
+  function clearDistricts(): void {
+    districtGeneration++
+    districts.value = []
+    activeDistrictCityCode.value = null
+    districtLoading.value = false
+    districtError.value = ''
+  }
+
+  async function ensureDistrictsForPrecision(
+    cityCode: string,
+    precision: LocationPrecision,
+  ): Promise<boolean> {
+    if (precision === 'CITY') {
+      clearDistricts()
+      return true
+    }
+    const normalizedCityCode = cityCode.trim()
+    if (activeDistrictCityCode.value === normalizedCityCode
+      && districts.value.length > 0
+      && !districtError.value) return true
+    return loadDistricts(normalizedCityCode)
   }
 
   async function loadDistricts(cityCode: string): Promise<boolean> {
     const normalizedCityCode = cityCode.trim()
     const generation = ++districtGeneration
     districts.value = []
+    activeDistrictCityCode.value = null
     districtLoading.value = false
     districtError.value = ''
     if (!/^\d{6}$/u.test(normalizedCityCode)) {
@@ -219,6 +243,7 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
         return false
       }
       districts.value = parsed
+      activeDistrictCityCode.value = normalizedCityCode
       return true
     } catch {
       if (!disposed && generation === districtGeneration) {
@@ -235,8 +260,9 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
   }
 
   return {
-    profile, options, cities, districts, districtLoading, districtError,
-    loading, saving, error, ready, load, loadDistricts, save, dispose,
+    profile, options, cities, districts, activeDistrictCityCode, districtLoading, districtError,
+    loading, saving, error, ready, load, loadDistricts, ensureDistrictsForPrecision,
+    save, dispose,
   }
 }
 

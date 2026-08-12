@@ -122,6 +122,7 @@
               :class="{ active: form.districtCode === district.districtCode }"
               :aria-pressed="form.districtCode === district.districtCode"
               :data-district-code="district.districtCode"
+              :disabled="districtLoading"
               @tap="selectDistrict(district.districtCode)"
               @keydown.enter.prevent.stop="activateControl($event, () => selectDistrict(district.districtCode))"
               @keydown.space.prevent.stop="activateControl($event, () => selectDistrict(district.districtCode))"
@@ -130,7 +131,10 @@
             </button>
           </view>
           <view v-if="districtLoading" class="fmp-visible-desc">正在加载区县目录…</view>
-          <view v-else-if="districtError" class="fmp-visible-desc">{{ districtError }}</view>
+          <view v-else-if="districtError" class="fmp-visible-desc">
+            <text>{{ districtError }}</text>
+            <wd-button size="small" plain tabindex="0" @click="retryDistrictsForPrecision" @keydown.enter.prevent.stop="activateControl($event, retryDistrictsForPrecision)" @keydown.space.prevent.stop="activateControl($event, retryDistrictsForPrecision)">重新加载区县</wd-button>
+          </view>
         </view>
         <label v-if="form.locationPrecision === 'PRECISE'" class="fmp-marker-label">
           <text class="fmp-visible-title">标记点名称</text>
@@ -157,12 +161,13 @@
             {{ locationSummary }}
           </view>
         </view>
-        <wd-button size="small" plain tabindex="0" :loading="locating" @click="locateOnceFromPage" @keydown.enter.prevent.stop="activateControl($event, locateOnceFromPage, locating)" @keydown.space.prevent.stop="activateControl($event, locateOnceFromPage, locating)">使用当前位置辅助</wd-button>
+        <wd-button size="small" plain tabindex="0" :loading="locating" :disabled="locating || districtLoading || !pointPickerReady" @click="locateOnceFromPage" @keydown.enter.prevent.stop="activateControl($event, locateOnceFromPage, locating || districtLoading || !pointPickerReady)" @keydown.space.prevent.stop="activateControl($event, locateOnceFromPage, locating || districtLoading || !pointPickerReady)">使用当前位置辅助</wd-button>
         <wd-button
           v-if="form.locationLat !== undefined && form.locationLng !== undefined && !form.locationConfirmed"
           size="small"
           type="primary"
           tabindex="0"
+          :disabled="districtLoading"
           @click="confirmLocation"
           @keydown.enter.prevent="confirmLocation"
           @keydown.space.prevent="confirmLocation"
@@ -388,7 +393,11 @@ const tagOptions = computed<FoodTag[]>(() => {
 })
 
 const canSave = computed(
-  () => profileDependenciesReady.value && !dependenciesLoading.value && !myProfileSaving.value,
+  () => profileDependenciesReady.value
+    && !dependenciesLoading.value
+    && !myProfileSaving.value
+    && !districtLoading.value
+    && (form.locationPrecision === 'CITY' || Boolean(selectedDistrict.value)),
 )
 
 const selectedCityName = computed(() => {
@@ -548,7 +557,7 @@ async function selectCity(city: CityCatalogItem) {
   invalidateLocationEdit()
   if (form.cityCode === city.cityCode) {
     const token = locationCoordinator.start()
-    await profileController.loadDistricts(city.cityCode)
+    await profileController.ensureDistrictsForPrecision(city.cityCode, form.locationPrecision)
     if (!locationCoordinator.isCurrent(token)) return
     await cityPickerFocus.close()
     return
@@ -563,16 +572,26 @@ async function selectCity(city: CityCatalogItem) {
   }
   consentChecked.value = false
   const token = locationCoordinator.start()
-  await profileController.loadDistricts(city.cityCode)
+  await profileController.ensureDistrictsForPrecision(city.cityCode, form.locationPrecision)
   if (!locationCoordinator.isCurrent(token)) return
   await cityPickerFocus.close()
 }
 
-function changePrecision(precision: LocationPrecision) {
+async function changePrecision(precision: LocationPrecision) {
   if (form.locationPrecision === precision) return
   invalidateLocationEdit()
   setLocationPrecision(form, precision)
   consentChecked.value = false
+  const token = locationCoordinator.start()
+  await profileController.ensureDistrictsForPrecision(form.cityCode, precision)
+  if (!locationCoordinator.isCurrent(token)) return
+}
+
+async function retryDistrictsForPrecision() {
+  if (form.locationPrecision === 'CITY') return
+  const token = locationCoordinator.start()
+  await profileController.ensureDistrictsForPrecision(form.cityCode, form.locationPrecision)
+  if (!locationCoordinator.isCurrent(token)) return
 }
 
 function selectDistrict(districtCode: string) {

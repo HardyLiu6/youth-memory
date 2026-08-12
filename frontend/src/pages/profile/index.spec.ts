@@ -294,6 +294,16 @@ describe('profile center design implementation', () => {
 
   it('preflights a controlled non-CITY selection before invoking current location', () => {
     const locate = functionBlock('useCurrentLocation')
+    const locateButton = openingTagForClass('button', 'locate-btn')
+    expect(locateButton).toContain(':disabled="!canUseCurrentLocation"')
+    expect(locateButton).toContain(':aria-disabled="!canUseCurrentLocation"')
+    expect(locateButton).toContain('activateProfileControl($event, useCurrentLocation, !canUseCurrentLocation)')
+    expect(pageSource).toContain('foodMapMod.districtCatalogLoaded.value')
+    expect(pageSource).toContain('foodMapMod.activeDistrictCityCode.value === foodForm.cityCode')
+    const guardIndex = locate.indexOf("locationAssistMessage.value = '请先选择受支持的城市与区县'")
+    const requestIndex = locate.indexOf('requestCurrentLocationForSelection(')
+    expect(guardIndex).toBeGreaterThan(-1)
+    expect(guardIndex).toBeLessThan(requestIndex)
     expect(locate).toContain('requestCurrentLocationForSelection(')
     expect(locate.indexOf('requestCurrentLocationForSelection('))
       .toBeLessThan(locate.indexOf('const located = locationRequest.value'))
@@ -427,7 +437,7 @@ describe('profile center design implementation', () => {
       [save, '@click.stop="saveAll"', 'activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value)'],
       [precision, '@click="setPrecision(p.value)"', 'activateProfileControl($event, () => setPrecision(p.value))'],
       [mapTrigger, '@click="openMapPicker"', 'activateProfileControl($event, openMapPicker, foodForm.locationPrecision === \'CITY\')'],
-      [locate, '@click="useCurrentLocation"', 'activateProfileControl($event, useCurrentLocation, locatingAddress)'],
+      [locate, '@click="useCurrentLocation"', 'activateProfileControl($event, useCurrentLocation, !canUseCurrentLocation)'],
       [availability, '@click="setAvailabilityStatus(s.value)"', 'activateProfileControl($event, () => setAvailabilityStatus(s.value))'],
       [tag, '@click="toggleTag(tag.value)"', 'activateProfileControl($event, () => toggleTag(tag.value))'],
       [visibility, '@click="toggleFoodMapVisibility"', 'activateProfileControl($event, toggleFoodMapVisibility)'],
@@ -701,9 +711,9 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('const saveController = createProfilePageSaveController(executeSaveAll)')
     expect(pageSource).toContain(':disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"')
     expect(pageSource).toContain(':aria-disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"')
-    expect(pageSource).toContain(':aria-busy="saveController.saving.value || profilePageLoad.loading.value"')
-    expect(pageSource).toContain(':class="{ loading: saveController.saving.value || profilePageLoad.loading.value }"')
-    expect(pageSource).toContain("profilePageLoad.loading.value ? '加载中…'")
+    expect(pageSource).toContain(':aria-busy="saveController.saving.value || profilePageLoad.loading.value || foodMapDependencies.loading.value"')
+    expect(pageSource).toContain(':class="{ loading: saveController.saving.value || profilePageLoad.loading.value || foodMapDependencies.loading.value }"')
+    expect(pageSource).toContain("profilePageLoad.loading.value || foodMapDependencies.loading.value ? '加载中…'")
     expect(pageSource).toContain('@click.stop="saveAll"')
     expect(pageSource).not.toContain('@tap.stop="saveAll"')
     expect(pageSource).toContain('const submissionSnapshot = {')

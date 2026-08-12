@@ -1262,6 +1262,97 @@ function mountProfilePageActions({
 }
 
 describe('food-map profile controlled district loading', () => {
+  it.each(['DISTRICT', 'PRECISE'] as const)(
+    'loads the current CITY profile district catalog when upgrading directly to %s',
+    async (precision) => {
+      const cityProfile = {
+        ...profile,
+        districtCode: null,
+        locationLat: null,
+        locationLng: null,
+        locationText: null,
+        locationPrecision: 'CITY' as const,
+      }
+      const dependencies = controllerDependencies({
+        getProfile: vi.fn(async () => cityProfile),
+      })
+      const controller = createFoodMapProfileController(dependencies)
+      const draft = createFoodMapProfileDraft(null)
+
+      await expect(controller.load(draft)).resolves.toBe(true)
+      expect(dependencies.listDistricts).not.toHaveBeenCalled()
+
+      await expect(controller.ensureDistrictsForPrecision(draft.cityCode, precision))
+        .resolves.toBe(true)
+
+      expect(dependencies.listDistricts).toHaveBeenCalledOnce()
+      expect(dependencies.listDistricts).toHaveBeenCalledWith('310100')
+      expect(controller.districts.value).toEqual([district])
+      expect(controller.activeDistrictCityCode.value).toBe('310100')
+    },
+  )
+
+  it('keeps a failed direct upgrade retryable through the same current city', async () => {
+    const cityProfile = {
+      ...profile,
+      districtCode: null,
+      locationLat: null,
+      locationLng: null,
+      locationText: null,
+      locationPrecision: 'CITY' as const,
+    }
+    const dependencies = controllerDependencies({
+      getProfile: vi.fn(async () => cityProfile),
+      listDistricts: vi.fn()
+        .mockRejectedValueOnce(new Error('network'))
+        .mockResolvedValueOnce([district]),
+    })
+    const controller = createFoodMapProfileController(dependencies)
+    const draft = createFoodMapProfileDraft(null)
+    await controller.load(draft)
+
+    await expect(controller.ensureDistrictsForPrecision(draft.cityCode, 'DISTRICT'))
+      .resolves.toBe(false)
+    expect(controller.districtError.value).toBe('暂时无法加载区县目录，请稍后重试')
+    expect(controller.districts.value).toEqual([])
+
+    await expect(controller.ensureDistrictsForPrecision(draft.cityCode, 'DISTRICT'))
+      .resolves.toBe(true)
+    expect(dependencies.listDistricts).toHaveBeenCalledTimes(2)
+    expect(controller.districts.value).toEqual([district])
+  })
+
+  it('drops a direct-upgrade district response that arrives after switching back to CITY', async () => {
+    const pendingDistricts = deferred<unknown>()
+    const cityProfile = {
+      ...profile,
+      districtCode: null,
+      locationLat: null,
+      locationLng: null,
+      locationText: null,
+      locationPrecision: 'CITY' as const,
+    }
+    const dependencies = controllerDependencies({
+      getProfile: vi.fn(async () => cityProfile),
+      listDistricts: vi.fn(() => pendingDistricts.promise),
+    })
+    const controller = createFoodMapProfileController(dependencies)
+    const draft = createFoodMapProfileDraft(null)
+    await controller.load(draft)
+
+    const upgrade = controller.ensureDistrictsForPrecision(draft.cityCode, 'PRECISE')
+    expect(controller.districtLoading.value).toBe(true)
+    await expect(controller.ensureDistrictsForPrecision(draft.cityCode, 'CITY'))
+      .resolves.toBe(true)
+    expect(controller.districtLoading.value).toBe(false)
+
+    pendingDistricts.resolve([district])
+    await expect(upgrade).resolves.toBe(false)
+    expect(controller.districts.value).toEqual([])
+    expect(controller.activeDistrictCityCode.value).toBeNull()
+    expect(controller.districtError.value).toBe('')
+  })
+
   it('loads the saved city district catalog without fabricating a district choice', async () => {
     const dependencies = controllerDependencies()
     const controller = createFoodMapProfileController(dependencies)
@@ -1339,6 +1430,15 @@ describe('food-map profile controlled district loading', () => {
 })
 
 describe('food-map profile mounted page glue', () => {
+  it('wires precision upgrades, retry, and loading gates to the controlled district lifecycle', () => {
+    expect(profileTemplateSource).toContain('async function changePrecision(')
+    expect(profileTemplateSource).toContain('ensureDistrictsForPrecision(form.cityCode, precision)')
+    expect(profileTemplateSource).toContain('@click="retryDistrictsForPrecision"')
+    expect(profileTemplateSource).toContain('重新加载区县')
+    expect(profileTemplateSource).toContain(':disabled="locating || districtLoading"')
+    expect(profileTemplateSource).toContain('&& !districtLoading.value')
+  })
+
   it('does not request options, cities or profile when ACTIVE access is denied', async () => {
     const page = mountProfilePageActions({ active: false })
     await flushPromises()
