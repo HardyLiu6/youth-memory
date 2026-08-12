@@ -93,10 +93,10 @@ export async function requestCurrentLocationForSelection<T>(
   draft: Pick<LocationEditDraft, 'cityCode' | 'districtCode' | 'locationPrecision'>,
   districts: DistrictCatalogItem[],
   locate: () => Promise<T>,
-  catalogState?: ControlledDistrictCatalogState,
+  catalogState: ControlledDistrictCatalogState,
 ): Promise<CurrentLocationRequestResult<T>> {
-  const activeCatalog = catalogState === undefined
-    || (catalogState.loaded && catalogState.activeCityCode === draft.cityCode)
+  const activeCatalog = catalogState.loaded
+    && catalogState.activeCityCode === draft.cityCode
   const controlled = activeCatalog
     && draft.locationPrecision !== 'CITY'
     && Boolean(draft.cityCode && draft.districtCode)

@@ -1173,6 +1173,8 @@ function mountProfilePageActions({
   deferModal = false,
   getProfile,
   districts = [district],
+  districtLoaded = true,
+  activeDistrictCityCode = '310100',
 }: {
   active?: boolean
   loadedProfile?: MyFoodMapProfile
@@ -1183,6 +1185,8 @@ function mountProfilePageActions({
   deferModal?: boolean
   getProfile?: () => Promise<unknown>
   districts?: DistrictCatalogItem[]
+  districtLoaded?: boolean
+  activeDistrictCityCode?: string | null
 } = {}) {
   const dependencies = controllerDependencies({
     getProfile: vi.fn(getProfile || (async () => profileRequest ? await profileRequest : loadedProfile)),
@@ -1205,6 +1209,8 @@ function mountProfilePageActions({
   const locationCoordinator = createLocationEditCoordinator(
     () => locationEditFingerprint(form),
   )
+  const districtLoadedState = ref(districtLoaded)
+  const activeDistrictCityCodeState = ref(activeDistrictCityCode)
   let modalSuccess: ((result: { confirm: boolean }) => void | Promise<void>) | null = null
   const showModal = vi.fn((modal: { success: (result: { confirm: boolean }) => void | Promise<void> }) => {
     if (deferModal) {
@@ -1224,6 +1230,8 @@ function mountProfilePageActions({
         canSave,
         cityCatalog: controller.cities,
         districtCatalog: controller.districts,
+        districtLoaded: districtLoadedState,
+        activeDistrictCityCode: activeDistrictCityCodeState,
         locationCoordinator,
         initializePageAccess,
         locateCurrentAddress: locate,
@@ -1255,6 +1263,8 @@ function mountProfilePageActions({
     showToast,
     actions,
     locationCoordinator,
+    districtLoaded: districtLoadedState,
+    activeDistrictCityCode: activeDistrictCityCodeState,
     confirmDeferredModal: async () => {
       await modalSuccess?.({ confirm: true })
     },
@@ -1439,6 +1449,23 @@ describe('food-map profile mounted page glue', () => {
     expect(profileTemplateSource).toContain('&& !districtLoading.value')
   })
 
+  it('uses one strict location-assistance gate for native, aria, keyboard and click behavior', () => {
+    const locateButton = extractOpeningTags(profileTemplateSource, 'wd-button')
+      .find(tag => tag.includes('@click="locateOnceFromPage"')) || ''
+
+    expect(locateButton).toContain(':disabled="locationAssistanceDisabled"')
+    expect(locateButton).toContain(':aria-disabled="locationAssistanceDisabled"')
+    expect(locateButton).toContain(
+      'activateControl($event, locateOnceFromPage, locationAssistanceDisabled)',
+    )
+    expect(profileTemplateSource).toMatch(
+      /async function locateOnceFromPage\(\)[\s\S]*if \(locationAssistanceDisabled\.value\) return/u,
+    )
+    expect(profileTemplateSource).toMatch(
+      /const pointPickerReady = computed\([\s\S]*districtLoaded\.value[\s\S]*activeDistrictCityCode\.value === form\.cityCode/u,
+    )
+  })
+
   it('does not request options, cities or profile when ACTIVE access is denied', async () => {
     const page = mountProfilePageActions({ active: false })
     await flushPromises()
@@ -1499,18 +1526,46 @@ describe('food-map profile mounted page glue', () => {
     })
   })
 
+  it.each([
+    ['the district catalog is not loaded', false, '310100'],
+    ['another city catalog is active', true, '110100'],
+  ])('does not call location when %s', async (_scenario, districtLoaded, activeDistrictCityCode) => {
+    const locate = vi.fn(async () => ({
+      source: 'amap' as const,
+      longitude: 121.5,
+      latitude: 31.2,
+      formattedAddress: '上海市浦东新区',
+      address: {
+        province: '上海市', provinceCode: '310000', city: '上海市',
+        cityCode: '310100', cityAdcode: '310100', district: '浦东新区', districtCode: '310115',
+      },
+    }))
+    const page = mountProfilePageActions({ locate, districtLoaded, activeDistrictCityCode })
+    await flushPromises()
+    page.form.locationPrecision = 'DISTRICT'
+
+    await page.actions.locateOnce()
+
+    expect(locate).not.toHaveBeenCalled()
+    expect(page.showToast).toHaveBeenCalledWith({
+      title: '请先选择受支持的城市与区县',
+      icon: 'none',
+    })
+  })
+
   it('finishes locating and revokes consent after a successful exact-district location', async () => {
+    const locate = vi.fn(async () => ({
+      source: 'amap' as const,
+      longitude: 121.5,
+      latitude: 31.2,
+      formattedAddress: '上海市浦东新区',
+      address: {
+        province: '上海市', provinceCode: '310000', city: '上海市',
+        cityCode: '310100', cityAdcode: '310100', district: '浦东新区', districtCode: '310115',
+      },
+    }))
     const page = mountProfilePageActions({
-      locate: vi.fn(async () => ({
-        source: 'amap' as const,
-        longitude: 121.5,
-        latitude: 31.2,
-        formattedAddress: '上海市浦东新区',
-        address: {
-          province: '上海市', provinceCode: '310000', city: '上海市',
-          cityCode: '310100', cityAdcode: '310100', district: '浦东新区', districtCode: '310115',
-        },
-      })),
+      locate,
     })
     await flushPromises()
     page.form.locationPrecision = 'DISTRICT'
@@ -1519,6 +1574,7 @@ describe('food-map profile mounted page glue', () => {
     await page.wrapper.get('[data-action="locate"]').trigger('click')
     await flushPromises()
 
+    expect(locate).toHaveBeenCalledOnce()
     expect(page.actions.locating.value).toBe(false)
     expect(page.consentChecked.value).toBe(false)
     expect(page.form).toMatchObject({

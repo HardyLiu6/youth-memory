@@ -22,6 +22,8 @@ interface FoodMapProfilePageActionsDependencies {
   canSave: Readonly<Ref<boolean>>
   cityCatalog: Readonly<Ref<CityCatalogItem[]>>
   districtCatalog: Readonly<Ref<DistrictCatalogItem[]>>
+  districtLoaded: Readonly<Ref<boolean>>
+  activeDistrictCityCode: Readonly<Ref<string | null>>
   locationCoordinator: LocationEditCoordinator
   initializePageAccess: (loader: () => void | Promise<void>) => Promise<boolean>
   locateCurrentAddress: () => Promise<LocatedAddress>
@@ -99,6 +101,10 @@ export function useFoodMapProfilePageActions(
         dependencies.form,
         dependencies.districtCatalog.value,
         dependencies.locateCurrentAddress,
+        {
+          loaded: dependencies.districtLoaded.value,
+          activeCityCode: dependencies.activeDistrictCityCode.value,
+        },
       )
       if (!locationRequest.ok) {
         dependencies.showToast({ title: locationRequest.error, icon: 'none' })

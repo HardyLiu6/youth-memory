@@ -161,7 +161,7 @@
             {{ locationSummary }}
           </view>
         </view>
-        <wd-button size="small" plain tabindex="0" :loading="locating" :disabled="locating || districtLoading || !pointPickerReady" @click="locateOnceFromPage" @keydown.enter.prevent.stop="activateControl($event, locateOnceFromPage, locating || districtLoading || !pointPickerReady)" @keydown.space.prevent.stop="activateControl($event, locateOnceFromPage, locating || districtLoading || !pointPickerReady)">使用当前位置辅助</wd-button>
+        <wd-button size="small" plain tabindex="0" :loading="locating" :disabled="locationAssistanceDisabled" :aria-disabled="locationAssistanceDisabled" @click="locateOnceFromPage" @keydown.enter.prevent.stop="activateControl($event, locateOnceFromPage, locationAssistanceDisabled)" @keydown.space.prevent.stop="activateControl($event, locateOnceFromPage, locationAssistanceDisabled)">使用当前位置辅助</wd-button>
         <wd-button
           v-if="form.locationLat !== undefined && form.locationLng !== undefined && !form.locationConfirmed"
           size="small"
@@ -362,6 +362,7 @@ const cityCatalog = profileController.cities
 const districtOptions = profileController.districts
 const districtLoading = profileController.districtLoading
 const districtError = profileController.districtError
+const activeDistrictCityCode = profileController.activeDistrictCityCode
 const dependenciesLoading = profileController.loading
 const profileDependenciesReady = profileController.ready
 const dependencyError = profileController.error
@@ -408,10 +409,23 @@ const selectedControlledCity = computed(() => (
   cityCatalog.value.find(city => city.cityCode === form.cityCode) || null
 ))
 const selectedDistrict = computed(() => (
-  districtOptions.value.find(district => district.districtCode === form.districtCode) || null
+  districtOptions.value.find(district => district.cityCode === form.cityCode
+    && district.districtCode === form.districtCode) || null
 ))
+const districtLoaded = computed(() => activeDistrictCityCode.value === form.cityCode
+  && districtOptions.value.length > 0
+  && !districtLoading.value
+  && !districtError.value)
 const pointPickerReady = computed(() => form.locationPrecision !== 'CITY'
+  && districtLoaded.value
+  && activeDistrictCityCode.value === form.cityCode
   && Boolean(selectedControlledCity.value && selectedDistrict.value))
+const locationAssistanceDisabled = computed(() => !pointPickerReady.value
+  || !canSave.value
+  || dependenciesLoading.value
+  || myProfileSaving.value
+  || districtLoading.value
+  || locating.value)
 const pointPickerCenter = computed<[number, number]>(() => (
   resolveLocationPickerCenter(
     form.locationLng,
@@ -468,6 +482,8 @@ const {
   canSave,
   cityCatalog,
   districtCatalog: districtOptions,
+  districtLoaded,
+  activeDistrictCityCode,
   locationCoordinator,
   initializePageAccess,
   locateCurrentAddress,
@@ -614,6 +630,7 @@ function handlePreciseMarkerLabelInput() {
 }
 
 async function locateOnceFromPage() {
+  if (locationAssistanceDisabled.value) return
   await locateOnceFromActions()
 }
 

@@ -34,14 +34,7 @@ describe('controlled current-location selection', () => {
     const districts = [{
       cityCode: '310100', cityName: '上海', districtCode: '310115', districtName: '浦东新区',
     }]
-    const requestWithCatalogState = requestCurrentLocationForSelection as unknown as (
-      state: LocationEditDraft,
-      controlledDistricts: typeof districts,
-      request: () => Promise<string>,
-      catalogState: { loaded: boolean; activeCityCode: string | null },
-    ) => Promise<unknown>
-
-    await expect(requestWithCatalogState(draft(), districts, locate, {
+    await expect(requestCurrentLocationForSelection(draft(), districts, locate, {
       loaded,
       activeCityCode,
     })).resolves.toEqual({ ok: false, error: '请先选择受支持的城市与区县' })
@@ -55,7 +48,10 @@ describe('controlled current-location selection', () => {
       cityCode: '310100', cityName: '上海', districtCode: '310115', districtName: '浦东新区',
     }]
 
-    await expect(requestCurrentLocationForSelection(state, districts, locate))
+    await expect(requestCurrentLocationForSelection(state, districts, locate, {
+      loaded: true,
+      activeCityCode: '310100',
+    }))
       .resolves.toEqual({ ok: false, error: '请先选择受支持的城市与区县' })
     expect(locate).not.toHaveBeenCalled()
   })
