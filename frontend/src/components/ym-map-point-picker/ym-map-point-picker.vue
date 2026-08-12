@@ -58,7 +58,7 @@
 
     <p v-if="candidate" class="candidate-summary">
       已选：{{ candidate.address.province }} · {{ candidate.address.city }} · {{ candidate.address.district }}
-      <span>{{ candidate.longitude.toFixed(6) }}, {{ candidate.latitude.toFixed(6) }}</span>
+      <span>待确认 · 确认后才会写入资料</span>
     </p>
     <p v-else class="candidate-summary candidate-summary-empty">请使用地图中心点生成候选位置</p>
     <p class="picker-status" role="status" aria-live="polite">{{ statusMessage }}</p>

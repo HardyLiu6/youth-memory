@@ -150,6 +150,7 @@
           :disabled="locating || districtLoading"
           @confirm="handlePointConfirm"
         />
+        <view v-if="pointPickerReady" class="fmp-visible-desc">拖动地图或点击地图选择中心点</view>
         <view class="fmp-visible-info">
           <view class="fmp-visible-title">本次位置</view>
           <view class="fmp-visible-desc">
@@ -306,13 +307,17 @@ import {
   FOOD_TAG_CONFIG,
 } from '@/modules/food-map/config'
 import {
-  applyLocatedPosition,
-  confirmLocatedPosition,
   createFoodMapProfileDraft,
   hasSameLocationIdentity,
   profileLocationSummary,
   setLocationPrecision,
 } from './profile-runtime'
+import {
+  commitConfirmedLocation,
+  createLocationEditCoordinator,
+  locationEditFingerprint,
+  resolveLocationPickerCenter,
+} from '@/modules/food-map/location-edit'
 import {
   CITY_LOCATION_CONSENT,
   createFoodMapProfileController,
@@ -369,6 +374,9 @@ const {
 const consentChecked = ref(false)
 const showCityPicker = ref(false)
 const form = reactive(createFoodMapProfileDraft(null))
+const locationCoordinator = createLocationEditCoordinator(
+  () => locationEditFingerprint(form),
+)
 const precisionOptions: LocationPrecision[] = ['CITY', 'DISTRICT', 'PRECISE']
 const statusOptions = computed<AvailabilityStatus[]>(() => {
   const statuses = options.value?.availabilityStatuses
@@ -396,9 +404,14 @@ const selectedDistrict = computed(() => (
 const pointPickerReady = computed(() => form.locationPrecision !== 'CITY'
   && Boolean(selectedControlledCity.value && selectedDistrict.value))
 const pointPickerCenter = computed<[number, number]>(() => (
-  Number.isFinite(form.locationLng) && Number.isFinite(form.locationLat)
-    ? [form.locationLng as number, form.locationLat as number]
-    : [selectedControlledCity.value?.longitude || 0, selectedControlledCity.value?.latitude || 0]
+  resolveLocationPickerCenter(
+    form.locationLng,
+    form.locationLat,
+    {
+      longitude: selectedControlledCity.value?.longitude || 0,
+      latitude: selectedControlledCity.value?.latitude || 0,
+    },
+  )
 ))
 const pointPickerExpectedAddress = computed(() => ({
   cityCode: form.cityCode,
@@ -435,6 +448,7 @@ const {
   locating,
   loadProfileDependencies,
   locateOnce: locateOnceFromActions,
+  invalidateLocationEdit,
   confirmLocation,
   onSave,
   onExit,
@@ -445,6 +459,7 @@ const {
   canSave,
   cityCatalog,
   districtCatalog: districtOptions,
+  locationCoordinator,
   initializePageAccess,
   locateCurrentAddress,
   formatLocationError,
@@ -530,8 +545,11 @@ function handleCityDialogTab(event: AccessibleKeyboardEvent) {
 }
 
 async function selectCity(city: CityCatalogItem) {
+  invalidateLocationEdit()
   if (form.cityCode === city.cityCode) {
+    const token = locationCoordinator.start()
     await profileController.loadDistricts(city.cityCode)
+    if (!locationCoordinator.isCurrent(token)) return
     await cityPickerFocus.close()
     return
   }
@@ -544,12 +562,15 @@ async function selectCity(city: CityCatalogItem) {
     setLocationPrecision(form, form.locationPrecision)
   }
   consentChecked.value = false
+  const token = locationCoordinator.start()
   await profileController.loadDistricts(city.cityCode)
+  if (!locationCoordinator.isCurrent(token)) return
   await cityPickerFocus.close()
 }
 
 function changePrecision(precision: LocationPrecision) {
   if (form.locationPrecision === precision) return
+  invalidateLocationEdit()
   setLocationPrecision(form, precision)
   consentChecked.value = false
 }
@@ -557,6 +578,7 @@ function changePrecision(precision: LocationPrecision) {
 function selectDistrict(districtCode: string) {
   if (!districtOptions.value.some(district => district.districtCode === districtCode)) return
   if (form.districtCode === districtCode) return
+  invalidateLocationEdit()
   form.districtCode = districtCode
   form.locationLat = undefined
   form.locationLng = undefined
@@ -567,6 +589,7 @@ function selectDistrict(districtCode: string) {
 
 function handlePreciseMarkerLabelInput() {
   if (form.locationPrecision !== 'PRECISE') return
+  invalidateLocationEdit()
   form.locationConfirmed = false
   consentChecked.value = false
 }
@@ -576,24 +599,10 @@ async function locateOnceFromPage() {
 }
 
 function handlePointConfirm(candidate: MapPointCandidate) {
-  if (candidate.address.cityCode !== form.cityCode
-    || candidate.address.districtCode !== form.districtCode) {
-    ymToast({ title: '选点不在所选城市或区县内', icon: 'none' })
-    return
-  }
-  if (form.locationPrecision === 'PRECISE'
-    && (form.markerLabel.trim().length < 1 || form.markerLabel.trim().length > 80)) {
-    ymToast({ title: '请填写 1 至 80 个字的标记点名称', icon: 'none' })
-    return
-  }
-  const accepted = applyLocatedPosition(form, {
-    longitude: candidate.longitude,
-    latitude: candidate.latitude,
-    cityCode: candidate.address.cityCode,
-    districtCode: candidate.address.districtCode || '',
-  })
-  if (!accepted || !confirmLocatedPosition(form)) {
-    ymToast({ title: '位置数据无效，请重新选择', icon: 'none' })
+  invalidateLocationEdit()
+  const result = commitConfirmedLocation(form, candidate)
+  if (!result.ok) {
+    ymToast({ title: result.error, icon: 'none' })
     return
   }
   consentChecked.value = false

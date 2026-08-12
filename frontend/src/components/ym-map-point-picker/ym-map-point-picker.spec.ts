@@ -159,7 +159,7 @@ describe('YmMapPointPicker', () => {
     expect(wrapper.text()).not.toContain('浦东新区')
   })
 
-  it('shows only the controlled address and coordinate candidate summary', async () => {
+  it('shows only the controlled address and pending state without exposing coordinates', async () => {
     pickerMock.setConfirmCenter(vi.fn(async () => ({
       ...candidate(),
       address: {
@@ -174,7 +174,9 @@ describe('YmMapPointPicker', () => {
     await useCenter(wrapper)
 
     expect(wrapper.text()).toContain('上海 · 上海 · 浦东新区')
-    expect(wrapper.text()).toContain('121.500000, 31.200000')
+    expect(wrapper.text()).toContain('待确认')
+    expect(wrapper.text()).not.toContain('121.500000')
+    expect(wrapper.text()).not.toContain('31.200000')
     expect(wrapper.text()).not.toContain('世纪大道')
     expect(wrapper.text()).not.toContain('100号')
     await wrapper.get('button[aria-label="确认选点"]').trigger('click')
@@ -202,19 +204,25 @@ describe('YmMapPointPicker', () => {
     const first = deferred<MapPointCandidate>()
     const confirmCenter = vi.fn()
       .mockImplementationOnce(() => first.promise)
-      .mockResolvedValueOnce(candidate({ longitude: 121.6 }))
+      .mockResolvedValueOnce(candidate({
+        longitude: 121.6,
+        address: { ...candidate().address, district: '较新候选点' },
+      }))
     pickerMock.setConfirmCenter(confirmCenter)
     const wrapper = await mountPicker()
 
     const firstClick = wrapper.get('button[aria-label="使用地图中心点"]').trigger('click')
     await flushPromises()
     await useCenter(wrapper)
-    first.resolve(candidate({ longitude: 121.4 }))
+    first.resolve(candidate({
+      longitude: 121.4,
+      address: { ...candidate().address, district: '迟到候选点' },
+    }))
     await firstClick
     await flushPromises()
 
-    expect(wrapper.text()).toContain('121.600000')
-    expect(wrapper.text()).not.toContain('121.400000')
+    expect(wrapper.text()).toContain('较新候选点')
+    expect(wrapper.text()).not.toContain('迟到候选点')
   })
 
   it('clears a candidate and invalidates an in-flight lookup when the expected address changes', async () => {
@@ -290,7 +298,7 @@ describe('YmMapPointPicker', () => {
     stalePicker.notifyCenterChange()
     await nextTick()
 
-    expect(wrapper.text()).toContain('121.600000')
+    expect(wrapper.text()).toContain('浦东新区')
   })
 
   it('destroys and creates a fresh adapter when the map center changes', async () => {
@@ -354,7 +362,8 @@ describe('YmMapPointPicker', () => {
 
     expect(confirmCenter).toHaveBeenCalledTimes(2)
     expect(wrapper.emitted('confirm')).toEqual([[candidate({ longitude: 121.6 })]])
-    expect(wrapper.text()).toContain('121.600000')
+    expect(wrapper.text()).toContain('待确认')
+    expect(wrapper.text()).not.toContain('121.600000')
   })
 
   it('does not emit and preserves the candidate when final confirmation fails', async () => {
@@ -438,7 +447,7 @@ describe('YmMapPointPicker', () => {
     await oldLookup
     await flushPromises()
 
-    expect(wrapper.text()).toContain('121.600000')
+    expect(wrapper.text()).toContain('浦东新区')
     expect(wrapper.get('[role="status"]').text()).toBe('')
   })
 
@@ -500,7 +509,8 @@ describe('YmMapPointPicker', () => {
     await flushPromises()
 
     expect(wrapper.emitted('confirm')).toBeUndefined()
-    expect(wrapper.text()).toContain('121.500000')
+    expect(wrapper.text()).toContain('浦东新区')
+    expect(wrapper.text()).not.toContain('121.500000')
     expect(wrapper.text()).not.toContain('121.600000')
   })
 

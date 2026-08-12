@@ -435,6 +435,73 @@ describe('useDashboard', () => {
     expect(updateMapProfile).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['legacy PRECISE without district', {
+      locationPrecision: 'PRECISE' as const,
+      districtCode: null,
+      locationLat: 31.23,
+      locationLng: 121.47,
+      locationText: '上海市 · 浦东新区 · 公司',
+    }],
+    ['DISTRICT without paired coordinates', {
+      locationPrecision: 'DISTRICT' as const,
+      districtCode: '310115',
+      locationLat: 31.23,
+      locationLng: null,
+      locationText: '上海市 · 浦东新区',
+    }],
+    ['PRECISE without reusable controlled text', {
+      locationPrecision: 'PRECISE' as const,
+      districtCode: '310115',
+      locationLat: 31.23,
+      locationLng: 121.47,
+      locationText: '',
+    }],
+  ])('blocks incomplete %s baseline without sending PUT', async (_name, fields) => {
+    const updateMapProfile = vi.fn(async () => mapProfile)
+    const dashboard = useDashboard(dependencies({
+      getMapProfile: vi.fn(async () => ({ ...mapProfile, ...fields, visible: false })),
+      updateMapProfile,
+    }))
+    await dashboard.load()
+
+    expect(dashboard.mapVisibilityState.value).toBe('incomplete')
+    expect(await dashboard.setMapVisible(true)).toBe('incomplete')
+    expect(updateMapProfile).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['DISTRICT', '上海市 · 浦东新区'],
+    ['PRECISE', '上海市 · 浦东新区 · 公司'],
+  ] as const)('reopens a complete %s baseline without submitting server locationText', async (
+    locationPrecision, locationText,
+  ) => {
+    const updateMapProfile = vi.fn(async (_payload: UpdateFoodMapProfilePayload) => mapProfile)
+    const dashboard = useDashboard(dependencies({
+      getMapProfile: vi.fn(async () => ({
+        ...mapProfile,
+        visible: false,
+        districtCode: '310115',
+        locationLat: 31.23,
+        locationLng: 121.47,
+        locationText,
+        locationPrecision,
+      })),
+      updateMapProfile,
+    }))
+    await dashboard.load()
+
+    expect(await dashboard.setMapVisible(true)).toBe('updated')
+    expect(updateMapProfile).toHaveBeenCalledWith(expect.objectContaining({
+      districtCode: '310115',
+      locationLat: 31.23,
+      locationLng: 121.47,
+      markerLabel: null,
+      locationPrecision,
+    }))
+    expect(updateMapProfile.mock.calls[0][0]).not.toHaveProperty('locationText')
+  })
+
   it('prohibits enabling when the privacy options request fails', async () => {
     const updateMapProfile = vi.fn(async () => mapProfile)
     const dashboard = useDashboard(dependencies({

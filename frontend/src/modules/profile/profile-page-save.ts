@@ -362,15 +362,23 @@ export function createProfileFoodMapDependenciesController(
   const error = ref('')
   const canSave = computed(() => ready.value && !loading.value)
   let inFlight: Promise<boolean> | null = null
+  let generation = 0
+  let disposed = false
+
+  function isCurrent(loadGeneration: number): boolean {
+    return !disposed && loadGeneration === generation
+  }
 
   function load(): Promise<boolean> {
     if (inFlight) return inFlight
+    const loadGeneration = ++generation
     loading.value = true
     ready.value = false
     error.value = ''
     const operation = (async () => {
       try {
         await Promise.all([options.loadOptions(), options.loadCities(), options.loadProfile()])
+        if (!isCurrent(loadGeneration)) return false
         const loadedOptions = options.getOptions()
         const cities = options.getCities()
         const profile = options.getProfile()
@@ -380,6 +388,7 @@ export function createProfileFoodMapDependenciesController(
         }
         if (profile.cityCode && options.loadDistricts) {
           await options.loadDistricts(profile.cityCode)
+          if (!isCurrent(loadGeneration)) return false
           const districts = options.getDistricts?.() || []
           if (profile.locationPrecision !== 'CITY'
             && !districts.some(district => district.cityCode === profile.cityCode
@@ -393,10 +402,11 @@ export function createProfileFoodMapDependenciesController(
         ready.value = true
         return true
       } catch {
+        if (!isCurrent(loadGeneration)) return false
         error.value = options.getError() || '暂时无法加载蹭饭资料，请稍后重试'
         return false
       } finally {
-        loading.value = false
+        if (isCurrent(loadGeneration)) loading.value = false
       }
     })().finally(() => {
       if (inFlight === operation) inFlight = null
@@ -405,7 +415,15 @@ export function createProfileFoodMapDependenciesController(
     return operation
   }
 
-  return { loading, ready, error, canSave, load, retry: load }
+  function dispose() {
+    disposed = true
+    generation += 1
+    loading.value = false
+    ready.value = false
+    error.value = ''
+  }
+
+  return { loading, ready, error, canSave, load, retry: load, dispose }
 }
 
 /** 为整条资料保存流程提供单一的并发锁和保存状态。 */

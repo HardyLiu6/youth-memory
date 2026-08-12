@@ -417,6 +417,37 @@ describe('profile page food-map dependency controller', () => {
     expect(profileEdit).toBe('重试前继续编辑的昵称')
     expect(contactEdit).toBe('重试前继续编辑的联系方式')
   })
+
+  it('does not apply a late district directory result after disposal', async () => {
+    const pendingDistricts = deferred<void>()
+    const applyProfile = vi.fn()
+    const commitFoodMapBaseline = vi.fn()
+    const controller = profilePageSave.createProfileFoodMapDependenciesController({
+      loadOptions: vi.fn(async () => undefined),
+      loadCities: vi.fn(async () => undefined),
+      loadProfile: vi.fn(async () => undefined),
+      loadDistricts: vi.fn(() => pendingDistricts.promise),
+      getOptions: () => mapOptions,
+      getCities: () => [mapCity],
+      getProfile: () => existingMapProfile,
+      getDistricts: () => [mapDistrict],
+      getError: () => '',
+      applyProfile,
+      commitFoodMapBaseline,
+    })
+
+    const loading = controller.load()
+    await Promise.resolve()
+    controller.dispose()
+    pendingDistricts.resolve()
+
+    await expect(loading).resolves.toBe(false)
+    expect(applyProfile).not.toHaveBeenCalled()
+    expect(commitFoodMapBaseline).not.toHaveBeenCalled()
+    expect(controller.loading.value).toBe(false)
+    expect(controller.ready.value).toBe(false)
+    expect(controller.error.value).toBe('')
+  })
 })
 
 function createHarness(options: {

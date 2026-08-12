@@ -29,6 +29,11 @@ import type { CityCatalogItem, DistrictCatalogItem, FoodMapOptions, MyFoodMapPro
 import type { LocatedAddress } from '@/platform/location'
 import { findAddressByCityCode } from '@/components/ym-address-cascade/address-data'
 import {
+  commitConfirmedLocation,
+  createLocationEditCoordinator,
+  locationEditFingerprint,
+} from '@/modules/food-map/location-edit'
+import {
   CITY_CLOSE_ID,
   CITY_DIALOG_ID,
   CITY_TRIGGER_ID,
@@ -1194,6 +1199,9 @@ function mountProfilePageActions({
     return true
   })
   const showToast = vi.fn()
+  const locationCoordinator = createLocationEditCoordinator(
+    () => locationEditFingerprint(form),
+  )
   let modalSuccess: ((result: { confirm: boolean }) => void | Promise<void>) | null = null
   const showModal = vi.fn((modal: { success: (result: { confirm: boolean }) => void | Promise<void> }) => {
     if (deferModal) {
@@ -1213,6 +1221,7 @@ function mountProfilePageActions({
         canSave,
         cityCatalog: controller.cities,
         districtCatalog: controller.districts,
+        locationCoordinator,
         initializePageAccess,
         locateCurrentAddress: locate,
         formatLocationError: () => '定位失败，请手动选择地址',
@@ -1242,6 +1251,7 @@ function mountProfilePageActions({
     initializePageAccess,
     showToast,
     actions,
+    locationCoordinator,
     confirmDeferredModal: async () => {
       await modalSuccess?.({ confirm: true })
     },
@@ -1442,6 +1452,48 @@ describe('food-map profile mounted page glue', () => {
     expect(page.form.locationConfirmed).toBe(false)
     expect(page.form.visible).toBe(false)
     expect(page.actions.locating.value).toBe(true)
+    expect(page.showToast).not.toHaveBeenCalled()
+  })
+
+  it('drops a pending location after a newer map point is confirmed', async () => {
+    const pending = deferred<LocatedAddress>()
+    const page = mountProfilePageActions({ locate: () => pending.promise })
+    await flushPromises()
+    page.form.locationPrecision = 'PRECISE'
+    page.form.markerLabel = '新确认点'
+    await page.wrapper.get('[data-action="locate"]').trigger('click')
+
+    expect(commitConfirmedLocation(page.form, {
+      longitude: 121.61,
+      latitude: 31.31,
+      address: {
+        province: '上海市',
+        provinceCode: '310000',
+        city: '上海市',
+        cityCode: '310100',
+        cityAdcode: '310100',
+        district: '浦东新区',
+        districtCode: '310115',
+      },
+    })).toEqual({ ok: true })
+    page.locationCoordinator.invalidate()
+    pending.resolve({
+      source: 'amap',
+      longitude: 121.5,
+      latitude: 31.2,
+      formattedAddress: '上海市浦东新区',
+      address: {
+        province: '上海市', provinceCode: '310000', city: '上海市',
+        cityCode: '310100', cityAdcode: '310100', district: '浦东新区', districtCode: '310115',
+      },
+    })
+    await flushPromises()
+
+    expect(page.form).toMatchObject({
+      locationLng: 121.61,
+      locationLat: 31.31,
+      locationConfirmed: true,
+    })
     expect(page.showToast).not.toHaveBeenCalled()
   })
 

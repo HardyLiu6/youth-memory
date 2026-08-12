@@ -10,6 +10,7 @@ import type {
   PageData,
   UpdateFoodMapProfilePayload,
 } from '@/types'
+import { isValidCoordinate } from '@/modules/food-map/profile-privacy'
 
 type MapVisibilityState =
   | 'loading'
@@ -48,6 +49,18 @@ const defaultDependencies: DashboardDependencies = {
 
 function message(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
+}
+
+function isReusableMapProfile(profile: MyFoodMapProfile | null): boolean {
+  if (!profile?.cityCode || !profile.availabilityStatus) return false
+  if (profile.locationPrecision === 'CITY') return true
+  if (!profile.districtCode?.trim()
+    || !isValidCoordinate(profile.locationLng, 73, 136)
+    || !isValidCoordinate(profile.locationLat, 3, 54)) {
+    return false
+  }
+  return profile.locationPrecision === 'DISTRICT'
+    || Boolean(profile.locationText?.trim())
 }
 
 /** dashboard 真实 API 编排；每个区块独立失败，不提供静态业务数据回退。 */
@@ -91,8 +104,7 @@ export function useDashboard(dependencies: DashboardDependencies = defaultDepend
   })
   const mapCityName = computed(() =>
     cities.value.find(city => city.cityCode === mapCityCode.value)?.cityName || '')
-  const isMapComplete = computed(() =>
-    Boolean(mapProfile.value?.cityCode && mapProfile.value?.availabilityStatus))
+  const isMapComplete = computed(() => isReusableMapProfile(mapProfile.value))
   const hasCurrentPrivacyConfirmation = computed(() =>
     Boolean(
       options.value

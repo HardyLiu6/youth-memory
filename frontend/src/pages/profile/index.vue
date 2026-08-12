@@ -677,7 +677,7 @@
         @keydown.esc.prevent="handleMapDialogEscape"
       >
         <view class="map-modal-head">
-          <view><text class="mm-title">选择大致标记点</text><text class="mm-sub">基于受控城市中心手动选择 · 不采集实时定位</text></view>
+          <view><text class="mm-title">选择大致标记点</text><text class="mm-sub">拖动地图或点击地图选择中心点 · 不采集实时定位</text></view>
           <button
             id="profile-map-picker-close"
             type="button"
@@ -763,6 +763,14 @@ import { ymToast } from '@/modules/feedback/use-feedback'
 import { chooseAndReplaceAvatar } from '@/modules/profile/choose-avatar'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import type { FoodMapProfileDraft } from '@/modules/food-map/profile-privacy'
+import {
+  commitConfirmedLocation,
+  createLocationEditCoordinator,
+  isValidLocationCoordinatePair,
+  locationEditFingerprint,
+  resolveLocationPickerCenter,
+  type LocationEditDraft,
+} from '@/modules/food-map/location-edit'
 import { PRECISE_LOCATION_DISCLOSURE } from '@/pages/food-map/profile-controller'
 import {
   profileLocationSummary,
@@ -889,6 +897,7 @@ const foodForm = reactive({
   cityCode: '',
   cityAdcode: '',
   district: '',
+  addressDistrictCode: '',
   districtCode: '',
   locationPrecision: 'CITY' as LocationPrecision,
   markerLabel: '',
@@ -901,6 +910,20 @@ const foodForm = reactive({
   consent: false,
   locationConfirmed: false,
 })
+function toFoodLocationEditDraft(): LocationEditDraft {
+  return {
+    cityCode: foodForm.cityCode,
+    districtCode: foodForm.districtCode,
+    locationPrecision: foodForm.locationPrecision,
+    markerLabel: foodForm.markerLabel,
+    locationLng: foodForm.lng === '' ? undefined : Number(foodForm.lng),
+    locationLat: foodForm.lat === '' ? undefined : Number(foodForm.lat),
+    locationConfirmed: foodForm.locationConfirmed,
+  }
+}
+const profileLocationCoordinator = createLocationEditCoordinator(
+  () => locationEditFingerprint(toFoodLocationEditDraft()),
+)
 const MAX_FOOD_TAGS = 5
 
 const showCard = reactive<Record<CardSwitchKey, boolean>>({
@@ -1117,12 +1140,10 @@ const selectedControlledDistrict = computed(() => (
   )) || null
 ))
 const pointPickerCenter = computed<[number, number]>(() => {
-  const longitude = Number(foodForm.lng)
-  const latitude = Number(foodForm.lat)
-  return foodForm.lng !== '' && foodForm.lat !== ''
-    && Number.isFinite(longitude) && Number.isFinite(latitude)
-    ? [longitude, latitude]
-    : [selectedControlledCity.value?.longitude || 0, selectedControlledCity.value?.latitude || 0]
+  return resolveLocationPickerCenter(foodForm.lng, foodForm.lat, {
+    longitude: selectedControlledCity.value?.longitude || 0,
+    latitude: selectedControlledCity.value?.latitude || 0,
+  })
 })
 const pointPickerExpectedAddress = computed(() => ({
   cityCode: foodForm.cityCode,
@@ -1137,7 +1158,7 @@ const addressValue = computed<AddressCascadeValue>(() => ({
   cityCode: foodForm.cityCode,
   cityAdcode: foodForm.cityAdcode,
   district: foodForm.district,
-  districtCode: foodForm.districtCode,
+  districtCode: foodForm.addressDistrictCode,
 }))
 const completion = computed(() => {
   const fields = [form.nickname, form.realName, form.className, form.major, form.bio, form.currentCityCode, foodForm.cityCode, contacts.some((item) => item.visible)]
@@ -1348,13 +1369,16 @@ function onStatusPick(event: any) {
 }
 
 async function onAddressChange(value: AddressCascadeValue) {
+  invalidateProfileLocationEdit()
   const controlledCityCode = resolveLocatedCityCode(value, foodMapMod.cityCatalog.value)
   if (!controlledCityCode || !value.districtCode) {
     locationAssistTone.value = 'error'
     locationAssistMessage.value = '当前城市或区县暂未开放，请重新选择'
     return
   }
+  const token = profileLocationCoordinator.start()
   await foodMapMod.loadDistrictCatalog(controlledCityCode)
+  if (!profileLocationCoordinator.isCurrent(token)) return
   const supported = foodMapMod.districtCatalog.value.some(district => (
     district.cityCode === controlledCityCode && district.districtCode === value.districtCode
   ))
@@ -1384,15 +1408,20 @@ function applyAddress(value: AddressCascadeValue, syncProfileCity = true): boole
   foodForm.cityCode = controlledCityCode
   foodForm.cityAdcode = value.cityAdcode ?? ''
   foodForm.district = value.district
-  foodForm.districtCode = value.districtCode ?? ''
+  foodForm.addressDistrictCode = value.districtCode ?? ''
+  foodForm.districtCode = foodForm.locationPrecision === 'CITY'
+    ? ''
+    : foodForm.addressDistrictCode
   if (syncProfileCity) form.currentCityCode = controlledCityCode
   return true
 }
 
 function setPrecision(value: LocationPrecision) {
   if (foodForm.locationPrecision === value) return
+  invalidateProfileLocationEdit()
   foodForm.locationPrecision = value
   resetLocationSelection()
+  if (value === 'CITY') foodForm.districtCode = ''
   locationAssistMessage.value = ''
   markDirty()
 }
@@ -1420,23 +1449,32 @@ async function handleMapDialogEscape(event: AccessibleKeyboardEvent) {
 
 async function useCurrentLocation() {
   if (locatingAddress.value) return
+  const token = profileLocationCoordinator.start()
   locatingAddress.value = true
   locationAssistTone.value = 'idle'
   locationAssistMessage.value = '正在请求定位权限，仅用于填充这次地址'
 
   try {
     const located = await locateCurrentAddress()
-    if (!located.address) throw new Error('当前位置不在可选城市目录中')
+    if (!profileLocationCoordinator.isCurrent(token)) return
+    if (!located.address
+      || !isValidLocationCoordinatePair(located.longitude, located.latitude)) {
+      throw new Error('当前位置不在可选城市目录中')
+    }
     const controlledCityCode = resolveLocatedCityCode(located.address, foodMapMod.cityCatalog.value)
     await foodMapMod.loadDistrictCatalog(controlledCityCode)
+    if (!profileLocationCoordinator.isCurrent(token)) return
     const supportedDistrict = foodMapMod.districtCatalog.value.some(district => (
       district.cityCode === controlledCityCode
       && district.districtCode === located.address?.districtCode
     ))
-    if (!supportedDistrict || !applyAddress(located.address)) {
+    if (!supportedDistrict) {
       throw new Error('当前位置不在可选城市目录中')
     }
-    resetLocationSelection(false)
+    resetLocationSelection(false, false)
+    if (!applyAddress(located.address)) {
+      throw new Error('当前位置不在可选城市目录中')
+    }
     const lng = located.longitude.toFixed(6)
     const lat = located.latitude.toFixed(6)
     if (foodForm.locationPrecision !== 'CITY') {
@@ -1455,10 +1493,11 @@ async function useCurrentLocation() {
       ? '已按当前位置放置标记点，可切回城市级隐藏精确坐标'
       : `已填充到 ${located.address.city}${located.address.district ? ` · ${located.address.district}` : ''}，未公开精确坐标`
     markDirty()
+    locatingAddress.value = false
   } catch (error) {
+    if (!profileLocationCoordinator.isCurrent(token)) return
     locationAssistTone.value = 'error'
     locationAssistMessage.value = formatLocationError(error)
-  } finally {
     locatingAddress.value = false
   }
 }
@@ -1528,13 +1567,20 @@ function removeContact(id: string) {
 }
 
 function onPreciseMarkerLabelInput(event: any) {
+  invalidateProfileLocationEdit()
   foodForm.markerLabel = event?.detail?.value || ''
   foodForm.locationConfirmed = false
   foodForm.consent = false
   markDirty()
 }
 
-function resetLocationSelection(clearPreciseLabel = true) {
+function invalidateProfileLocationEdit() {
+  profileLocationCoordinator.invalidate()
+  locatingAddress.value = false
+}
+
+function resetLocationSelection(clearPreciseLabel = true, invalidateGeneration = true) {
+  if (invalidateGeneration) invalidateProfileLocationEdit()
   foodForm.lng = ''
   foodForm.lat = ''
   foodForm.locationConfirmed = false
@@ -1543,19 +1589,17 @@ function resetLocationSelection(clearPreciseLabel = true) {
 }
 
 async function confirmPickedPoint(candidate: MapPointCandidate) {
-  if (candidate.address.cityCode !== foodForm.cityCode
-    || candidate.address.districtCode !== foodForm.districtCode) {
-    ymToast({ title: '选点不在所选城市或区县内', icon: 'none' })
+  invalidateProfileLocationEdit()
+  const nextLocation = toFoodLocationEditDraft()
+  const result = commitConfirmedLocation(nextLocation, candidate)
+  if (!result.ok) {
+    ymToast({ title: result.error, icon: 'none' })
     return
   }
-  if (foodForm.locationPrecision === 'PRECISE'
-    && (foodForm.markerLabel.trim().length < 1 || foodForm.markerLabel.trim().length > 80)) {
-    ymToast({ title: '请填写 1 至 80 个字的标记点名称', icon: 'none' })
-    return
-  }
-  foodForm.lng = String(candidate.longitude)
-  foodForm.lat = String(candidate.latitude)
-  foodForm.locationConfirmed = true
+  foodForm.lng = String(nextLocation.locationLng)
+  foodForm.lat = String(nextLocation.locationLat)
+  foodForm.markerLabel = nextLocation.markerLabel
+  foodForm.locationConfirmed = nextLocation.locationConfirmed
   foodForm.consent = false
   markDirty()
   await closeMapPicker()
@@ -1631,6 +1675,7 @@ function buildDirtySource(): Record<string, unknown> {
     'food.cityCode': foodForm.cityCode,
     'food.consent': foodForm.consent,
     'food.district': foodForm.district,
+    'food.addressDistrictCode': foodForm.addressDistrictCode,
     'food.districtCode': foodForm.districtCode,
     'food.lat': foodForm.lat,
     'food.lng': foodForm.lng,
@@ -1699,6 +1744,7 @@ function restoreCardStyle() {
 }
 
 function resetDirtyBaseline() {
+  invalidateProfileLocationEdit()
   foodForm.consent = false
   foodForm.locationConfirmed = false
   persistCardStyle()
@@ -1706,8 +1752,10 @@ function resetDirtyBaseline() {
 }
 
 function applyFoodMapProfile(foodProfile: MyFoodMapProfile) {
+  invalidateProfileLocationEdit()
   foodForm.markerLabel = ''
   const patch = buildProfileFoodMapFormPatch(foodProfile)
+  foodForm.locationPrecision = patch.locationPrecision
   const addressPatch = buildProfileFoodMapAddressPatch(
     patch.cityCode,
     cityCode => {
@@ -1732,9 +1780,9 @@ function applyFoodMapProfile(foodProfile: MyFoodMapProfile) {
     foodForm.cityCode = addressPatch.cityCode
     foodForm.cityAdcode = addressPatch.cityAdcode
     foodForm.district = addressPatch.district
-    foodForm.districtCode = addressPatch.districtCode
+    foodForm.addressDistrictCode = addressPatch.districtCode
   }
-  foodForm.locationPrecision = patch.locationPrecision
+  foodForm.districtCode = patch.locationPrecision === 'CITY' ? '' : patch.districtCode ?? ''
   foodForm.markerLabel = patch.markerLabel
   foodForm.lat = patch.locationLat
   foodForm.lng = patch.locationLng
@@ -1869,6 +1917,7 @@ async function executeSaveAll() {
     syncProfileFields: applyProfileFields,
     replaceContactsWithSavedMasks,
     resetBaseline: () => {
+      invalidateProfileLocationEdit()
       foodForm.markerLabel = ''
       foodForm.locationConfirmed = false
       resetDirtyBaseline()
@@ -1937,6 +1986,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  profileLocationCoordinator.dispose()
+  foodMapDependencies.dispose()
   h5ShiftKeyTracker.dispose()
 })
 

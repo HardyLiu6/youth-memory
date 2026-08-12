@@ -1,6 +1,7 @@
 import { onMounted, onUnmounted, ref, type Ref } from 'vue'
 import type { CityCatalogItem, DistrictCatalogItem } from '@/types'
 import type { LocatedAddress } from '@/platform/location'
+import type { LocationEditCoordinator } from '@/modules/food-map/location-edit'
 import {
   applyLocatedPosition,
   confirmLocatedPosition,
@@ -18,6 +19,7 @@ interface FoodMapProfilePageActionsDependencies {
   canSave: Readonly<Ref<boolean>>
   cityCatalog: Readonly<Ref<CityCatalogItem[]>>
   districtCatalog: Readonly<Ref<DistrictCatalogItem[]>>
+  locationCoordinator: LocationEditCoordinator
   initializePageAccess: (loader: () => void | Promise<void>) => Promise<boolean>
   locateCurrentAddress: () => Promise<LocatedAddress>
   formatLocationError: (error: unknown) => string
@@ -76,6 +78,7 @@ export function useFoodMapProfilePageActions(
   onUnmounted(() => {
     disposed = true
     activityGeneration++
+    dependencies.locationCoordinator.dispose()
     dependencies.controller.dispose()
   })
 
@@ -86,10 +89,11 @@ export function useFoodMapProfilePageActions(
       dependencies.showToast({ title: '请先选择所在城市', icon: 'none' })
       return
     }
+    const locationToken = dependencies.locationCoordinator.start()
     locating.value = true
     try {
       const located = await dependencies.locateCurrentAddress()
-      if (!isActive(generation)) return
+      if (!isActive(generation) || !dependencies.locationCoordinator.isCurrent(locationToken)) return
       const controlledCityCode = resolveLocatedCityCode(
         located.address,
         dependencies.cityCatalog.value,
@@ -111,15 +115,23 @@ export function useFoodMapProfilePageActions(
         })
       }
     } catch (error) {
-      if (isActive(generation)) {
+      if (isActive(generation) && dependencies.locationCoordinator.isCurrent(locationToken)) {
         dependencies.showToast({ title: dependencies.formatLocationError(error), icon: 'none' })
       }
     } finally {
-      if (isActive(generation)) locating.value = false
+      if (isActive(generation) && dependencies.locationCoordinator.isCurrent(locationToken)) {
+        locating.value = false
+      }
     }
   }
 
+  function invalidateLocationEdit() {
+    dependencies.locationCoordinator.invalidate()
+    locating.value = false
+  }
+
   function confirmLocation() {
+    invalidateLocationEdit()
     if (!confirmLocatedPosition(dependencies.form)) {
       dependencies.showToast({ title: '位置数据无效，请重新选择', icon: 'none' })
     }
@@ -166,6 +178,7 @@ export function useFoodMapProfilePageActions(
     locating,
     loadProfileDependencies,
     locateOnce,
+    invalidateLocationEdit,
     confirmLocation,
     onSave,
     onExit,
