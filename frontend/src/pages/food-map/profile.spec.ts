@@ -1274,6 +1274,43 @@ describe('food-map profile controlled district loading', () => {
     expect(draft.districtCode).toBe('310115')
   })
 
+  it('keeps a saved PRECISE profile gated until its district dependency retries successfully', async () => {
+    const dependencies = controllerDependencies({
+      listDistricts: vi.fn()
+        .mockRejectedValueOnce(new Error('network'))
+        .mockResolvedValueOnce([district]),
+    })
+    const controller = createFoodMapProfileController(dependencies)
+    const draft = createFoodMapProfileDraft(null)
+
+    await expect(controller.load(draft)).resolves.toBe(false)
+    expect(controller.ready.value).toBe(false)
+    expect(controller.error.value).toBe('暂时无法加载区县目录，请稍后重试')
+    expect(draft).toEqual(createFoodMapProfileDraft(null))
+    await expect(controller.save(draft, true)).resolves.toMatchObject({ ok: false })
+
+    await expect(controller.load(draft)).resolves.toBe(true)
+    expect(controller.ready.value).toBe(true)
+    expect(draft.districtCode).toBe('310115')
+  })
+
+  it('rejects a saved non-CITY district missing from the current controlled directory', async () => {
+    const dependencies = controllerDependencies({
+      listDistricts: vi.fn(async () => [{
+        ...district,
+        districtCode: '310106',
+        districtName: '静安区',
+      }]),
+    })
+    const controller = createFoodMapProfileController(dependencies)
+    const draft = createFoodMapProfileDraft(null)
+
+    await expect(controller.load(draft)).resolves.toBe(false)
+    expect(controller.ready.value).toBe(false)
+    expect(controller.error.value).toBe('已保存区县不在当前开放目录中，请重新选择')
+    expect(draft).toEqual(createFoodMapProfileDraft(null))
+  })
+
   it('ignores an older district response and exposes strict parser errors', async () => {
     const first = deferred<unknown>()
     const dependencies = controllerDependencies({
@@ -1343,6 +1380,23 @@ describe('food-map profile mounted page glue', () => {
       visible: page.form.visible,
       locationConfirmed: page.form.locationConfirmed,
     }).toEqual(before)
+  })
+
+  it('does not call location when the selected non-CITY district is not controlled', async () => {
+    const locate = vi.fn(async () => { throw new Error('must not run') })
+    const page = mountProfilePageActions({ locate })
+    await flushPromises()
+    page.form.locationPrecision = 'DISTRICT'
+    page.form.districtCode = '310106'
+
+    await page.wrapper.get('[data-action="locate"]').trigger('click')
+    await flushPromises()
+
+    expect(locate).not.toHaveBeenCalled()
+    expect(page.showToast).toHaveBeenCalledWith({
+      title: '请先选择受支持的城市与区县',
+      icon: 'none',
+    })
   })
 
   it('finishes locating and revokes consent after a successful exact-district location', async () => {

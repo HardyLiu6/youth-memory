@@ -100,6 +100,7 @@ const EMPTY_ADDRESS_VALUE: AddressCascadeValue = {
 const props = withDefaults(
   defineProps<{
     modelValue?: AddressCascadeValue
+    authoritativeRevision?: number
   }>(),
   {
     modelValue: () => ({
@@ -111,6 +112,7 @@ const props = withDefaults(
       district: '',
       districtCode: '',
     }),
+    authoritativeRevision: 0,
   },
 )
 
@@ -153,8 +155,8 @@ const displayValue = computed(() => {
 })
 
 watch(
-  () => props.modelValue,
-  (value) => {
+  () => [props.modelValue, props.authoritativeRevision] as const,
+  ([value]) => {
     pickerValue.value = resolveIndexes(value || EMPTY_ADDRESS_VALUE)
   },
   { immediate: true, deep: true },

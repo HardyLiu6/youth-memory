@@ -1,5 +1,6 @@
 import type { DistrictCatalogItem, LocationPrecision } from '@/types'
 import type { MapPointCandidate } from '@/platform/map/point-picker-types'
+import { ref } from 'vue'
 import { isValidCoordinate } from './profile-privacy'
 
 export interface LocationEditDraft {
@@ -12,11 +13,6 @@ export interface LocationEditDraft {
   locationConfirmed: boolean
 }
 
-export type LocationEditResult<T> =
-  | { status: 'applied'; value: T }
-  | { status: 'stale' }
-  | { status: 'failed'; error: unknown }
-
 interface LocationEditToken {
   generation: number
   fingerprint: string
@@ -28,11 +24,6 @@ export interface LocationEditCoordinator {
   dispose: () => void
   isCurrent: (token: LocationEditToken) => boolean
   isGenerationCurrent: (token: LocationEditToken) => boolean
-  runLatest: <T>(
-    task: () => Promise<T>,
-    apply: (value: T) => void,
-    reportFailure?: (error: unknown) => void,
-  ) => Promise<LocationEditResult<T>>
 }
 
 /** 位置异步操作以 generation 与草稿指纹共同裁决，迟到结果不得覆盖新选择。 */
@@ -65,25 +56,7 @@ export function createLocationEditCoordinator(
     return !disposed && token.generation === generation
   }
 
-  async function runLatest<T>(
-    task: () => Promise<T>,
-    apply: (value: T) => void,
-    reportFailure?: (error: unknown) => void,
-  ): Promise<LocationEditResult<T>> {
-    const token = start()
-    try {
-      const value = await task()
-      if (!isCurrent(token)) return { status: 'stale' }
-      apply(value)
-      return { status: 'applied', value }
-    } catch (error) {
-      if (!isCurrent(token)) return { status: 'stale' }
-      reportFailure?.(error)
-      return { status: 'failed', error }
-    }
-  }
-
-  return { start, invalidate, dispose, isCurrent, isGenerationCurrent, runLatest }
+  return { start, invalidate, dispose, isCurrent, isGenerationCurrent }
 }
 
 /** 指纹覆盖所有会改变地图位置身份或确认有效性的字段。 */
@@ -99,19 +72,74 @@ export function locationEditFingerprint(draft: LocationEditDraft): string {
   ])
 }
 
-export function clearLocationForCity(draft: LocationEditDraft) {
-  draft.districtCode = ''
-  draft.locationLng = undefined
-  draft.locationLat = undefined
-  draft.markerLabel = ''
-  draft.locationConfirmed = false
-}
-
 export interface ControlledLocatedPosition {
   cityCode: string
   districtCode: string
   longitude: number
   latitude: number
+}
+
+export type CurrentLocationRequestResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: string }
+
+/** 仅当非城市级草稿已匹配后端区县目录时才调用定位能力。 */
+export async function requestCurrentLocationForSelection<T>(
+  draft: Pick<LocationEditDraft, 'cityCode' | 'districtCode' | 'locationPrecision'>,
+  districts: DistrictCatalogItem[],
+  locate: () => Promise<T>,
+): Promise<CurrentLocationRequestResult<T>> {
+  const controlled = draft.locationPrecision !== 'CITY'
+    && Boolean(draft.cityCode && draft.districtCode)
+    && districts.some(district => district.cityCode === draft.cityCode
+      && district.districtCode === draft.districtCode)
+  if (!controlled) return { ok: false, error: '请先选择受支持的城市与区县' }
+  return { ok: true, value: await locate() }
+}
+
+interface AuthoritativeAddressToken {
+  generation: number
+}
+
+/** 地址组件的临时选择由父级裁决；拒绝当前请求时递增 revision 强制回滚。 */
+export function createAuthoritativeAddressGuard() {
+  const revision = ref(0)
+  let generation = 0
+  let disposed = false
+
+  function start(): AuthoritativeAddressToken {
+    return { generation: ++generation }
+  }
+
+  function isCurrent(token: AuthoritativeAddressToken): boolean {
+    return !disposed && token.generation === generation
+  }
+
+  function reject(token: AuthoritativeAddressToken): boolean {
+    if (!isCurrent(token)) return false
+    revision.value += 1
+    generation += 1
+    return true
+  }
+
+  function commit(token: AuthoritativeAddressToken): boolean {
+    if (!isCurrent(token)) return false
+    generation += 1
+    return true
+  }
+
+  function invalidate() {
+    if (disposed) return
+    generation += 1
+    revision.value += 1
+  }
+
+  function dispose() {
+    disposed = true
+    generation += 1
+  }
+
+  return { revision, start, isCurrent, reject, commit, invalidate, dispose }
 }
 
 export interface ControlledLocationSelection {

@@ -30,27 +30,36 @@
           type="button"
           tabindex="0"
           class="tb-btn primary profile-save-button"
-          :class="{ loading: saveController.saving.value || foodMapDependencies.loading.value }"
-          :disabled="saveController.saving.value || !foodMapDependencies.canSave.value"
-          :aria-disabled="saveController.saving.value || !foodMapDependencies.canSave.value"
-          :aria-busy="saveController.saving.value || foodMapDependencies.loading.value"
+          :class="{ loading: saveController.saving.value || profilePageLoad.loading.value }"
+          :disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"
+          :aria-disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"
+          :aria-busy="saveController.saving.value || profilePageLoad.loading.value"
           @click.stop="saveAll"
-          @keydown.enter.prevent.stop="activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value)"
-          @keydown.space.prevent.stop="activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value)"
+          @keydown.enter.prevent.stop="activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value)"
+          @keydown.space.prevent.stop="activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value)"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
-          <text>{{ foodMapDependencies.loading.value ? '加载中…' : foodMapDependencies.error.value ? '地图资料未就绪' : saveController.saving.value ? '保存中…' : '保存资料' }}</text>
+          <text>{{ profilePageLoad.loading.value ? '加载中…' : profilePageLoad.error.value ? '个人资料未就绪' : foodMapDependencies.error.value ? '地图资料未就绪' : saveController.saving.value ? '保存中…' : '保存资料' }}</text>
         </button>
       </view>
     </nav>
 
     <view
-      v-if="foodMapDependencies.loading.value"
+      v-if="profilePageLoad.error.value"
+      class="foodmap-global-status error"
+      role="alert"
+      aria-live="assertive"
+    >
+      <text>个人资料加载失败，请重试</text>
+      <button type="button" class="foodmap-global-retry" @click="retryProfilePageLoad">重新加载个人资料</button>
+    </view>
+    <view
+      v-else-if="profilePageLoad.loading.value"
       class="foodmap-global-status"
       role="status"
       aria-live="polite"
     >
-      <text>正在加载地图资料，加载完成后即可保存个人中心修改</text>
+      <text>正在加载个人资料与地图资料，加载完成后即可编辑保存</text>
     </view>
     <view
       v-else-if="foodMapDependencies.error.value"
@@ -360,7 +369,11 @@
                 <view class="form-grid">
                 <view class="fg-item fg-full">
                   <view class="fg-label">居住地址 <text class="vis-hint" :class="{ on: foodMapVisibilityState.publiclyVisible }">{{ foodMapModerationHidden ? '治理隐藏' : foodMapVisibilityState.label }}</text></view>
-                  <YmAddressCascade :model-value="addressValue" @update:model-value="onAddressChange" />
+                  <YmAddressCascade
+                    :model-value="addressValue"
+                    :authoritative-revision="addressSelectionGuard.revision.value"
+                    @update:model-value="onAddressChange"
+                  />
                   <view class="precision-row">
                     <view class="precision-seg">
                       <button
@@ -768,9 +781,11 @@ import {
   applyLocatedPositionForSelection,
   changeLocationPrecision,
   commitConfirmedLocation,
+  createAuthoritativeAddressGuard,
   createLocationEditCoordinator,
   isValidLocationCoordinatePair,
   locationEditFingerprint,
+  requestCurrentLocationForSelection,
   resolveLocationPickerCenter,
   type LocationEditDraft,
 } from '@/modules/food-map/location-edit'
@@ -927,6 +942,7 @@ function toFoodLocationEditDraft(): LocationEditDraft {
 const profileLocationCoordinator = createLocationEditCoordinator(
   () => locationEditFingerprint(toFoodLocationEditDraft()),
 )
+const addressSelectionGuard = createAuthoritativeAddressGuard()
 const MAX_FOOD_TAGS = 5
 
 const showCard = reactive<Record<CardSwitchKey, boolean>>({
@@ -1373,26 +1389,39 @@ function onStatusPick(event: any) {
 
 async function onAddressChange(value: AddressCascadeValue) {
   invalidateProfileLocationEdit()
+  const addressToken = addressSelectionGuard.start()
   const controlledCityCode = resolveLocatedCityCode(value, foodMapMod.cityCatalog.value)
   if (!controlledCityCode || !value.districtCode) {
+    addressSelectionGuard.reject(addressToken)
     locationAssistTone.value = 'error'
     locationAssistMessage.value = '当前城市或区县暂未开放，请重新选择'
     return
   }
   const token = profileLocationCoordinator.start()
   await foodMapMod.loadDistrictCatalog(controlledCityCode)
-  if (!profileLocationCoordinator.isCurrent(token)) return
+  if (!addressSelectionGuard.isCurrent(addressToken)) return
+  if (!profileLocationCoordinator.isCurrent(token)) {
+    addressSelectionGuard.reject(addressToken)
+    return
+  }
+  const districtLoaded = foodMapMod.districtCatalogLoaded.value
+    && foodMapMod.activeDistrictCityCode.value === controlledCityCode
   const supported = foodMapMod.districtCatalog.value.some(district => (
     district.cityCode === controlledCityCode && district.districtCode === value.districtCode
   ))
-  if (!supported) {
+  if (!districtLoaded || !supported) {
+    addressSelectionGuard.reject(addressToken)
     locationAssistTone.value = 'error'
     locationAssistMessage.value = foodMapMod.districtCatalogError.value
       || '当前区县暂未开放，请重新选择'
     return
   }
   resetLocationSelection()
-  if (!applyAddress(value)) return
+  if (!applyAddress(value)) {
+    addressSelectionGuard.reject(addressToken)
+    return
+  }
+  addressSelectionGuard.commit(addressToken)
   locationAssistMessage.value = ''
   locationAssistTone.value = 'idle'
   markDirty()
@@ -1476,7 +1505,15 @@ async function useCurrentLocation() {
   locationAssistMessage.value = '正在请求定位权限，仅用于填充这次地址'
 
   try {
-    const located = await locateCurrentAddress()
+    const locationRequest = await requestCurrentLocationForSelection(
+      toFoodLocationEditDraft(),
+      foodMapMod.districtCatalog.value,
+      locateCurrentAddress,
+    )
+    if (!locationRequest.ok) {
+      throw new Error(locationRequest.error)
+    }
+    const located = locationRequest.value
     if (!profileLocationCoordinator.isCurrent(token)) return
     if (!located.address
       || !isValidLocationCoordinatePair(located.longitude, located.latitude)) {
@@ -1863,10 +1900,17 @@ function retryFoodMapDependencies() {
   return foodMapDependencies.retry()
 }
 
+function retryProfilePageLoad() {
+  return profilePageLoad.retry()
+}
+
 async function executeSaveAll() {
   const baselineFoodMapProfile = foodMapMod.myProfile.value
   const currentFoodMapOptions = foodMapMod.options.value
-  if (!foodMapDependenciesReady.value || !baselineFoodMapProfile || !currentFoodMapOptions) {
+  if (!profilePageLoad.canSave.value
+    || !foodMapDependenciesReady.value
+    || !baselineFoodMapProfile
+    || !currentFoodMapOptions) {
     const dependencyError = foodMapMod.optionsError.value
       || foodMapMod.cityCatalogError.value
       || foodMapMod.myProfileError.value
@@ -2020,6 +2064,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   profilePageLoad.dispose()
+  addressSelectionGuard.dispose()
   profileLocationCoordinator.dispose()
   foodMapDependencies.dispose()
   h5ShiftKeyTracker.dispose()

@@ -215,7 +215,10 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain("import YmScrollPanel from '@/components/ym-scroll-panel/ym-scroll-panel.vue'")
     expect(pageSource).toContain("import YmAddressCascade from '@/components/ym-address-cascade/ym-address-cascade.vue'")
     expect(pageSource).toContain('<YmScrollPanel class="pane-scroll">')
-    expect(pageSource).toContain('<YmAddressCascade :model-value="addressValue" @update:model-value="onAddressChange" />')
+    expect(pageSource).toContain('<YmAddressCascade')
+    expect(pageSource).toContain(':model-value="addressValue"')
+    expect(pageSource).toContain(':authoritative-revision="addressSelectionGuard.revision.value"')
+    expect(pageSource).toContain('@update:model-value="onAddressChange"')
     expect(pageSource).toContain('locateCurrentAddress')
     expect(pageSource).toContain('@click="useCurrentLocation"')
     expect(pageSource).toContain('使用当前位置')
@@ -280,7 +283,7 @@ describe('profile center design implementation', () => {
       'async function useCurrentLocation()',
       'function onFoodMessageInput',
     )
-    const requestIndex = locate.indexOf('await locateCurrentAddress()')
+    const requestIndex = locate.indexOf('await requestCurrentLocationForSelection(')
     const clearIndex = locate.indexOf('applyLocatedPositionForSelection(nextLocation, {')
     expect(requestIndex).toBeGreaterThan(-1)
     expect(clearIndex).toBeGreaterThan(requestIndex)
@@ -289,12 +292,19 @@ describe('profile center design implementation', () => {
     expect(pageSource).not.toContain('121.4737 +')
   })
 
+  it('preflights a controlled non-CITY selection before invoking current location', () => {
+    const locate = functionBlock('useCurrentLocation')
+    expect(locate).toContain('requestCurrentLocationForSelection(')
+    expect(locate.indexOf('requestCurrentLocationForSelection('))
+      .toBeLessThan(locate.indexOf('const located = locationRequest.value'))
+  })
+
   it('preserves the complete saved or candidate location until one location request succeeds', () => {
     const locate = sourceBetween(
       'async function useCurrentLocation()',
       'function onFoodMessageInput',
     )
-    const requestIndex = locate.indexOf('const located = await locateCurrentAddress()')
+    const requestIndex = locate.indexOf('const locationRequest = await requestCurrentLocationForSelection(')
     const successValidationIndex = locate.indexOf('if (!located.address')
     const addressValidationIndex = locate.indexOf('if (!supportedDistrict)')
     const replacementIndex = locate.indexOf('applyLocatedPositionForSelection(nextLocation, {')
@@ -414,7 +424,7 @@ describe('profile center design implementation', () => {
       [desktopNav, '@click="setPane(item.key)"', 'activateProfileControl($event, () => setPane(item.key))'],
       [settings, '@click="openSettings"', 'activateProfileControl($event, openSettings)'],
       [topPreview, '@click="openPreview()"', 'activateProfileControl($event, () => openPreview())'],
-      [save, '@click.stop="saveAll"', 'activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value)'],
+      [save, '@click.stop="saveAll"', 'activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value)'],
       [precision, '@click="setPrecision(p.value)"', 'activateProfileControl($event, () => setPrecision(p.value))'],
       [mapTrigger, '@click="openMapPicker"', 'activateProfileControl($event, openMapPicker, foodForm.locationPrecision === \'CITY\')'],
       [locate, '@click="useCurrentLocation"', 'activateProfileControl($event, useCurrentLocation, locatingAddress)'],
@@ -689,11 +699,11 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('createProfilePageSaveController')
     expect(pageSource).toContain('return executeProfilePageSave({')
     expect(pageSource).toContain('const saveController = createProfilePageSaveController(executeSaveAll)')
-    expect(pageSource).toContain(':disabled="saveController.saving.value || !foodMapDependencies.canSave.value"')
-    expect(pageSource).toContain(':aria-disabled="saveController.saving.value || !foodMapDependencies.canSave.value"')
-    expect(pageSource).toContain(':aria-busy="saveController.saving.value || foodMapDependencies.loading.value"')
-    expect(pageSource).toContain(':class="{ loading: saveController.saving.value || foodMapDependencies.loading.value }"')
-    expect(pageSource).toContain("foodMapDependencies.loading.value ? '加载中…'")
+    expect(pageSource).toContain(':disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"')
+    expect(pageSource).toContain(':aria-disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"')
+    expect(pageSource).toContain(':aria-busy="saveController.saving.value || profilePageLoad.loading.value"')
+    expect(pageSource).toContain(':class="{ loading: saveController.saving.value || profilePageLoad.loading.value }"')
+    expect(pageSource).toContain("profilePageLoad.loading.value ? '加载中…'")
     expect(pageSource).toContain('@click.stop="saveAll"')
     expect(pageSource).not.toContain('@tap.stop="saveAll"')
     expect(pageSource).toContain('const submissionSnapshot = {')
@@ -809,7 +819,7 @@ describe('profile center design implementation', () => {
   })
 
   it('gates saving behind retryable food-map dependency state', () => {
-    expect(pageSource).toContain(':disabled="saveController.saving.value || !foodMapDependencies.canSave.value"')
+    expect(pageSource).toContain(':disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"')
     expect(pageSource).toContain('foodMapDependencies.loading.value')
     expect(pageSource).toContain('foodMapDependencies.error.value')
     expect(pageSource).toContain('@click="retryFoodMapDependencies"')
@@ -820,6 +830,13 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('foodForm.lng = patch.locationLng')
   })
 
+  it('also gates saving and renders retry feedback for the authoritative profile load', () => {
+    expect(pageSource).toContain('!profilePageLoad.canSave.value')
+    expect(pageSource).toContain('profilePageLoad.error.value')
+    expect(pageSource).toContain('@click="retryProfilePageLoad"')
+    expect(pageSource).toContain('个人资料加载失败，请重试')
+  })
+
   it('keeps dependency loading and retry feedback visible outside the selected pane', () => {
     expect(pageSource).toContain('class="foodmap-global-status"')
     expect(pageSource).toContain('role="status"')
@@ -827,8 +844,8 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('class="foodmap-global-status error"')
     expect(pageSource).toContain('role="alert"')
     expect(pageSource).toContain('aria-live="assertive"')
-    expect(pageSource).toContain('foodMapDependencies.error.value ? \'地图资料加载失败，请重试\'')
-    expect(pageSource).toContain("foodMapDependencies.error.value ? '地图资料未就绪'")
+    expect(pageSource).toContain('个人资料加载失败，请重试')
+    expect(pageSource).toContain("profilePageLoad.error.value ? '个人资料未就绪'")
     expect(pageSource).toMatch(/<\/nav>[\s\S]*class="foodmap-global-status"[\s\S]*class="profile-center-shell"/u)
   })
 

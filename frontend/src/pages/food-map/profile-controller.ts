@@ -80,17 +80,32 @@ export function createFoodMapProfileController(dependencies: FoodMapProfileContr
         error.value = '暂未开放城市'
         return false
       }
-      profile.value = normalizedProfile
-      options.value = normalizedOptions
-      cities.value = normalizedCities
-      if (normalizedProfile.cityCode) await loadDistricts(normalizedProfile.cityCode)
-      else {
+      if (normalizedProfile.locationPrecision !== 'CITY') {
+        if (!normalizedProfile.cityCode || !normalizedProfile.districtCode) {
+          error.value = '已保存区县不完整，请重新选择'
+          return false
+        }
+        const districtLoaded = await loadDistricts(normalizedProfile.cityCode)
+        if (!canWriteLoad(generation)) return false
+        if (!districtLoaded) {
+          error.value = districtError.value || '暂时无法加载区县目录，请稍后重试'
+          return false
+        }
+        if (!districts.value.some(district => district.cityCode === normalizedProfile.cityCode
+          && district.districtCode === normalizedProfile.districtCode)) {
+          error.value = '已保存区县不在当前开放目录中，请重新选择'
+          return false
+        }
+      } else {
         districtGeneration++
         districts.value = []
         districtLoading.value = false
         districtError.value = ''
       }
       if (!canWriteLoad(generation)) return false
+      profile.value = normalizedProfile
+      options.value = normalizedOptions
+      cities.value = normalizedCities
       loaded.value = true
       if (serializeFoodMapDraft(draft) === draftSnapshot) {
         Object.assign(draft, createFoodMapProfileDraft(normalizedProfile))

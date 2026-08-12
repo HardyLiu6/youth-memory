@@ -144,6 +144,116 @@ describe('profile page load lifecycle', () => {
     expect(resetDirtyBaseline).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['null profile', async () => undefined, () => null],
+    ['loader rejection', async () => { throw new Error('network') }, () => savedProfile],
+    ['profile callback rejection', async () => undefined, () => { throw new Error('callback') }],
+  ])('keeps baseline and contacts untouched after %s', async (_name, loadProfile, getProfile) => {
+    const replaceContacts = vi.fn()
+    const restoreCardStyle = vi.fn()
+    const resetDirtyBaseline = vi.fn()
+    const controller = createProfilePageLoadController({
+      loadFoodMapDependencies: vi.fn(async () => true),
+      loadProfile,
+      getProfile,
+      applyProfile: vi.fn(),
+      replaceContacts,
+      restoreCardStyle,
+      resetDirtyBaseline,
+    })
+
+    await expect(controller.load()).resolves.toBe(false)
+    expect(controller.profileReady.value).toBe(false)
+    expect(controller.canSave.value).toBe(false)
+    expect(controller.error.value).toBe('个人资料加载失败，请重试')
+    expect(replaceContacts).not.toHaveBeenCalled()
+    expect(restoreCardStyle).not.toHaveBeenCalled()
+    expect(resetDirtyBaseline).not.toHaveBeenCalled()
+  })
+
+  it('recovers from a failed profile load and only then permits saving', async () => {
+    let profile: MyProfile | null = null
+    const controller = createProfilePageLoadController({
+      loadFoodMapDependencies: vi.fn(async () => true),
+      loadProfile: vi.fn(async () => undefined),
+      getProfile: () => profile,
+      applyProfile: vi.fn(),
+      replaceContacts: vi.fn(),
+      restoreCardStyle: vi.fn(),
+      resetDirtyBaseline: vi.fn(),
+    })
+
+    await expect(controller.load()).resolves.toBe(false)
+    profile = savedProfile
+    await expect(controller.retry()).resolves.toBe(true)
+    expect(controller.profileReady.value).toBe(true)
+    expect(controller.canSave.value).toBe(true)
+    expect(controller.error.value).toBe('')
+  })
+
+  it('keeps a successful profile load distinct from a failed map dependency load', async () => {
+    const controller = createProfilePageLoadController({
+      loadFoodMapDependencies: vi.fn(async () => false),
+      loadProfile: vi.fn(async () => undefined),
+      getProfile: () => savedProfile,
+      applyProfile: vi.fn(),
+      replaceContacts: vi.fn(),
+      restoreCardStyle: vi.fn(),
+      resetDirtyBaseline: vi.fn(),
+    })
+
+    await expect(controller.load()).resolves.toBe(false)
+    expect(controller.profileReady.value).toBe(true)
+    expect(controller.mapReady.value).toBe(false)
+    expect(controller.error.value).toBe('')
+    expect(controller.canSave.value).toBe(true)
+  })
+
+  it('lets a newer load win and drops the older late profile result', async () => {
+    const first = deferred<void>()
+    let currentProfile: MyProfile | null = null
+    const applied: string[] = []
+    const loadProfile = vi.fn()
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(async () => { currentProfile = savedProfile })
+    const controller = createProfilePageLoadController({
+      loadFoodMapDependencies: vi.fn(async () => true),
+      loadProfile,
+      getProfile: () => currentProfile,
+      applyProfile: profile => applied.push(profile.nickname || ''),
+      replaceContacts: vi.fn(),
+      restoreCardStyle: vi.fn(),
+      resetDirtyBaseline: vi.fn(),
+    })
+
+    const older = controller.load()
+    await expect(controller.load()).resolves.toBe(true)
+    currentProfile = { ...savedProfile, nickname: '迟到资料' }
+    first.resolve()
+    await expect(older).resolves.toBe(false)
+
+    expect(applied).toEqual(['服务端昵称'])
+  })
+
+  it('converts a throwing write callback into a controlled failure without later writes', async () => {
+    const replaceContacts = vi.fn()
+    const resetDirtyBaseline = vi.fn()
+    const controller = createProfilePageLoadController({
+      loadFoodMapDependencies: vi.fn(async () => true),
+      loadProfile: vi.fn(async () => undefined),
+      getProfile: () => savedProfile,
+      applyProfile: vi.fn(() => { throw new Error('write') }),
+      replaceContacts,
+      restoreCardStyle: vi.fn(),
+      resetDirtyBaseline,
+    })
+
+    await expect(controller.load()).resolves.toBe(false)
+    expect(replaceContacts).not.toHaveBeenCalled()
+    expect(resetDirtyBaseline).not.toHaveBeenCalled()
+    expect(controller.error.value).toBe('个人资料加载失败，请重试')
+  })
+
   it('applies profile, contacts, card style and baseline in one guarded order', async () => {
     const order: string[] = []
     const controller = createProfilePageLoadController({
@@ -161,8 +271,8 @@ describe('profile page load lifecycle', () => {
 
     await expect(controller.load()).resolves.toBe(true)
     expect(order).toEqual([
-      'food-map',
       'profile-load',
+      'food-map',
       'profile-apply',
       'contacts',
       'card-style',

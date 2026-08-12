@@ -1,26 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { MapPointCandidate } from '@/platform/map/point-picker-types'
 import type { LocationEditDraft } from './location-edit'
 import {
   applyLocatedPositionForSelection,
   changeLocationPrecision,
-  clearLocationForCity,
-  commitConfirmedLocation,
-  createLocationEditCoordinator,
-  locationEditFingerprint,
   isValidLocationCoordinatePair,
+  requestCurrentLocationForSelection,
   resolveLocationPickerCenter,
 } from './location-edit'
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise
-    reject = rejectPromise
-  })
-  return { promise, reject, resolve }
-}
 
 function draft(overrides: Partial<LocationEditDraft> = {}): LocationEditDraft {
   return {
@@ -35,113 +21,18 @@ function draft(overrides: Partial<LocationEditDraft> = {}): LocationEditDraft {
   }
 }
 
-function candidate(overrides: Partial<MapPointCandidate> = {}): MapPointCandidate {
-  return {
-    longitude: 121.49,
-    latitude: 31.24,
-    address: {
-      province: '上海市',
-      provinceCode: '310000',
-      city: '上海市',
-      cityCode: '310100',
-      cityAdcode: '310100',
-      district: '浦东新区',
-      districtCode: '310115',
-    },
-    ...overrides,
-  }
-}
-
-describe('location edit coordinator', () => {
-  it('drops an old location result after a newer confirmed point changes the fingerprint', async () => {
-    const state = draft()
-    const pending = deferred<MapPointCandidate>()
-    const applyOld = vi.fn((value: MapPointCandidate) => {
-      state.locationLng = value.longitude
-      state.locationLat = value.latitude
-    })
-    const coordinator = createLocationEditCoordinator(() => locationEditFingerprint(state))
-    const oldLocation = coordinator.runLatest(() => pending.promise, applyOld)
-
-    expect(commitConfirmedLocation(state, candidate())).toEqual({ ok: true })
-    coordinator.invalidate()
-    pending.resolve(candidate({ longitude: 121.6 }))
-
-    await expect(oldLocation).resolves.toEqual({ status: 'stale' })
-    expect(applyOld).not.toHaveBeenCalled()
-    expect(state.locationLng).toBe(121.49)
-  })
-
-  it('applies B before A and never lets the late A directory result overwrite it', async () => {
-    const state = draft()
-    const a = deferred<string>()
-    const b = deferred<string>()
-    const applied: string[] = []
-    const coordinator = createLocationEditCoordinator(() => locationEditFingerprint(state))
-    const requestA = coordinator.runLatest(() => a.promise, value => applied.push(value))
-    const requestB = coordinator.runLatest(() => b.promise, value => applied.push(value))
-
-    b.resolve('B')
-    await expect(requestB).resolves.toEqual({ status: 'applied', value: 'B' })
-    a.resolve('A')
-    await expect(requestA).resolves.toEqual({ status: 'stale' })
-    expect(applied).toEqual(['B'])
-  })
-
-  it('does not apply or report an async result after dispose', async () => {
-    const state = draft()
-    const pending = deferred<string>()
-    const apply = vi.fn()
-    const report = vi.fn()
-    const coordinator = createLocationEditCoordinator(() => locationEditFingerprint(state))
-    const request = coordinator.runLatest(() => pending.promise, apply, report)
-
-    coordinator.dispose()
-    pending.resolve('late')
-
-    await expect(request).resolves.toEqual({ status: 'stale' })
-    expect(apply).not.toHaveBeenCalled()
-    expect(report).not.toHaveBeenCalled()
-  })
-
-  it('retains the last valid point when the current request fails', async () => {
-    const state = draft({ locationConfirmed: true })
-    const apply = vi.fn()
-    const report = vi.fn()
-    const coordinator = createLocationEditCoordinator(() => locationEditFingerprint(state))
-
-    await expect(coordinator.runLatest(
-      async () => { throw new Error('network') }, apply, report,
-    )).resolves.toMatchObject({ status: 'failed' })
-    expect(apply).not.toHaveBeenCalled()
-    expect(report).toHaveBeenCalledOnce()
-    expect(state).toMatchObject({
-      locationLng: 121.4737,
-      locationLat: 31.2304,
-      locationConfirmed: true,
-    })
-  })
-
-  it('detects marker fingerprint changes and clears only map fields for CITY', () => {
-    const state = Object.assign(draft(), { addressDistrictCode: '310115' })
-    const before = locationEditFingerprint(state)
-    state.markerLabel = '新标记点'
-    state.locationConfirmed = false
-    expect(locationEditFingerprint(state)).not.toBe(before)
-
-    clearLocationForCity(state)
-    expect(state).toMatchObject({
-      districtCode: '',
-      markerLabel: '',
-      locationConfirmed: false,
-    })
-    expect(state.locationLat).toBeUndefined()
-    expect(state.locationLng).toBeUndefined()
-    expect(state.addressDistrictCode).toBe('310115')
-  })
-})
-
 describe('controlled current-location selection', () => {
+  it('does not invoke location before a controlled non-CITY selection exists', async () => {
+    const locate = vi.fn(async () => 'located')
+    const state = draft({ districtCode: '310106' })
+    const districts = [{
+      cityCode: '310100', cityName: '上海', districtCode: '310115', districtName: '浦东新区',
+    }]
+
+    await expect(requestCurrentLocationForSelection(state, districts, locate))
+      .resolves.toEqual({ ok: false, error: '请先选择受支持的城市与区县' })
+    expect(locate).not.toHaveBeenCalled()
+  })
   it('rejects another supported district in the same city without mutating the draft', () => {
     const state = draft()
     const before = { ...state }

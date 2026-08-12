@@ -365,6 +365,12 @@ export interface ProfilePageLoadControllerOptions {
 
 /** 将个人中心全部初始回填纳入同一页面生命周期，卸载后迟到结果不得继续写草稿。 */
 export function createProfilePageLoadController(options: ProfilePageLoadControllerOptions) {
+  const loading = ref(false)
+  const profileReady = ref(false)
+  const mapReady = ref(false)
+  const error = ref('')
+  // 地图依赖由独立控制器门禁；这里仅表达个人资料是否已可信回填。
+  const canSave = computed(() => profileReady.value && !loading.value)
   let generation = 0
   let disposed = false
 
@@ -374,27 +380,67 @@ export function createProfilePageLoadController(options: ProfilePageLoadControll
 
   async function load(): Promise<boolean> {
     const loadGeneration = ++generation
-    const foodMapLoading = options.loadFoodMapDependencies()
-    await options.loadProfile()
-    if (!isCurrent(loadGeneration)) return false
-    const profile = options.getProfile()
-    if (profile) options.applyProfile(profile)
-    if (!isCurrent(loadGeneration)) return false
-    options.replaceContacts(profile?.contacts ?? [])
-    if (!isCurrent(loadGeneration)) return false
-    options.restoreCardStyle()
-    if (!isCurrent(loadGeneration)) return false
-    options.resetDirtyBaseline()
-    await foodMapLoading
-    return isCurrent(loadGeneration)
+    loading.value = true
+    profileReady.value = false
+    mapReady.value = false
+    error.value = ''
+    try {
+      const [profileLoad, foodMapLoad] = await Promise.allSettled([
+        options.loadProfile(),
+        options.loadFoodMapDependencies(),
+      ])
+      if (!isCurrent(loadGeneration)) return false
+      mapReady.value = foodMapLoad.status === 'fulfilled' && foodMapLoad.value === true
+      if (profileLoad.status === 'rejected') {
+        error.value = '个人资料加载失败，请重试'
+        return false
+      }
+
+      const profile = options.getProfile()
+      if (!profile) {
+        error.value = '个人资料加载失败，请重试'
+        return false
+      }
+      options.applyProfile(profile)
+      if (!isCurrent(loadGeneration)) return false
+      options.replaceContacts(profile.contacts ?? [])
+      if (!isCurrent(loadGeneration)) return false
+      options.restoreCardStyle()
+      if (!isCurrent(loadGeneration)) return false
+      options.resetDirtyBaseline()
+      if (!isCurrent(loadGeneration)) return false
+      profileReady.value = true
+      return mapReady.value
+    } catch {
+      if (isCurrent(loadGeneration)) {
+        profileReady.value = false
+        error.value = '个人资料加载失败，请重试'
+      }
+      return false
+    } finally {
+      if (isCurrent(loadGeneration)) loading.value = false
+    }
   }
 
   function dispose() {
     disposed = true
     generation += 1
+    loading.value = false
+    profileReady.value = false
+    mapReady.value = false
+    error.value = ''
   }
 
-  return { load, dispose }
+  return {
+    loading,
+    profileReady,
+    mapReady,
+    error,
+    canSave,
+    load,
+    retry: load,
+    dispose,
+  }
 }
 
 /** 只编排个人中心的地图三依赖，不接触个人资料和联系方式草稿。 */

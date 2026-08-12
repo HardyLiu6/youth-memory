@@ -7,7 +7,10 @@ import {
   resolveLocatedCityCode,
   type FoodMapProfileDraft,
 } from './profile-runtime'
-import { applyLocatedPositionForSelection } from '@/modules/food-map/location-edit'
+import {
+  applyLocatedPositionForSelection,
+  requestCurrentLocationForSelection,
+} from '@/modules/food-map/location-edit'
 import type { createFoodMapProfileController } from './profile-controller'
 
 type FoodMapProfileController = ReturnType<typeof createFoodMapProfileController>
@@ -85,10 +88,6 @@ export function useFoodMapProfilePageActions(
   async function locateOnce() {
     const generation = activityGeneration
     if (!isActive(generation)) return
-    if (!dependencies.form.cityCode) {
-      dependencies.showToast({ title: '请先选择所在城市', icon: 'none' })
-      return
-    }
     const locationToken = dependencies.locationCoordinator.start()
     const expectedSelection = {
       cityCode: dependencies.form.cityCode,
@@ -96,7 +95,16 @@ export function useFoodMapProfilePageActions(
     }
     locating.value = true
     try {
-      const located = await dependencies.locateCurrentAddress()
+      const locationRequest = await requestCurrentLocationForSelection(
+        dependencies.form,
+        dependencies.districtCatalog.value,
+        dependencies.locateCurrentAddress,
+      )
+      if (!locationRequest.ok) {
+        dependencies.showToast({ title: locationRequest.error, icon: 'none' })
+        return
+      }
+      const located = locationRequest.value
       if (!isActive(generation) || !dependencies.locationCoordinator.isCurrent(locationToken)) return
       const controlledCityCode = resolveLocatedCityCode(
         located.address,
