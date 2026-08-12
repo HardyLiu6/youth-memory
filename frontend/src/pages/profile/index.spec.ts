@@ -270,7 +270,8 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('拖动地图或点击地图选择中心点')
     expect(pageSource).not.toContain('基于受控城市中心')
     expect(pageSource).toContain('districtCode: foodForm.addressDistrictCode')
-    expect(pageSource).toContain("if (value === 'CITY') foodForm.districtCode = ''")
+    expect(pageSource).toContain('changeLocationPrecision(')
+    expect(pageSource).toContain('foodForm.addressDistrictCode,')
     expect(pageSource).toContain('profileLocationCoordinator.dispose()')
     expect(pageSource).toContain('foodMapDependencies.dispose()')
     expect(pageSource).toContain("if (foodForm.locationPrecision !== 'CITY')")
@@ -280,7 +281,7 @@ describe('profile center design implementation', () => {
       'function onFoodMessageInput',
     )
     const requestIndex = locate.indexOf('await locateCurrentAddress()')
-    const clearIndex = locate.indexOf('resetLocationSelection(false, false)')
+    const clearIndex = locate.indexOf('applyLocatedPositionForSelection(nextLocation, {')
     expect(requestIndex).toBeGreaterThan(-1)
     expect(clearIndex).toBeGreaterThan(requestIndex)
     expect(pageSource).not.toContain('const placeOptions')
@@ -296,10 +297,13 @@ describe('profile center design implementation', () => {
     const requestIndex = locate.indexOf('const located = await locateCurrentAddress()')
     const successValidationIndex = locate.indexOf('if (!located.address')
     const addressValidationIndex = locate.indexOf('if (!supportedDistrict)')
-    const replacementIndex = locate.indexOf('resetLocationSelection(false, false)')
+    const replacementIndex = locate.indexOf('applyLocatedPositionForSelection(nextLocation, {')
     const catchIndex = locate.indexOf('} catch (error) {')
     const catchBlock = locate.slice(catchIndex)
 
+    expect(locate).toContain('const expectedSelection = {')
+    expect(locate).toContain('districtCode: foodForm.addressDistrictCode')
+    expect(locate).toContain('located.address.districtCode !== expectedSelection.districtCode')
     expect(requestIndex).toBeGreaterThan(-1)
     expect(successValidationIndex).toBeGreaterThan(requestIndex)
     expect(addressValidationIndex).toBeGreaterThan(successValidationIndex)
@@ -311,8 +315,8 @@ describe('profile center design implementation', () => {
     expect(catchBlock).not.toMatch(
       /resetLocationSelection|clearLocationCandidateVisuals|pickedPoint\.|selectedMarkerId\.value|foodForm\.(?:locationText|lng|lat|locationConfirmed)\s*=/u,
     )
-    expect(locate.slice(replacementIndex)).toMatch(/foodForm\.lng\s*=\s*lng/u)
-    expect(locate.slice(replacementIndex)).toMatch(/foodForm\.lat\s*=\s*lat/u)
+    expect(locate.slice(replacementIndex)).toMatch(/foodForm\.lng\s*=\s*String\(nextLocation\.locationLng\)/u)
+    expect(locate.slice(replacementIndex)).toMatch(/foodForm\.lat\s*=\s*String\(nextLocation\.locationLat\)/u)
     expect(locate.slice(replacementIndex)).toMatch(/foodForm\.locationConfirmed\s*=\s*false/u)
   })
 
@@ -728,9 +732,12 @@ describe('profile center design implementation', () => {
     expect(resetAfterHideBlock).not.toContain('persistCardStyle')
 
     // 挂载回填时先恢复本地样式，再建立基线，恢复值不得计入未保存修改
-    const load = functionBlock('loadProfilePage')
-    const restoreIndex = load.indexOf('restoreCardStyle()')
-    const resetIndex = load.indexOf('resetDirtyBaseline()')
+    const pageLoad = sourceBetween(
+      'const profilePageLoad = createProfilePageLoadController({',
+      'function retryFoodMapDependencies',
+    )
+    const restoreIndex = pageLoad.indexOf('restoreCardStyle,')
+    const resetIndex = pageLoad.indexOf('resetDirtyBaseline,')
     expect(restoreIndex).toBeGreaterThan(-1)
     expect(resetIndex).toBeGreaterThan(restoreIndex)
   })

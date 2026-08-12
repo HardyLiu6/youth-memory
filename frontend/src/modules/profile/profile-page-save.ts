@@ -353,6 +353,50 @@ export interface ProfileFoodMapDependenciesControllerOptions {
   commitFoodMapBaseline: () => void
 }
 
+export interface ProfilePageLoadControllerOptions {
+  loadFoodMapDependencies: () => Promise<boolean>
+  loadProfile: () => Promise<void>
+  getProfile: () => MyProfile | null
+  applyProfile: (profile: MyProfile) => void
+  replaceContacts: (contacts: UserContact[]) => void
+  restoreCardStyle: () => void
+  resetDirtyBaseline: () => void
+}
+
+/** 将个人中心全部初始回填纳入同一页面生命周期，卸载后迟到结果不得继续写草稿。 */
+export function createProfilePageLoadController(options: ProfilePageLoadControllerOptions) {
+  let generation = 0
+  let disposed = false
+
+  function isCurrent(loadGeneration: number): boolean {
+    return !disposed && generation === loadGeneration
+  }
+
+  async function load(): Promise<boolean> {
+    const loadGeneration = ++generation
+    const foodMapLoading = options.loadFoodMapDependencies()
+    await options.loadProfile()
+    if (!isCurrent(loadGeneration)) return false
+    const profile = options.getProfile()
+    if (profile) options.applyProfile(profile)
+    if (!isCurrent(loadGeneration)) return false
+    options.replaceContacts(profile?.contacts ?? [])
+    if (!isCurrent(loadGeneration)) return false
+    options.restoreCardStyle()
+    if (!isCurrent(loadGeneration)) return false
+    options.resetDirtyBaseline()
+    await foodMapLoading
+    return isCurrent(loadGeneration)
+  }
+
+  function dispose() {
+    disposed = true
+    generation += 1
+  }
+
+  return { load, dispose }
+}
+
 /** 只编排个人中心的地图三依赖，不接触个人资料和联系方式草稿。 */
 export function createProfileFoodMapDependenciesController(
   options: ProfileFoodMapDependenciesControllerOptions,

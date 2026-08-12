@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  createProfilePageLoadController,
   createProfilePageSaveController,
   executeProfilePageSave,
   getProfileFoodMapVisibilityState,
@@ -114,6 +115,61 @@ const existingMapProfile: MyFoodMapProfile = {
   message: '周末有空', visible: true, moderationStatus: 'NORMAL',
   privacyPolicyVersion: 'policy-current', privacyConfirmedAt: null, updatedAt: null,
 }
+
+describe('profile page load lifecycle', () => {
+  it('does not apply profile, contacts, card style or baseline after disposal', async () => {
+    const pendingProfile = deferred<void>()
+    const applyProfile = vi.fn()
+    const replaceContacts = vi.fn()
+    const restoreCardStyle = vi.fn()
+    const resetDirtyBaseline = vi.fn()
+    const controller = createProfilePageLoadController({
+      loadFoodMapDependencies: vi.fn(async () => true),
+      loadProfile: vi.fn(() => pendingProfile.promise),
+      getProfile: () => savedProfile,
+      applyProfile,
+      replaceContacts,
+      restoreCardStyle,
+      resetDirtyBaseline,
+    })
+
+    const loading = controller.load()
+    controller.dispose()
+    pendingProfile.resolve()
+
+    await expect(loading).resolves.toBe(false)
+    expect(applyProfile).not.toHaveBeenCalled()
+    expect(replaceContacts).not.toHaveBeenCalled()
+    expect(restoreCardStyle).not.toHaveBeenCalled()
+    expect(resetDirtyBaseline).not.toHaveBeenCalled()
+  })
+
+  it('applies profile, contacts, card style and baseline in one guarded order', async () => {
+    const order: string[] = []
+    const controller = createProfilePageLoadController({
+      loadFoodMapDependencies: vi.fn(async () => {
+        order.push('food-map')
+        return true
+      }),
+      loadProfile: vi.fn(async () => { order.push('profile-load') }),
+      getProfile: () => savedProfile,
+      applyProfile: vi.fn(() => { order.push('profile-apply') }),
+      replaceContacts: vi.fn(() => { order.push('contacts') }),
+      restoreCardStyle: vi.fn(() => { order.push('card-style') }),
+      resetDirtyBaseline: vi.fn(() => { order.push('baseline') }),
+    })
+
+    await expect(controller.load()).resolves.toBe(true)
+    expect(order).toEqual([
+      'food-map',
+      'profile-load',
+      'profile-apply',
+      'contacts',
+      'card-style',
+      'baseline',
+    ])
+  })
+})
 const mapDraft: FoodMapProfileDraft = {
   cityCode: '310100', districtCode: '310115',
   locationLat: 31.23, locationLng: 121.47, markerLabel: '',

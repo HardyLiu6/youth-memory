@@ -1172,6 +1172,7 @@ function mountProfilePageActions({
   profileRequest,
   deferModal = false,
   getProfile,
+  districts = [district],
 }: {
   active?: boolean
   loadedProfile?: MyFoodMapProfile
@@ -1181,9 +1182,11 @@ function mountProfilePageActions({
   profileRequest?: Promise<MyFoodMapProfile>
   deferModal?: boolean
   getProfile?: () => Promise<unknown>
+  districts?: DistrictCatalogItem[]
 } = {}) {
   const dependencies = controllerDependencies({
     getProfile: vi.fn(getProfile || (async () => profileRequest ? await profileRequest : loadedProfile)),
+    listDistricts: vi.fn(async () => districts),
     ...(updateProfile ? { updateProfile: vi.fn(updateProfile) } : {}),
     updateVisibility: vi.fn(async () => ({ ...loadedProfile, visible: false })),
   })
@@ -1340,6 +1343,85 @@ describe('food-map profile mounted page glue', () => {
       visible: page.form.visible,
       locationConfirmed: page.form.locationConfirmed,
     }).toEqual(before)
+  })
+
+  it('finishes locating and revokes consent after a successful exact-district location', async () => {
+    const page = mountProfilePageActions({
+      locate: vi.fn(async () => ({
+        source: 'amap' as const,
+        longitude: 121.5,
+        latitude: 31.2,
+        formattedAddress: '上海市浦东新区',
+        address: {
+          province: '上海市', provinceCode: '310000', city: '上海市',
+          cityCode: '310100', cityAdcode: '310100', district: '浦东新区', districtCode: '310115',
+        },
+      })),
+    })
+    await flushPromises()
+    page.form.locationPrecision = 'DISTRICT'
+    page.consentChecked.value = true
+
+    await page.wrapper.get('[data-action="locate"]').trigger('click')
+    await flushPromises()
+
+    expect(page.actions.locating.value).toBe(false)
+    expect(page.consentChecked.value).toBe(false)
+    expect(page.form).toMatchObject({
+      districtCode: '310115',
+      locationLng: 121.5,
+      locationLat: 31.2,
+      locationConfirmed: false,
+    })
+  })
+
+  it('rejects a supported district that differs from the district selected at request start', async () => {
+    const otherDistrict: DistrictCatalogItem = {
+      ...district,
+      districtCode: '310106',
+      districtName: '静安区',
+    }
+    const page = mountProfilePageActions({
+      districts: [district, otherDistrict],
+      locate: vi.fn(async () => ({
+        source: 'amap' as const,
+        longitude: 121.45,
+        latitude: 31.23,
+        formattedAddress: '上海市静安区',
+        address: {
+          province: '上海市', provinceCode: '310000', city: '上海市',
+          cityCode: '310100', cityAdcode: '310100', district: '静安区', districtCode: '310106',
+        },
+      })),
+    })
+    await flushPromises()
+    page.form.locationPrecision = 'DISTRICT'
+    const before = { ...page.form, foodTags: [...page.form.foodTags] }
+
+    await page.wrapper.get('[data-action="locate"]').trigger('click')
+    await flushPromises()
+
+    expect(page.form).toEqual(before)
+    expect(page.actions.locating.value).toBe(false)
+    expect(page.showToast).toHaveBeenCalledWith({
+      title: '定位结果与所选城市或区县不一致，请重新选择',
+      icon: 'none',
+    })
+  })
+
+  it('revokes consent when explicitly confirming a located position', async () => {
+    const page = mountProfilePageActions()
+    await flushPromises()
+    page.form.locationPrecision = 'DISTRICT'
+    page.form.locationLng = 121.5
+    page.form.locationLat = 31.2
+    page.form.locationConfirmed = false
+    page.consentChecked.value = true
+
+    page.actions.confirmLocation()
+
+    expect(page.form.locationConfirmed).toBe(true)
+    expect(page.consentChecked.value).toBe(false)
   })
 
   it('confirms exit through visibility PATCH instead of profile PUT', async () => {

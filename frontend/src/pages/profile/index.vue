@@ -747,6 +747,7 @@ import {
 } from '@/modules/profile/profile-contract'
 import {
   createProfileFoodMapDependenciesController,
+  createProfilePageLoadController,
   createProfilePageSaveController,
   buildProfileFoodMapAddressPatch,
   buildProfileFoodMapFormPatch,
@@ -764,6 +765,8 @@ import { chooseAndReplaceAvatar } from '@/modules/profile/choose-avatar'
 import { useFoodMap } from '@/modules/food-map/use-food-map'
 import type { FoodMapProfileDraft } from '@/modules/food-map/profile-privacy'
 import {
+  applyLocatedPositionForSelection,
+  changeLocationPrecision,
   commitConfirmedLocation,
   createLocationEditCoordinator,
   isValidLocationCoordinatePair,
@@ -1419,10 +1422,24 @@ function applyAddress(value: AddressCascadeValue, syncProfileCity = true): boole
 function setPrecision(value: LocationPrecision) {
   if (foodForm.locationPrecision === value) return
   invalidateProfileLocationEdit()
-  foodForm.locationPrecision = value
-  resetLocationSelection()
-  if (value === 'CITY') foodForm.districtCode = ''
-  locationAssistMessage.value = ''
+  const nextLocation = toFoodLocationEditDraft()
+  const restored = changeLocationPrecision(
+    nextLocation,
+    value,
+    foodForm.addressDistrictCode,
+    foodMapMod.districtCatalog.value,
+  )
+  foodForm.locationPrecision = nextLocation.locationPrecision
+  foodForm.districtCode = nextLocation.districtCode
+  foodForm.lng = ''
+  foodForm.lat = ''
+  foodForm.markerLabel = ''
+  foodForm.locationConfirmed = false
+  foodForm.consent = false
+  locationAssistTone.value = restored || value === 'CITY' ? 'idle' : 'error'
+  locationAssistMessage.value = restored || value === 'CITY'
+    ? ''
+    : '当前区县目录尚未就绪，请重新选择区县'
   markDirty()
 }
 
@@ -1450,6 +1467,10 @@ async function handleMapDialogEscape(event: AccessibleKeyboardEvent) {
 async function useCurrentLocation() {
   if (locatingAddress.value) return
   const token = profileLocationCoordinator.start()
+  const expectedSelection = {
+    cityCode: foodForm.cityCode,
+    districtCode: foodForm.addressDistrictCode,
+  }
   locatingAddress.value = true
   locationAssistTone.value = 'idle'
   locationAssistMessage.value = '正在请求定位权限，仅用于填充这次地址'
@@ -1462,6 +1483,12 @@ async function useCurrentLocation() {
       throw new Error('当前位置不在可选城市目录中')
     }
     const controlledCityCode = resolveLocatedCityCode(located.address, foodMapMod.cityCatalog.value)
+    if (!expectedSelection.cityCode
+      || !expectedSelection.districtCode
+      || controlledCityCode !== expectedSelection.cityCode
+      || located.address.districtCode !== expectedSelection.districtCode) {
+      throw new Error('定位结果与所选城市或区县不一致，请重新选择')
+    }
     await foodMapMod.loadDistrictCatalog(controlledCityCode)
     if (!profileLocationCoordinator.isCurrent(token)) return
     const supportedDistrict = foodMapMod.districtCatalog.value.some(district => (
@@ -1471,16 +1498,21 @@ async function useCurrentLocation() {
     if (!supportedDistrict) {
       throw new Error('当前位置不在可选城市目录中')
     }
-    resetLocationSelection(false, false)
-    if (!applyAddress(located.address)) {
-      throw new Error('当前位置不在可选城市目录中')
-    }
-    const lng = located.longitude.toFixed(6)
-    const lat = located.latitude.toFixed(6)
     if (foodForm.locationPrecision !== 'CITY') {
-      foodForm.lng = lng
-      foodForm.lat = lat
+      const nextLocation = toFoodLocationEditDraft()
+      if (!applyLocatedPositionForSelection(nextLocation, {
+        cityCode: controlledCityCode,
+        districtCode: located.address.districtCode || '',
+        longitude: located.longitude,
+        latitude: located.latitude,
+      }, expectedSelection)) {
+        throw new Error('定位结果与所选城市或区县不一致，请重新选择')
+      }
+      foodForm.districtCode = nextLocation.districtCode
+      foodForm.lng = String(nextLocation.locationLng)
+      foodForm.lat = String(nextLocation.locationLat)
     } else {
+      foodForm.districtCode = ''
       foodForm.lng = ''
       foodForm.lat = ''
     }
@@ -1817,6 +1849,16 @@ const foodMapDependencies = createProfileFoodMapDependenciesController({
 })
 const foodMapDependenciesReady = foodMapDependencies.ready
 
+const profilePageLoad = createProfilePageLoadController({
+  loadFoodMapDependencies: () => foodMapDependencies.load(),
+  loadProfile: () => profileMod.loadProfile(),
+  getProfile: () => profileMod.profile.value,
+  applyProfile: applyProfileFields,
+  replaceContacts: replaceContactsWithSavedMasks,
+  restoreCardStyle,
+  resetDirtyBaseline,
+})
+
 function retryFoodMapDependencies() {
   return foodMapDependencies.retry()
 }
@@ -1969,16 +2011,7 @@ async function loadProfilePage() {
     activePane.value = tab as PaneKey
   }
 
-  const foodMapLoading = foodMapDependencies.load()
-  await profileMod.loadProfile()
-  const profile = profileMod.profile.value
-  if (profile) {
-    applyProfileFields(profile)
-  }
-  replaceContactsWithSavedMasks(profile?.contacts ?? [])
-  restoreCardStyle()
-  resetDirtyBaseline()
-  await foodMapLoading
+  await profilePageLoad.load()
 }
 
 onMounted(async () => {
@@ -1986,6 +2019,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  profilePageLoad.dispose()
   profileLocationCoordinator.dispose()
   foodMapDependencies.dispose()
   h5ShiftKeyTracker.dispose()

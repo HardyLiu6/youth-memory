@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { MapPointCandidate } from '@/platform/map/point-picker-types'
 import type { LocationEditDraft } from './location-edit'
 import {
+  applyLocatedPositionForSelection,
+  changeLocationPrecision,
   clearLocationForCity,
   commitConfirmedLocation,
   createLocationEditCoordinator,
@@ -136,6 +138,83 @@ describe('location edit coordinator', () => {
     expect(state.locationLat).toBeUndefined()
     expect(state.locationLng).toBeUndefined()
     expect(state.addressDistrictCode).toBe('310115')
+  })
+})
+
+describe('controlled current-location selection', () => {
+  it('rejects another supported district in the same city without mutating the draft', () => {
+    const state = draft()
+    const before = { ...state }
+
+    expect(applyLocatedPositionForSelection(state, {
+      cityCode: '310100',
+      districtCode: '310106',
+      longitude: 121.45,
+      latitude: 31.23,
+    }, {
+      cityCode: '310100',
+      districtCode: '310115',
+    })).toBe(false)
+    expect(state).toEqual(before)
+  })
+
+  it('applies an exact selected city and district as an unconfirmed location', () => {
+    const state = draft({ locationConfirmed: true })
+
+    expect(applyLocatedPositionForSelection(state, {
+      cityCode: '310100',
+      districtCode: '310115',
+      longitude: 121.5,
+      latitude: 31.2,
+    }, {
+      cityCode: '310100',
+      districtCode: '310115',
+    })).toBe(true)
+    expect(state).toMatchObject({
+      districtCode: '310115',
+      locationLng: 121.5,
+      locationLat: 31.2,
+      locationConfirmed: false,
+    })
+  })
+})
+
+describe('personal profile precision transitions', () => {
+  const districts = [{
+    cityCode: '310100',
+    cityName: '上海',
+    districtCode: '310115',
+    districtName: '浦东新区',
+  }]
+
+  it.each(['DISTRICT', 'PRECISE'] as const)(
+    'restores a currently controlled address district when CITY changes to %s',
+    (precision) => {
+      const state = draft({
+        districtCode: '',
+        locationPrecision: 'CITY',
+        locationLng: undefined,
+        locationLat: undefined,
+        markerLabel: '',
+      })
+
+      expect(changeLocationPrecision(state, precision, '310115', districts)).toBe(true)
+      expect(state).toMatchObject({
+        districtCode: '310115',
+        locationPrecision: precision,
+        locationConfirmed: false,
+      })
+      expect(state.locationLng).toBeUndefined()
+      expect(state.locationLat).toBeUndefined()
+    },
+  )
+
+  it('does not restore a retained district that is absent from the current city catalog', () => {
+    const state = draft({ districtCode: '', locationPrecision: 'CITY' })
+
+    expect(changeLocationPrecision(state, 'DISTRICT', '310106', districts)).toBe(false)
+    expect(state.districtCode).toBe('')
+    expect(state.locationConfirmed).toBe(false)
   })
 })
 

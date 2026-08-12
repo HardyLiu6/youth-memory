@@ -3,11 +3,11 @@ import type { CityCatalogItem, DistrictCatalogItem } from '@/types'
 import type { LocatedAddress } from '@/platform/location'
 import type { LocationEditCoordinator } from '@/modules/food-map/location-edit'
 import {
-  applyLocatedPosition,
   confirmLocatedPosition,
   resolveLocatedCityCode,
   type FoodMapProfileDraft,
 } from './profile-runtime'
+import { applyLocatedPositionForSelection } from '@/modules/food-map/location-edit'
 import type { createFoodMapProfileController } from './profile-controller'
 
 type FoodMapProfileController = ReturnType<typeof createFoodMapProfileController>
@@ -90,6 +90,10 @@ export function useFoodMapProfilePageActions(
       return
     }
     const locationToken = dependencies.locationCoordinator.start()
+    const expectedSelection = {
+      cityCode: dependencies.form.cityCode,
+      districtCode: dependencies.form.districtCode,
+    }
     locating.value = true
     try {
       const located = await dependencies.locateCurrentAddress()
@@ -102,24 +106,27 @@ export function useFoodMapProfilePageActions(
         district.cityCode === controlledCityCode
         && district.districtCode === located.address?.districtCode
       ))
-      const accepted = applyLocatedPosition(dependencies.form, {
+      const accepted = applyLocatedPositionForSelection(dependencies.form, {
         longitude: located.longitude,
         latitude: located.latitude,
         cityCode: controlledCityCode,
         districtCode: controlledDistrict?.districtCode || '',
-      })
+      }, expectedSelection)
       if (!accepted) {
         dependencies.showToast({
-          title: '定位结果与所选城市不一致，请重新选择',
+          title: '定位结果与所选城市或区县不一致，请重新选择',
           icon: 'none',
         })
+      } else {
+        dependencies.consentChecked.value = false
       }
     } catch (error) {
       if (isActive(generation) && dependencies.locationCoordinator.isCurrent(locationToken)) {
         dependencies.showToast({ title: dependencies.formatLocationError(error), icon: 'none' })
       }
     } finally {
-      if (isActive(generation) && dependencies.locationCoordinator.isCurrent(locationToken)) {
+      if (isActive(generation)
+        && dependencies.locationCoordinator.isGenerationCurrent(locationToken)) {
         locating.value = false
       }
     }
@@ -132,6 +139,7 @@ export function useFoodMapProfilePageActions(
 
   function confirmLocation() {
     invalidateLocationEdit()
+    dependencies.consentChecked.value = false
     if (!confirmLocatedPosition(dependencies.form)) {
       dependencies.showToast({ title: '位置数据无效，请重新选择', icon: 'none' })
     }

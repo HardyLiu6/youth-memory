@@ -1,4 +1,4 @@
-import type { LocationPrecision } from '@/types'
+import type { DistrictCatalogItem, LocationPrecision } from '@/types'
 import type { MapPointCandidate } from '@/platform/map/point-picker-types'
 import { isValidCoordinate } from './profile-privacy'
 
@@ -27,6 +27,7 @@ export interface LocationEditCoordinator {
   invalidate: () => void
   dispose: () => void
   isCurrent: (token: LocationEditToken) => boolean
+  isGenerationCurrent: (token: LocationEditToken) => boolean
   runLatest: <T>(
     task: () => Promise<T>,
     apply: (value: T) => void,
@@ -56,9 +57,12 @@ export function createLocationEditCoordinator(
   }
 
   function isCurrent(token: LocationEditToken): boolean {
-    return !disposed
-      && token.generation === generation
+    return isGenerationCurrent(token)
       && token.fingerprint === getFingerprint()
+  }
+
+  function isGenerationCurrent(token: LocationEditToken): boolean {
+    return !disposed && token.generation === generation
   }
 
   async function runLatest<T>(
@@ -79,7 +83,7 @@ export function createLocationEditCoordinator(
     }
   }
 
-  return { start, invalidate, dispose, isCurrent, runLatest }
+  return { start, invalidate, dispose, isCurrent, isGenerationCurrent, runLatest }
 }
 
 /** 指纹覆盖所有会改变地图位置身份或确认有效性的字段。 */
@@ -101,6 +105,64 @@ export function clearLocationForCity(draft: LocationEditDraft) {
   draft.locationLat = undefined
   draft.markerLabel = ''
   draft.locationConfirmed = false
+}
+
+export interface ControlledLocatedPosition {
+  cityCode: string
+  districtCode: string
+  longitude: number
+  latitude: number
+}
+
+export interface ControlledLocationSelection {
+  cityCode: string
+  districtCode: string
+}
+
+/** 当前位置只能补充请求发起时已选中的城市与区县，不得隐式改写选择。 */
+export function applyLocatedPositionForSelection(
+  draft: LocationEditDraft,
+  located: ControlledLocatedPosition,
+  expected: ControlledLocationSelection,
+): boolean {
+  const matchesSelection = Boolean(expected.cityCode && expected.districtCode)
+    && draft.locationPrecision !== 'CITY'
+    && draft.cityCode === expected.cityCode
+    && draft.districtCode === expected.districtCode
+    && located.cityCode === expected.cityCode
+    && located.districtCode === expected.districtCode
+    && isValidLocationCoordinatePair(located.longitude, located.latitude)
+  if (!matchesSelection) return false
+
+  draft.locationLng = located.longitude
+  draft.locationLat = located.latitude
+  draft.locationConfirmed = false
+  return true
+}
+
+/** 精度切换只恢复当前受控目录中仍属于所选城市的个人地址区县。 */
+export function changeLocationPrecision(
+  draft: LocationEditDraft,
+  precision: LocationPrecision,
+  retainedDistrictCode: string,
+  districts: DistrictCatalogItem[],
+): boolean {
+  draft.locationPrecision = precision
+  draft.locationLng = undefined
+  draft.locationLat = undefined
+  draft.markerLabel = ''
+  draft.locationConfirmed = false
+  if (precision === 'CITY') {
+    draft.districtCode = ''
+    return true
+  }
+
+  const controlled = districts.some(district => (
+    district.cityCode === draft.cityCode
+    && district.districtCode === retainedDistrictCode
+  ))
+  draft.districtCode = controlled ? retainedDistrictCode : ''
+  return controlled
 }
 
 export function commitConfirmedLocation(
