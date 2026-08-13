@@ -119,7 +119,7 @@
         <view class="sb-foot">
           <view class="ft-top"><text class="ft-lab">资料完整度</text><text class="ft-val">{{ completion }}%</text></view>
           <view class="ft-bar"><view class="ft-fill" :style="{ width: `${completion}%` }" /></view>
-          <text class="ft-hint">完善个人名片与联系方式可提升完整度。展示与账号偏好可在系统设置维护。</text>
+          <text class="ft-hint">完善基本资料与联系方式可提升完整度。展示与账号偏好可在系统设置维护。</text>
         </view>
       </aside>
 
@@ -156,7 +156,13 @@
             <YmScrollPanel class="pane-scroll">
               <view class="card-edit">
                 <view class="card-preview-wrap">
-                  <view class="card-preview-label"><text class="live" />实时预览 · 同学看到的名片</view>
+                  <view class="card-preview-label">
+                    <text class="live" />
+                    <view>
+                      <text class="card-preview-title">本机名片预览</text>
+                      <text class="card-preview-boundary">样式暂存于当前设备，不影响公开主页</text>
+                    </view>
+                  </view>
                   <view
                     class="business-card"
                     :class="[`bg-${cardBackground}`, `avatar-${avatarShape}`]"
@@ -213,10 +219,6 @@
                           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" /><circle cx="12" cy="13" r="4" /></svg>
                           <text class="tooltip">上传或替换头像</text>
                         </button>
-                        <view class="bc-act-btn" title="上传背景" @tap="chooseBackground">
-                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
-                          <text class="tooltip">上传背景</text>
-                        </view>
                         <button
                           id="profile-card-preview-trigger"
                           type="button"
@@ -238,20 +240,20 @@
 
                 <view class="card-controls">
                   <view class="ce-group">
-                    <view class="ce-glabel">名片背景 <text class="ce-hint">选择纹样或上传图片</text></view>
+                    <view class="ce-glabel">本机名片纹样 <text class="ce-hint">仅保存在当前设备</text></view>
                     <view class="bg-pool">
-                      <view
+                      <button
                         v-for="bg in backgroundOptions"
                         :key="bg.value"
+                        type="button"
                         class="bg-swatch"
                         :class="[{ on: cardBackground === bg.value }, `swatch-${bg.value}`]"
                         :data-bg="bg.value"
                         :data-name="bg.label"
-                        @tap="setBackground(bg.value)"
+                        :aria-label="`使用${bg.label}名片纹样`"
+                        :aria-pressed="cardBackground === bg.value"
+                        @click="setBackground(bg.value)"
                       />
-                      <view class="bg-swatch upload" :class="{ on: cardBackground === 'custom' }" data-bg="custom" data-name="上传" @tap="chooseBackground">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><path d="M17 8l-5-5-5 5" /><path d="M12 3v12" /></svg>
-                      </view>
                     </view>
                   </view>
 
@@ -278,12 +280,6 @@
                       <view class="shape-opt" :class="{ on: avatarShape === 'circle' }" data-shape="circle" @tap="avatarShape = 'circle'"><text class="demo circle" />圆形</view>
                       <view class="shape-opt" :class="{ on: avatarShape === 'squircle' }" data-shape="squircle" @tap="avatarShape = 'squircle'"><text class="demo squircle" />圆角方形</view>
                     </view>
-                  </view>
-
-                  <view class="extend-slot">
-                    <view class="es-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14" /></svg></view>
-                    <text class="es-title">更多名片组件（规划中）</text>
-                    <text>名片模板 · 二维码 · 个性签名字体 · 社交链接，此模块为可扩展位。</text>
                   </view>
                 </view>
               </view>
@@ -350,7 +346,7 @@
                   </view>
                 </view>
               </view>
-              <text class="fg-help">基本资料编辑后会同步到公开主页与个人名片。个人名片上具体展示哪些字段，请在「个人名片」模块中开关。</text>
+              <text class="fg-help">基本资料编辑后会同步到公开主页。本机名片预览仅用于当前设备预览，展示开关不会改变公开主页。</text>
             </YmScrollPanel>
           </section>
 
@@ -753,6 +749,10 @@ import {
   toDirtySnapshot,
   type DirtySnapshot,
 } from '@/modules/profile/dirty-state'
+import {
+  resolveStoredCardBackground,
+  type CardBackground,
+} from '@/modules/profile/local-card-style'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
 import {
   createSavedContactDraft,
@@ -830,7 +830,6 @@ import type {
 
 type PaneKey = 'card' | 'info' | 'foodmap' | 'contact'
 type CardAccent = 'default' | 'film' | 'blue' | 'green'
-type CardBackground = 'grain' | 'filmstrip' | 'contour' | 'blueprint' | 'campus' | 'warm' | 'custom'
 type AvatarShape = 'circle' | 'squircle'
 type CardSwitchKey = 'avatar' | 'badge' | 'bio' | 'city' | 'year' | 'className' | 'status'
 
@@ -1025,9 +1024,9 @@ const contacts = reactive<ContactDraft[]>([])
 const navItems = [
   {
     key: 'card' as PaneKey,
-    label: '个人名片',
-    desc: '背景 · 头像 · 自定义',
-    subtitle: '编辑名片的背景、头像与其他可自定义设置',
+    label: '本机名片预览',
+    desc: '本机纹样 · 头像 · 展示',
+    subtitle: '样式暂存于当前设备，不影响公开主页',
     color: 'var(--ym-primary)',
     background: 'linear-gradient(135deg,var(--ym-primary),#6b4423)',
     icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M14 10h5M14 14h5"/></svg>',
@@ -1069,7 +1068,7 @@ const navItems = [
   },
 ]
 
-const backgroundOptions: Array<{ label: string; value: Exclude<CardBackground, 'custom'> }> = [
+const backgroundOptions: Array<{ label: string; value: CardBackground }> = [
   { label: '纸张', value: 'grain' },
   { label: '胶片', value: 'filmstrip' },
   { label: '等高', value: 'contour' },
@@ -1716,12 +1715,6 @@ async function chooseAvatar() {
   }
 }
 
-function chooseBackground() {
-  cardBackground.value = 'custom'
-  markDirty()
-  uni.chooseImage({ count: 1 })
-}
-
 function maskName(name: string) {
   if (!name) return '同学'
   if (name.length <= 1) return name
@@ -1788,10 +1781,6 @@ function isCardAccentValue(value: unknown): value is CardAccent {
   return accentOptions.some(option => option.value === value)
 }
 
-function isCardBackgroundValue(value: unknown): value is CardBackground {
-  return value === 'custom' || backgroundOptions.some(option => option.value === value)
-}
-
 function isAvatarShapeValue(value: unknown): value is AvatarShape {
   return value === 'circle' || value === 'squircle'
 }
@@ -1821,7 +1810,7 @@ function restoreCardStyle() {
   // 非法存储值逐字段回退默认，避免坏数据破坏名片渲染。
   const style = stored as Record<string, unknown>
   if (isCardAccentValue(style.accent)) cardAccent.value = style.accent
-  if (isCardBackgroundValue(style.background)) cardBackground.value = style.background
+  cardBackground.value = resolveStoredCardBackground(style.background)
   if (isAvatarShapeValue(style.avatarShape)) avatarShape.value = style.avatarShape
   const show = style.show
   if (show && typeof show === 'object') {
@@ -2302,7 +2291,10 @@ button.tb-btn::after { border: 0; }
 .location-assist-note.error { color: #a9473b; background: rgba(169, 71, 59, 0.07); border-color: rgba(169, 71, 59, 0.16); }
 
 .card-edit { display: flex; flex-direction: column; gap: 22px; align-items: stretch; }
-.card-preview-label { margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+.card-preview-label { margin-bottom: 10px; display: flex; align-items: flex-start; gap: 7px; }
+.card-preview-label > view { display: flex; flex-direction: column; gap: 2px; }
+.card-preview-title { display: block; }
+.card-preview-boundary { display: block; color: var(--ym-text-sub); font-family: var(--sans); font-size: 10px; font-weight: 500; letter-spacing: 0; line-height: 1.5; text-transform: none; }
 .live { background: var(--ym-campus-green); }
 .business-card, .public-hero { position: relative; overflow: hidden; border-radius: 20px; background: linear-gradient(165deg, rgba(255, 253, 248, 0.98), rgba(248, 242, 232, 0.94)); border: 1px solid var(--ym-border-faint); box-shadow: 0 20px 60px rgba(75, 58, 39, 0.1); transition: background 0.3s; display: flex; flex-direction: column; }
 .business-card::before, .public-hero::before { content: ''; position: absolute; top: -40px; right: -40px; width: 180px; height: 180px; border-radius: 50%; background: radial-gradient(circle, rgba(196, 111, 63, 0.13), transparent 70%); pointer-events: none; }
@@ -2356,14 +2348,11 @@ button.tb-btn::after { border: 0; }
 .bg-campus .bc-texture { opacity: 0.45; background-image: radial-gradient(circle at 2px 2px, rgba(111, 139, 104, 0.12) 1px, transparent 0); background-size: 14px 14px; }
 .bg-warm { background: linear-gradient(145deg, #fbeee2, #f3dac4); }
 .bg-warm .bc-texture { opacity: 0.5; background: radial-gradient(circle at 80% 20%, rgba(196, 111, 63, 0.16), transparent 55%); }
-.bg-custom { background: linear-gradient(145deg, #fbeee2, #f3dac4); }
-.bg-custom .bc-texture { opacity: 0; }
-
 .ce-group { margin-bottom: 22px; }
 .ce-glabel { margin-bottom: 9px; display: flex; align-items: center; gap: 6px; }
 .ce-hint { font-size: 9.5px; color: var(--ym-text-light); text-transform: none; letter-spacing: 0; font-weight: 500; }
-.bg-pool { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
-.bg-swatch { aspect-ratio: 1; border-radius: 10px; cursor: pointer; border: 1.6px solid var(--ym-border-faint); position: relative; overflow: hidden; transition: 0.18s; background: var(--ym-bg-soft); display: flex; align-items: center; justify-content: center; min-height: 42px; }
+.bg-pool { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.bg-swatch { width: 100%; min-height: 44px; aspect-ratio: 1; margin: 0; padding: 0; border-radius: 10px; cursor: pointer; border: 1.6px solid var(--ym-border-faint); position: relative; overflow: hidden; transition: 0.18s; background: var(--ym-bg-soft); display: flex; align-items: center; justify-content: center; line-height: normal; box-sizing: border-box; }
 .bg-swatch::after { content: attr(data-name); position: absolute; bottom: 3px; left: 0; right: 0; text-align: center; font-size: 8px; color: var(--ym-text-sub); font-weight: 600; }
 .bg-swatch.on { border-color: var(--ym-primary); box-shadow: 0 0 0 3px var(--ym-primary-light); }
 .swatch-grain { background: linear-gradient(145deg, #fbf6ec, #f0e6d2); background-image: radial-gradient(circle at 3px 3px, rgba(139, 94, 60, 0.18) 1px, transparent 0); background-size: 10px 10px; }
@@ -2372,7 +2361,6 @@ button.tb-btn::after { border: 0; }
 .swatch-blueprint { background: linear-gradient(145deg, #eef2f5, #dde6ec); background-image: linear-gradient(rgba(79, 111, 143, 0.18) 1px, transparent 1px), linear-gradient(90deg, rgba(79, 111, 143, 0.18) 1px, transparent 1px); background-size: 8px 8px; }
 .swatch-campus { background: linear-gradient(145deg, #f1f4ee, #e4ecdf); background-image: radial-gradient(circle at 3px 3px, rgba(111, 139, 104, 0.2) 1px, transparent 0); background-size: 10px 10px; }
 .swatch-warm { background: radial-gradient(circle at 70% 30%, rgba(196, 111, 63, 0.3), transparent 60%), linear-gradient(145deg, #fbeee2, #f3dac4); }
-.upload { color: var(--ym-text-light); flex-direction: column; gap: 3px; }
 .switch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ce-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 13px; border-radius: 11px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); }
 .ce-switch-row .l { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -2387,11 +2375,6 @@ button.tb-btn::after { border: 0; }
 .demo { width: 18px; height: 18px; background: currentColor; flex-shrink: 0; }
 .demo.circle { border-radius: 50%; }
 .demo.squircle { border-radius: 6px; }
-.extend-slot { margin-top: 18px; padding: 16px; border: 1.5px dashed var(--ym-border-light); border-radius: 12px; background: repeating-linear-gradient(135deg, transparent 0 8px, rgba(139, 94, 60, 0.025) 8px 16px); text-align: center; }
-.es-ic { width: 32px; height: 32px; border-radius: 9px; background: var(--ym-bg-soft); border: 1px dashed var(--ym-border-light); display: flex; align-items: center; justify-content: center; color: var(--ym-text-light); margin: 0 auto 8px; }
-.es-title { font-size: 12px; font-weight: 600; color: var(--ym-text-sub); display: block; }
-.extend-slot > text:last-child { font-size: 10px; color: var(--ym-text-light); margin-top: 3px; display: block; line-height: 1.5; }
-
 .opt-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
 .opt-card { display: flex; width: 100%; min-height: 44px; margin: 0; flex-direction: column; align-items: center; gap: 6px; padding: 13px 6px; border: 1.2px solid var(--ym-border-faint); border-radius: 12px; cursor: pointer; transition: 0.2s; background: var(--ym-bg-soft); text-align: center; line-height: normal; box-sizing: border-box; }
 .opt-card::after { border: 0; }
@@ -2495,6 +2478,7 @@ button.tb-btn::after { border: 0; }
 .precise-marker-label input { box-sizing: border-box; width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--ym-border-faint); border-radius: 10px; background: var(--ym-paper); color: var(--ym-text-main); font-family: var(--sans); font-size: 12.5px; }
 
 .seg-btn:focus-visible,
+.bg-swatch:focus-visible,
 .opt-card:focus-visible,
 .tag-opt:focus-visible,
 .food-map-visibility-switch:focus-visible,
