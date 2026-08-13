@@ -79,8 +79,6 @@ const FOOD_TAGS = [
 ] as const satisfies readonly FoodTag[]
 const AVAILABILITY_STATUSES = ['OPEN_TO_MEET', 'LIMITED_AVAILABILITY', 'PASSING_BY'] as const
 const CONTROLLED_CITY_CODE = /^\d{6}$/u
-const AMAP_TOKEN = /^[A-Za-z0-9_-]{8,128}$/u
-const AMAP_PLACEHOLDER = /(?:placeholder|change[_-]?me|replace[_-]?me|your[_-]?amap|example)/iu
 const GENERIC_SECRET = /bearer\s|access[_-]?token|password|verification[_-]?code|invite[_-]?(?:code|plaintext)|encrypted[_-]?value|encryption[_-]?key|object[_-]?key|bucket[_-]?name|secret[_-]?key|x-amz|https?:\/\//i
 
 function record(value: unknown): UnknownRecord | null {
@@ -112,14 +110,14 @@ export function parseRuntimePrivacySecrets(raw: string | null): RuntimePrivacySe
  */
 export function classifyAmapExternalPrerequisites(value: {
   enabled: string | undefined
-  webKey: string | undefined
+  webKeyFile: string | undefined
+  securityCodeFile: string | undefined
 }): { result: 'run' | 'skip'; reason: string } {
   if (value.enabled !== 'true') {
     return { result: 'skip', reason: '候选未明确启用真实高德配置' }
   }
-  const webKey = value.webKey?.trim() || ''
-  if (!AMAP_TOKEN.test(webKey) || AMAP_PLACEHOLDER.test(webKey)) {
-    return { result: 'skip', reason: '候选未提供有效的高德 Web Key' }
+  if (!value.webKeyFile?.trim() || !value.securityCodeFile?.trim()) {
+    return { result: 'skip', reason: '候选未提供成对的高德凭据文件' }
   }
   return { result: 'run', reason: '' }
 }

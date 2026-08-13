@@ -1296,7 +1296,8 @@ test('AMap 真实共享选点器保存 PRECISE 并驱动成员点层 @amap', asy
 
   const amapPrerequisites = classifyAmapExternalPrerequisites({
     enabled: process.env.AMAP_ENABLED,
-    webKey: process.env.AMAP_WEB_KEY,
+    webKeyFile: process.env.AMAP_WEB_KEY_FILE,
+    securityCodeFile: process.env.AMAP_SECURITY_CODE_FILE,
   })
   test.skip(
     amapPrerequisites.result === 'skip',

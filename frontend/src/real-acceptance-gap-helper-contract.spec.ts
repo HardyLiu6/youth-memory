@@ -1,6 +1,7 @@
 // @vitest-environment node
 
-import { readFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
@@ -84,18 +85,93 @@ describe('P0 acceptance gap helper contracts', () => {
   it('allows AMap NOT_RUN only for explicit external prerequisite absence', () => {
     const classify = (acceptanceEvidence as Record<string, unknown>)
       .classifyAmapExternalPrerequisites as (
-        value: { enabled: string | undefined; webKey: string | undefined },
+        value: {
+          enabled: string | undefined
+          webKeyFile: string | undefined
+          securityCodeFile: string | undefined
+        },
       ) => { result: 'run' | 'skip'; reason: string }
 
     expect(typeof classify).toBe('function')
-    expect(classify({ enabled: undefined, webKey: undefined }).result).toBe('skip')
-    expect(classify({ enabled: 'false', webKey: 'publicWebKey123456' }).result).toBe('skip')
-    expect(classify({ enabled: 'true', webKey: undefined }).result).toBe('skip')
-    expect(classify({ enabled: 'true', webKey: 'your_amap_web_key' }).result).toBe('skip')
-    expect(classify({ enabled: 'true', webKey: 'publicWebKey123456' })).toEqual({
+    expect(classify({ enabled: undefined, webKeyFile: undefined, securityCodeFile: undefined }).result)
+      .toBe('skip')
+    expect(classify({
+      enabled: 'false',
+      webKeyFile: '/private/web-key',
+      securityCodeFile: '/private/security-code',
+    }).result).toBe('skip')
+    expect(classify({
+      enabled: 'true',
+      webKeyFile: '/private/web-key',
+      securityCodeFile: undefined,
+    }).result).toBe('skip')
+    expect(classify({
+      enabled: 'true',
+      webKeyFile: undefined,
+      securityCodeFile: '/private/security-code',
+    }).result).toBe('skip')
+    expect(classify({
+      enabled: 'true',
+      webKeyFile: '/private/web-key',
+      securityCodeFile: '/private/security-code',
+    })).toEqual({
       result: 'run',
       reason: '',
     })
+  })
+
+  it('classifies the enabled acceptance wrapper environment as runnable without exposing token bodies', async () => {
+    // @ts-expect-error 验收 wrapper 是仓库级原生 ESM 脚本，不为前端生产包提供类型声明。
+    const bridge = await import('../../deploy/scripts/run-acceptance-e2e.mjs')
+    const credentialRoot = mkdtempSync(join(tmpdir(), 'ym-amap-classifier-'))
+    const webKeyFile = join(credentialRoot, 'external-web-key')
+    const securityCodeFile = join(credentialRoot, 'external-security-code')
+    const webKeyCanary = 'publicBridgeCanary123456'
+    const securityCodeCanary = 'privateBridgeCanary123456'
+    writeFileSync(webKeyFile, webKeyCanary, { mode: 0o600 })
+    writeFileSync(securityCodeFile, securityCodeCanary, { mode: 0o600 })
+    chmodSync(webKeyFile, 0o600)
+    chmodSync(securityCodeFile, 0o600)
+    let amap
+    try {
+      amap = await bridge.resolveAmapE2eConfiguration({ webKeyFile, securityCodeFile })
+      const state = {
+        ports: { backend: 32106, mailpitHttp: 32105 },
+        validatedEnvironment: Object.freeze({
+          E2E_ADMIN_EMAIL: 'acceptance-admin@example.invalid',
+          E2E_ADMIN_PASSWORD: 'acceptance-password',
+        }),
+      }
+      const enabledEnvironment = bridge.buildAcceptanceE2eEnvironment({
+        processEnvironment: { PATH: '/trusted/bin', HOME: '/trusted/home' },
+        state,
+        baseUrl: 'http://127.0.0.1:43174',
+        amap,
+      })
+      const disabledEnvironment = bridge.buildAcceptanceE2eEnvironment({
+        processEnvironment: { PATH: '/trusted/bin', HOME: '/trusted/home' },
+        state,
+        baseUrl: 'http://127.0.0.1:43174',
+      })
+
+      expect(acceptanceEvidence.classifyAmapExternalPrerequisites({
+        enabled: enabledEnvironment.AMAP_ENABLED,
+        webKeyFile: enabledEnvironment.AMAP_WEB_KEY_FILE,
+        securityCodeFile: enabledEnvironment.AMAP_SECURITY_CODE_FILE,
+      })).toEqual({ result: 'run', reason: '' })
+      expect(acceptanceEvidence.classifyAmapExternalPrerequisites({
+        enabled: disabledEnvironment.AMAP_ENABLED,
+        webKeyFile: disabledEnvironment.AMAP_WEB_KEY_FILE,
+        securityCodeFile: disabledEnvironment.AMAP_SECURITY_CODE_FILE,
+      }).result).toBe('skip')
+      const serialized = JSON.stringify(enabledEnvironment)
+      expect(serialized).not.toContain(webKeyCanary)
+      expect(serialized).not.toContain(securityCodeCanary)
+      expect(enabledEnvironment).not.toHaveProperty('AMAP_WEB_KEY')
+    } finally {
+      await bridge.disposeAmapE2eConfiguration(amap)
+      rmSync(credentialRoot, { recursive: true, force: true })
+    }
   })
 
   it('pins pending isolation to directory and map aggregation requests', () => {
@@ -534,6 +610,9 @@ describe('P0 acceptance gap helper contracts', () => {
   it('keeps enabled AMap runtime failures fail-closed and proves hidden markers from the selected city response', () => {
     expect(mapSource).toContain('classifyAmapExternalPrerequisites')
     expect(mapSource).toContain("amapPrerequisites.result === 'skip'")
+    expect(mapSource).toContain('webKeyFile: process.env.AMAP_WEB_KEY_FILE')
+    expect(mapSource).toContain('securityCodeFile: process.env.AMAP_SECURITY_CODE_FILE')
+    expect(mapSource).not.toMatch(/\bwebKey:\s*process\.env\.AMAP_WEB_KEY\b/u)
     expect(mapSource).not.toMatch(/catch\s*\([^)]*\)?\s*\{[\s\S]{0,240}AMap NOT_RUN/u)
     expect(mapSource).toContain('inspectFoodMapMemberAbsenceEnvelope')
     expect(mapSource).toContain("url.searchParams.get('cityCode') === city.code")
