@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { ApiError, foodMapApi, mediaApi, userApi } from '@/api'
 import { createAvatarResolver } from '@/modules/profile/avatar-resolver'
+import { normalizeClassName, parseGraduationYear } from './filter-validation'
 import type { DirectoryUser, PageData } from '@/types'
 
 function uniqueUsers(items: DirectoryUser[]) {
@@ -26,6 +27,7 @@ export function useClassmates() {
   const currentStatus = ref('')
   const className = ref('')
   const graduationYear = ref<number | ''>('')
+  const graduationYearError = ref('')
   const cityOptions = ref<{ label: string; value: string }[]>([])
   const cityError = ref('')
   const avatars = createAvatarResolver(mediaApi.getAccessUrl)
@@ -155,13 +157,23 @@ export function useClassmates() {
   function setCityFilter(value: string) { cityCode.value = value; return search(true) }
   function setStatusFilter(value: string) { currentStatus.value = value; return search(true) }
   function setClassNameFilter(value: string) { className.value = value; return search(true) }
-  function setGraduationYearFilter(value: number | '') { graduationYear.value = value; return search(true) }
+  function applyAdvancedFilters(classInput: string, yearInput: string): Promise<boolean> | false {
+    const parsedYear = parseGraduationYear(yearInput)
+    graduationYearError.value = parsedYear.error
+    if (parsedYear.error) return false
+
+    className.value = normalizeClassName(classInput)
+    graduationYear.value = parsedYear.value
+    return search(true)
+  }
+
   function clearFilters() {
     keyword.value = ''
     cityCode.value = ''
     currentStatus.value = ''
     className.value = ''
     graduationYear.value = ''
+    graduationYearError.value = ''
     return search(true)
   }
 
@@ -177,8 +189,8 @@ export function useClassmates() {
 
   return {
     users, loading, error, page, total, hasMore, keyword, cityCode, currentStatus,
-    className, graduationYear, cityOptions, cityError, search, loadMore, loadCities,
+    className, graduationYear, graduationYearError, cityOptions, cityError, search, loadMore, loadCities,
     retryCities, cityName, resolveAvatars, avatarUrl: avatars.url, setKeyword, setCityFilter,
-    setStatusFilter, setClassNameFilter, setGraduationYearFilter, clearFilters, cleanup,
+    setStatusFilter, setClassNameFilter, applyAdvancedFilters, clearFilters, cleanup,
   }
 }

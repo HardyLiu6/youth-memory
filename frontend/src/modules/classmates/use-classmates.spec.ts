@@ -36,6 +36,20 @@ vi.mock('@/api', () => ({
 import { useClassmates } from '@/modules/classmates/use-classmates'
 import { userApi, foodMapApi, mediaApi, ApiError } from '@/api'
 
+const existingMember = {
+  userId: 'member-1',
+  nickname: '小满',
+  realName: null,
+  className: '软件 1 班',
+  major: '软件工程',
+  graduationYear: 2023,
+  currentCityCode: '310100',
+  currentStatus: 'WORKING',
+  bio: '在上海',
+  avatarAssetId: 'avatar-1',
+  contacts: [],
+} as const
+
 describe('useClassmates composable', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -190,9 +204,8 @@ describe('useClassmates composable', () => {
         pageSize: 20,
       })
 
-      const { setGraduationYearFilter, search } = useClassmates()
-      // setGraduationYearFilter calls search(true) internally
-      await setGraduationYearFilter(2024)
+      const { applyAdvancedFilters } = useClassmates()
+      await applyAdvancedFilters('', '2024')
 
       expect(userApi.listDirectory).toHaveBeenCalledWith(
         expect.objectContaining({ graduationYear: 2024 }),
@@ -392,7 +405,7 @@ describe('useClassmates composable', () => {
       expect(className.value).toBe('CS101')
     })
 
-    it('setGraduationYearFilter should set year and search', async () => {
+    it('applies normalized class and numeric year together from validated text', async () => {
       vi.mocked(userApi.listDirectory).mockResolvedValue({
         items: [],
         total: 0,
@@ -400,9 +413,98 @@ describe('useClassmates composable', () => {
         pageSize: 20,
       })
 
-      const { setGraduationYearFilter, graduationYear } = useClassmates()
-      await setGraduationYearFilter(2024)
-      expect(graduationYear.value).toBe(2024)
+      const state = useClassmates()
+      state.page.value = 4
+
+      expect(await state.applyAdvancedFilters('  软件 2 班  ', '2024')).toBe(true)
+      expect(state.className.value).toBe('软件 2 班')
+      expect(state.graduationYear.value).toBe(2024)
+      expect(state.graduationYearError.value).toBe('')
+      expect(state.page.value).toBe(1)
+      expect(userApi.listDirectory).toHaveBeenCalledWith({
+        page: 1,
+        pageSize: 20,
+        keyword: undefined,
+        cityCode: undefined,
+        currentStatus: undefined,
+        className: '软件 2 班',
+        graduationYear: 2024,
+      })
+    })
+
+    it('rejects an invalid year without requesting, clearing data, or changing applied filters', async () => {
+      vi.mocked(userApi.listDirectory).mockResolvedValue({
+        items: [existingMember] as never[],
+        total: 21,
+        page: 1,
+        pageSize: 20,
+      })
+      vi.mocked(mediaApi.getAccessUrl).mockResolvedValue({
+        url: 'https://media.example/avatar-1',
+        expiresInSeconds: 300,
+      })
+      const state = useClassmates()
+      state.className.value = '已应用班级'
+      state.graduationYear.value = 2023
+      await state.search(true)
+      await state.resolveAvatars(state.users.value)
+      state.page.value = 2
+      vi.mocked(userApi.listDirectory).mockClear()
+
+      expect(await state.applyAdvancedFilters(' 未应用班级 ', '2024.0')).toBe(false)
+      expect(userApi.listDirectory).not.toHaveBeenCalled()
+      expect(state.users.value).toEqual([existingMember])
+      expect(state.total.value).toBe(21)
+      expect(state.page.value).toBe(2)
+      expect(state.avatarUrl('member-1')).toBe('https://media.example/avatar-1')
+      expect(state.className.value).toBe('已应用班级')
+      expect(state.graduationYear.value).toBe(2023)
+      expect(state.graduationYearError.value).toBe('毕业年份需为 1990 至 2100 的整数')
+    })
+
+    it('does not invalidate an in-flight search when an invalid filter draft is rejected', async () => {
+      let finishSearch!: (value: never) => void
+      vi.mocked(userApi.listDirectory).mockImplementationOnce(
+        () => new Promise((resolve) => { finishSearch = resolve }),
+      )
+      const state = useClassmates()
+      const request = state.search(true)
+
+      expect(await state.applyAdvancedFilters('未应用班级', '+2024')).toBe(false)
+      finishSearch({
+        items: [existingMember],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+      } as never)
+
+      expect(await request).toBe(true)
+      expect(state.users.value).toEqual([existingMember])
+      expect(state.loading.value).toBe(false)
+    })
+
+    it('keeps current failure and stale-response semantics for valid advanced filters', async () => {
+      let finishOld!: (value: never) => void
+      vi.mocked(userApi.listDirectory)
+        .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve }))
+        .mockRejectedValueOnce(new Error('network'))
+      const state = useClassmates()
+      const old = state.applyAdvancedFilters('旧班级', '2023')
+
+      expect(await state.applyAdvancedFilters('新班级', '2024')).toBe(false)
+      finishOld({
+        items: [existingMember],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+      } as never)
+
+      expect(await old).toBe(false)
+      expect(state.users.value).toEqual([])
+      expect(state.total.value).toBe(0)
+      expect(state.error.value).toBe('搜索失败，请稍后重试')
+      expect(state.className.value).toBe('新班级')
+      expect(state.graduationYear.value).toBe(2024)
     })
 
     it('clearFilters should reset all and search', async () => {
@@ -420,6 +522,7 @@ describe('useClassmates composable', () => {
         currentStatus,
         className,
         graduationYear,
+        graduationYearError,
       } = useClassmates()
 
       keyword.value = 'test'
@@ -427,6 +530,7 @@ describe('useClassmates composable', () => {
       currentStatus.value = 'WORKING'
       className.value = 'CS101'
       graduationYear.value = 2024
+      graduationYearError.value = '毕业年份需为 1990 至 2100 的整数'
 
       await clearFilters()
 
@@ -435,6 +539,7 @@ describe('useClassmates composable', () => {
       expect(currentStatus.value).toBe('')
       expect(className.value).toBe('')
       expect(graduationYear.value).toBe('')
+      expect(graduationYearError.value).toBe('')
     })
   })
 
