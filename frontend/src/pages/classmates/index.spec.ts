@@ -33,6 +33,19 @@ describe('classmates page requirements', () => {
     expect(pageSource).toContain("`/pages/profile/public?userId=${encodeURIComponent(u.userId)}`")
   })
 
+  it('exposes accessible explicit class and graduation-year filter controls', () => {
+    expect(pageSource).toContain('v-model="classDraft"')
+    expect(pageSource).toContain('v-model="graduationYearDraft"')
+    expect(pageSource).toContain('@confirm="onApplyAdvancedFilters"')
+    expect(pageSource).toContain('<button')
+    expect(pageSource).toContain('@click="onApplyAdvancedFilters"')
+    expect(pageSource).toContain(':disabled="advancedFiltersDisabled"')
+    expect(pageSource).toContain(':aria-busy="advancedFiltersApplying"')
+    expect(pageSource).toContain('role="alert"')
+    expect(pageSource).toContain('aria-describedby="graduation-year-error"')
+    expect(pageSource).toContain('advancedFilters.advancedFilterLabels.value')
+  })
+
   it('does not expose engineering copy or login email', () => {
     expect(pageSource).not.toMatch(/本地演示|后端接通|mock|fallback/i)
     expect(pageSource).not.toContain('登录邮箱')

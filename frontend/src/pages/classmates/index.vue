@@ -68,12 +68,75 @@
                 <text>{{ s.label }}</text>
               </view>
             </view>
+
+            <view class="advanced-filters" :aria-busy="advancedFiltersApplying">
+              <view class="filter-title-row advanced-filter-title-row">
+                <text class="sg">班级与毕业年份</text>
+                <text class="filter-hint">填写后明确应用</text>
+              </view>
+              <label class="advanced-filter-field" for="class-filter-input">
+                <text class="advanced-filter-label">班级</text>
+                <input
+                  id="class-filter-input"
+                  v-model="classDraft"
+                  class="advanced-filter-input"
+                  type="text"
+                  placeholder="例如：软件 2 班"
+                  confirm-type="search"
+                  :disabled="advancedFiltersDisabled"
+                  @confirm="onApplyAdvancedFilters"
+                />
+              </label>
+              <label class="advanced-filter-field" for="graduation-year-filter-input">
+                <text class="advanced-filter-label">毕业年份</text>
+                <input
+                  id="graduation-year-filter-input"
+                  v-model="graduationYearDraft"
+                  class="advanced-filter-input"
+                  type="text"
+                  inputmode="numeric"
+                  placeholder="例如：2024"
+                  confirm-type="search"
+                  :disabled="advancedFiltersDisabled"
+                  :aria-invalid="Boolean(graduationYearError)"
+                  aria-describedby="graduation-year-error"
+                  @confirm="onApplyAdvancedFilters"
+                />
+              </label>
+              <text
+                v-if="graduationYearError"
+                id="graduation-year-error"
+                class="advanced-filter-error"
+                role="alert"
+                aria-live="assertive"
+              >{{ graduationYearError }}</text>
+              <view class="advanced-filter-actions">
+                <button
+                  type="button"
+                  class="advanced-filter-clear"
+                  :disabled="advancedFiltersDisabled"
+                  @click="onClearFilters"
+                >清空筛选</button>
+                <button
+                  type="button"
+                  class="advanced-filter-apply"
+                  :disabled="advancedFiltersDisabled"
+                  :aria-busy="advancedFiltersApplying"
+                  @click="onApplyAdvancedFilters"
+                >{{ advancedFiltersApplying ? '应用中...' : '应用筛选' }}</button>
+              </view>
+            </view>
           </view>
 
           <view v-if="activeFilterLabels.length" class="filter-summary">
             <view class="summary-head">
               <text>已选筛选</text>
-              <text class="clear-action" @tap="onClearFilters">清空</text>
+              <button
+                type="button"
+                class="clear-action clear-button"
+                :disabled="advancedFiltersDisabled"
+                @click="onClearFilters"
+              >清空</button>
             </view>
             <view class="summary-tags">
               <text v-for="label in activeFilterLabels" :key="label" class="summary-tag">{{ label }}</text>
@@ -121,7 +184,12 @@
           <view v-else-if="users.length === 0" class="state-card state-empty">
             <text class="state-title">暂时没有同学加入该筛选范围</text>
             <text class="state-copy">你可以清空筛选条件，也可以切换城市或状态后再试。</text>
-            <view class="state-action soft" @tap="onClearFilters">查看全部</view>
+            <button
+              type="button"
+              class="state-action soft"
+              :disabled="advancedFiltersDisabled"
+              @click="onClearFilters"
+            >查看全部</button>
           </view>
 
           <view v-else class="cl-grid">
@@ -172,6 +240,7 @@ import { computed, onBeforeUnmount, onMounted } from 'vue'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
 import YmTopnav from '@/components/ym-topnav/ym-topnav.vue'
 import { useClassmates } from '@/modules/classmates/use-classmates'
+import { useClassmatesPageFilters } from './classmates-page-filters'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -207,9 +276,27 @@ const {
   keyword,
   cityCode,
   currentStatus,
+  className,
+  graduationYear,
+  graduationYearError,
   cityOptions,
   cityError,
 } = cls
+
+const advancedFilters = useClassmatesPageFilters({
+  loading,
+  className,
+  graduationYear,
+  graduationYearError,
+  applyAdvancedFilters: cls.applyAdvancedFilters,
+  clearFilters: cls.clearFilters,
+})
+const {
+  classDraft,
+  graduationYearDraft,
+  applying: advancedFiltersApplying,
+  disabled: advancedFiltersDisabled,
+} = advancedFilters
 
 const cityFilterOptions = computed<FilterOption<string>[]>(() => [
   { label: '全部城市', value: '' },
@@ -234,6 +321,8 @@ const activeFilterLabels = computed(() => {
   if (cleanKeyword) labels.push(`关键词：${cleanKeyword}`)
   if (city?.value) labels.push(`城市：${city.label}`)
   if (status?.value) labels.push(`状态：${status.label}`)
+
+  labels.push(...advancedFilters.advancedFilterLabels.value)
 
   return labels
 })
@@ -291,8 +380,12 @@ function onSearch() {
   cls.search(true)
 }
 
+function onApplyAdvancedFilters() {
+  void advancedFilters.apply()
+}
+
 function onClearFilters() {
-  cls.clearFilters()
+  void advancedFilters.clear()
 }
 
 function onLoadMore() {
@@ -534,6 +627,105 @@ onBeforeUnmount(() => cls.cleanup())
   margin-top: 16px;
 }
 
+.advanced-filters {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ym-border-faint, var(--ym-border-light));
+}
+
+.advanced-filter-title-row {
+  margin-bottom: 1px;
+}
+
+.advanced-filter-field {
+  display: grid;
+  gap: 6px;
+}
+
+.advanced-filter-label {
+  color: var(--ym-text-sub);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.advanced-filter-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 11px;
+  border: 1px solid rgba(139, 94, 60, 0.14);
+  border-radius: 10px;
+  outline: none;
+  background: rgba(255, 253, 248, 0.72);
+  color: var(--ym-text-main);
+  font-size: 12.5px;
+  transition: border-color 0.16s, box-shadow 0.16s;
+}
+
+.advanced-filter-input:focus {
+  border-color: var(--ym-primary);
+  box-shadow: 0 0 0 3px rgba(139, 94, 60, 0.1);
+}
+
+.advanced-filter-input:disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.advanced-filter-error {
+  color: var(--ym-danger, #a03f35);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.advanced-filter-apply {
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ym-primary);
+  color: #fffdf8;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.advanced-filter-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 8px;
+}
+
+.advanced-filter-clear {
+  min-height: 38px;
+  padding: 8px 11px;
+  border: 1px solid rgba(139, 94, 60, 0.18);
+  border-radius: 10px;
+  background: rgba(255, 253, 248, 0.72);
+  color: var(--ym-primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.advanced-filter-apply:focus-visible,
+.advanced-filter-clear:focus-visible,
+.clear-button:focus-visible,
+.state-action:focus-visible {
+  outline: 3px solid rgba(139, 94, 60, 0.2);
+  outline-offset: 2px;
+}
+
+.advanced-filter-apply:disabled,
+.advanced-filter-clear:disabled,
+.clear-button:disabled,
+.state-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
 .pill-grid {
   display: flex;
   flex-wrap: wrap;
@@ -603,6 +795,15 @@ onBeforeUnmount(() => cls.cleanup())
 .clear-action {
   color: var(--ym-primary);
   cursor: pointer;
+}
+
+.clear-button {
+  min-height: 28px;
+  margin: -5px -8px -5px 0;
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+  font: inherit;
 }
 
 .summary-tags {
