@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
-import { realpath } from 'node:fs/promises'
+import { lstat, readFile, realpath } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -22,6 +22,56 @@ const INHERITED_PROCESS_ENVIRONMENT_KEYS = Object.freeze([
   'TZ',
 ])
 const COORDINATED_PARENT_SIGNALS = Object.freeze(['SIGINT', 'SIGTERM', 'SIGHUP'])
+const AMAP_TOKEN_PATTERN = /^[A-Za-z0-9_-]{8,128}$/
+const AMAP_PLACEHOLDER_PATTERN = /(?:placeholder|change[_-]?me|replace[_-]?me|your[_-]?amap|example)/i
+const validatedAmapConfigurations = new WeakSet()
+const DISABLED_AMAP_CONFIGURATION = Object.freeze({ enabled: false })
+validatedAmapConfigurations.add(DISABLED_AMAP_CONFIGURATION)
+
+async function readPrivateAmapToken(path, label, { rejectPlaceholder = false } = {}) {
+  if (!isAbsolute(path)) throw new Error(`${label} file must use an absolute path`)
+  let stats
+  try {
+    stats = await lstat(path)
+  } catch {
+    throw new Error(`${label} file is unavailable`)
+  }
+  if (stats.isSymbolicLink() || !stats.isFile()) {
+    throw new Error(`${label} file must be a regular file, not a symbolic link`)
+  }
+  if (stats.size < 1 || stats.size > 1024) throw new Error(`${label} file has an invalid size`)
+  if ((stats.mode & 0o077) !== 0) throw new Error(`${label} file permissions must not allow group or other access`)
+  const value = (await readFile(path, 'utf8')).replace(/\r?\n$/u, '')
+  if (!AMAP_TOKEN_PATTERN.test(value)
+      || (rejectPlaceholder && AMAP_PLACEHOLDER_PATTERN.test(value))) {
+    throw new Error(`${label} file contains an invalid or placeholder value`)
+  }
+  return { value, path: await realpath(path) }
+}
+
+/**
+ * Resolves the optional real-AMap evidence controls without inheriting an
+ * ambient credential. Both values come from explicit private regular files;
+ * the security-code content is validated in memory and never returned.
+ */
+export async function resolveAmapE2eConfiguration({
+  webKeyFile,
+  securityCodeFile,
+} = {}) {
+  if (!webKeyFile && !securityCodeFile) return DISABLED_AMAP_CONFIGURATION
+  if (!webKeyFile || !securityCodeFile) {
+    throw new Error('AMap Web Key and security-code files must be provided together as a paired configuration')
+  }
+  const webKey = await readPrivateAmapToken(webKeyFile, 'AMap Web Key', { rejectPlaceholder: true })
+  const securityCode = await readPrivateAmapToken(securityCodeFile, 'AMap security code')
+  const configuration = Object.freeze({
+    enabled: true,
+    webKey: webKey.value,
+    securityCodeFile: securityCode.path,
+  })
+  validatedAmapConfigurations.add(configuration)
+  return configuration
+}
 
 /**
  * Validates the local Vite origin used by Playwright.
@@ -45,7 +95,12 @@ export function resolveLoopbackBaseUrl(value) {
  * The parent environment is never copied wholesale: only the explicit base
  * allowlist and the required runner controls are returned.
  */
-export function buildAcceptanceE2eEnvironment({ processEnvironment, state, baseUrl }) {
+export function buildAcceptanceE2eEnvironment({
+  processEnvironment,
+  state,
+  baseUrl,
+  amap = DISABLED_AMAP_CONFIGURATION,
+}) {
   if (!Object.isFrozen(state?.validatedEnvironment)) {
     throw new Error('Acceptance E2E requires the frozen validated environment snapshot')
   }
@@ -65,6 +120,16 @@ export function buildAcceptanceE2eEnvironment({ processEnvironment, state, baseU
       || typeof adminPassword !== 'string' || adminPassword.length === 0) {
     throw new Error('Acceptance E2E administrator controls are missing')
   }
+  if (!validatedAmapConfigurations.has(amap)) {
+    throw new Error('Acceptance E2E requires an explicitly validated AMap configuration')
+  }
+  const amapEnvironment = amap.enabled
+    ? {
+        AMAP_ENABLED: 'true',
+        AMAP_WEB_KEY: amap.webKey,
+        AMAP_SECURITY_CODE_FILE: amap.securityCodeFile,
+      }
+    : { AMAP_ENABLED: 'false' }
   return {
     ...environment,
     CI: '1',
@@ -73,6 +138,7 @@ export function buildAcceptanceE2eEnvironment({ processEnvironment, state, baseU
     E2E_MAILPIT_URL: `http://127.0.0.1:${state.ports.mailpitHttp}`,
     API_PROXY_TARGET: `http://127.0.0.1:${state.ports.backend}`,
     E2E_BASE_URL: resolveLoopbackBaseUrl(baseUrl),
+    ...amapEnvironment,
   }
 }
 
@@ -213,12 +279,16 @@ export function propagateAcceptanceE2eResult(result, processController = process
 
 async function main() {
   if (process.argv.includes('--help')) {
-    console.log('Usage: node deploy/scripts/run-acceptance-e2e.mjs --state <absolute-state-file> [--base-url http://127.0.0.1:<port>]')
+    console.log('Usage: node deploy/scripts/run-acceptance-e2e.mjs --state <absolute-state-file> [--base-url http://127.0.0.1:<port>] [--amap-web-key-file <absolute-private-file> --amap-security-code-file <absolute-private-file>]')
     return
   }
   const args = process.argv.slice(2)
   const stateFile = argumentValue(args, '--state', true)
   const baseUrl = resolveLoopbackBaseUrl(argumentValue(args, '--base-url', false))
+  const amap = await resolveAmapE2eConfiguration({
+    webKeyFile: argumentValue(args, '--amap-web-key-file', false),
+    securityCodeFile: argumentValue(args, '--amap-security-code-file', false),
+  })
   if (args.length > 0) throw new Error(`Unknown arguments: ${args.join(' ')}`)
   if (!isAbsolute(stateFile)) throw new Error('--state must be an absolute path')
 
@@ -227,6 +297,7 @@ async function main() {
     processEnvironment: process.env,
     state,
     baseUrl,
+    amap,
   })
   await runAcceptanceE2eAndPropagate({ state, environment })
 }

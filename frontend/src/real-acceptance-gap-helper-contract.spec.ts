@@ -15,6 +15,7 @@ import {
   observeSuccessfulCommit,
   parseRuntimePrivacySecrets,
 } from '../tests/e2e/support/real-acceptance-evidence'
+import * as acceptanceEvidence from '../tests/e2e/support/real-acceptance-evidence'
 import { PENDING_MEMBER_REQUESTS } from '../tests/e2e/support/real-admission'
 
 const TARGET_ID = '00000000-0000-4000-8000-000000000031'
@@ -80,6 +81,23 @@ function foodMapMember(overrides: Record<string, unknown> = {}): Record<string, 
 }
 
 describe('P0 acceptance gap helper contracts', () => {
+  it('allows AMap NOT_RUN only for explicit external prerequisite absence', () => {
+    const classify = (acceptanceEvidence as Record<string, unknown>)
+      .classifyAmapExternalPrerequisites as (
+        value: { enabled: string | undefined; webKey: string | undefined },
+      ) => { result: 'run' | 'skip'; reason: string }
+
+    expect(typeof classify).toBe('function')
+    expect(classify({ enabled: undefined, webKey: undefined }).result).toBe('skip')
+    expect(classify({ enabled: 'false', webKey: 'publicWebKey123456' }).result).toBe('skip')
+    expect(classify({ enabled: 'true', webKey: undefined }).result).toBe('skip')
+    expect(classify({ enabled: 'true', webKey: 'your_amap_web_key' }).result).toBe('skip')
+    expect(classify({ enabled: 'true', webKey: 'publicWebKey123456' })).toEqual({
+      result: 'run',
+      reason: '',
+    })
+  })
+
   it('pins pending isolation to directory and map aggregation requests', () => {
     expect(PENDING_MEMBER_REQUESTS).toEqual([
       { path: '/api/v1/users?page=1&pageSize=1', method: 'GET' },
@@ -379,6 +397,25 @@ describe('P0 acceptance gap helper contracts', () => {
     expect(inspectDirectoryPrivacyEnvelope(leaked, 'page', TARGET_ID, SECRETS).safe).toBe(false)
   })
 
+  it('accepts a strict map member page only when the hidden target is absent', () => {
+    const inspect = (acceptanceEvidence as Record<string, unknown>)
+      .inspectFoodMapMemberAbsenceEnvelope as (
+        value: unknown,
+        targetId: string,
+        secrets: readonly string[],
+      ) => { safe: boolean; targetCount: number }
+    const empty = successEnvelope({ items: [], page: 1, pageSize: 20, total: 0 })
+
+    expect(typeof inspect).toBe('function')
+    expect(inspect(empty, TARGET_ID, SECRETS)).toEqual({ safe: true, targetCount: 0 })
+    expect(inspect(successEnvelope({
+      items: [foodMapMember()], page: 1, pageSize: 20, total: 1,
+    }), TARGET_ID, SECRETS)).toEqual({ safe: false, targetCount: 1 })
+    expect(inspect(successEnvelope({
+      items: [], page: 1, pageSize: 20, total: 0, debug: SECRETS[0],
+    }), TARGET_ID, SECRETS).safe).toBe(false)
+  })
+
   it('parses browser runtime privacy secrets fail-closed', () => {
     expect(parseRuntimePrivacySecrets(JSON.stringify({
       email: 'target-login@example.test',
@@ -492,6 +529,18 @@ describe('P0 acceptance gap helper contracts', () => {
     expect(mapSource).not.toMatch(/Promise\.race\(\[operation, timeout/)
     expect(profileSource).toContain('async function settleResponseAction')
     expect(profileSource).not.toMatch(/const \w+Response = apiResponse\([^\n]+\)\n\s+await (?:page|\w+Page)\.(?:goto|reload)/)
+  })
+
+  it('keeps enabled AMap runtime failures fail-closed and proves hidden markers from the selected city response', () => {
+    expect(mapSource).toContain('classifyAmapExternalPrerequisites')
+    expect(mapSource).toContain("amapPrerequisites.result === 'skip'")
+    expect(mapSource).not.toMatch(/catch\s*\([^)]*\)?\s*\{[\s\S]{0,240}AMap NOT_RUN/u)
+    expect(mapSource).toContain('inspectFoodMapMemberAbsenceEnvelope')
+    expect(mapSource).toContain("url.searchParams.get('cityCode') === city.code")
+    expect(mapSource).toContain('targetCount: hiddenEvidence.targetCount')
+    expect(mapSource).toContain('canaryComplete')
+    expect(mapSource).toContain('sensitiveValuesAbsent')
+    expect(mapSource).toContain('targetMemberIdAbsent')
   })
 
   it('keeps runtime profile values browser-local and returns only safe evidence to Node', () => {

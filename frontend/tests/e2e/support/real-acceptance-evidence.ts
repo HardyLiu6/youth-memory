@@ -79,6 +79,8 @@ const FOOD_TAGS = [
 ] as const satisfies readonly FoodTag[]
 const AVAILABILITY_STATUSES = ['OPEN_TO_MEET', 'LIMITED_AVAILABILITY', 'PASSING_BY'] as const
 const CONTROLLED_CITY_CODE = /^\d{6}$/u
+const AMAP_TOKEN = /^[A-Za-z0-9_-]{8,128}$/u
+const AMAP_PLACEHOLDER = /(?:placeholder|change[_-]?me|replace[_-]?me|your[_-]?amap|example)/iu
 const GENERIC_SECRET = /bearer\s|access[_-]?token|password|verification[_-]?code|invite[_-]?(?:code|plaintext)|encrypted[_-]?value|encryption[_-]?key|object[_-]?key|bucket[_-]?name|secret[_-]?key|x-amz|https?:\/\//i
 
 function record(value: unknown): UnknownRecord | null {
@@ -102,6 +104,24 @@ export function parseRuntimePrivacySecrets(raw: string | null): RuntimePrivacySe
   } catch {
     return null
   }
+}
+
+/**
+ * 只对明确缺失的真实高德外部前置给出 NOT_RUN；一旦配置启用，后续 SDK、
+ * 插件、网络与返回契约都必须进入用例主体并以异常或断言失败结束。
+ */
+export function classifyAmapExternalPrerequisites(value: {
+  enabled: string | undefined
+  webKey: string | undefined
+}): { result: 'run' | 'skip'; reason: string } {
+  if (value.enabled !== 'true') {
+    return { result: 'skip', reason: '候选未明确启用真实高德配置' }
+  }
+  const webKey = value.webKey?.trim() || ''
+  if (!AMAP_TOKEN.test(webKey) || AMAP_PLACEHOLDER.test(webKey)) {
+    return { result: 'skip', reason: '候选未提供有效的高德 Web Key' }
+  }
+  return { result: 'run', reason: '' }
 }
 
 /** 脏状态需要清理但必需浏览器资源已关闭时，返回单个明确的 fail-closed 错误。 */
@@ -408,4 +428,27 @@ export function inspectFoodMapMemberEnvelope(
       && target.contacts.length === (expected.contactCount ?? 0),
     targetCount: targets.length,
   }
+}
+
+/**
+ * 检查关闭展示后的真实成员分页：完整响应仍须满足严格白名单，且目标成员
+ * 必须按稳定 userId 精确为零。调用方只消费布尔值和计数，避免输出响应正文。
+ */
+export function inspectFoodMapMemberAbsenceEnvelope(
+  value: unknown,
+  targetId: string,
+  runtimeSecrets: readonly string[],
+): DirectoryPrivacyEvidence {
+  if (!hasSafeEnvelopeShape(value) || value.code !== 0 || !containsNoSecrets(value, runtimeSecrets)) {
+    return { safe: false, targetCount: 0 }
+  }
+  const page = record(value.data)
+  if (!page || !hasExactKeys(page, PAGE_KEYS) || !Array.isArray(page.items)
+    || !isNonNegativeInteger(page.page) || Number(page.page) < 1
+    || !isNonNegativeInteger(page.pageSize) || Number(page.pageSize) < 1
+    || !isNonNegativeInteger(page.total) || Number(page.total) < page.items.length
+    || !page.items.every(isFoodMapMember)) return { safe: false, targetCount: 0 }
+
+  const targetCount = page.items.filter(item => record(item)?.userId === targetId).length
+  return { safe: targetCount === 0, targetCount }
 }

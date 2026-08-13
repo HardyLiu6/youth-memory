@@ -9,9 +9,12 @@ import {
 } from './support/real-admission'
 import {
   assertCleanupStateClean,
+  classifyAmapExternalPrerequisites,
   createClosedDirtyCleanupError,
   inspectCityCenterEvidence,
+  inspectFoodMapMemberAbsenceEnvelope,
   observeSuccessfulCommit,
+  parseRuntimePrivacySecrets,
 } from './support/real-acceptance-evidence'
 import { matchesExactApiRequest } from './support/real-governance'
 
@@ -20,6 +23,8 @@ type UnknownRecord = Record<string, unknown>
 const FOOD_MAP_PATH = '/#/pages/food-map/index'
 const FOOD_MAP_PROFILE_PATH = '/#/pages/food-map/profile'
 const ADMIN_PATH = '/#/pages/admin/index'
+
+declare const process: { env: Record<string, string | undefined> }
 
 interface AggregationCounts {
   visibleMemberCount: number
@@ -162,6 +167,27 @@ async function queryCityMembers(
   const initialMembers = apiResponse(page, '/api/v1/food-map/members', 'GET')
   await page.goto(`/#/pages/food-map/city?cityCode=${encodeURIComponent(cityCode)}&cityName=${encodeURIComponent(cityName)}`)
   return memberResult(await initialMembers, nickname, loginEmailAbsentFromValue)
+}
+
+async function selectMapCityBySearch(page: Page, city: ControlledCity): Promise<Response> {
+  const memberResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    let queryKeyCount = 0
+    url.searchParams.forEach(() => { queryKeyCount += 1 })
+    return response.request().method() === 'GET'
+      && url.pathname === '/api/v1/food-map/members'
+      && url.searchParams.get('cityCode') === city.code
+      && url.searchParams.get('page') === '1'
+      && url.searchParams.get('pageSize') === '20'
+      && queryKeyCount === 3
+  }, { timeout: 15_000 })
+  const search = page.locator('.map-search-input input')
+  await search.fill(city.name)
+  await search.focus()
+  await page.locator('.search-result').filter({ has: page.locator('.result-city') })
+    .first()
+    .click()
+  return memberResponse
 }
 
 async function replaceHiddenMapContact(
@@ -1268,11 +1294,21 @@ test('真实地图完成默认隐藏、受控区县、SDK回退、关闭与治�
 test('AMap 真实共享选点器保存 PRECISE 并驱动成员点层 @amap', async ({ browser }) => {
   test.setTimeout(300_000)
 
+  const amapPrerequisites = classifyAmapExternalPrerequisites({
+    enabled: process.env.AMAP_ENABLED,
+    webKey: process.env.AMAP_WEB_KEY,
+  })
+  test.skip(
+    amapPrerequisites.result === 'skip',
+    `AMap NOT_RUN：${amapPrerequisites.reason}`,
+  )
+
   const preflightContext = await browser.newContext()
-  const preflightPage = await preflightContext.newPage()
-  await preflightPage.goto('/#/pages/auth/index?view=login')
-  const amapPreflight = await preflightPage.evaluate(async () => {
-    try {
+  let amapRuntimeEvidence: { cityCode: string; districtCode: string }
+  try {
+    const preflightPage = await preflightContext.newPage()
+    await preflightPage.goto('/#/pages/auth/index?view=login')
+    amapRuntimeEvidence = await preflightPage.evaluate(async () => {
       const loaderPath = '/src/platform/amap-loader.ts'
       const locationPath = '/src/platform/location/reverse-geocode.ts'
       const [{ loadAmapSdk }, { reverseGeocodeAddress }] = await Promise.all([
@@ -1286,23 +1322,24 @@ test('AMap 真实共享选点器保存 PRECISE 并驱动成员点层 @amap', asy
       await loadAmapSdk()
       const result = await reverseGeocodeAddress(121.4737, 31.2304)
       return {
-        ok: /^\d{6}$/u.test(result.address.cityCode) && /^\d{6}$/u.test(result.address.districtCode),
-        reason: '',
+        cityCode: result.address.cityCode,
+        districtCode: result.address.districtCode,
       }
-    } catch (error) {
-      return {
-        ok: false,
-        reason: error instanceof Error ? error.message : '高德 SDK 前置条件不可用',
-      }
-    }
-  })
-  await preflightContext.close()
-  test.skip(!amapPreflight.ok, `AMap NOT_RUN：${amapPreflight.reason}`)
+    })
+  } finally {
+    await preflightContext.close()
+  }
+  expect({
+    cityCodeControlled: /^\d{6}$/u.test(amapRuntimeEvidence.cityCode),
+    districtCodeControlled: /^\d{6}$/u.test(amapRuntimeEvidence.districtCode),
+  }).toEqual({ cityCodeControlled: true, districtCodeControlled: true })
 
   const contexts: BrowserContext[] = []
   let target: ActiveMemberSession | null = null
   let viewer: ActiveMemberSession | null = null
   let mapVisible = false
+  let preciseLocationDirty = false
+  let hiddenContactDirty = false
   let primaryError: unknown = null
   const cleanupErrors: unknown[] = []
 
@@ -1311,6 +1348,9 @@ test('AMap 真实共享选点器保存 PRECISE 并驱动成员点层 @amap', asy
     contexts.push(target.adminContext, target.memberContext)
     viewer = await createActiveMember(browser)
     contexts.push(viewer.adminContext, viewer.memberContext)
+    await replaceHiddenMapContact(target.memberPage, target.uniqueSuffix, true, {
+      onCommitted: () => { hiddenContactDirty = true },
+    })
     await target.installRuntimePrivacySecrets(viewer.memberPage)
 
     const { privacyVersion, city } = await openProfilePage(target)
@@ -1341,6 +1381,8 @@ test('AMap 真实共享选点器保存 PRECISE 并驱动成员点层 @amap', asy
     ).click({ timeout: 10_000 })
 
     const preciseLabel = `真实选点-${target.uniqueSuffix}`
+    const savedMessage = `周末可约-${target.uniqueSuffix}`
+    await target.memberPage.locator('.fmp-textarea').fill(savedMessage)
     await target.memberPage.locator('.fmp-marker-input input').fill(preciseLabel)
     const picker = target.memberPage.locator('.ym-map-point-picker')
     await expect(picker).toBeVisible()
@@ -1365,6 +1407,7 @@ test('AMap 真实共享选点器保存 PRECISE 并驱动成员点层 @amap', asy
       updateResponsePromise,
       reconcileResponsePromise,
     ])
+    if (updateResponse.status() === 200) preciseLocationDirty = true
     expect([updateResponse.status(), reconcileResponse.status()]).toEqual([200, 200])
     const requestBody = record(updateResponse.request().postDataJSON())
     expect({
@@ -1383,11 +1426,13 @@ test('AMap 真实共享选点器保存 PRECISE 并驱动成员点层 @amap', asy
       districtCode: saved?.districtCode,
       precision: saved?.locationPrecision,
       locationText: saved?.locationText,
+      message: saved?.message,
       coordinatesPresent: typeof saved?.locationLat === 'number' && typeof saved?.locationLng === 'number',
     }).toEqual({
       districtCode: district.districtCode,
       precision: 'PRECISE',
       locationText: `${district.cityName} · ${district.districtName} · ${preciseLabel}`,
+      message: savedMessage,
       coordinatesPresent: true,
     })
 
@@ -1395,28 +1440,48 @@ test('AMap 真实共享选点器保存 PRECISE 并驱动成员点层 @amap', asy
     const citiesResponse = apiResponse(viewer.memberPage, '/api/v1/food-map/cities', 'GET')
     await viewer.memberPage.goto(FOOD_MAP_PATH)
     expect((await citiesResponse).status()).toBe(200)
-    const memberResponse = apiResponse(viewer.memberPage, '/api/v1/food-map/members', 'GET')
-    const search = viewer.memberPage.locator('.map-search-input input')
-    await search.fill(city.name)
-    await search.focus()
-    await viewer.memberPage.locator('.search-result').filter({ has: viewer.memberPage.locator('.result-city') })
-      .first()
-      .click()
+    const memberResponse = selectMapCityBySearch(viewer.memberPage, city)
     expect((await memberResponse).status()).toBe(200)
 
     const memberMarker = viewer.memberPage.locator('.amap-member-pin')
     await expect(memberMarker).toHaveCount(1, { timeout: 20_000 })
-    const markerHtml = await memberMarker.evaluate(element => element.outerHTML)
-    expect({
-      nicknameAbsent: !markerHtml.includes(target!.memberNickname),
-      markerLabelAbsent: !markerHtml.includes(preciseLabel),
-      serverTextAbsent: !markerHtml.includes(String(saved?.locationText || '')),
-      loginEmailAbsent: target.loginEmailAbsentFromValue(markerHtml),
-    }).toEqual({
-      nicknameAbsent: true,
-      markerLabelAbsent: true,
-      serverTextAbsent: true,
-      loginEmailAbsent: true,
+    const markerPrivacyEvidence = await memberMarker.evaluate(async (element, expected) => {
+      const evidencePath = '/tests/e2e/support/real-acceptance-evidence.ts'
+      const { parseRuntimePrivacySecrets: parseSecrets } = await import(
+        /* @vite-ignore */ evidencePath
+      ) as { parseRuntimePrivacySecrets: typeof parseRuntimePrivacySecrets }
+      const runtime = parseSecrets(sessionStorage.getItem('__ym_e2e_runtime_privacy_v1'))
+      const values = runtime
+        ? [
+            runtime.email,
+            runtime.realName,
+            runtime.hiddenContact,
+            expected.memberId,
+            expected.nickname,
+            expected.message,
+            expected.markerLabel,
+            expected.locationText,
+          ]
+        : []
+      const canaryComplete = values.length === 8
+        && values.every(value => typeof value === 'string' && value.trim().length > 0)
+      const markerHtml = element.outerHTML
+      return {
+        canaryComplete,
+        sensitiveValuesAbsent: canaryComplete && values.every(value => !markerHtml.includes(value)),
+        targetMemberIdAbsent: !markerHtml.includes(expected.memberId),
+      }
+    }, {
+      memberId: target.memberId,
+      nickname: target.memberNickname,
+      message: typeof saved?.message === 'string' ? saved.message : '',
+      markerLabel: preciseLabel,
+      locationText: typeof saved?.locationText === 'string' ? saved.locationText : '',
+    })
+    expect(markerPrivacyEvidence).toEqual({
+      canaryComplete: true,
+      sensitiveValuesAbsent: true,
+      targetMemberIdAbsent: true,
     })
     await memberMarker.click()
     await expect(viewer.memberPage.locator('.card.member[aria-current="location"]'))
@@ -1426,21 +1491,74 @@ test('AMap 真实共享选点器保存 PRECISE 并驱动成员点层 @amap', asy
       onCommitted: () => { mapVisible = true },
       onVerified: visible => { mapVisible = visible },
     })
+    const hiddenContact = `wx-map-private-${target.uniqueSuffix}`
+    const reloadedCities = apiResponse(viewer.memberPage, '/api/v1/food-map/cities', 'GET')
     await viewer.memberPage.reload()
+    expect((await reloadedCities).status()).toBe(200)
+    const hiddenResponse = await selectMapCityBySearch(viewer.memberPage, city)
+    const hiddenBody = await hiddenResponse.json()
+    const hiddenEvidence = inspectFoodMapMemberAbsenceEnvelope(
+      hiddenBody,
+      target.memberId,
+      [
+        target.memberName,
+        target.memberNickname,
+        hiddenContact,
+        savedMessage,
+        preciseLabel,
+        typeof saved?.locationText === 'string' ? saved.locationText : '',
+      ],
+    )
+    expect({
+      status: hiddenResponse.status(),
+      loginEmailAbsent: target.loginEmailAbsentFromValue(hiddenBody),
+      safe: hiddenEvidence.safe,
+      targetCount: hiddenEvidence.targetCount,
+    }).toEqual({ status: 200, loginEmailAbsent: true, safe: true, targetCount: 0 })
     await expect(viewer.memberPage.locator('.amap-member-pin')).toHaveCount(0, { timeout: 20_000 })
   } catch (error) {
     primaryError = error
   } finally {
-    if (target && mapVisible && !target.memberPage.isClosed()) {
+    if (target && (mapVisible || preciseLocationDirty || hiddenContactDirty) && !target.memberPage.isClosed()) {
       try {
         await target.ensureMemberAuthenticated(target.memberPage)
-        await closeMapVisibility(target.memberPage, {
-          onCommitted: () => { mapVisible = true },
-          onVerified: visible => { mapVisible = visible },
-        })
+        if (mapVisible) {
+          await closeMapVisibility(target.memberPage, {
+            onCommitted: () => { mapVisible = true },
+            onVerified: visible => { mapVisible = visible },
+          })
+        }
+        if (preciseLocationDirty) {
+          await openProfilePage(target)
+          await saveCityPrecisionAndClearPosition(target.memberPage)
+          preciseLocationDirty = false
+        }
+        if (hiddenContactDirty) {
+          const contactCleanup = await replaceHiddenMapContact(
+            target.memberPage,
+            target.uniqueSuffix,
+            false,
+            { onCommitted: () => { hiddenContactDirty = true } },
+          )
+          if (!contactCleanup.authoritativeEmpty) throw new Error('AMap 隐藏联系方式清理终态未确认')
+          hiddenContactDirty = false
+        }
       } catch (error) {
         cleanupErrors.push(error)
       }
+    }
+    if (target && (mapVisible || preciseLocationDirty || hiddenContactDirty) && target.memberPage.isClosed()) {
+      const blocker = createClosedDirtyCleanupError('AMap PRECISE', {
+        mapVisible,
+        preciseLocationDirty,
+        hiddenContactDirty,
+      }, ['memberPage'])
+      if (blocker) cleanupErrors.push(blocker)
+    }
+    try {
+      assertCleanupStateClean('AMap PRECISE', { mapVisible, preciseLocationDirty, hiddenContactDirty })
+    } catch (error) {
+      cleanupErrors.push(error)
     }
     try {
       await closeContexts(contexts)

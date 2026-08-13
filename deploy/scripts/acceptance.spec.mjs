@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { chmod, lstat, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after } from 'node:test'
@@ -1278,6 +1278,9 @@ test('acceptance E2E bridge maps only browser controls from the validated state 
       PLAYWRIGHT_BROWSERS_PATH: '/tmp/attacker-browsers',
       PLAYWRIGHT_UNKNOWN_CONTROL: 'attacker-control',
       VITE_UNKNOWN_CONTROL: 'attacker-vite-control',
+      AMAP_ENABLED: 'true',
+      AMAP_WEB_KEY: 'attackerPublicWebKey123456',
+      AMAP_SECURITY_CODE_FILE: '/tmp/attacker-amap-security-code',
       UNKNOWN_ENVIRONMENT_KEY: 'unknown-value',
     },
     state,
@@ -1297,6 +1300,7 @@ test('acceptance E2E bridge maps only browser controls from the validated state 
     E2E_MAILPIT_URL: 'http://127.0.0.1:32105',
     API_PROXY_TARGET: 'http://127.0.0.1:32106',
     E2E_BASE_URL: 'http://127.0.0.1:43174',
+    AMAP_ENABLED: 'false',
   })
   for (const forbidden of [
     'E2E_API_BASE_URL',
@@ -1315,9 +1319,67 @@ test('acceptance E2E bridge maps only browser controls from the validated state 
     'PLAYWRIGHT_BROWSERS_PATH',
     'PLAYWRIGHT_UNKNOWN_CONTROL',
     'VITE_UNKNOWN_CONTROL',
+    'AMAP_WEB_KEY',
+    'AMAP_SECURITY_CODE_FILE',
     'UNKNOWN_ENVIRONMENT_KEY',
   ]) assert.equal(Object.hasOwn(environment, forbidden), false, forbidden)
   await assert.doesNotReject(execFileAsync('pnpm', ['--version'], { env: environment, encoding: 'utf8' }))
+})
+
+test('acceptance E2E bridge enables AMap only from explicit paired external files', async () => {
+  const bridge = await import('./run-acceptance-e2e.mjs')
+  assert.equal(typeof bridge.resolveAmapE2eConfiguration, 'function')
+  const root = await mkdtemp(join(tmpdir(), 'ym-amap-e2e-'))
+  temporaryPaths.add(root)
+  const webKeyFile = join(root, 'web-key')
+  const securityCodeFile = join(root, 'security-code')
+  await writeFile(webKeyFile, 'publicWebKey123456\n', { mode: 0o600 })
+  await writeFile(securityCodeFile, 'privateSecurityCode123456\n', { mode: 0o600 })
+
+  const amap = await bridge.resolveAmapE2eConfiguration({ webKeyFile, securityCodeFile })
+  assert.deepEqual(amap, {
+    enabled: true,
+    webKey: 'publicWebKey123456',
+    securityCodeFile: await realpath(securityCodeFile),
+  })
+  const validatedEnvironment = Object.freeze({
+    E2E_ADMIN_EMAIL: 'acceptance-admin@example.invalid',
+    E2E_ADMIN_PASSWORD: 'acceptance-password',
+  })
+  const environment = bridge.buildAcceptanceE2eEnvironment({
+    processEnvironment: { PATH: process.env.PATH, HOME: process.env.HOME },
+    state: { ports: { backend: 32106, mailpitHttp: 32105 }, validatedEnvironment },
+    baseUrl: 'http://127.0.0.1:43174',
+    amap,
+  })
+  assert.equal(environment.AMAP_ENABLED, 'true')
+  assert.equal(environment.AMAP_WEB_KEY, 'publicWebKey123456')
+  assert.equal(environment.AMAP_SECURITY_CODE_FILE, await realpath(securityCodeFile))
+  assert.equal(JSON.stringify(environment).includes('privateSecurityCode123456'), false)
+
+  await assert.rejects(
+    bridge.resolveAmapE2eConfiguration({ webKeyFile }),
+    /paired|together|成对/i,
+  )
+  await assert.rejects(
+    bridge.resolveAmapE2eConfiguration({ securityCodeFile }),
+    /paired|together|成对/i,
+  )
+  await assert.rejects(
+    bridge.resolveAmapE2eConfiguration({ webKeyFile: 'relative-key', securityCodeFile }),
+    /absolute|绝对/i,
+  )
+  const linkedSecurityCode = join(root, 'linked-security-code')
+  await symlink(securityCodeFile, linkedSecurityCode)
+  await assert.rejects(
+    bridge.resolveAmapE2eConfiguration({ webKeyFile, securityCodeFile: linkedSecurityCode }),
+    /regular|symbolic|普通|符号/i,
+  )
+  await writeFile(webKeyFile, 'your_amap_web_key\n', { mode: 0o600 })
+  await assert.rejects(
+    bridge.resolveAmapE2eConfiguration({ webKeyFile, securityCodeFile }),
+    /placeholder|invalid|占位|非法/i,
+  )
 })
 
 test('acceptance E2E bridge rejects non-canonical or non-loopback browser base URLs', async () => {

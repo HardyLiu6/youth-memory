@@ -159,12 +159,23 @@ node deploy/scripts/run-acceptance-e2e.mjs \
 
 桥接仅向 Playwright/Vite 映射 E2E 管理员、动态 Mailpit URL、backend 代理目标和本地浏览器地址；PostgreSQL、MinIO、JWT 等运行密钥不进入前端子进程。父环境中的任意 token/secret、未知变量和非白名单测试控制项也不会继承。
 
+不带高德参数时，桥接显式传入 `AMAP_ENABLED=false`；`@amap` 用例只因这一项明确的外部前置缺失记录为 `NOT_RUN`。需要为同一候选形成真实高德证据时，先在仓库外准备两个权限不宽于 `0600` 的普通文件，分别只含公开 Web Key 和安全码（均不含引号），再执行：
+
+```bash
+node deploy/scripts/run-acceptance-e2e.mjs \
+  --state /absolute/path/to/state.json \
+  --amap-web-key-file /absolute/private/path/amap-web-key \
+  --amap-security-code-file /absolute/private/path/amap-security-code
+```
+
+两个参数必须成对出现且只能接受绝对路径；符号链接、占位值、非法 token、空文件、过宽权限都会在启动 Playwright 前失败。wrapper 只在内存中校验内容，不写入 `acceptance.env`、报告或日志；安全码正文不会进入它构造的环境，Vite 仅接收原文件路径。父环境里的 `AMAP_*` 不能暗中启用该入口。配置明确启用后，脚本加载、代理、插件/Geocoder 调用、超时、异常、返回契约错误或非六位受控码都记为 `FAIL`，不得降级成 `NOT_RUN`。执行前后的干净工作树、完整候选 SHA 和运行上下文复核与普通入口完全相同。
+
 ```bash
 node deploy/scripts/run-acceptance-e2e.mjs \
   --state /absolute/path/to/state.json \
   --base-url http://127.0.0.1:43174
 ```
 
-`--base-url` 只用于默认回环端口被占用时选择另一个空闲回环端口。测试控制面仅包含 Mailpit 邮件查询和外部地图 SDK 的确定性失败注入；`/api/v1` 不使用路由 mock。真实 E2E 关闭 screenshot、video、trace 和页面可访问性快照，且不得输出令牌、密码、邀请码、验证码、完整测试邮箱、位置、联系方式明文、对象键或预签名 URL。
+`--base-url` 只用于默认回环端口被占用时选择另一个空闲回环端口。普通套件的外部地图保持明确禁用；只有上述显式双文件入口可启用真实 SDK。测试控制面包含 Mailpit 邮件查询和普通地图用例的确定性失败注入；`/api/v1` 不使用路由 mock。真实 E2E 关闭 screenshot、video、trace 和页面可访问性快照，且不得输出令牌、密码、邀请码、验证码、完整测试邮箱、位置、联系方式明文、对象键或预签名 URL。
 
 `pnpm test:release:smoke` 是发布浏览器模拟冒烟入口，不等同于 Chrome 桌面、Android Chrome 或 iOS Safari 真机验收；执行与证据边界见[发布证据目录](../docs/release-evidence/README.md)。
