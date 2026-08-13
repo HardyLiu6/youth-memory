@@ -59,7 +59,13 @@ test('视觉 API 夹具为受控城市提供区县目录并执行路由边界', 
 
   expect(result.beijing).toMatchObject({
     status: 200,
-    body: { code: 0, data: [{ cityCode: '110100', cityName: '北京市', districtCode: '110108', districtName: '海淀区' }] },
+    body: {
+      code: 0,
+      data: [
+        { cityCode: '110100', cityName: '北京市', districtCode: '110101', districtName: '东城区' },
+        { cityCode: '110100', cityName: '北京市', districtCode: '110108', districtName: '海淀区' },
+      ],
+    },
   })
   expect(result.shanghai).toMatchObject({
     status: 200,

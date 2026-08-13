@@ -33,6 +33,7 @@ export type CleanupDirtyState = Record<string, boolean>
 export interface FoodMapMemberPrivacyExpectation {
   precision: 'CITY' | 'DISTRICT' | 'PRECISE'
   cityCode: string
+  districtCode?: string | null
   locationLat: number | null
   locationLng: number | null
   locationText: string | null
@@ -58,7 +59,7 @@ const DIRECTORY_KEYS = [
 const CONTACT_KEYS = ['maskedValue', 'type', 'visibleToActiveUsers'] as const
 const PAGE_KEYS = ['items', 'page', 'pageSize', 'total'] as const
 const FOOD_MAP_MEMBER_KEYS = [
-  'availabilityStatus', 'avatarAssetId', 'cityCode', 'contacts', 'foodTags', 'locationLat',
+  'availabilityStatus', 'avatarAssetId', 'cityCode', 'contacts', 'districtCode', 'foodTags', 'locationLat',
   'locationLng', 'locationText', 'message', 'nickname', 'realName', 'updatedAt', 'userId',
 ] as const
 const CATALOG_KEYS = [
@@ -229,6 +230,8 @@ function isFoodMapMember(value: unknown): value is UnknownRecord {
     && (item.avatarAssetId === null || isUuid(item.avatarAssetId))
     && typeof item.cityCode === 'string'
     && CONTROLLED_CITY_CODE.test(item.cityCode)
+    && (item.districtCode === null
+      || (typeof item.districtCode === 'string' && CONTROLLED_CITY_CODE.test(item.districtCode)))
     && isCoordinate(item.locationLat, -90, 90)
     && isCoordinate(item.locationLng, -180, 180)
     && isNullableString(item.locationText)
@@ -397,6 +400,7 @@ export function inspectFoodMapMemberEnvelope(
         && target.locationText === expected.locationText
   return {
     safe: target.cityCode === expected.cityCode
+      && target.districtCode === (expected.districtCode ?? null)
       && locationSafe
       && target.realName === (expected.realName ?? null)
       && target.avatarAssetId === (expected.avatarAssetId ?? null)

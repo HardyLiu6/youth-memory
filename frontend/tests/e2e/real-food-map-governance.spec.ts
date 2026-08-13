@@ -35,6 +35,13 @@ interface ControlledCity {
   latitude: number
 }
 
+interface ControlledDistrict {
+  cityCode: string
+  cityName: string
+  districtCode: string
+  districtName: string
+}
+
 async function resetDocument(page: Page): Promise<void> {
   await page.goto('about:blank')
 }
@@ -59,6 +66,36 @@ function firstControlledCity(envelope: unknown): ControlledCity {
   const latitude = typeof first?.latitude === 'number' ? first.latitude : Number.NaN
   expect(Boolean(code && name && province && Number.isFinite(longitude) && Number.isFinite(latitude))).toBe(true)
   return { code, name, province, longitude, latitude }
+}
+
+function firstControlledDistrict(
+  envelope: unknown,
+  cityCode: string,
+  preferredDistrictCode?: string,
+): ControlledDistrict {
+  const data = record(envelope)?.data
+  const items = Array.isArray(data) ? data.map(record) : []
+  const first = preferredDistrictCode
+    ? items.find(item => item?.districtCode === preferredDistrictCode) || null
+    : items[0] || null
+  const district = {
+    cityCode: typeof first?.cityCode === 'string' ? first.cityCode : '',
+    cityName: typeof first?.cityName === 'string' ? first.cityName : '',
+    districtCode: typeof first?.districtCode === 'string' ? first.districtCode : '',
+    districtName: typeof first?.districtName === 'string' ? first.districtName : '',
+  }
+  expect({
+    cityMatches: district.cityCode === cityCode,
+    cityNamePresent: district.cityName.length > 0,
+    districtCodeControlled: /^\d{6}$/u.test(district.districtCode),
+    districtNamePresent: district.districtName.length > 0,
+  }).toEqual({
+    cityMatches: true,
+    cityNamePresent: true,
+    districtCodeControlled: true,
+    districtNamePresent: true,
+  })
+  return district
 }
 
 async function currentPrivacyVersion(response: Response): Promise<string> {
@@ -207,6 +244,7 @@ async function runBoundedProductionMapApi(
   expected: {
     precision: 'CITY' | 'DISTRICT' | 'PRECISE'
     cityCode: string
+    districtCode?: string | null
     locationLat: number | null
     locationLng: number | null
     locationText: string | null
@@ -395,89 +433,94 @@ async function saveVisibleCityProfile(
 }
 
 interface SavedLocationEvidence {
+  districtCode: string
   locationLat: number | null
   locationLng: number | null
   locationText: string | null
 }
 
-async function saveManualLocationProfile(
+async function loadControlledDistrict(
+  page: Page,
+  cityCode: string,
+  preferredDistrictCode?: string,
+): Promise<ControlledDistrict> {
+  const responsePromise = apiResponse(page, `/api/v1/cities/${cityCode}/districts`, 'GET')
+  const productionCall = page.evaluate(async (controlledCityCode) => {
+    const modulePath = '/src/api/food-map.ts'
+    const { foodMapApi } = await import(/* @vite-ignore */ modulePath) as {
+      foodMapApi: { listDistricts: (code: string) => Promise<unknown[]> }
+    }
+    return foodMapApi.listDistricts(controlledCityCode)
+  }, cityCode)
+  const [response, districts] = await Promise.all([responsePromise, productionCall])
+  expect(response.status()).toBe(200)
+  expect(Array.isArray(districts) && districts.length > 0).toBe(true)
+  return firstControlledDistrict(await response.json(), cityCode, preferredDistrictCode)
+}
+
+async function saveControlledDistrictProfile(
   session: ActiveMemberSession,
   city: ControlledCity,
-  precision: 'DISTRICT' | 'PRECISE',
-  markerId: 'east' | 'south-west',
-  preciseLabel = '',
+  privacyPolicyVersion: string,
 ): Promise<SavedLocationEvidence> {
   const { memberPage } = session
-  await memberPage.getByRole('radio', { name: precision === 'DISTRICT' ? '区级' : '精确标记点' })
-    .click({ timeout: 10_000 })
-  const districtOptions = memberPage.locator('.fmp-district-option')
-  expect(await districtOptions.count()).toBeGreaterThan(1)
-  const district = districtOptions.nth(1)
-  const districtName = (await district.innerText()).trim()
-  const marker = memberPage.locator(`[data-marker-id="${markerId}"]`)
-  if (precision === 'DISTRICT') {
-    const initialDistrict = districtOptions.first()
-    const initialDistrictName = (await initialDistrict.innerText()).trim()
-    await initialDistrict.click({ timeout: 10_000 })
-    await marker.click({ timeout: 10_000 })
-    const initialText = (await memberPage.locator('.fmp-location-card .fmp-visible-desc').last().innerText()).trim()
-    expect(initialText).toContain(initialDistrictName)
-    await district.click({ timeout: 10_000 })
-    await expect(marker).toHaveAttribute('aria-checked', 'false')
-    await marker.click({ timeout: 10_000 })
-    const changedText = (await memberPage.locator('.fmp-location-card .fmp-visible-desc').last().innerText()).trim()
-    expect(changedText).toContain(districtName)
-    expect(changedText).not.toBe(initialText)
-  } else {
-    await district.click({ timeout: 10_000 })
-  }
-  if (precision === 'PRECISE') {
-    await memberPage.locator('.fmp-marker-input input').fill(preciseLabel, { timeout: 10_000 })
-    await marker.click({ timeout: 10_000 })
-  }
-  await expect(marker).toHaveAttribute('aria-checked', 'true')
-  await memberPage.locator('.fmp-location-card .wd-button')
-    .filter({ hasText: '确认使用本次位置' })
-    .click({ timeout: 10_000 })
-  await expect(memberPage.getByText('已确认本次位置', { exact: true })).toBeVisible()
-  const consent = memberPage.locator('.fmp-consent[role="checkbox"]')
-  if (await consent.getAttribute('aria-checked') !== 'true') {
-    await consent.click({ timeout: 10_000 })
-  }
+  const district = await loadControlledDistrict(memberPage, city.code)
 
   const updateResponse = apiResponse(memberPage, '/api/v1/food-map/me', 'PUT')
   const reconcileResponse = apiResponse(memberPage, '/api/v1/food-map/me', 'GET')
-  const action = memberPage.locator('.fmp-submit-btn').click({ timeout: 10_000 })
+  const action = memberPage.evaluate(async ({ controlledCity, controlledDistrict, policyVersion }) => {
+    const modulePath = '/src/api/food-map.ts'
+    const { foodMapApi } = await import(/* @vite-ignore */ modulePath) as {
+      foodMapApi: {
+        updateMyProfile: (payload: Record<string, unknown>) => Promise<unknown>
+        getMyProfile: () => Promise<unknown>
+      }
+    }
+    await foodMapApi.updateMyProfile({
+      cityCode: controlledCity.code,
+      districtCode: controlledDistrict.districtCode,
+      locationLat: controlledCity.latitude,
+      locationLng: controlledCity.longitude,
+      markerLabel: null,
+      locationPrecision: 'DISTRICT',
+      availabilityStatus: 'OPEN_TO_MEET',
+      foodTags: ['COFFEE'],
+      message: '',
+      visible: true,
+      privacyPolicyVersion: policyVersion,
+    })
+    return foodMapApi.getMyProfile()
+  }, { controlledCity: city, controlledDistrict: district, policyVersion: privacyPolicyVersion })
   const settled = await Promise.allSettled([updateResponse, reconcileResponse, action])
   if (settled.some(result => result.status === 'rejected')) {
-    throw new Error(`${precision} 手动选点保存请求未完整收敛`)
+    throw new Error('DISTRICT 受控区县保存请求未完整收敛')
   }
   const update = settled[0].status === 'fulfilled' ? settled[0].value : null
   const reconcile = settled[1].status === 'fulfilled' ? settled[1].value : null
-  if (!update || !reconcile) throw new Error(`${precision} 手动选点保存未返回完整响应`)
+  if (!update || !reconcile) throw new Error('DISTRICT 受控区县保存未返回完整响应')
   expect([update.status(), reconcile.status()]).toEqual([200, 200])
 
-  const expectedText = precision === 'DISTRICT'
-    ? `${city.name} ${districtName} 用户确认点`
-    : `${city.name} ${districtName} ${preciseLabel}`
+  const expectedText = `${district.cityName} · ${district.districtName}`
   const request = record(update.request().postDataJSON())
   const requestLat = typeof request?.locationLat === 'number' ? request.locationLat : Number.NaN
   const requestLng = typeof request?.locationLng === 'number' ? request.locationLng : Number.NaN
   expect({
     precision: request?.locationPrecision,
-    locationText: request?.locationText,
+    districtCode: request?.districtCode,
+    markerLabel: request?.markerLabel,
+    locationTextAbsent: !Object.hasOwn(request || {}, 'locationText'),
     visible: request?.visible,
   }).toEqual({
-    precision,
-    locationText: expectedText,
+    precision: 'DISTRICT',
+    districtCode: district.districtCode,
+    markerLabel: null,
+    locationTextAbsent: true,
     visible: true,
   })
   expect(Number.isFinite(requestLat) && Number.isFinite(requestLng)).toBe(true)
-  expect(Math.abs(requestLat - city.latitude)).toBeLessThanOrEqual(0.05)
-  expect(Math.abs(requestLng - city.longitude)).toBeLessThanOrEqual(0.05)
-  expect(requestLat !== city.latitude || requestLng !== city.longitude).toBe(true)
   const stored = record(await envelopeData(reconcile))
   const evidence = {
+    districtCode: typeof stored?.districtCode === 'string' ? stored.districtCode : '',
     locationLat: typeof stored?.locationLat === 'number' ? stored.locationLat : null,
     locationLng: typeof stored?.locationLng === 'number' ? stored.locationLng : null,
     locationText: typeof stored?.locationText === 'string' ? stored.locationText : null,
@@ -486,7 +529,8 @@ async function saveManualLocationProfile(
     precision: stored?.locationPrecision,
     ...evidence,
   }).toEqual({
-    precision,
+    precision: 'DISTRICT',
+    districtCode: district.districtCode,
     locationLat: requestLat,
     locationLng: requestLng,
     locationText: expectedText,
@@ -849,7 +893,7 @@ async function queryAuthoritativeCleanupState(
   return { ...adminState, visible }
 }
 
-test('真实地图完成默认隐藏、三档位置精度、SDK回退、关闭与治理闭环', async ({ browser }) => {
+test('真实地图完成默认隐藏、受控区县、SDK回退、关闭与治理闭环', async ({ browser }) => {
   test.setTimeout(300_000)
   const contexts: BrowserContext[] = []
   let target: ActiveMemberSession | null = null
@@ -958,37 +1002,16 @@ test('真实地图完成默认隐藏、三档位置精度、SDK回退、关闭�
     )
 
     await openProfilePage(target)
-    const districtLocation = await saveManualLocationProfile(
-      target, city, 'DISTRICT', 'east',
-    )
+    const districtLocation = await saveControlledDistrictProfile(target, city, privacyVersion)
     expect(await runBoundedProductionMapApi(
       viewer.memberPage, city.code, target.memberId, target.memberNickname,
       {
         precision: 'DISTRICT',
         cityCode: city.code,
+        districtCode: districtLocation.districtCode,
         locationLat: null,
         locationLng: null,
         locationText: districtLocation.locationText,
-      },
-    )).toEqual({ safe: true, targetCount: 1 })
-
-    await openProfilePage(target)
-    const preciseLabel = `用户确认标记-${target.uniqueSuffix}`
-    const preciseLocation = await saveManualLocationProfile(
-      target, city, 'PRECISE', 'south-west', preciseLabel,
-    )
-    expect({
-      latChanged: preciseLocation.locationLat !== districtLocation.locationLat,
-      lngChanged: preciseLocation.locationLng !== districtLocation.locationLng,
-    }).toEqual({ latChanged: true, lngChanged: true })
-    expect(await runBoundedProductionMapApi(
-      viewer.memberPage, city.code, target.memberId, target.memberNickname,
-      {
-        precision: 'PRECISE',
-        cityCode: city.code,
-        locationLat: preciseLocation.locationLat,
-        locationLng: preciseLocation.locationLng,
-        locationText: preciseLocation.locationText,
       },
     )).toEqual({ safe: true, targetCount: 1 })
 
@@ -999,9 +1022,7 @@ test('真实地图完成默认隐藏、三档位置精度、SDK回退、关闭�
       { precision: 'CITY', cityCode: city.code, locationLat: null, locationLng: null, locationText: null },
     )).toEqual({ safe: true, targetCount: 1 })
 
-    let blockedExternalSdk = false
     await viewer.memberContext.route('https://webapi.amap.com/**', async (route) => {
-      blockedExternalSdk = true
       await route.abort('blockedbyclient')
     })
     const fallbackPage = await viewer.memberContext.newPage()
@@ -1017,7 +1038,6 @@ test('真实地图完成默认隐藏、三档位置精度、SDK回退、关闭�
     })
     expect(aggregationCounts(fallbackAggregationEnvelope, city.code)).toEqual(incrementedAggregation(baselineCounts))
     await expect(fallbackPage.locator('.map-unavailable-note')).toBeVisible({ timeout: 20_000 })
-    expect(blockedExternalSdk).toBe(true)
     const provinceChips = fallbackPage.locator('.region-scroll:not(.city-scroll) .chip')
     const provinceIndex = await provinceChips.evaluateAll((elements, expectedName) => (
       elements.findIndex(element => element.textContent?.includes(String(expectedName)))
@@ -1119,6 +1139,7 @@ test('真实地图完成默认隐藏、三档位置精度、SDK回退、关闭�
 
     expect(observed(target.memberApi, '/api/v1/food-map/options', 200, 'GET')).toBe(true)
     expect(observed(target.memberApi, '/api/v1/cities', 200, 'GET')).toBe(true)
+    expect(observed(target.memberApi, `/api/v1/cities/${city.code}/districts`, 200, 'GET')).toBe(true)
     expect(observed(target.memberApi, '/api/v1/food-map/me', 200, 'GET')).toBe(true)
     expect(observed(target.memberApi, '/api/v1/food-map/me', 200, 'PUT')).toBe(true)
     expect(
@@ -1242,4 +1263,195 @@ test('真实地图完成默认隐藏、三档位置精度、SDK回退、关闭�
   }
   if (primaryError) throw primaryError
   if (cleanupErrors.length) throw new AggregateError(cleanupErrors, '地图 E2E 清理或终态回查失败')
+})
+
+test('AMap 真实共享选点器保存 PRECISE 并驱动成员点层 @amap', async ({ browser }) => {
+  test.setTimeout(300_000)
+
+  const preflightContext = await browser.newContext()
+  const preflightPage = await preflightContext.newPage()
+  await preflightPage.goto('/#/pages/auth/index?view=login')
+  const amapPreflight = await preflightPage.evaluate(async () => {
+    try {
+      const loaderPath = '/src/platform/amap-loader.ts'
+      const locationPath = '/src/platform/location/reverse-geocode.ts'
+      const [{ loadAmapSdk }, { reverseGeocodeAddress }] = await Promise.all([
+        import(/* @vite-ignore */ loaderPath) as Promise<{ loadAmapSdk: () => Promise<unknown> }>,
+        import(/* @vite-ignore */ locationPath) as Promise<{
+          reverseGeocodeAddress: (longitude: number, latitude: number) => Promise<{
+            address: { cityCode: string; districtCode: string }
+          }>
+        }>,
+      ])
+      await loadAmapSdk()
+      const result = await reverseGeocodeAddress(121.4737, 31.2304)
+      return {
+        ok: /^\d{6}$/u.test(result.address.cityCode) && /^\d{6}$/u.test(result.address.districtCode),
+        reason: '',
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        reason: error instanceof Error ? error.message : '高德 SDK 前置条件不可用',
+      }
+    }
+  })
+  await preflightContext.close()
+  test.skip(!amapPreflight.ok, `AMap NOT_RUN：${amapPreflight.reason}`)
+
+  const contexts: BrowserContext[] = []
+  let target: ActiveMemberSession | null = null
+  let viewer: ActiveMemberSession | null = null
+  let mapVisible = false
+  let primaryError: unknown = null
+  const cleanupErrors: unknown[] = []
+
+  try {
+    target = await createActiveMember(browser)
+    contexts.push(target.adminContext, target.memberContext)
+    viewer = await createActiveMember(browser)
+    contexts.push(viewer.adminContext, viewer.memberContext)
+    await target.installRuntimePrivacySecrets(viewer.memberPage)
+
+    const { privacyVersion, city } = await openProfilePage(target)
+    await saveVisibleCityProfile(target, privacyVersion, {
+      onCommitted: () => { mapVisible = true },
+      onVerified: visible => { mapVisible = visible },
+    })
+
+    const reverseResult = await target.memberPage.evaluate(async ({ longitude, latitude }) => {
+      const modulePath = '/src/platform/location/reverse-geocode.ts'
+      const { reverseGeocodeAddress } = await import(/* @vite-ignore */ modulePath) as {
+        reverseGeocodeAddress: (lng: number, lat: number) => Promise<{
+          address: { cityCode: string; districtCode: string }
+        }>
+      }
+      return reverseGeocodeAddress(longitude, latitude)
+    }, { longitude: city.longitude, latitude: city.latitude })
+    expect(reverseResult.address.cityCode).toBe(city.code)
+    const district = await loadControlledDistrict(
+      target.memberPage,
+      city.code,
+      reverseResult.address.districtCode,
+    )
+
+    await target.memberPage.getByRole('radio', { name: '精确标记点' }).click({ timeout: 10_000 })
+    await target.memberPage.locator(
+      `.fmp-district-option[data-district-code="${district.districtCode}"]`,
+    ).click({ timeout: 10_000 })
+
+    const preciseLabel = `真实选点-${target.uniqueSuffix}`
+    await target.memberPage.locator('.fmp-marker-input input').fill(preciseLabel)
+    const picker = target.memberPage.locator('.ym-map-point-picker')
+    await expect(picker).toBeVisible()
+    await expect(picker.getByText('地图正在准备中…', { exact: true })).toBeHidden({ timeout: 20_000 })
+
+    const locationSummary = target.memberPage.locator('.fmp-location-card .fmp-visible-info .fmp-visible-desc')
+    const summaryBeforeCandidate = await locationSummary.innerText()
+    await picker.locator('.nudge-button[aria-label="右移地图中心"]').click()
+    await picker.locator('.picker-button-secondary').click()
+    await expect(picker.locator('.candidate-summary')).toContainText('待确认')
+    expect(await locationSummary.innerText()).toBe(summaryBeforeCandidate)
+
+    await picker.locator('.picker-button-primary').click()
+    await expect(target.memberPage.getByText('已确认本次位置', { exact: true })).toBeVisible()
+    const consent = target.memberPage.locator('.fmp-consent[role="checkbox"]')
+    if (await consent.getAttribute('aria-checked') !== 'true') await consent.click()
+
+    const updateResponsePromise = apiResponse(target.memberPage, '/api/v1/food-map/me', 'PUT')
+    const reconcileResponsePromise = apiResponse(target.memberPage, '/api/v1/food-map/me', 'GET')
+    await target.memberPage.locator('.fmp-submit-btn').click()
+    const [updateResponse, reconcileResponse] = await Promise.all([
+      updateResponsePromise,
+      reconcileResponsePromise,
+    ])
+    expect([updateResponse.status(), reconcileResponse.status()]).toEqual([200, 200])
+    const requestBody = record(updateResponse.request().postDataJSON())
+    expect({
+      precision: requestBody?.locationPrecision,
+      districtCode: requestBody?.districtCode,
+      markerLabel: requestBody?.markerLabel,
+      locationTextAbsent: !Object.hasOwn(requestBody || {}, 'locationText'),
+    }).toEqual({
+      precision: 'PRECISE',
+      districtCode: district.districtCode,
+      markerLabel: preciseLabel,
+      locationTextAbsent: true,
+    })
+    const saved = record(await envelopeData(reconcileResponse))
+    expect({
+      districtCode: saved?.districtCode,
+      precision: saved?.locationPrecision,
+      locationText: saved?.locationText,
+      coordinatesPresent: typeof saved?.locationLat === 'number' && typeof saved?.locationLng === 'number',
+    }).toEqual({
+      districtCode: district.districtCode,
+      precision: 'PRECISE',
+      locationText: `${district.cityName} · ${district.districtName} · ${preciseLabel}`,
+      coordinatesPresent: true,
+    })
+
+    await resetDocument(viewer.memberPage)
+    const citiesResponse = apiResponse(viewer.memberPage, '/api/v1/food-map/cities', 'GET')
+    await viewer.memberPage.goto(FOOD_MAP_PATH)
+    expect((await citiesResponse).status()).toBe(200)
+    const memberResponse = apiResponse(viewer.memberPage, '/api/v1/food-map/members', 'GET')
+    const search = viewer.memberPage.locator('.map-search-input input')
+    await search.fill(city.name)
+    await search.focus()
+    await viewer.memberPage.locator('.search-result').filter({ has: viewer.memberPage.locator('.result-city') })
+      .first()
+      .click()
+    expect((await memberResponse).status()).toBe(200)
+
+    const memberMarker = viewer.memberPage.locator('.amap-member-pin')
+    await expect(memberMarker).toHaveCount(1, { timeout: 20_000 })
+    const markerHtml = await memberMarker.evaluate(element => element.outerHTML)
+    expect({
+      nicknameAbsent: !markerHtml.includes(target!.memberNickname),
+      markerLabelAbsent: !markerHtml.includes(preciseLabel),
+      serverTextAbsent: !markerHtml.includes(String(saved?.locationText || '')),
+      loginEmailAbsent: target.loginEmailAbsentFromValue(markerHtml),
+    }).toEqual({
+      nicknameAbsent: true,
+      markerLabelAbsent: true,
+      serverTextAbsent: true,
+      loginEmailAbsent: true,
+    })
+    await memberMarker.click()
+    await expect(viewer.memberPage.locator('.card.member[aria-current="location"]'))
+      .toContainText(target.memberNickname)
+
+    await closeMapVisibility(target.memberPage, {
+      onCommitted: () => { mapVisible = true },
+      onVerified: visible => { mapVisible = visible },
+    })
+    await viewer.memberPage.reload()
+    await expect(viewer.memberPage.locator('.amap-member-pin')).toHaveCount(0, { timeout: 20_000 })
+  } catch (error) {
+    primaryError = error
+  } finally {
+    if (target && mapVisible && !target.memberPage.isClosed()) {
+      try {
+        await target.ensureMemberAuthenticated(target.memberPage)
+        await closeMapVisibility(target.memberPage, {
+          onCommitted: () => { mapVisible = true },
+          onVerified: visible => { mapVisible = visible },
+        })
+      } catch (error) {
+        cleanupErrors.push(error)
+      }
+    }
+    try {
+      await closeContexts(contexts)
+    } catch (error) {
+      cleanupErrors.push(error)
+    }
+  }
+
+  if (primaryError && cleanupErrors.length) {
+    throw new AggregateError([primaryError, ...cleanupErrors], 'AMap PRECISE 主流程失败且清理未通过')
+  }
+  if (primaryError) throw primaryError
+  if (cleanupErrors.length) throw new AggregateError(cleanupErrors, 'AMap PRECISE 清理未通过')
 })

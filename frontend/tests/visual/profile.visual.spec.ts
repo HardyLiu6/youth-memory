@@ -32,8 +32,74 @@ async function expectNoHorizontalPageOverflow(page: Page) {
   expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth)
 }
 
-async function installRejectedAmap(page: Page) {
+async function installVisualAmap(page: Page) {
   await page.addInitScript(() => {
+    type EventHandler = (event?: unknown) => void
+
+    class VisualLngLat {
+      constructor(private readonly longitude: number, private readonly latitude: number) {}
+      getLng() { return this.longitude }
+      getLat() { return this.latitude }
+    }
+
+    class VisualMarker {
+      readonly handlers = new Map<string, EventHandler>()
+      readonly content: string
+      element: HTMLElement | null = null
+
+      constructor(options: { content?: string }) {
+        this.content = options.content || ''
+      }
+
+      on(event: string, handler: EventHandler) { this.handlers.set(event, handler) }
+      setExtData() {}
+    }
+
+    class VisualMap {
+      private center: [number, number]
+      private readonly handlers = new Map<string, EventHandler>()
+      private readonly layer: HTMLElement
+
+      constructor(container: HTMLElement, options: { center?: [number, number] }) {
+        this.center = options.center || [116.4074, 39.9042]
+        this.layer = document.createElement('div')
+        this.layer.className = 'amap-container visual-amap-fixture'
+        container.appendChild(this.layer)
+      }
+
+      add(items: unknown) {
+        const markers = Array.isArray(items) ? items : [items]
+        markers.forEach((item) => {
+          if (!(item instanceof VisualMarker) || !item.content) return
+          const wrapper = document.createElement('button')
+          wrapper.type = 'button'
+          wrapper.className = 'visual-amap-marker'
+          wrapper.innerHTML = item.content
+          wrapper.addEventListener('click', () => item.handlers.get('click')?.())
+          item.element = wrapper
+          this.layer.appendChild(wrapper)
+        })
+      }
+
+      remove(items: unknown) {
+        const markers = Array.isArray(items) ? items : [items]
+        markers.forEach((item) => {
+          if (item instanceof VisualMarker) item.element?.remove()
+        })
+      }
+
+      destroy() { this.layer.remove() }
+      getCenter() { return new VisualLngLat(this.center[0], this.center[1]) }
+      setCenter(center: [number, number]) { this.center = center }
+      on(event: string, handler: EventHandler) { this.handlers.set(event, handler) }
+      off(event: string) { this.handlers.delete(event) }
+      setStatus() {}
+      setFitView() {}
+      getZoom() { return 15 }
+      setZoom() {}
+      setZoomAndCenter(_zoom: number, center: [number, number]) { this.center = center }
+    }
+
     class RejectedGeolocation {
       getCurrentPosition(
         callback: (status: string, result: { message: string }) => void,
@@ -42,11 +108,41 @@ async function installRejectedAmap(page: Page) {
       }
     }
 
-    class UnusedGeocoder {}
+    class VisualGeocoder {
+      getAddress(
+        _point: [number, number],
+        callback: (status: string, result: unknown) => void,
+      ) {
+        const visualWindow = window as Window & {
+          __YM_VISUAL_GEOCODE_MODE__?: 'success' | 'loading' | 'error'
+        }
+        const mode = visualWindow.__YM_VISUAL_GEOCODE_MODE__ || 'success'
+        if (mode === 'loading') return
+        if (mode === 'error') {
+          callback('error', { message: 'fixture geocoder failure' })
+          return
+        }
+        callback('complete', {
+          regeocode: { addressComponent: { adcode: '110108' } },
+        })
+      }
+    }
+
+    class VisualPixel {}
+    class VisualDistrictLayer {
+      setStyles() {}
+    }
 
     const fakeAmap = {
+      Map: VisualMap,
+      Marker: VisualMarker,
+      Pixel: VisualPixel,
       Geolocation: RejectedGeolocation,
-      Geocoder: UnusedGeocoder,
+      Geocoder: VisualGeocoder,
+      DistrictLayer: {
+        Country: VisualDistrictLayer,
+        Province: VisualDistrictLayer,
+      },
       plugin: (_plugins: string[], ready: () => void) => ready(),
     }
     const testWindow = window as Window & {
@@ -59,10 +155,13 @@ async function installRejectedAmap(page: Page) {
     }
     testWindow.__YM_RUNTIME_CONFIG__ = {
       amapEnabled: true,
-      amapWebKey: 'visual-test-key',
+      amapWebKey: 'visual-fixture-key',
       amapServiceHost: '/_AMapService',
     }
     testWindow.AMap = fakeAmap
+    ;(testWindow as typeof testWindow & {
+      __YM_VISUAL_GEOCODE_MODE__?: 'success' | 'loading' | 'error'
+    }).__YM_VISUAL_GEOCODE_MODE__ = 'success'
   })
 }
 
@@ -80,6 +179,7 @@ async function installEmptyFoodMapProfileRoute(page: Page) {
         message: 'success',
         data: {
           cityCode: null,
+          districtCode: null,
           locationLat: null,
           locationLng: null,
           locationText: null,
@@ -94,6 +194,45 @@ async function installEmptyFoodMapProfileRoute(page: Page) {
           updatedAt: null,
         },
         timestamp: '2026-07-26T00:00:00+08:00',
+      }),
+    })
+  })
+}
+
+async function installPreciseMemberRoute(page: Page) {
+  await page.route('**/api/v1/food-map/members**', async (route) => {
+    if (route.request().method() !== 'GET') {
+      await route.fallback()
+      return
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 0,
+        message: 'success',
+        data: {
+          items: [{
+            userId: VISUAL_MEMBER_ID,
+            nickname: '拾光同学',
+            realName: null,
+            avatarAssetId: null,
+            cityCode: '110100',
+            districtCode: '110108',
+            locationLat: 39.95,
+            locationLng: 116.31,
+            locationText: '北京市 · 海淀区 · 视觉夹具点',
+            availabilityStatus: 'OPEN_TO_MEET',
+            foodTags: ['COFFEE'],
+            message: '周末有空，一起喝杯咖啡。',
+            contacts: [],
+            updatedAt: '2026-07-16T08:00:00+08:00',
+          }],
+          page: 1,
+          pageSize: 20,
+          total: 1,
+        },
+        timestamp: '2026-07-16T08:00:00+08:00',
       }),
     })
   })
@@ -301,7 +440,7 @@ test.describe('个人资料页面视觉回归', () => {
 
     const dialog = page.locator('#profile-map-picker-dialog')
     const close = page.locator('#profile-map-picker-close')
-    const lastAction = dialog.locator('.mm-action.primary')
+    const lastAction = dialog.locator('.picker-button-secondary')
     await expect(dialog).toBeVisible()
     await expect(close).toBeFocused()
 
@@ -340,75 +479,103 @@ test.describe('个人资料页面视觉回归', () => {
     await expect(trigger).toBeFocused()
   })
 
-  test('候选点确认后，定位拒绝和插件不支持都不丢失摘要、确认态或选中标记', async ({ page }) => {
-    await installRejectedAmap(page)
+  test('共享地图选点器把校验中状态与页面已保存位置分离', async ({ page }) => {
+    await installVisualAmap(page)
     await page.setViewportSize({ width: 1440, height: 900 })
     await openStablePage(page, profileCenterPath, '.profile-center-shell')
-    expect(await page.evaluate(() => {
-      const testWindow = window as Window & {
-        AMap?: { Geolocation?: unknown }
-        __YM_RUNTIME_CONFIG__?: { amapEnabled?: unknown }
-      }
-      return {
-        geolocationMockInstalled: typeof testWindow.AMap?.Geolocation === 'function',
-        amapEnabled: testWindow.__YM_RUNTIME_CONFIG__?.amapEnabled,
-      }
-    })).toEqual({
-      geolocationMockInstalled: true,
-      amapEnabled: true,
-    })
     await page.locator('.sidebar [data-nav="foodmap"]').click()
-
     const precise = page.locator('[data-pane="foodmap"] .seg-btn').filter({ hasText: '精确标记点' })
-    await precise.focus()
-    await page.keyboard.press('Enter')
-
+    await precise.click()
     const mapTrigger = page.locator('#profile-map-picker-trigger')
-    await mapTrigger.focus()
-    await page.keyboard.press('Enter')
+    await mapTrigger.click()
     const dialog = page.locator('#profile-map-picker-dialog')
     await expect(dialog).toBeVisible()
-    await dialog.locator('.precise-marker-label input').fill('键盘候选点')
-
-    const marker = dialog.locator('.controlled-marker-option').first()
-    await marker.focus()
-    await page.keyboard.press('Enter')
-    await expect(marker).toHaveAttribute('aria-checked', 'true')
-
-    const confirm = dialog.locator('.mm-action.primary')
-    await confirm.focus()
-    await page.keyboard.press('Enter')
-    await expect(dialog).toBeHidden()
-
     const summary = page.locator('.mp-result')
-    const confirmedSummary = await summary.innerText()
-    expect(confirmedSummary).toContain('本次候选')
-    expect(confirmedSummary).toContain('已确认')
-
-    const locate = page.locator('.locate-btn')
-    await locate.focus()
-    await page.keyboard.press('Enter')
-    await expect(page.locator('.location-assist-note.error')).toContainText('未授权定位')
-    expect(await summary.innerText()).toBe(confirmedSummary)
-
-    await mapTrigger.focus()
-    await page.keyboard.press('Enter')
-    await expect(dialog).toBeVisible()
-    await expect(dialog.locator('.controlled-marker-option').first()).toHaveAttribute('aria-checked', 'true')
-    await page.keyboard.press('Escape')
-
+    const baselineSummary = await summary.innerText()
     await page.evaluate(() => {
-      const amap = (window as Window & { AMap?: { Geolocation?: unknown } }).AMap
-      if (amap) amap.Geolocation = undefined
+      ;(window as Window & { __YM_VISUAL_GEOCODE_MODE__?: string })
+        .__YM_VISUAL_GEOCODE_MODE__ = 'loading'
     })
-    await locate.focus()
-    await page.keyboard.press('Enter')
-    await expect(page.locator('.location-assist-note.error')).toContainText('定位失败')
-    expect(await summary.innerText()).toBe(confirmedSummary)
+    await dialog.locator('.picker-button-secondary').click()
+    await expect(dialog.getByRole('status')).toHaveText('正在校验地图中心点…')
+    await expect(dialog.locator('.picker-button-primary')).toHaveAttribute('disabled', 'true')
+    expect(await summary.innerText()).toBe(baselineSummary)
+  })
 
-    await mapTrigger.focus()
-    await page.keyboard.press('Enter')
-    await expect(dialog.locator('.controlled-marker-option').first()).toHaveAttribute('aria-checked', 'true')
+  test('共享地图选点器候选需二次确认后才写回页面草稿', async ({ page }) => {
+    await installVisualAmap(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openStablePage(page, profileCenterPath, '.profile-center-shell')
+    await page.locator('.sidebar [data-nav="foodmap"]').click()
+    await page.locator('[data-pane="foodmap"] .seg-btn').filter({ hasText: '精确标记点' }).click()
+    await page.locator('#profile-map-picker-trigger').click()
+    const dialog = page.locator('#profile-map-picker-dialog')
+    await dialog.locator('.precise-marker-label input').fill('视觉候选点')
+    const summary = page.locator('.mp-result')
+    const baselineSummary = await summary.innerText()
+
+    await dialog.locator('.picker-button-secondary').click()
+    await expect(dialog.locator('.candidate-summary')).toContainText('待确认')
+    expect(await summary.innerText()).toBe(baselineSummary)
+
+    await dialog.locator('.picker-button-primary').click()
+    await expect(dialog).toBeHidden()
+    await expect(summary).toContainText('本次精确标记点')
+    await expect(summary).toContainText('已确认')
+  })
+
+  test('共享地图选点器失败态不伪造候选位置', async ({ page }) => {
+    await installVisualAmap(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openStablePage(page, profileCenterPath, '.profile-center-shell')
+    await page.locator('.sidebar [data-nav="foodmap"]').click()
+    await page.locator('[data-pane="foodmap"] .seg-btn').filter({ hasText: '精确标记点' }).click()
+    await page.locator('#profile-map-picker-trigger').click()
+    const dialog = page.locator('#profile-map-picker-dialog')
+    await page.evaluate(() => {
+      ;(window as Window & { __YM_VISUAL_GEOCODE_MODE__?: string })
+        .__YM_VISUAL_GEOCODE_MODE__ = 'error'
+    })
+    await dialog.locator('.picker-button-secondary').click()
+    await expect(dialog.getByRole('status')).toContainText('位置解析失败')
+    await expect(dialog.locator('.candidate-summary-empty')).toBeVisible()
+    await expect(dialog.locator('.picker-button-primary')).toHaveAttribute('disabled', 'true')
+  })
+
+  test('视觉夹具中的 PRECISE 成员点出现并只用内存标识联动成员卡', async ({ page }) => {
+    await installVisualAmap(page)
+    await installPreciseMemberRoute(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openStablePage(page, '/#/pages/food-map/index', '.mapwrap')
+
+    const search = page.locator('.map-search-input input')
+    await search.fill('北京市')
+    await search.focus()
+    await page.locator('.search-result').filter({ has: page.locator('.result-city') }).first().click()
+
+    const marker = page.locator('.amap-member-pin')
+    await expect(marker).toHaveCount(1)
+    const markerHtml = await marker.evaluate(element => element.outerHTML)
+    expect(markerHtml).not.toContain('拾光同学')
+    expect(markerHtml).not.toContain('视觉夹具点')
+    expect(markerHtml).not.toContain('北京市')
+
+    await marker.click()
+    await expect(page.locator('.card.member[aria-current="location"]')).toContainText('拾光同学')
+  })
+
+  test('视觉夹具中的 DISTRICT 成员仍有成员卡但不进入成员点层', async ({ page }) => {
+    await installVisualAmap(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openStablePage(page, '/#/pages/food-map/index', '.mapwrap')
+
+    const search = page.locator('.map-search-input input')
+    await search.fill('北京市')
+    await search.focus()
+    await page.locator('.search-result').filter({ has: page.locator('.result-city') }).first().click()
+
+    await expect(page.locator('.card.member').filter({ hasText: '拾光同学' })).toHaveCount(1)
+    await expect(page.locator('.amap-member-pin')).toHaveCount(0)
   })
 })
 

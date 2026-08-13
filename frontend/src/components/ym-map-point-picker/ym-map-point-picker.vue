@@ -26,6 +26,7 @@
         v-for="control in nudgeControls"
         :key="control.direction"
         type="button"
+        tabindex="0"
         class="nudge-button"
         :aria-label="control.label"
         :disabled="disabled"
@@ -38,6 +39,7 @@
     <div class="picker-actions">
       <button
         type="button"
+        tabindex="0"
         class="picker-button picker-button-secondary"
         aria-label="使用地图中心点"
         :disabled="disabled"
@@ -47,6 +49,7 @@
       </button>
       <button
         type="button"
+        tabindex="0"
         class="picker-button picker-button-primary"
         aria-label="确认选点"
         :disabled="disabled || loading || !candidate"

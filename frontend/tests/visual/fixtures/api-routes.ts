@@ -95,6 +95,7 @@ const cities: CityCatalogItem[] = [
 ]
 
 const districts: DistrictCatalogItem[] = [
+  { cityCode: '110100', cityName: '北京市', districtCode: '110101', districtName: '东城区' },
   { cityCode: '110100', cityName: '北京市', districtCode: '110108', districtName: '海淀区' },
   { cityCode: '310100', cityName: '上海市', districtCode: '310115', districtName: '浦东新区' },
 ]

@@ -230,7 +230,9 @@ V6 新增受控区县目录，使用唯一六位 `district_code` 作为业务键
 | `enabled` | `boolean` | NOT NULL DEFAULT `true` | 是否可被选择和公开投影 |
 | `created_at`、`updated_at` | `timestamptz` | NOT NULL | 更新时间由 V6 触发器维护 |
 
-`food_map_profiles.district_code` 是 V6 新增的可空外键，引用 `district_catalog(district_code)`；`CITY` 保持为空，`DISTRICT` 和 `PRECISE` 必须在应用层同时校验区县启用且与资料 `city_code` 同属一城。数据库外键保证编码存在，公开读取仍必须重校验目录当前状态与同城归属。
+`food_map_profiles.district_code` 是 V6 新增的可空外键，引用 `district_catalog(district_code)`，另有六位数字 CHECK 与 `idx_food_map_profiles_district_code`；`district_catalog` 本身使用六位 CHECK、唯一键、`(city_code, district_code)` 查询索引和 `city_code` 外键。`CITY` 保持为空，`DISTRICT` 和 `PRECISE` 必须在应用层同时校验区县启用且与资料 `city_code` 同属一城。数据库外键只保证编码存在，公开读取仍须重校验目录当前状态与同城归属。
+
+V6 不根据旧 `location_text` 猜测区县：迁移将 `district_code IS NULL` 的历史非 `CITY` 可见资料统一关闭展示，并保留内部坐标，直到用户从受控目录重新选择并确认。该关闭规则与公开查询对“启用、同城、非空区县”的再次校验共同形成 legacy visibility closure。
 
 ### 5.2 `users` - 用户主表
 
@@ -357,7 +359,7 @@ CREATE INDEX idx_user_contacts_user
 | `location_precision` | `varchar(16)` | NOT NULL DEFAULT `'CITY'` | 位置精度：`CITY` / `DISTRICT` / `PRECISE`，默认城市级 |
 | `location_lat` | `decimal(10,7)` | NULL | 标记点纬度，`CITY` 时必须为空，`DISTRICT` / `PRECISE` 时有值 |
 | `location_lng` | `decimal(10,7)` | NULL | 标记点经度，`CITY` 时必须为空，`DISTRICT` / `PRECISE` 时有值 |
-| `location_text` | `varchar(128)` | NULL | 选点文本描述，如「上海 · 浦东」 |
+| `location_text` | `varchar(128)` | NULL | 服务端按受控城市/区县和可选标记点名称生成的公开文本；客户端请求不能裁决该值 |
 | `availability_status` | `varchar(32)` | NOT NULL | 三态可约状态 |
 | `message` | `varchar(120)` | NULL | 留言，禁含联系方式和精确地址 |
 | `visible` | `boolean` | NOT NULL DEFAULT `false` | 用户展示开关 |
@@ -417,7 +419,7 @@ CREATE INDEX idx_food_map_profiles_moderation
 三档精度的落库能力不等于完整隐私链路已经闭合：
 
 - `DISTRICT` 的用户确认坐标按需求只供内部保存，不能进入成员响应、聚合或地图点层；V6 的 `district_code` 外键与后端目录校验共同保证公开文本由受控区县生成。目录当前是否启用、区县与资料城市是否匹配仍属于读取时的应用授权裁决，不能仅由外键替代。
-- `PRECISE` 的坐标列、精度枚举和配对约束已由数据库承载；选中城市后的成员点层属于后端返回过滤与前端 `MapRenderer` 的职责。当前前端成员点层未落地是前端/架构实现差异，不能误写成数据库已经解决或数据库结构缺失。
+- `PRECISE` 的坐标列、精度枚举和配对约束由数据库承载；选中城市后的成员点层属于后端返回过滤与前端 `MapRenderer` 的职责，当前已实现但不会反向改变数据库授权边界。视觉夹具或渲染器测试不能证明真实查询已正确过滤。
 
 ### 5.5 `food_map_profile_tags` - 地图资料标签
 
@@ -994,7 +996,7 @@ V5 是向前兼容的加表迁移，旧应用版本不会使用该表，常规�
 | 差异 | 当前事实 | 收敛原则 |
 |---|---|---|
 | `DISTRICT` 受控文本 | V6 已提供区县目录与 `food_map_profiles.district_code` 外键；后端已按受控目录生成文本并在公开读取时重校验启用/同城关系 | 继续以目录数据治理和 API 隐私回归维护，不以自由文本旁路区县裁决 |
-| `PRECISE` 成员点层 | 数据库已具备精度、坐标和配对约束；当前前端 `MapRenderer` 尚无成员点层接口/渲染 | 这是前端与架构实现缺口，不新增数据库旁路结构 |
+| `PRECISE` 成员点层 | 数据库具备精度、坐标和配对约束；前端 `MapRenderer` 已有独立成员层 | 继续由后端公开查询裁决、前端渲染授权结果；不新增数据库旁路结构，也不以 fixture 证明真实授权 |
 | 运行角色权限 | V1 有删除阻断触发器，但未创建角色或迁移 `GRANT` / `REVOKE` | 部署先使用最小权限账号；如纳入数据库版本管理，以新迁移和环境验证落地 |
 | 外键索引 | 核心查询外键已有索引；`users.approved_by`、`users.disabled_by`、`users.avatar_asset_id`、`food_map_profiles.hidden_by`、`invite_codes.disabled_by` 当前没有专用索引 | 在真实查询/更新计划和容量增长前复核；需要时以新迁移补齐，不改写 V1 |
 | 底层通用审计 | `admin_audit_logs` 与 `contact_view_logs` 已落地；可选的 `audit.logged_actions` 未落地 | 启用前必须完成敏感字段脱敏设计和测试 |

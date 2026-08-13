@@ -153,10 +153,13 @@ describe('YmMapPointPicker', () => {
       const button = wrapper.get(`button[aria-label="${label}"]`)
       expect(button.element.tagName).toBe('BUTTON')
       expect(button.attributes('type')).toBe('button')
+      expect(button.attributes('tabindex')).toBe('0')
       await button.trigger('click')
       expect(pickerMock.instances[0].nudge).toHaveBeenLastCalledWith(direction)
     }
     expect(wrapper.text()).not.toContain('浦东新区')
+    expect(wrapper.get('button[aria-label="使用地图中心点"]').attributes('tabindex')).toBe('0')
+    expect(wrapper.get('button[aria-label="确认选点"]').attributes('tabindex')).toBe('0')
   })
 
   it('shows only the controlled address and pending state without exposing coordinates', async () => {

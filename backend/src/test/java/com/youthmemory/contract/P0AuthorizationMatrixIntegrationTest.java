@@ -45,7 +45,7 @@ import org.springframework.util.MultiValueMap;
 /**
  * P0 API 授权矩阵门禁。
  *
- * <p>正式分母只包含 31 个受保护 canonical 操作；4 个旧 collection PATCH
+ * <p>正式分母只包含 32 个受保护 canonical 操作；4 个旧 collection PATCH
  * 作为 supplemental 单列验证。测试按接口的实际权限语义区分合法非 ACTIVE 状态，
  * 不把 {@code /auth/me}、{@code /auth/reapply}、本人资料或删除幂等路径伪造成统一 403。
  *
@@ -100,6 +100,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
     private static final List<Operation> ACTIVE_ONLY_OPERATIONS = List.of(
             operation("GET", "/api/v1/activities?page=1&pageSize=4"),
             operation("GET", "/api/v1/cities"),
+            operation("GET", "/api/v1/cities/310100/districts"),
             operation("GET", "/api/v1/food-map/cities"),
             operation("GET", "/api/v1/food-map/members?cityCode=310100"),
             operation("GET", "/api/v1/food-map/options"),
@@ -177,7 +178,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
     }
 
     @Test
-    void matrixInventoryExactlyMatchesThirtyOneProtectedCanonicalAndFourSupplementalOperations() throws Exception {
+    void matrixInventoryExactlyMatchesThirtyTwoProtectedCanonicalAndFourSupplementalOperations() throws Exception {
         Path testClasses = Path.of(P0AuthorizationMatrixIntegrationTest.class
                 .getProtectionDomain().getCodeSource().getLocation().toURI());
         JsonNode manifest = new ObjectMapper().readTree(
@@ -187,9 +188,9 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
         Set<OperationKey> protectedCanonical = new LinkedHashSet<>(manifestCanonical);
         protectedCanonical.removeAll(PUBLIC_OPERATIONS);
 
-        assertThat(manifestCanonical).hasSize(34);
+        assertThat(manifestCanonical).hasSize(35);
         assertThat(protectedCanonical)
-                .hasSize(31)
+                .hasSize(32)
                 .containsExactlyInAnyOrderElementsOf(keys(CANONICAL_PROTECTED_OPERATIONS));
         assertThat(operationKeys(manifest.path("compatibilityOperations")))
                 .hasSize(4)
@@ -597,6 +598,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
     private record Operation(String method, String path, BodyKind bodyKind) {
         OperationKey key() {
             String canonicalPath = path.split("\\?", 2)[0]
+                    .replace("/api/v1/cities/310100/districts", "/api/v1/cities/{cityCode}/districts")
                     .replace(TARGET_USER_ID.toString(), "{userId}")
                     .replace(NIL_UUID, placeholderFor(path));
             return new OperationKey(method, canonicalPath);

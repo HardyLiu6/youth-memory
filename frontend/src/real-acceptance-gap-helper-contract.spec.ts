@@ -66,6 +66,7 @@ function foodMapMember(overrides: Record<string, unknown> = {}): Record<string, 
     realName: null,
     avatarAssetId: null,
     cityCode: '310100',
+    districtCode: null,
     locationLat: null,
     locationLng: null,
     locationText: null,
@@ -156,18 +157,18 @@ describe('P0 acceptance gap helper contracts', () => {
   })
 
   it.each([
-    ['CITY', null, null, null],
-    ['DISTRICT', null, null, '上海 浦东新区'],
-    ['PRECISE', 31.23, 121.47, '张江人工确认点'],
+    ['CITY', null, null, null, null],
+    ['DISTRICT', '310115', null, null, '上海 浦东新区'],
+    ['PRECISE', '310115', 31.23, 121.47, '张江人工确认点'],
   ] as const)('accepts the exact map member DTO allowlist for %s privacy', (
-    precision, locationLat, locationLng, locationText,
+    precision, districtCode, locationLat, locationLng, locationText,
   ) => {
-    const member = foodMapMember({ locationLat, locationLng, locationText })
+    const member = foodMapMember({ districtCode, locationLat, locationLng, locationText })
     expect(inspectFoodMapMemberEnvelope(
       successEnvelope({ items: [member], page: 1, pageSize: 20, total: 1 }),
       TARGET_ID,
       SECRETS,
-      { precision, cityCode: '310100', locationLat, locationLng, locationText },
+      { precision, cityCode: '310100', districtCode, locationLat, locationLng, locationText },
     )).toEqual({ safe: true, targetCount: 1 })
 
     expect(inspectFoodMapMemberEnvelope(
@@ -177,7 +178,7 @@ describe('P0 acceptance gap helper contracts', () => {
       }),
       TARGET_ID,
       SECRETS,
-      { precision, cityCode: '310100', locationLat, locationLng, locationText },
+      { precision, cityCode: '310100', districtCode, locationLat, locationLng, locationText },
     ).safe).toBe(false)
 
     expect(inspectFoodMapMemberEnvelope(
@@ -187,7 +188,7 @@ describe('P0 acceptance gap helper contracts', () => {
       }),
       TARGET_ID,
       ['target-login@example.test'],
-      { precision, cityCode: '310100', locationLat, locationLng, locationText },
+      { precision, cityCode: '310100', districtCode, locationLat, locationLng, locationText },
     ).safe).toBe(false)
     if (precision !== 'CITY') {
       expect(inspectFoodMapMemberEnvelope(
@@ -197,7 +198,7 @@ describe('P0 acceptance gap helper contracts', () => {
         }),
         TARGET_ID,
         ['注册旧真实姓名'],
-        { precision, cityCode: '310100', locationLat, locationLng, locationText: '注册旧真实姓名' },
+        { precision, cityCode: '310100', districtCode, locationLat, locationLng, locationText: '注册旧真实姓名' },
       ).safe).toBe(false)
     }
   })
@@ -213,6 +214,9 @@ describe('P0 acceptance gap helper contracts', () => {
     ['non-controlled city code', { cityCode: 'SHANGHAI' }],
     ['short city code', { cityCode: '31010' }],
     ['long city code', { cityCode: '3101001' }],
+    ['non-controlled district code', { districtCode: 'PUDONG' }],
+    ['short district code', { districtCode: '31011' }],
+    ['long district code', { districtCode: '3101151' }],
     ['NaN latitude', { locationLat: Number.NaN }],
     ['infinite longitude', { locationLng: Number.POSITIVE_INFINITY }],
     ['latitude outside range', { locationLat: 90.0001 }],
@@ -228,6 +232,7 @@ describe('P0 acceptance gap helper contracts', () => {
 
   it('requires PRECISE public coordinates to equal the just-saved coordinates exactly', () => {
     const member = foodMapMember({
+      districtCode: '310115',
       locationLat: 31.2304,
       locationLng: 121.4737,
       locationText: '用户确认点',
@@ -236,6 +241,7 @@ describe('P0 acceptance gap helper contracts', () => {
     expect(inspectFoodMapMemberEnvelope(envelope, TARGET_ID, SECRETS, {
       precision: 'PRECISE',
       cityCode: '310100',
+      districtCode: '310115',
       locationLat: 31.2304,
       locationLng: 121.4737,
       locationText: '用户确认点',
@@ -243,6 +249,7 @@ describe('P0 acceptance gap helper contracts', () => {
     expect(inspectFoodMapMemberEnvelope(envelope, TARGET_ID, SECRETS, {
       precision: 'PRECISE',
       cityCode: '310100',
+      districtCode: '310115',
       locationLat: 31.2305,
       locationLng: 121.4737,
       locationText: '用户确认点',

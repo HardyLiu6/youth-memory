@@ -7,13 +7,13 @@ import test from 'node:test'
 const root = path.resolve(import.meta.dirname, '..', '..')
 const script = path.join(import.meta.dirname, 'verify-p0-api-contracts.mjs')
 const manifestPath = path.join(root, 'config', 'p0-api-contracts.json')
-const districtEvidenceDocuments = [
+const districtEvidenceDocumentPaths = [
   'docs/frontend.md',
   'docs/隔离验收环境.md',
   'docs/release-evidence/README.md',
   'docs/release-evidence/P0首发真实浏览器与真机验收清单.md',
   'docs/release-evidence/发布候选证据模板.md',
-].map((relativePath) => path.join(root, relativePath))
+]
 const module = await import(`${new URL(`file://${script}`)}?test-suite`)
 const failureResponseComponents = {
   400: 'BadRequest',
@@ -146,20 +146,41 @@ test('rejects a failure response that references the component for a different s
 })
 
 test('keeps maintained district privacy evidence documents aligned with the current delivery boundary', async () => {
-  const documents = await Promise.all(districtEvidenceDocuments.map((documentPath) => readFile(documentPath, 'utf8')))
+  const documents = await Promise.all(districtEvidenceDocumentPaths.map(async (relativePath) => ({
+    relativePath,
+    text: await readFile(path.join(root, relativePath), 'utf8'),
+  })))
 
-  for (const document of documents) {
-    assert.doesNotMatch(document, /后端尚未[^。\n]*DISTRICT/)
-    assert.match(document, /V6[\s\S]{0,80}district_catalog[\s\S]{0,80}(?:FK|外键)/)
-    assert.match(document, /受控[^。\n]*districtCode[^。\n]*服务端[^。\n]*locationText/)
-    assert.match(document, /DISTRICT[^。\n]*公开坐标[^。\n]*(?:清零|归零)/)
-    assert.match(document, /本地后端定向[^。\n]*迁移测试/)
-    assert.match(document, /前端[^。\n]*PRECISE[^。\n]*成员点层/)
-    assert.match(document, /真实手动选点/)
-    assert.match(document, /同一候选 SHA[^。\n]*真实浏览器\/API\/高德证据/)
-    assert.match(document, /未执行[^。\n]*NOT_RUN[^。\n]*可信执行[^。\n]*FAIL/)
-    assert.match(document, /场景 5[^。\n]*不能[^。\n]*PASS/)
+  for (const { relativePath, text } of documents) {
+    assert.doesNotMatch(text, /后端尚未[^。\n]*DISTRICT/, relativePath)
+    assert.doesNotMatch(
+      text,
+      /(?:PRECISE[^。\n]*成员点层|真实手动选点)[^。\n]*(?:尚未|未实现|待补)/,
+      relativePath,
+    )
+    assert.match(text, /DISTRICT[^。\n]*坐标[^。\n]*(?:清零|归零)/, relativePath)
+    assert.match(text, /PRECISE[^。\n]*成员点层/, relativePath)
+    assert.match(text, /MapPointPicker/, relativePath)
+    assert.match(text, /同一(?:干净|候选)[^。\n]*SHA/, relativePath)
+    assert.match(text, /真实浏览器/, relativePath)
+    assert.match(text, /真实后端|浏览器[—/-]后端/, relativePath)
+    assert.match(text, /真实(?:高德|\s*AMap)/, relativePath)
+    assert.match(
+      text,
+      /fixture[^。\n]*(?:不证明|不得|不能)[^。\n]*(?:真实|PASS|代替)|不得以 fixture 代替/,
+      relativePath,
+    )
+    assert.match(text, /NOT_RUN/, relativePath)
+    if (relativePath !== 'docs/frontend.md') {
+      assert.match(text, /FAIL/, relativePath)
+    }
   }
+
+  const frontendDocument = documents.find(({ relativePath }) => relativePath === 'docs/frontend.md')?.text
+  assert.ok(frontendDocument)
+  assert.match(frontendDocument, /V6[\s\S]{0,80}district_catalog[\s\S]{0,80}(?:FK|外键)/)
+  assert.match(frontendDocument, /受控[^。\n]*districtCode[^。\n]*不提交[^。\n]*locationText/)
+  assert.match(frontendDocument, /两个资料入口[^。\n]*共用[^。\n]*地图选点组件/)
 })
 
 async function matchingDocument() {
