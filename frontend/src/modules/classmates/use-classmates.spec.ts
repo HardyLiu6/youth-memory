@@ -392,17 +392,10 @@ describe('useClassmates composable', () => {
       expect(currentStatus.value).toBe('WORKING')
     })
 
-    it('setClassNameFilter should set className and search', async () => {
-      vi.mocked(userApi.listDirectory).mockResolvedValue({
-        items: [],
-        total: 0,
-        page: 1,
-        pageSize: 20,
-      })
+    it('exposes no class-only setter that can bypass advanced-filter normalization', () => {
+      const state = useClassmates()
 
-      const { setClassNameFilter, className } = useClassmates()
-      await setClassNameFilter('CS101')
-      expect(className.value).toBe('CS101')
+      expect('setClassNameFilter' in state).toBe(false)
     })
 
     it('applies normalized class and numeric year together from validated text', async () => {

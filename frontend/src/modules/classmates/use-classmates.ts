@@ -156,7 +156,6 @@ export function useClassmates() {
   function setKeyword(value: string) { keyword.value = value }
   function setCityFilter(value: string) { cityCode.value = value; return search(true) }
   function setStatusFilter(value: string) { currentStatus.value = value; return search(true) }
-  function setClassNameFilter(value: string) { className.value = value; return search(true) }
   function applyAdvancedFilters(classInput: string, yearInput: string): Promise<boolean> | false {
     const parsedYear = parseGraduationYear(yearInput)
     graduationYearError.value = parsedYear.error
@@ -191,6 +190,6 @@ export function useClassmates() {
     users, loading, error, page, total, hasMore, keyword, cityCode, currentStatus,
     className, graduationYear, graduationYearError, cityOptions, cityError, search, loadMore, loadCities,
     retryCities, cityName, resolveAvatars, avatarUrl: avatars.url, setKeyword, setCityFilter,
-    setStatusFilter, setClassNameFilter, applyAdvancedFilters, clearFilters, cleanup,
+    setStatusFilter, applyAdvancedFilters, clearFilters, cleanup,
   }
 }
