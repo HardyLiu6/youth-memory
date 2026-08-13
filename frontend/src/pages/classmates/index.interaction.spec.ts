@@ -119,6 +119,8 @@ describe('classmates page mounted advanced filters', () => {
     await flushPromises()
     vi.mocked(userApi.listDirectory).mockClear()
 
+    expect(wrapper.get('#graduation-year-filter-input').attributes('aria-describedby')).toBeUndefined()
+
     await wrapper.get('#graduation-year-filter-input').setValue('2024.0')
     await wrapper.get('.advanced-filter-apply').trigger('click')
     await flushPromises()
@@ -134,6 +136,7 @@ describe('classmates page mounted advanced filters', () => {
     expect(userApi.listDirectory).toHaveBeenCalledOnce()
     expect((wrapper.get('#graduation-year-filter-input').element as HTMLInputElement).value).toBe('')
     expect(wrapper.find('#graduation-year-error').exists()).toBe(false)
+    expect(wrapper.get('#graduation-year-filter-input').attributes('aria-describedby')).toBeUndefined()
     wrapper.unmount()
   })
 

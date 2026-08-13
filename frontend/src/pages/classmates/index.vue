@@ -99,7 +99,7 @@
                   confirm-type="search"
                   :disabled="advancedFiltersDisabled"
                   :aria-invalid="Boolean(graduationYearError)"
-                  aria-describedby="graduation-year-error"
+                  :aria-describedby="graduationYearError ? 'graduation-year-error' : undefined"
                   @confirm="onApplyAdvancedFilters"
                 />
               </label>

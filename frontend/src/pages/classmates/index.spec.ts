@@ -42,7 +42,7 @@ describe('classmates page requirements', () => {
     expect(pageSource).toContain(':disabled="advancedFiltersDisabled"')
     expect(pageSource).toContain(':aria-busy="advancedFiltersApplying"')
     expect(pageSource).toContain('role="alert"')
-    expect(pageSource).toContain('aria-describedby="graduation-year-error"')
+    expect(pageSource).toContain(":aria-describedby=\"graduationYearError ? 'graduation-year-error' : undefined\"")
     expect(pageSource).toContain('advancedFilters.advancedFilterLabels.value')
   })
 
