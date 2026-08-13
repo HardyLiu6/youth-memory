@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import test, { after } from 'node:test'
 import { promisify } from 'node:util'
 
@@ -1329,6 +1329,7 @@ test('acceptance E2E bridge maps only browser controls from the validated state 
 test('acceptance E2E bridge enables AMap only from explicit paired external files', async () => {
   const bridge = await import('./run-acceptance-e2e.mjs')
   assert.equal(typeof bridge.resolveAmapE2eConfiguration, 'function')
+  assert.equal(typeof bridge.disposeAmapE2eConfiguration, 'function')
   const root = await mkdtemp(join(tmpdir(), 'ym-amap-e2e-'))
   temporaryPaths.add(root)
   const webKeyFile = join(root, 'web-key')
@@ -1337,11 +1338,20 @@ test('acceptance E2E bridge enables AMap only from explicit paired external file
   await writeFile(securityCodeFile, 'privateSecurityCode123456\n', { mode: 0o600 })
 
   const amap = await bridge.resolveAmapE2eConfiguration({ webKeyFile, securityCodeFile })
-  assert.deepEqual(amap, {
-    enabled: true,
-    webKey: 'publicWebKey123456',
-    securityCodeFile: await realpath(securityCodeFile),
-  })
+  assert.equal(amap.enabled, true)
+  assert.equal(Object.hasOwn(amap, 'webKey'), false)
+  assert.notEqual(amap.webKeyFile, webKeyFile)
+  assert.notEqual(amap.securityCodeFile, securityCodeFile)
+  assert.equal(dirname(amap.webKeyFile), dirname(amap.securityCodeFile))
+  const stableDirectory = dirname(amap.securityCodeFile)
+  assert.equal(stableDirectory.startsWith(`${await realpath(tmpdir())}/ym-amap-e2e-`), true)
+  assert.equal(amap.webKeyFile.endsWith('/web-key'), true)
+  assert.equal(amap.securityCodeFile.endsWith('/security-code'), true)
+  assert.equal((await stat(stableDirectory)).mode & 0o777, 0o700)
+  assert.equal((await stat(amap.webKeyFile)).mode & 0o777, 0o600)
+  assert.equal((await stat(amap.securityCodeFile)).mode & 0o777, 0o600)
+  assert.equal(await readFile(amap.webKeyFile, 'utf8'), 'publicWebKey123456')
+  assert.equal(await readFile(amap.securityCodeFile, 'utf8'), 'privateSecurityCode123456')
   const validatedEnvironment = Object.freeze({
     E2E_ADMIN_EMAIL: 'acceptance-admin@example.invalid',
     E2E_ADMIN_PASSWORD: 'acceptance-password',
@@ -1353,9 +1363,13 @@ test('acceptance E2E bridge enables AMap only from explicit paired external file
     amap,
   })
   assert.equal(environment.AMAP_ENABLED, 'true')
-  assert.equal(environment.AMAP_WEB_KEY, 'publicWebKey123456')
-  assert.equal(environment.AMAP_SECURITY_CODE_FILE, await realpath(securityCodeFile))
+  assert.equal(environment.AMAP_WEB_KEY_FILE, amap.webKeyFile)
+  assert.equal(environment.AMAP_SECURITY_CODE_FILE, amap.securityCodeFile)
+  assert.equal(Object.hasOwn(environment, 'AMAP_WEB_KEY'), false)
+  assert.equal(JSON.stringify(environment).includes('publicWebKey123456'), false)
   assert.equal(JSON.stringify(environment).includes('privateSecurityCode123456'), false)
+  await bridge.disposeAmapE2eConfiguration(amap)
+  await assert.rejects(lstat(stableDirectory), { code: 'ENOENT' })
 
   await assert.rejects(
     bridge.resolveAmapE2eConfiguration({ webKeyFile }),
@@ -1375,11 +1389,123 @@ test('acceptance E2E bridge enables AMap only from explicit paired external file
     bridge.resolveAmapE2eConfiguration({ webKeyFile, securityCodeFile: linkedSecurityCode }),
     /regular|symbolic|普通|符号/i,
   )
+  await chmod(securityCodeFile, 0o644)
+  await assert.rejects(
+    bridge.resolveAmapE2eConfiguration({ webKeyFile, securityCodeFile }),
+    /permissions|0600|permission/i,
+  )
+  await chmod(securityCodeFile, 0o600)
   await writeFile(webKeyFile, 'your_amap_web_key\n', { mode: 0o600 })
   await assert.rejects(
     bridge.resolveAmapE2eConfiguration({ webKeyFile, securityCodeFile }),
     /placeholder|invalid|占位|非法/i,
   )
+})
+
+test('AMap credential ingestion reads one no-follow descriptor and isolates later path replacement', async () => {
+  const bridge = await import('./run-acceptance-e2e.mjs')
+  const root = await mkdtemp(join(tmpdir(), 'ym-amap-race-'))
+  temporaryPaths.add(root)
+  const webKeyFile = join(root, 'web-key')
+  const securityCodeFile = join(root, 'security-code')
+  await writeFile(webKeyFile, 'publicWebKeyOriginal123\n', { mode: 0o600 })
+  await writeFile(securityCodeFile, 'securityCodeOriginal123\n', { mode: 0o600 })
+
+  let replaced = false
+  const amap = await bridge.resolveAmapE2eConfiguration(
+    { webKeyFile, securityCodeFile },
+    {
+      afterCredentialOpen: async ({ label, path }) => {
+        if (label !== 'AMap security code') return
+        replaced = true
+        await rename(path, `${path}.opened`)
+        await writeFile(path, 'attackerReplacement123\n', { mode: 0o600 })
+      },
+    },
+  )
+  assert.equal(replaced, true)
+  assert.equal(await readFile(amap.securityCodeFile, 'utf8'), 'securityCodeOriginal123')
+  await writeFile(securityCodeFile, 'laterMutation123456\n', { mode: 0o600 })
+  assert.equal(await readFile(amap.securityCodeFile, 'utf8'), 'securityCodeOriginal123')
+  const stableDirectory = dirname(amap.securityCodeFile)
+  await bridge.disposeAmapE2eConfiguration(amap)
+  await assert.rejects(lstat(stableDirectory), { code: 'ENOENT' })
+})
+
+test('AMap credential ingestion rejects descriptor permission drift and cleans partial stable state', async () => {
+  const bridge = await import('./run-acceptance-e2e.mjs')
+  const root = await mkdtemp(join(tmpdir(), 'ym-amap-drift-'))
+  temporaryPaths.add(root)
+  const webKeyFile = join(root, 'web-key')
+  const securityCodeFile = join(root, 'security-code')
+  await writeFile(webKeyFile, 'publicWebKey123456\n', { mode: 0o600 })
+  await writeFile(securityCodeFile, 'securityCode123456\n', { mode: 0o600 })
+  let stableDirectory
+  await assert.rejects(bridge.resolveAmapE2eConfiguration(
+    { webKeyFile, securityCodeFile },
+    {
+      stableDirectoryCreated: (path) => { stableDirectory = path },
+      afterCredentialOpen: async ({ label, handle }) => {
+        if (label === 'AMap security code') await handle.chmod(0o644)
+      },
+    },
+  ), /permissions|0600|permission/i)
+  assert.equal(typeof stableDirectory, 'string')
+  await assert.rejects(lstat(stableDirectory), { code: 'ENOENT' })
+})
+
+test('AMap stable credential copies are removed before failure or parent-signal propagation', async () => {
+  const bridge = await import('./run-acceptance-e2e.mjs')
+  const root = await mkdtemp(join(tmpdir(), 'ym-amap-cleanup-'))
+  temporaryPaths.add(root)
+  const webKeyFile = join(root, 'web-key')
+  const securityCodeFile = join(root, 'security-code')
+  await writeFile(webKeyFile, 'publicWebKey123456\n', { mode: 0o600 })
+  await writeFile(securityCodeFile, 'securityCode123456\n', { mode: 0o600 })
+
+  for (const outcome of ['failure', 'signal']) {
+    const amap = await bridge.resolveAmapE2eConfiguration({ webKeyFile, securityCodeFile })
+    const stableDirectory = dirname(amap.securityCodeFile)
+    const signalSource = new EventEmitter()
+    const propagated = []
+    let stableCredentialsRemoved = false
+    const processController = {
+      pid: 42,
+      exitCode: undefined,
+      kill(_pid, signal) {
+        assert.equal(stableCredentialsRemoved, true)
+        propagated.push(signal)
+      },
+    }
+    const resourceCleanup = async () => {
+      await bridge.disposeAmapE2eConfiguration(amap)
+      await assert.rejects(lstat(stableDirectory), { code: 'ENOENT' })
+      stableCredentialsRemoved = true
+    }
+    if (outcome === 'failure') {
+      await assert.rejects(bridge.runAcceptanceE2eAndPropagate({
+        state: { candidateSha: 'a'.repeat(40) },
+        environment: {},
+        candidateChecker: async () => {},
+        childRunner: async () => { throw new Error('child failed') },
+        signalSource,
+        processController,
+        resourceCleanup,
+      }), /child failed/)
+      await assert.rejects(lstat(stableDirectory), { code: 'ENOENT' })
+    } else {
+      await bridge.runAcceptanceE2eAndPropagate({
+        state: { candidateSha: 'a'.repeat(40) },
+        environment: {},
+        candidateChecker: async () => {},
+        childRunner: async () => ({ code: null, signal: 'SIGTERM' }),
+        signalSource,
+        processController,
+        resourceCleanup,
+      })
+      assert.deepEqual(propagated, ['SIGTERM'])
+    }
+  }
 })
 
 test('acceptance E2E bridge rejects non-canonical or non-loopback browser base URLs', async () => {
@@ -1459,10 +1585,15 @@ test('acceptance E2E entrypoint exposes help and binds owned current-HEAD runtim
   const source = await readFile(script, 'utf8')
   const help = source.indexOf("process.argv.includes('--help')")
   const stateLoad = source.indexOf('await readOwnedState(')
+  const amapResolution = source.indexOf('const amap = await resolveAmapE2eConfiguration(')
+  const unknownArgumentCheck = source.indexOf('if (args.length > 0)')
+  const absoluteStateCheck = source.indexOf("if (!isAbsolute(stateFile))")
   const spawnIndex = source.indexOf("spawn('pnpm'")
   const boundRun = source.indexOf('await runAcceptanceE2eAndPropagate(')
   assert.ok(help >= 0 && help < stateLoad)
   assert.match(source, /console\.log\('Usage:.*--state.*--base-url/s)
+  assert.ok(unknownArgumentCheck >= 0 && unknownArgumentCheck < amapResolution)
+  assert.ok(absoluteStateCheck >= 0 && absoluteStateCheck < amapResolution)
   assert.match(source.slice(stateLoad, boundRun), /requireCurrentHead:\s*true/)
   assert.ok(stateLoad < boundRun)
   assert.ok(spawnIndex > boundRun)

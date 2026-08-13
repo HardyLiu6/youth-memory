@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
-import { lstat, readFile, realpath } from 'node:fs/promises'
-import { isAbsolute, resolve } from 'node:path'
+import { constants } from 'node:fs'
+import { chmod, mkdtemp, open, realpath, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import {
@@ -25,28 +27,96 @@ const COORDINATED_PARENT_SIGNALS = Object.freeze(['SIGINT', 'SIGTERM', 'SIGHUP']
 const AMAP_TOKEN_PATTERN = /^[A-Za-z0-9_-]{8,128}$/
 const AMAP_PLACEHOLDER_PATTERN = /(?:placeholder|change[_-]?me|replace[_-]?me|your[_-]?amap|example)/i
 const validatedAmapConfigurations = new WeakSet()
+const amapConfigurationResources = new WeakMap()
 const DISABLED_AMAP_CONFIGURATION = Object.freeze({ enabled: false })
 validatedAmapConfigurations.add(DISABLED_AMAP_CONFIGURATION)
 
-async function readPrivateAmapToken(path, label, { rejectPlaceholder = false } = {}) {
+function assertOwnedPrivateNode(stats, label, expectedMode) {
+  if (expectedMode === 0o700 ? !stats.isDirectory() : !stats.isFile()) {
+    throw new Error(`${label} must be the expected regular filesystem object`)
+  }
+  if ((stats.mode & 0o777) !== expectedMode) {
+    throw new Error(`${label} permissions must be exactly ${expectedMode.toString(8)}`)
+  }
+  if (typeof process.getuid === 'function'
+      && Number.isInteger(stats.uid)
+      && stats.uid !== process.getuid()) {
+    throw new Error(`${label} must be owned by the current user`)
+  }
+}
+
+async function readPrivateAmapToken(
+  path,
+  label,
+  { rejectPlaceholder = false, afterCredentialOpen } = {},
+) {
   if (!isAbsolute(path)) throw new Error(`${label} file must use an absolute path`)
-  let stats
+  if (!Number.isInteger(constants.O_NOFOLLOW) || constants.O_NOFOLLOW === 0) {
+    throw new Error('This platform cannot safely open AMap credential files without following links')
+  }
+  let handle
   try {
-    stats = await lstat(path)
-  } catch {
+    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+  } catch (error) {
+    if (error?.code === 'ELOOP') {
+      throw new Error(`${label} file must be a regular file, not a symbolic link`)
+    }
     throw new Error(`${label} file is unavailable`)
   }
-  if (stats.isSymbolicLink() || !stats.isFile()) {
-    throw new Error(`${label} file must be a regular file, not a symbolic link`)
+  try {
+    await afterCredentialOpen?.({ label, path, handle })
+    const before = await handle.stat()
+    assertOwnedPrivateNode(before, `${label} file`, 0o600)
+    if (before.size < 1 || before.size > 1024) throw new Error(`${label} file has an invalid size`)
+    const raw = await handle.readFile({ encoding: 'utf8' })
+    const after = await handle.stat()
+    assertOwnedPrivateNode(after, `${label} file`, 0o600)
+    if (after.dev !== before.dev || after.ino !== before.ino
+        || after.size !== before.size || Buffer.byteLength(raw, 'utf8') !== after.size
+        || after.size < 1 || after.size > 1024) {
+      throw new Error(`${label} file changed while being read`)
+    }
+    const value = raw.replace(/\r?\n$/u, '')
+    if (!AMAP_TOKEN_PATTERN.test(value)
+        || (rejectPlaceholder && AMAP_PLACEHOLDER_PATTERN.test(value))) {
+      throw new Error(`${label} file contains an invalid or placeholder value`)
+    }
+    return value
+  } finally {
+    await handle.close()
   }
-  if (stats.size < 1 || stats.size > 1024) throw new Error(`${label} file has an invalid size`)
-  if ((stats.mode & 0o077) !== 0) throw new Error(`${label} file permissions must not allow group or other access`)
-  const value = (await readFile(path, 'utf8')).replace(/\r?\n$/u, '')
-  if (!AMAP_TOKEN_PATTERN.test(value)
-      || (rejectPlaceholder && AMAP_PLACEHOLDER_PATTERN.test(value))) {
-    throw new Error(`${label} file contains an invalid or placeholder value`)
+}
+
+async function createStableAmapDirectory(stableDirectoryCreated) {
+  const directory = await mkdtemp(join(tmpdir(), 'ym-amap-e2e-'))
+  try {
+    await chmod(directory, 0o700)
+    const canonicalDirectory = await realpath(directory)
+    assertOwnedPrivateNode(await stat(canonicalDirectory), 'AMap stable credential directory', 0o700)
+    stableDirectoryCreated?.(canonicalDirectory)
+    return canonicalDirectory
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true })
+    throw error
   }
-  return { value, path: await realpath(path) }
+}
+
+async function writeStableAmapToken(directory, filename, value) {
+  const path = join(directory, filename)
+  const handle = await open(path, 'wx', 0o600)
+  try {
+    await handle.chmod(0o600)
+    await handle.writeFile(value, { encoding: 'utf8' })
+    await handle.sync()
+    const stats = await handle.stat()
+    assertOwnedPrivateNode(stats, 'AMap stable credential file', 0o600)
+    if (stats.size !== Buffer.byteLength(value, 'utf8')) {
+      throw new Error('AMap stable credential file was not written completely')
+    }
+  } finally {
+    await handle.close()
+  }
+  return realpath(path)
 }
 
 /**
@@ -57,20 +127,41 @@ async function readPrivateAmapToken(path, label, { rejectPlaceholder = false } =
 export async function resolveAmapE2eConfiguration({
   webKeyFile,
   securityCodeFile,
-} = {}) {
+} = {}, hooks = {}) {
   if (!webKeyFile && !securityCodeFile) return DISABLED_AMAP_CONFIGURATION
   if (!webKeyFile || !securityCodeFile) {
     throw new Error('AMap Web Key and security-code files must be provided together as a paired configuration')
   }
-  const webKey = await readPrivateAmapToken(webKeyFile, 'AMap Web Key', { rejectPlaceholder: true })
-  const securityCode = await readPrivateAmapToken(securityCodeFile, 'AMap security code')
-  const configuration = Object.freeze({
-    enabled: true,
-    webKey: webKey.value,
-    securityCodeFile: securityCode.path,
-  })
-  validatedAmapConfigurations.add(configuration)
-  return configuration
+  const directory = await createStableAmapDirectory(hooks.stableDirectoryCreated)
+  try {
+    const webKey = await readPrivateAmapToken(webKeyFile, 'AMap Web Key', {
+      rejectPlaceholder: true,
+      afterCredentialOpen: hooks.afterCredentialOpen,
+    })
+    const securityCode = await readPrivateAmapToken(securityCodeFile, 'AMap security code', {
+      afterCredentialOpen: hooks.afterCredentialOpen,
+    })
+    const configuration = Object.freeze({
+      enabled: true,
+      webKeyFile: await writeStableAmapToken(directory, 'web-key', webKey),
+      securityCodeFile: await writeStableAmapToken(directory, 'security-code', securityCode),
+    })
+    validatedAmapConfigurations.add(configuration)
+    amapConfigurationResources.set(configuration, { directory })
+    return configuration
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true })
+    throw error
+  }
+}
+
+/** Removes the wrapper-owned stable copies; repeated cleanup is a no-op. */
+export async function disposeAmapE2eConfiguration(configuration) {
+  const resources = amapConfigurationResources.get(configuration)
+  if (!resources) return
+  await rm(resources.directory, { recursive: true, force: true })
+  amapConfigurationResources.delete(configuration)
+  validatedAmapConfigurations.delete(configuration)
 }
 
 /**
@@ -126,7 +217,7 @@ export function buildAcceptanceE2eEnvironment({
   const amapEnvironment = amap.enabled
     ? {
         AMAP_ENABLED: 'true',
-        AMAP_WEB_KEY: amap.webKey,
+        AMAP_WEB_KEY_FILE: amap.webKeyFile,
         AMAP_SECURITY_CODE_FILE: amap.securityCodeFile,
       }
     : { AMAP_ENABLED: 'false' }
@@ -248,24 +339,35 @@ export async function runAcceptanceE2eAndPropagate({
   ),
   signalSource = process,
   processController = process,
+  resourceCleanup = async () => {},
 }) {
   const signalCoordinator = createParentSignalCoordinator(signalSource)
+  let result
+  let primaryError
   try {
-    const result = await runBoundAcceptanceE2e({
+    result = await runBoundAcceptanceE2e({
       state,
       environment,
       candidateChecker,
       childRunner: (childEnvironment) => childRunner(childEnvironment, signalCoordinator),
     })
-    signalCoordinator.cleanup()
-    propagateAcceptanceE2eResult({
-      ...result,
-      parentSignal: signalCoordinator.parentSignal,
-    }, processController)
   } catch (error) {
-    signalCoordinator.cleanup()
-    throw error
+    primaryError = error
   }
+  const parentSignal = signalCoordinator.parentSignal
+  signalCoordinator.cleanup()
+  let cleanupError
+  try {
+    await resourceCleanup()
+  } catch (error) {
+    cleanupError = error
+  }
+  if (primaryError && cleanupError) {
+    throw new AggregateError([primaryError, cleanupError], 'Acceptance E2E failed and runtime cleanup failed')
+  }
+  if (primaryError) throw primaryError
+  if (cleanupError) throw cleanupError
+  propagateAcceptanceE2eResult({ ...result, parentSignal }, processController)
 }
 
 export function propagateAcceptanceE2eResult(result, processController = process) {
@@ -285,21 +387,30 @@ async function main() {
   const args = process.argv.slice(2)
   const stateFile = argumentValue(args, '--state', true)
   const baseUrl = resolveLoopbackBaseUrl(argumentValue(args, '--base-url', false))
-  const amap = await resolveAmapE2eConfiguration({
+  const amapInput = {
     webKeyFile: argumentValue(args, '--amap-web-key-file', false),
     securityCodeFile: argumentValue(args, '--amap-security-code-file', false),
-  })
+  }
   if (args.length > 0) throw new Error(`Unknown arguments: ${args.join(' ')}`)
   if (!isAbsolute(stateFile)) throw new Error('--state must be an absolute path')
+  const amap = await resolveAmapE2eConfiguration(amapInput)
 
-  const state = await readOwnedState(stateFile, repositoryRoot, { requireCurrentHead: true })
-  const environment = buildAcceptanceE2eEnvironment({
-    processEnvironment: process.env,
-    state,
-    baseUrl,
-    amap,
-  })
-  await runAcceptanceE2eAndPropagate({ state, environment })
+  try {
+    const state = await readOwnedState(stateFile, repositoryRoot, { requireCurrentHead: true })
+    const environment = buildAcceptanceE2eEnvironment({
+      processEnvironment: process.env,
+      state,
+      baseUrl,
+      amap,
+    })
+    await runAcceptanceE2eAndPropagate({
+      state,
+      environment,
+      resourceCleanup: () => disposeAmapE2eConfiguration(amap),
+    })
+  } finally {
+    await disposeAmapE2eConfiguration(amap)
+  }
 }
 
 function argumentValue(args, name, required) {

@@ -50,6 +50,28 @@ function configuredValue(
     : loadedEnvironment[name];
 }
 
+function readAmapTokenFile(
+  configuredPath: string,
+  repositoryRoot: string,
+  label: string,
+): string {
+  const tokenPath = isAbsolute(configuredPath)
+    ? configuredPath
+    : resolve(repositoryRoot, configuredPath);
+  let stats;
+  try {
+    stats = lstatSync(tokenPath);
+  } catch {
+    throw new Error(`${label} file is unavailable`);
+  }
+  if (stats.isSymbolicLink() || !stats.isFile()) {
+    throw new Error(`${label} must be a regular file, not a symbolic link`);
+  }
+  const token = readFileSync(tokenPath, 'utf8').replace(/\r?\n$/u, '');
+  if (!isAmapToken(token)) throw new Error(`${label} file contains an invalid token`);
+  return token;
+}
+
 /** 从根环境解析 Docker/Vite 共用的高德配置，安全码仅从普通文件读取。 */
 export function resolveAmapDevelopmentConfig(
   mode: string,
@@ -69,13 +91,24 @@ export function resolveAmapDevelopmentConfig(
     return { enabled: false, webKey: '', securityCode: '' };
   }
 
-  const webKey = configuredValue(
+  const configuredWebKey = configuredValue(
     'AMAP_WEB_KEY',
     shellEnvironment,
     loadedEnvironment,
   ) || '';
+  const configuredWebKeyFile = configuredValue(
+    'AMAP_WEB_KEY_FILE',
+    shellEnvironment,
+    loadedEnvironment,
+  ) || '';
+  if (configuredWebKey && configuredWebKeyFile) {
+    throw new Error('AMAP_WEB_KEY and AMAP_WEB_KEY_FILE cannot both be configured');
+  }
+  const webKey = configuredWebKeyFile
+    ? readAmapTokenFile(configuredWebKeyFile, repositoryRoot, 'AMap Web Key')
+    : configuredWebKey;
   if (!isAmapToken(webKey)) {
-    throw new Error('AMAP_WEB_KEY is missing or invalid');
+    throw new Error('AMAP_WEB_KEY or AMAP_WEB_KEY_FILE is missing or invalid');
   }
 
   const configuredSecretPath = configuredValue(
@@ -86,22 +119,11 @@ export function resolveAmapDevelopmentConfig(
   if (!configuredSecretPath) {
     throw new Error('AMAP_SECURITY_CODE_FILE is missing');
   }
-  const secretPath = isAbsolute(configuredSecretPath)
-    ? configuredSecretPath
-    : resolve(repositoryRoot, configuredSecretPath);
-  let stats;
-  try {
-    stats = lstatSync(secretPath);
-  } catch {
-    throw new Error('AMap security code file is unavailable');
-  }
-  if (stats.isSymbolicLink() || !stats.isFile()) {
-    throw new Error('AMap security code must be a regular file, not a symbolic link');
-  }
-  const securityCode = readFileSync(secretPath, 'utf8').replace(/\r?\n$/u, '');
-  if (!isAmapToken(securityCode)) {
-    throw new Error('AMap security code file contains an invalid security code');
-  }
+  const securityCode = readAmapTokenFile(
+    configuredSecretPath,
+    repositoryRoot,
+    'AMap security code',
+  );
   return { enabled: true, webKey, securityCode };
 }
 

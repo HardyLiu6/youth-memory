@@ -21,6 +21,7 @@ const relevantEnvironmentNames = [
   'VITE_API_PROXY_TARGET',
   'AMAP_ENABLED',
   'AMAP_WEB_KEY',
+  'AMAP_WEB_KEY_FILE',
   'AMAP_SECURITY_CODE_FILE',
 ] as const
 const originalEnvironment = new Map<string, string | undefined>()
@@ -106,6 +107,20 @@ describe('resolveAmapDevelopmentConfig', () => {
 
     expect(resolveAmapDevelopmentConfig('amap-disabled-test', fixtureDirectory, {}))
       .toEqual({ enabled: false, webKey: '', securityCode: '' })
+  })
+
+  it('accepts the wrapper-owned Web Key file without exposing its value as an environment variable', () => {
+    const webKeyFile = join(fixtureDirectory, 'amap-web-key')
+    writeFileSync(webKeyFile, 'public-web-key-from-file\n', { mode: 0o600 })
+    expect(resolveAmapDevelopmentConfig('missing-amap-file-mode', fixtureDirectory, {
+      AMAP_ENABLED: 'true',
+      AMAP_WEB_KEY_FILE: webKeyFile,
+      AMAP_SECURITY_CODE_FILE: join(fixtureDirectory, 'amap-security-code'),
+    })).toEqual({
+      enabled: true,
+      webKey: 'public-web-key-from-file',
+      securityCode: 'server-side-test-code',
+    })
   })
 
   it('rejects invalid enabled configuration and symbolic-link secret files', () => {

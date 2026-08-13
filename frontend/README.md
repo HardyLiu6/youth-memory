@@ -168,7 +168,7 @@ node deploy/scripts/run-acceptance-e2e.mjs \
   --amap-security-code-file /absolute/private/path/amap-security-code
 ```
 
-两个参数必须成对出现且只能接受绝对路径；符号链接、占位值、非法 token、空文件、过宽权限都会在启动 Playwright 前失败。wrapper 只在内存中校验内容，不写入 `acceptance.env`、报告或日志；安全码正文不会进入它构造的环境，Vite 仅接收原文件路径。父环境里的 `AMAP_*` 不能暗中启用该入口。配置明确启用后，脚本加载、代理、插件/Geocoder 调用、超时、异常、返回契约错误或非六位受控码都记为 `FAIL`，不得降级成 `NOT_RUN`。执行前后的干净工作树、完整候选 SHA 和运行上下文复核与普通入口完全相同。
+两个参数必须成对出现且只能接受绝对路径。wrapper 通过不跟随符号链接的同一文件描述符校验普通文件、当前用户所有权、精确 `0600` 权限、大小和 token，所以符号链接、占位值、非法 token、空文件、过宽权限或读取期间漂移都会在启动 Playwright 前失败。验证后，wrapper 在系统临时目录中创建自有 `0700` 目录和两个独占写入的 `0600` 稳定副本；子进程环境只得到稳定副本路径，不得到凭据正文或原路径。Vite 服务端从稳定副本读入内存；公开 Web Key 按 JS SDK 约定进入浏览器，安全码正文不进入浏览器、Playwright、environment、`acceptance.env`、报告或日志。成功、失败、部分创建失败或收到父进程信号时，wrapper 都会在结算前清理稳定副本和临时目录。父环境里的 `AMAP_*` 不能暗中启用该入口。配置明确启用后，脚本加载、代理、插件/Geocoder 调用、超时、异常、返回契约错误或非六位受控码都记为 `FAIL`，不得降级成 `NOT_RUN`。执行前后的干净工作树、完整候选 SHA 和运行上下文复核与普通入口完全相同。
 
 ```bash
 node deploy/scripts/run-acceptance-e2e.mjs \
