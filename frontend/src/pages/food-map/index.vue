@@ -58,7 +58,7 @@
             <input
               v-model="mapSearchKeyword"
               class="map-search-input"
-              placeholder="搜索同学、省份、城市..."
+              placeholder="搜索省份、城市..."
               confirm-type="search"
               @focus="searchFocused = true"
               @blur="closeSearchResultsSoon"
@@ -76,7 +76,7 @@
               @tap="handleSearchResult(result)"
             >
               <view class="result-type" :class="`result-${result.type}`">
-                <text>{{ result.type === 'member' ? '同' : result.type === 'province' ? '省' : '城' }}</text>
+                <text>{{ result.type === 'province' ? '省' : '城' }}</text>
               </view>
               <view class="result-main">
                 <text class="result-label">{{ result.label }}</text>
@@ -581,7 +581,7 @@ const selectedMarkerKey = computed(() => {
   return null
 })
 const searchResults = computed(() =>
-  searchFoodMapTargets(fm.cities.value, displayMembers.value, mapSearchKeyword.value),
+  searchFoodMapTargets(fm.cities.value, mapSearchKeyword.value),
 )
 const showSearchResults = computed(() =>
   searchFocused.value && mapSearchKeyword.value.trim() && searchResults.value.length > 0,
@@ -963,7 +963,6 @@ function onMapMarkerSelect(e: MapCitySelectEvent) {
 }
 
 function describeSearchResult(result: FoodMapSearchTarget): string {
-  if (result.type === 'member') return `同学 · ${result.cityName}`
   if (result.type === 'province') return `省份 · ${result.visibleMemberCount} 位`
   return `城市 · ${result.provinceName} · ${result.visibleMemberCount} 位`
 }
@@ -992,7 +991,7 @@ function submitMapSearch() {
     return
   }
   if (mapSearchKeyword.value.trim()) {
-    showNotice('没有找到匹配的同学或地区，可以换个关键词试试。', '没有搜索结果', 'info')
+    showNotice('没有找到匹配的省份或城市，可以换个关键词试试。', '没有搜索结果', 'info')
   }
 }
 
@@ -1526,9 +1525,6 @@ onUnmounted(() => {
   font-weight: 700;
   color: #fff;
   flex-shrink: 0;
-}
-.result-member {
-  background: var(--ym-campus-blue);
 }
 .result-province {
   background: var(--ym-film);

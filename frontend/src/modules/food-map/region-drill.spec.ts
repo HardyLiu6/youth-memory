@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import type { CityAggregation } from '@/types'
+import type { FoodMapSearchTarget } from './region-drill'
 import {
   buildProvinceAggregations,
   getCityDrillState,
@@ -119,37 +120,43 @@ describe('region drill state', () => {
     }))
   })
 
-  it('searches geography and loaded classmates together', () => {
-    const results = searchFoodMapTargets(cities, [
-      {
-        userId: 'u1',
-        nickname: '张同学',
-        realName: null,
-        avatarAssetId: null,
-        cityCode: 'guangzhou',
-        districtCode: null,
-        locationLat: null,
-        locationLng: null,
-        locationText: null,
-        availabilityStatus: 'OPEN_TO_MEET',
-        foodTags: ['COFFEE'],
-        message: null,
-        contacts: [],
-        updatedAt: '2026-01-01T00:00:00.000Z',
-      },
-    ], '张')
+  it('returns only province and city targets and cannot search loaded member fields', () => {
+    expectTypeOf(searchFoodMapTargets).parameter(1).toEqualTypeOf<string>()
+    expectTypeOf<FoodMapSearchTarget['type']>().toEqualTypeOf<'province' | 'city'>()
+    expect(searchFoodMapTargets(cities, '张同学')).toEqual([])
 
-    expect(results).toEqual([
-      expect.objectContaining({
-        type: 'member',
-        label: '张同学',
-        cityCode: 'guangzhou',
-      }),
-    ])
-
-    expect(searchFoodMapTargets(cities, [], '广东')[0]).toEqual(expect.objectContaining({
+    const results = searchFoodMapTargets(cities, '广东')
+    expect(results.every((result) => result.type === 'province' || result.type === 'city')).toBe(true)
+    expect(results.map((result) => result.label)).toEqual(['广东省', '广州', '深圳'])
+    expect(results[0]).toEqual(expect.objectContaining({
       type: 'province',
       provinceName: '广东省',
     }))
+  })
+
+  it('keeps geography search trimming, case-insensitivity, ordering and result cap', () => {
+    const latinCities = Array.from({ length: 9 }, (_, index): CityAggregation => ({
+      cityCode: `metro-${index}`,
+      cityName: `Metro ${index}`,
+      provinceName: 'Alpha Province',
+      longitude: 100 + index,
+      latitude: 20 + index,
+      visibleMemberCount: 9 - index,
+      openToMeetCount: 0,
+      coffeeCount: 0,
+    }))
+
+    const results = searchFoodMapTargets(latinCities, '  ALPHA  ')
+
+    expect(results).toHaveLength(8)
+    expect(results[0]).toEqual(expect.objectContaining({
+      type: 'province',
+      provinceName: 'Alpha Province',
+    }))
+    expect(results.slice(1).map((result) => result.type)).toEqual(Array(7).fill('city'))
+    expect(results.slice(1).map((result) => result.label)).toEqual(
+      latinCities.slice(0, 7).map((city) => city.cityName),
+    )
+    expect(searchFoodMapTargets(cities, '   ')).toEqual([])
   })
 })

@@ -30,6 +30,18 @@ describe('food map page layout', () => {
     )
   })
 
+  it('states and enforces the loaded geography-only search boundary', () => {
+    expect(pageSource).toContain('placeholder="搜索省份、城市..."')
+    expect(pageSource).toContain('searchFoodMapTargets(fm.cities.value, mapSearchKeyword.value)')
+    expect(pageSource).toContain('没有找到匹配的省份或城市')
+    expect(pageSource).not.toContain("result.type === 'member'")
+    expect(pageSource).not.toContain('searchFoodMapTargets(fm.cities.value, displayMembers.value')
+    expect(pageSource).toContain('confirm-type="search"')
+    expect(pageSource).toContain('@confirm="submitMapSearch"')
+    expect(pageSource).toContain('@tap="mapSearchKeyword = \'\'"')
+    expect(pageSource).toContain('handleSearchResult(first)')
+  })
+
   it('keeps the member drawer focused on the selected region list', () => {
     expect(pageSource).not.toContain('drawer-filters')
     expect(pageSource).not.toContain('建议提前联系</text></view>')

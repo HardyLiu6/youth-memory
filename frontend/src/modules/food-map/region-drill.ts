@@ -1,4 +1,4 @@
-import type { CityAggregation, FoodMapMember } from '@/types'
+import type { CityAggregation } from '@/types'
 
 export interface RegionDrillState {
   hasNextLevel: boolean;
@@ -28,13 +28,6 @@ export interface ProvinceAggregation {
 }
 
 export type FoodMapSearchTarget =
-  | {
-      type: 'member';
-      label: string;
-      cityCode: string;
-      cityName: string;
-      memberId: string;
-    }
   | {
       type: 'province';
       label: string;
@@ -116,27 +109,10 @@ function containsKeyword(value: string | null | undefined, keyword: string): boo
 
 export function searchFoodMapTargets(
   cities: CityAggregation[],
-  members: FoodMapMember[],
   query: string,
 ): FoodMapSearchTarget[] {
   const keyword = normalizeSearchText(query)
   if (!keyword) return []
-
-  const cityByCode = new Map(cities.map((city) => [city.cityCode, city]))
-  const memberResults: FoodMapSearchTarget[] = members
-    .filter((member) =>
-      containsKeyword(member.nickname, keyword)
-      || containsKeyword(member.realName, keyword)
-      || containsKeyword(member.locationText, keyword)
-      || member.foodTags.some((tag) => containsKeyword(tag, keyword)),
-    )
-    .map((member) => ({
-      type: 'member',
-      label: member.nickname || member.realName || '同学',
-      cityCode: member.cityCode,
-      cityName: cityByCode.get(member.cityCode)?.cityName || member.locationText || '未知城市',
-      memberId: member.userId,
-    }))
 
   const provinceResults: FoodMapSearchTarget[] = buildProvinceAggregations(cities)
     .filter((province) => containsKeyword(province.provinceName, keyword))
@@ -163,7 +139,7 @@ export function searchFoodMapTargets(
       visibleMemberCount: city.visibleMemberCount,
     }))
 
-  return [...memberResults, ...provinceResults, ...cityResults].slice(0, 8)
+  return [...provinceResults, ...cityResults].slice(0, 8)
 }
 
 export function getProvinceDrillState(
