@@ -46,7 +46,48 @@ export type FoodMapSearchTarget =
     }
 
 function sortCitiesByMembers(cities: CityAggregation[]): CityAggregation[] {
-  return cities.slice().sort((a, b) => b.visibleMemberCount - a.visibleMemberCount)
+  return cities.slice().sort((a, b) =>
+    b.visibleMemberCount - a.visibleMemberCount
+    || a.cityName.localeCompare(b.cityName, 'zh-Hans-CN')
+    || a.cityCode.localeCompare(b.cityCode),
+  )
+}
+
+function normalizedCityCode(cityCode: string): string {
+  return cityCode.trim().toLocaleLowerCase()
+}
+
+function preferCityCandidate(current: CityAggregation, candidate: CityAggregation): CityAggregation {
+  const byCounts = candidate.visibleMemberCount - current.visibleMemberCount
+    || candidate.openToMeetCount - current.openToMeetCount
+    || candidate.coffeeCount - current.coffeeCount
+  if (byCounts !== 0) return byCounts > 0 ? candidate : current
+
+  const currentCode = current.cityCode.trim()
+  const candidateCode = candidate.cityCode.trim()
+  const currentCanonical = currentCode === currentCode.toLocaleLowerCase()
+  const candidateCanonical = candidateCode === candidateCode.toLocaleLowerCase()
+  if (currentCanonical !== candidateCanonical) return candidateCanonical ? candidate : current
+
+  const byIdentity = candidate.cityName.localeCompare(current.cityName, 'zh-Hans-CN')
+    || candidate.provinceName.localeCompare(current.provinceName, 'zh-Hans-CN')
+    || candidateCode.localeCompare(currentCode)
+  return byIdentity < 0 ? candidate : current
+}
+
+/**
+ * API 异常重复时按规范化 cityCode 只保留一个可预测候选；空 code 不进入地图目标。
+ * 冲突候选优先成员统计更完整者，计数相同再选择稳定的规范化身份。
+ */
+function uniqueCities(cities: CityAggregation[]): CityAggregation[] {
+  const byCode = new Map<string, CityAggregation>()
+  cities.forEach((city) => {
+    const key = normalizedCityCode(city.cityCode)
+    if (!key) return
+    const current = byCode.get(key)
+    byCode.set(key, current ? preferCityCandidate(current, city) : city)
+  })
+  return [...byCode.values()]
 }
 
 export function getProvinceMarkerKey(provinceName: string): string {
@@ -56,7 +97,7 @@ export function getProvinceMarkerKey(provinceName: string): string {
 export function buildProvinceAggregations(cities: CityAggregation[]): ProvinceAggregation[] {
   const groups = new Map<string, ProvinceAggregation & { weightedMemberCount: number }>()
 
-  cities.forEach((city) => {
+  uniqueCities(cities).forEach((city) => {
     const key = city.provinceName
     const weight = Math.max(city.visibleMemberCount, 1)
     const existing = groups.get(key)
@@ -116,6 +157,10 @@ export function searchFoodMapTargets(
 
   const provinceResults: FoodMapSearchTarget[] = buildProvinceAggregations(cities)
     .filter((province) => containsKeyword(province.provinceName, keyword))
+    .sort((a, b) =>
+      b.visibleMemberCount - a.visibleMemberCount
+      || a.provinceName.localeCompare(b.provinceName, 'zh-Hans-CN'),
+    )
     .map((province) => ({
       type: 'province',
       label: province.provinceName,
@@ -125,7 +170,7 @@ export function searchFoodMapTargets(
       visibleMemberCount: province.visibleMemberCount,
     }))
 
-  const cityResults: FoodMapSearchTarget[] = cities
+  const cityResults: FoodMapSearchTarget[] = sortCitiesByMembers(uniqueCities(cities))
     .filter((city) =>
       containsKeyword(city.cityName, keyword)
       || containsKeyword(city.provinceName, keyword),
@@ -146,7 +191,9 @@ export function getProvinceDrillState(
   provinceName: string,
   cities: CityAggregation[],
 ): RegionDrillState {
-  const nextCities = sortCitiesByMembers(cities.filter((city) => city.provinceName === provinceName))
+  const nextCities = sortCitiesByMembers(
+    uniqueCities(cities).filter((city) => city.provinceName === provinceName),
+  )
   const hasNextLevel = nextCities.length > 0
 
   return {

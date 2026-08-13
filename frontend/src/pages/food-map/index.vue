@@ -54,26 +54,47 @@
       <view class="map-control-bar">
         <view class="control-search">
           <view class="map-search-box">
-            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+            <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
             <input
+              ref="mapSearchInputRef"
               v-model="mapSearchKeyword"
               class="map-search-input"
               placeholder="搜索省份、城市..."
               confirm-type="search"
-              @focus="searchFocused = true"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-haspopup="listbox"
+              aria-controls="food-map-search-results"
+              :aria-expanded="showSearchResults"
+              @focus="openSearchResults"
               @blur="closeSearchResultsSoon"
               @confirm="submitMapSearch"
             />
-            <view v-if="mapSearchKeyword" class="clear-search" @tap="mapSearchKeyword = ''">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-            </view>
+            <button
+              v-if="mapSearchKeyword"
+              type="button"
+              class="clear-search"
+              aria-label="清空地图搜索"
+              tabindex="0"
+              @click="clearMapSearch"
+              @keydown="activateButtonOnKeyboard"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
           </view>
-          <view v-if="showSearchResults" class="map-search-results">
-            <view
+          <view v-if="showSearchResults" id="food-map-search-results" class="map-search-results" role="listbox" aria-label="省份和城市搜索结果">
+            <button
               v-for="result in searchResults"
-              :key="`${result.type}-${result.label}`"
+              :key="searchResultKey(result)"
+              type="button"
               class="search-result"
-              @tap="handleSearchResult(result)"
+              role="option"
+              aria-selected="false"
+              tabindex="0"
+              :aria-label="`${result.label}，${describeSearchResult(result)}`"
+              @focus="cancelSearchBlur"
+              @click="handleSearchResult(result)"
+              @keydown="activateButtonOnKeyboard"
             >
               <view class="result-type" :class="`result-${result.type}`">
                 <text>{{ result.type === 'province' ? '省' : '城' }}</text>
@@ -82,7 +103,7 @@
                 <text class="result-label">{{ result.label }}</text>
                 <text class="result-desc">{{ describeSearchResult(result) }}</text>
               </view>
-            </view>
+            </button>
           </view>
         </view>
 
@@ -340,6 +361,7 @@ import type {
 } from '@/platform/map'
 import { mediaApi, userApi } from '@/api'
 import { isStale } from '@/utils'
+import { activateButtonOnKeyboard } from '@/utils/keyboard-activation'
 import type { FoodMapMember, AvailabilityStatus, FoodTag, CityAggregation, UserContact } from '@/types'
 import type { FoodMapSearchTarget } from '@/modules/food-map/region-drill'
 
@@ -357,6 +379,7 @@ const TAG_PAGE_SIZE = 8
 const TAG_PAGE_STEP = 7
 
 const mapContainerRef = ref<any>(null)
+const mapSearchInputRef = ref<HTMLInputElement | null>(null)
 let renderer: MapRenderer | null = null
 let mapObserver: IntersectionObserver | null = null
 let mapInitStarted = false
@@ -379,6 +402,7 @@ const provinceFilter = ref('')
 const cityFilter = ref('')
 const tagPageStart = ref(0)
 let noticeTimer: ReturnType<typeof setTimeout> | null = null
+let searchBlurTimer: ReturnType<typeof setTimeout> | null = null
 
 const notice = ref<{
   visible: boolean
@@ -584,7 +608,7 @@ const searchResults = computed(() =>
   searchFoodMapTargets(fm.cities.value, mapSearchKeyword.value),
 )
 const showSearchResults = computed(() =>
-  searchFocused.value && mapSearchKeyword.value.trim() && searchResults.value.length > 0,
+  Boolean(searchFocused.value && mapSearchKeyword.value.trim() && searchResults.value.length > 0),
 )
 
 function statusLabel(s: AvailabilityStatus) {
@@ -816,7 +840,7 @@ function provinceHasNextLevel(provinceName: string) {
 }
 
 function getProvinceCities(provinceName: string) {
-  return fm.cities.value.filter((city) => city.provinceName === provinceName)
+  return getProvinceDrillState(provinceName, fm.cities.value).nextCities
 }
 
 async function selectMemberRegion(key: string, title: string, cities: CityAggregation[]) {
@@ -967,6 +991,10 @@ function describeSearchResult(result: FoodMapSearchTarget): string {
   return `城市 · ${result.provinceName} · ${result.visibleMemberCount} 位`
 }
 
+function searchResultKey(result: FoodMapSearchTarget): string {
+  return result.type === 'province' ? result.markerKey : `city:${result.cityCode.trim().toLocaleLowerCase()}`
+}
+
 function handleSearchResult(result: FoodMapSearchTarget) {
   mapSearchKeyword.value = result.label
   searchFocused.value = false
@@ -979,9 +1007,30 @@ function handleSearchResult(result: FoodMapSearchTarget) {
 }
 
 function closeSearchResultsSoon() {
-  setTimeout(() => {
+  cancelSearchBlur()
+  searchBlurTimer = setTimeout(() => {
     searchFocused.value = false
+    searchBlurTimer = null
   }, 140)
+}
+
+function cancelSearchBlur() {
+  if (!searchBlurTimer) return
+  clearTimeout(searchBlurTimer)
+  searchBlurTimer = null
+}
+
+function openSearchResults() {
+  cancelSearchBlur()
+  searchFocused.value = true
+}
+
+async function clearMapSearch() {
+  cancelSearchBlur()
+  mapSearchKeyword.value = ''
+  searchFocused.value = true
+  await nextTick()
+  mapSearchInputRef.value?.focus()
 }
 
 function submitMapSearch() {
@@ -1085,6 +1134,7 @@ onUnmounted(() => {
   mapDisposed = true
   mapInitGeneration += 1
   dismissNotice()
+  cancelSearchBlur()
   mapObserver?.disconnect()
   mapObserver = null
   memberLayerRuntime.destroy()
@@ -1482,6 +1532,11 @@ onUnmounted(() => {
   color: var(--ym-text-light);
   cursor: pointer;
   transition: 0.18s;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  line-height: 1;
 }
 .clear-search svg {
   width: 13px;
@@ -1503,6 +1558,7 @@ onUnmounted(() => {
   box-shadow: 0 18px 42px -22px rgba(55, 42, 28, 0.32);
 }
 .search-result {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1510,6 +1566,21 @@ onUnmounted(() => {
   border-radius: 10px;
   cursor: pointer;
   transition: 0.18s;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.clear-search::after,
+.search-result::after {
+  display: none;
+}
+.clear-search:focus-visible,
+.search-result:focus-visible {
+  outline: 2px solid var(--ym-primary);
+  outline-offset: 2px;
 }
 .search-result:hover {
   background: rgba(139, 94, 60, 0.07);

@@ -127,7 +127,7 @@ describe('region drill state', () => {
 
     const results = searchFoodMapTargets(cities, '广东')
     expect(results.every((result) => result.type === 'province' || result.type === 'city')).toBe(true)
-    expect(results.map((result) => result.label)).toEqual(['广东省', '广州', '深圳'])
+    expect(results.map((result) => result.label)).toEqual(['广东省', '深圳', '广州'])
     expect(results[0]).toEqual(expect.objectContaining({
       type: 'province',
       provinceName: '广东省',
@@ -158,5 +158,33 @@ describe('region drill state', () => {
       latinCities.slice(0, 7).map((city) => city.cityName),
     )
     expect(searchFoodMapTargets(cities, '   ')).toEqual([])
+  })
+
+  it('deduplicates normalized city codes before province totals and returns a stable member-count order', () => {
+    const duplicateAndShuffled: CityAggregation[] = [
+      { ...cities[1], cityCode: ' GUANGZHOU ', visibleMemberCount: 99, cityName: '冲突广州' },
+      cities[0],
+      cities[2],
+      cities[1],
+      { ...cities[2], cityCode: 'SHENZHEN', visibleMemberCount: 16 },
+    ]
+
+    const provinces = buildProvinceAggregations(duplicateAndShuffled)
+    const guangdong = provinces.find((province) => province.provinceName === '广东省')
+    expect(guangdong).toEqual(expect.objectContaining({
+      cityCount: 2,
+      visibleMemberCount: 115,
+    }))
+
+    const results = searchFoodMapTargets(duplicateAndShuffled, '广东')
+    expect(results.map((result) => `${result.type}:${result.label}`)).toEqual([
+      'province:广东省',
+      'city:冲突广州',
+      'city:深圳',
+    ])
+    expect(results.filter((result) => result.type === 'city').map((result) => result.cityCode)).toEqual([
+      ' GUANGZHOU ',
+      'shenzhen',
+    ])
   })
 })
