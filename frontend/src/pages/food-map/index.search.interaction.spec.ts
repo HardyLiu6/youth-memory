@@ -40,12 +40,12 @@ import FoodMapPage from './index.vue'
 
 const cities: CityAggregation[] = [
   {
-    cityCode: 'guangzhou', cityName: '广州', provinceName: '广东省',
+    cityCode: '440100', cityName: '广州', provinceName: '广东省',
     longitude: 113.2644, latitude: 23.1291, visibleMemberCount: 12,
     openToMeetCount: 7, coffeeCount: 4,
   },
   {
-    cityCode: 'shenzhen', cityName: '深圳', provinceName: '广东省',
+    cityCode: '440300', cityName: '深圳', provinceName: '广东省',
     longitude: 114.0579, latitude: 22.5431, visibleMemberCount: 16,
     openToMeetCount: 10, coffeeCount: 6,
   },
@@ -128,7 +128,7 @@ describe('food map mounted geography search', () => {
     expect(results[1].attributes('aria-label')).toContain('深圳，城市')
     await results[1].trigger('click')
     expect(harness.current.selectCity).toHaveBeenCalledOnce()
-    expect(harness.current.selectCity).toHaveBeenCalledWith(expect.objectContaining({ cityCode: 'shenzhen' }))
+    expect(harness.current.selectCity).toHaveBeenCalledWith(expect.objectContaining({ cityCode: '440300' }))
     wrapper.unmount()
   })
 
@@ -150,7 +150,7 @@ describe('food map mounted geography search', () => {
     const reopened = wrapper.findAll('button.search-result')
     await reopened[2].trigger('keydown', { key: ' ' })
     expect(harness.current.selectCity).toHaveBeenCalledOnce()
-    expect(harness.current.selectCity).toHaveBeenCalledWith(expect.objectContaining({ cityCode: 'guangzhou' }))
+    expect(harness.current.selectCity).toHaveBeenCalledWith(expect.objectContaining({ cityCode: '440100' }))
     wrapper.unmount()
   })
 
@@ -163,8 +163,8 @@ describe('food map mounted geography search', () => {
     expect(harness.current.selectMemberRegion).toHaveBeenCalledWith(expect.objectContaining({
       key: 'province:广东省', title: '广东省',
       cities: [
-        expect.objectContaining({ cityCode: 'shenzhen' }),
-        expect.objectContaining({ cityCode: 'guangzhou' }),
+        expect.objectContaining({ cityCode: '440300' }),
+        expect.objectContaining({ cityCode: '440100' }),
       ],
     }))
 
@@ -188,7 +188,7 @@ describe('food map mounted geography search', () => {
     const wrapper = await mountPage()
     harness.current.members.value = [{
       userId: 'private-member', nickname: '绝密昵称', realName: '真实姓名',
-      cityCode: 'shenzhen', foodTags: ['COFFEE'], contacts: [],
+      cityCode: '440300', foodTags: ['COFFEE'], contacts: [],
     }]
     const input = await openSearch(wrapper, '绝密昵称')
     expect(input.attributes('aria-expanded')).toBe('false')

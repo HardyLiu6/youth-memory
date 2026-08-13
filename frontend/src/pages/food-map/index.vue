@@ -992,7 +992,7 @@ function describeSearchResult(result: FoodMapSearchTarget): string {
 }
 
 function searchResultKey(result: FoodMapSearchTarget): string {
-  return result.type === 'province' ? result.markerKey : `city:${result.cityCode.trim().toLocaleLowerCase()}`
+  return result.type === 'province' ? result.markerKey : `city:${result.cityCode}`
 }
 
 function handleSearchResult(result: FoodMapSearchTarget) {

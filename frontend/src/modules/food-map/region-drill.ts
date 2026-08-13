@@ -53,39 +53,51 @@ function sortCitiesByMembers(cities: CityAggregation[]): CityAggregation[] {
   )
 }
 
-function normalizedCityCode(cityCode: string): string {
-  return cityCode.trim().toLocaleLowerCase()
+function hasCanonicalCityCode(cityCode: string): boolean {
+  return /^\d{6}$/.test(cityCode)
 }
 
-function preferCityCandidate(current: CityAggregation, candidate: CityAggregation): CityAggregation {
-  const byCounts = candidate.visibleMemberCount - current.visibleMemberCount
-    || candidate.openToMeetCount - current.openToMeetCount
-    || candidate.coffeeCount - current.coffeeCount
-  if (byCounts !== 0) return byCounts > 0 ? candidate : current
+function hasSameCityIdentity(current: CityAggregation, candidate: CityAggregation): boolean {
+  return current.cityName === candidate.cityName
+    && current.provinceName === candidate.provinceName
+    && current.provinceAdcode === candidate.provinceAdcode
+    && current.cityAdcode === candidate.cityAdcode
+    && current.longitude === candidate.longitude
+    && current.latitude === candidate.latitude
+}
 
-  const currentCode = current.cityCode.trim()
-  const candidateCode = candidate.cityCode.trim()
-  const currentCanonical = currentCode === currentCode.toLocaleLowerCase()
-  const candidateCanonical = candidateCode === candidateCode.toLocaleLowerCase()
-  if (currentCanonical !== candidateCanonical) return candidateCanonical ? candidate : current
-
-  const byIdentity = candidate.cityName.localeCompare(current.cityName, 'zh-Hans-CN')
-    || candidate.provinceName.localeCompare(current.provinceName, 'zh-Hans-CN')
-    || candidateCode.localeCompare(currentCode)
-  return byIdentity < 0 ? candidate : current
+function mergeCityStatistics(
+  current: CityAggregation,
+  candidate: CityAggregation,
+): CityAggregation {
+  return {
+    ...current,
+    visibleMemberCount: Math.max(current.visibleMemberCount, candidate.visibleMemberCount),
+    openToMeetCount: Math.max(current.openToMeetCount, candidate.openToMeetCount),
+    coffeeCount: Math.max(current.coffeeCount, candidate.coffeeCount),
+  }
 }
 
 /**
- * API 异常重复时按规范化 cityCode 只保留一个可预测候选；空 code 不进入地图目标。
- * 冲突候选优先成员统计更完整者，计数相同再选择稳定的规范化身份。
+ * 只接受后端受控目录的六位行政区城市码。同码且身份完全一致时合并统计最大值；
+ * 同码身份冲突时整组丢弃，避免输入顺序决定用户看到的城市身份或坐标。
  */
 function uniqueCities(cities: CityAggregation[]): CityAggregation[] {
   const byCode = new Map<string, CityAggregation>()
+  const rejectedCodes = new Set<string>()
   cities.forEach((city) => {
-    const key = normalizedCityCode(city.cityCode)
-    if (!key) return
-    const current = byCode.get(key)
-    byCode.set(key, current ? preferCityCandidate(current, city) : city)
+    if (!hasCanonicalCityCode(city.cityCode) || rejectedCodes.has(city.cityCode)) return
+    const current = byCode.get(city.cityCode)
+    if (!current) {
+      byCode.set(city.cityCode, city)
+      return
+    }
+    if (!hasSameCityIdentity(current, city)) {
+      byCode.delete(city.cityCode)
+      rejectedCodes.add(city.cityCode)
+      return
+    }
+    byCode.set(city.cityCode, mergeCityStatistics(current, city))
   })
   return [...byCode.values()]
 }
