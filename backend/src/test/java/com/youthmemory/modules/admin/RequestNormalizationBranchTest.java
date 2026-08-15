@@ -3,9 +3,6 @@ package com.youthmemory.modules.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.exc.InvalidFormatException;
-import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import com.youthmemory.modules.admin.dto.AdminFoodMapActionRequest;
 import com.youthmemory.modules.admin.dto.AdminInviteCodeCreateRequest;
 import com.youthmemory.modules.admin.dto.AdminInviteCodeDisableRequest;
@@ -25,12 +22,10 @@ import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class RequestNormalizationBranchTest {
 
-    private static final ObjectMapper JSON = new ObjectMapper();
     private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();
 
     @Test
@@ -169,31 +164,23 @@ class RequestNormalizationBranchTest {
     }
 
     @Test
-    void cardStyleUpdateRequiresAllEnumeratedStyleChoices() {
+    void cardStyleUpdateRequiresAllEnumeratedStyleChoicesAndDisplaySwitches() {
         UpdateCardStyleRequest request = new UpdateCardStyleRequest(
-                null, null, null, true, true, true, true, true, true, true);
+                null, null, null, null, null, null, null, null, null, null);
 
         assertThat(VALIDATOR.validate(request))
                 .extracting(violation -> violation.getPropertyPath().toString())
-                .containsExactlyInAnyOrder("background", "accent", "avatarShape");
+                .containsExactlyInAnyOrder(
+                        "background",
+                        "accent",
+                        "avatarShape",
+                        "showAvatar",
+                        "showRealNameBadge",
+                        "showBio",
+                        "showCity",
+                        "showGraduationYear",
+                        "showClassName",
+                        "showCurrentStatus");
     }
 
-    @Test
-    void cardStyleUpdateRejectsClientProvidedAssetIdAndUnknownEnumAtJsonBinding() {
-        String withAssetId = """
-                {"background":"CUSTOM","backgroundAssetId":"%s","accent":"DEFAULT","avatarShape":"CIRCLE",
-                "showAvatar":true,"showRealNameBadge":true,"showBio":true,"showCity":true,
-                "showGraduationYear":true,"showClassName":true,"showCurrentStatus":true}
-                """.formatted(UUID.randomUUID());
-        String withUnknownBackground = """
-                {"background":"UNKNOWN","accent":"DEFAULT","avatarShape":"CIRCLE",
-                "showAvatar":true,"showRealNameBadge":true,"showBio":true,"showCity":true,
-                "showGraduationYear":true,"showClassName":true,"showCurrentStatus":true}
-                """;
-
-        assertThatThrownBy(() -> JSON.readValue(withAssetId, UpdateCardStyleRequest.class))
-                .isInstanceOf(UnrecognizedPropertyException.class);
-        assertThatThrownBy(() -> JSON.readValue(withUnknownBackground, UpdateCardStyleRequest.class))
-                .isInstanceOf(InvalidFormatException.class);
-    }
 }

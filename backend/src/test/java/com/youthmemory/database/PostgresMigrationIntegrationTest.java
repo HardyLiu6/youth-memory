@@ -36,7 +36,8 @@ class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
             "admin_audit_logs",
             "contact_view_logs",
             "member_activity_events",
-            "district_catalog");
+            "district_catalog",
+            "user_card_styles");
 
     private static JdbcTemplate jdbcTemplate;
 
@@ -71,6 +72,51 @@ class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
                 String.class);
 
         assertThat(tableNames).containsExactlyInAnyOrderElementsOf(P0_TABLES);
+    }
+
+    @Test
+    void cardStyleMigrationRegistersTheTableAndEnforcesItsOwnershipAndBackgroundGuards() {
+        String cityCode = seedCity();
+        UUID defaultStyleUserId = seedUser(cityCode, "card-style-default@example.test");
+        UUID defaultStyleId = insertCardStyle(defaultStyleUserId, "GRAIN", null);
+
+        assertThat(jdbcTemplate.queryForMap(
+                "SELECT background, background_asset_id, accent, avatar_shape, show_avatar, version "
+                        + "FROM user_card_styles WHERE id = ?", defaultStyleId))
+                .containsEntry("background", "GRAIN")
+                .containsEntry("background_asset_id", null)
+                .containsEntry("accent", "DEFAULT")
+                .containsEntry("avatar_shape", "CIRCLE")
+                .containsEntry("show_avatar", true)
+                .containsEntry("version", 0);
+        assertThat(jdbcTemplate.update(
+                "UPDATE user_card_styles SET accent = 'BLUE' WHERE id = ?", defaultStyleId)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT version FROM user_card_styles WHERE id = ?", Integer.class, defaultStyleId)).isEqualTo(1);
+
+        assertThatThrownBy(() -> insertCardStyle(defaultStyleUserId, "GRAIN", null))
+                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        "INSERT INTO user_card_styles (user_id, background, accent, avatar_shape, "
+                                + "show_avatar, show_real_name_badge, show_bio, show_city, show_graduation_year, "
+                                + "show_class_name, show_current_status) "
+                                + "VALUES (?, 'CUSTOM', 'DEFAULT', 'CIRCLE', true, true, true, true, true, true, true)",
+                        seedUser(cityCode, "card-style-missing-asset@example.test")))
+                .isInstanceOf(DataAccessException.class);
+
+        UUID customStyleUserId = seedUser(cityCode, "card-style-custom@example.test");
+        UUID backgroundAssetId = seedCardBackgroundAsset(customStyleUserId);
+        UUID customStyleId = insertCardStyle(customStyleUserId, "CUSTOM", backgroundAssetId);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT background_asset_id FROM user_card_styles WHERE id = ?", UUID.class, customStyleId))
+                .isEqualTo(backgroundAssetId);
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        "UPDATE user_card_styles SET background = 'GRAIN' WHERE id = ?", customStyleId))
+                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        "DELETE FROM user_card_styles WHERE id = ?", defaultStyleId))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("Physical DELETE is not allowed");
     }
 
     @Test
@@ -451,6 +497,35 @@ class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
                 UUID.class,
                 userId,
                 cityCode);
+    }
+
+    private static UUID insertCardStyle(UUID userId, String background, UUID backgroundAssetId) {
+        return jdbcTemplate.queryForObject(
+                """
+                INSERT INTO user_card_styles (
+                    user_id, background, background_asset_id, accent, avatar_shape,
+                    show_avatar, show_real_name_badge, show_bio, show_city,
+                    show_graduation_year, show_class_name, show_current_status
+                ) VALUES (?, ?, ?, 'DEFAULT', 'CIRCLE', true, true, true, true, true, true, true)
+                RETURNING id
+                """,
+                UUID.class,
+                userId,
+                background,
+                backgroundAssetId);
+    }
+
+    private static UUID seedCardBackgroundAsset(UUID ownerId) {
+        return jdbcTemplate.queryForObject(
+                """
+                INSERT INTO media_assets (
+                    owner_id, bucket_name, object_key, content_type, size_bytes, sha256, purpose
+                ) VALUES (?, 'test-bucket', ?, 'image/png', 1, repeat('a', 64), 'PROFILE_CARD_BACKGROUND')
+                RETURNING id
+                """,
+                UUID.class,
+                ownerId,
+                "card-background/" + UUID.randomUUID());
     }
 
     private static UUID insertLegacyVisibleFoodMapProfile(
