@@ -97,10 +97,11 @@ class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
         assertThatThrownBy(() -> insertCardStyle(defaultStyleUserId, "GRAIN", null))
                 .isInstanceOf(DataAccessException.class);
         assertThatThrownBy(() -> jdbcTemplate.update(
-                        "INSERT INTO user_card_styles (user_id, background, accent, avatar_shape, "
+                        "INSERT INTO user_card_styles (id, user_id, background, accent, avatar_shape, "
                                 + "show_avatar, show_real_name_badge, show_bio, show_city, show_graduation_year, "
                                 + "show_class_name, show_current_status) "
-                                + "VALUES (?, 'CUSTOM', 'DEFAULT', 'CIRCLE', true, true, true, true, true, true, true)",
+                                + "VALUES (?, ?, 'CUSTOM', 'DEFAULT', 'CIRCLE', true, true, true, true, true, true, true)",
+                        UUID.randomUUID(),
                         seedUser(cityCode, "card-style-missing-asset@example.test")))
                 .isInstanceOf(DataAccessException.class);
 
@@ -500,16 +501,18 @@ class PostgresMigrationIntegrationTest extends PostgresTestContainerSupport {
     }
 
     private static UUID insertCardStyle(UUID userId, String background, UUID backgroundAssetId) {
+        UUID cardStyleId = UUID.randomUUID();
         return jdbcTemplate.queryForObject(
                 """
                 INSERT INTO user_card_styles (
-                    user_id, background, background_asset_id, accent, avatar_shape,
+                    id, user_id, background, background_asset_id, accent, avatar_shape,
                     show_avatar, show_real_name_badge, show_bio, show_city,
                     show_graduation_year, show_class_name, show_current_status
-                ) VALUES (?, ?, ?, 'DEFAULT', 'CIRCLE', true, true, true, true, true, true, true)
+                ) VALUES (?, ?, ?, ?, 'DEFAULT', 'CIRCLE', true, true, true, true, true, true, true)
                 RETURNING id
                 """,
                 UUID.class,
+                cardStyleId,
                 userId,
                 background,
                 backgroundAssetId);
