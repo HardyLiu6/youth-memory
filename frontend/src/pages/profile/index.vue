@@ -750,8 +750,12 @@ import {
   type DirtySnapshot,
 } from '@/modules/profile/dirty-state'
 import {
-  resolveStoredCardBackground,
+  createLocalCardStyleStorage,
+  type AvatarShape,
+  type CardAccent,
   type CardBackground,
+  type CardSwitchKey,
+  type LocalCardStyle,
 } from '@/modules/profile/local-card-style'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
 import {
@@ -829,9 +833,6 @@ import type {
 } from '@/types'
 
 type PaneKey = 'card' | 'info' | 'foodmap' | 'contact'
-type CardAccent = 'default' | 'film' | 'blue' | 'green'
-type AvatarShape = 'circle' | 'squircle'
-type CardSwitchKey = 'avatar' | 'badge' | 'bio' | 'city' | 'year' | 'className' | 'status'
 
 interface ContactDraft extends ContactDraftInput {
   id: string
@@ -1775,62 +1776,44 @@ function buildDirtySource(): Record<string, unknown> {
 
 // 名片样式（card.*）是本地个性化偏好，后端资料接口不持久化；保存成功后写入版本化本地存储，防止刷新丢失。
 const CARD_STYLE_STORAGE_KEY = 'ym_profile_card_style_v1'
-const CARD_SWITCH_KEYS: CardSwitchKey[] = ['avatar', 'badge', 'bio', 'city', 'year', 'className', 'status']
+const cardStyleStorage = createLocalCardStyleStorage({
+  get: () => uni.getStorageSync(CARD_STYLE_STORAGE_KEY),
+  set: value => uni.setStorageSync(CARD_STYLE_STORAGE_KEY, value),
+})
 
-function isCardAccentValue(value: unknown): value is CardAccent {
-  return accentOptions.some(option => option.value === value)
-}
-
-function isAvatarShapeValue(value: unknown): value is AvatarShape {
-  return value === 'circle' || value === 'squircle'
+function currentCardStyle(): LocalCardStyle {
+  return {
+    accent: cardAccent.value,
+    avatarShape: avatarShape.value,
+    background: cardBackground.value,
+    show: { ...showCard },
+  }
 }
 
 function persistCardStyle() {
   try {
-    uni.setStorageSync(CARD_STYLE_STORAGE_KEY, JSON.stringify({
-      accent: cardAccent.value,
-      avatarShape: avatarShape.value,
-      background: cardBackground.value,
-      show: { ...showCard },
-    }))
+    cardStyleStorage.persist(currentCardStyle())
   } catch {
     // 本地偏好写入失败不阻断保存主流程。
   }
 }
 
 function restoreCardStyle() {
-  let stored: unknown = null
-  try {
-    const raw = uni.getStorageSync(CARD_STYLE_STORAGE_KEY)
-    stored = typeof raw === 'string' && raw ? JSON.parse(raw) : null
-  } catch {
-    stored = null
-  }
-  if (!stored || typeof stored !== 'object') return
-  // 非法存储值逐字段回退默认，避免坏数据破坏名片渲染。
-  const style = stored as Record<string, unknown>
-  if (isCardAccentValue(style.accent)) cardAccent.value = style.accent
-  cardBackground.value = resolveStoredCardBackground(style.background)
-  if (isAvatarShapeValue(style.avatarShape)) avatarShape.value = style.avatarShape
-  const show = style.show
-  if (show && typeof show === 'object') {
-    for (const key of CARD_SWITCH_KEYS) {
-      const value = (show as Record<CardSwitchKey, unknown>)[key]
-      if (typeof value === 'boolean') showCard[key] = value
-    }
-  }
+  const style = cardStyleStorage.restore(currentCardStyle())
+  cardAccent.value = style.accent
+  cardBackground.value = style.background
+  avatarShape.value = style.avatarShape
+  Object.assign(showCard, style.show)
 }
 
-function resetDirtyBaseline() {
+function establishDirtyBaseline() {
   invalidateProfileLocationEdit()
   foodForm.consent = false
   foodForm.locationConfirmed = false
-  persistCardStyle()
   dirtyBaseline.value = normalizeFoodMapTransientFields(currentDirtySnapshot.value)
 }
 
-function resetProfileDirtyBaseline() {
-  persistCardStyle()
+function establishProfileDirtyBaseline() {
   const current = normalizeFoodMapTransientFields(currentDirtySnapshot.value)
   dirtyBaseline.value = mergeDirtyBaselineAfterProfileReload(
     normalizeFoodMapTransientFields(dirtyBaseline.value || current),
@@ -1911,8 +1894,8 @@ const profilePageLoad = createProfilePageLoadController({
   applyProfile: applyProfileFields,
   replaceContacts: replaceContactsWithSavedMasks,
   restoreCardStyle,
-  resetDirtyBaseline,
-  resetProfileDirtyBaseline,
+  resetDirtyBaseline: establishDirtyBaseline,
+  resetProfileDirtyBaseline: establishProfileDirtyBaseline,
 })
 
 function retryFoodMapDependencies() {
@@ -2025,7 +2008,8 @@ async function executeSaveAll() {
       invalidateProfileLocationEdit()
       foodForm.markerLabel = ''
       foodForm.locationConfirmed = false
-      resetDirtyBaseline()
+      persistCardStyle()
+      establishDirtyBaseline()
     },
     resetBaselineAfterHide: () => {
       foodForm.consent = false

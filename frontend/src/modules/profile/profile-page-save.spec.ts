@@ -23,6 +23,11 @@ import type {
   UserContact,
 } from '@/types'
 import type { FoodMapProfileDraft } from '@/modules/food-map/profile-privacy'
+import type { SaveProfileAndContactsResult } from './use-profile'
+import {
+  createLocalCardStyleStorage,
+  type LocalCardStyle,
+} from './local-card-style'
 
 const profileForm = {
   nickname: '小林',
@@ -114,6 +119,21 @@ const existingMapProfile: MyFoodMapProfile = {
   locationPrecision: 'CITY', availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE'],
   message: '周末有空', visible: true, moderationStatus: 'NORMAL',
   privacyPolicyVersion: 'policy-current', privacyConfirmedAt: null, updatedAt: null,
+}
+
+const localCardStyle: LocalCardStyle = {
+  accent: 'film',
+  avatarShape: 'squircle',
+  background: 'campus',
+  show: {
+    avatar: true,
+    badge: false,
+    bio: true,
+    city: true,
+    year: false,
+    className: true,
+    status: true,
+  },
 }
 
 describe('profile page load lifecycle', () => {
@@ -319,6 +339,83 @@ describe('profile page load lifecycle', () => {
       'card-style',
       'baseline',
     ])
+  })
+
+  it.each([
+    ['valid style', JSON.stringify({
+      accent: 'film',
+      avatarShape: 'squircle',
+      background: 'warm',
+      show: {
+        avatar: true,
+        badge: false,
+        bio: true,
+        city: true,
+        year: true,
+        className: true,
+        status: true,
+      },
+    })],
+    ['invalid style', JSON.stringify({
+      accent: 'unknown',
+      avatarShape: 'triangle',
+      background: 'custom',
+      show: { avatar: 'yes', badge: false },
+    })],
+  ])('restores %s and establishes initial and retry baselines without any storage write', async (_name, raw) => {
+    const setStorage = vi.fn()
+    const storage = createLocalCardStyleStorage({
+      get: () => raw,
+      set: setStorage,
+    })
+    let currentStyle: LocalCardStyle = {
+      accent: 'default',
+      avatarShape: 'circle',
+      background: 'grain',
+      show: {
+        avatar: true,
+        badge: true,
+        bio: true,
+        city: true,
+        year: true,
+        className: true,
+        status: true,
+      },
+    }
+    let baselineStyle: LocalCardStyle | null = null
+    let contactsBaseline = 'unloaded'
+    let mapBaseline = 'server-map'
+    const restoreCardStyle = () => {
+      currentStyle = storage.restore(currentStyle)
+    }
+    const establishDirtyBaseline = () => {
+      baselineStyle = structuredClone(currentStyle)
+      contactsBaseline = 'server-contacts'
+      mapBaseline = 'server-map'
+    }
+    const establishProfileDirtyBaseline = () => {
+      baselineStyle = structuredClone(currentStyle)
+      contactsBaseline = 'server-contacts-retry'
+    }
+    const controller = createProfilePageLoadController({
+      loadFoodMapDependencies: vi.fn(async () => true),
+      loadProfile: vi.fn(async () => undefined),
+      getProfile: () => savedProfile,
+      applyProfile: vi.fn(),
+      replaceContacts: vi.fn(() => { contactsBaseline = 'server-contacts' }),
+      restoreCardStyle,
+      resetDirtyBaseline: establishDirtyBaseline,
+      resetProfileDirtyBaseline: establishProfileDirtyBaseline,
+    })
+
+    await expect(controller.load()).resolves.toBe(true)
+    mapBaseline = 'user-map-draft-baseline'
+    await expect(controller.retry()).resolves.toBe(true)
+
+    expect(baselineStyle).toEqual(currentStyle)
+    expect(contactsBaseline).toBe('server-contacts-retry')
+    expect(mapBaseline).toBe('user-map-draft-baseline')
+    expect(setStorage).not.toHaveBeenCalled()
   })
 })
 const mapDraft: FoodMapProfileDraft = {
@@ -817,6 +914,130 @@ it('个人资料无地图资料时仍可保存个人资料和联系方式', asyn
 })
 
 describe('executeProfilePageSave', () => {
+  it('persists one valid local style and establishes the same baseline after a current successful save', async () => {
+    const setStorage = vi.fn()
+    const storage = createLocalCardStyleStorage({ get: vi.fn(() => ''), set: setStorage })
+    let styleBaseline: LocalCardStyle | null = null
+
+    await expect(executeProfilePageSave({
+      profileForm,
+      contactDrafts: [],
+      contactsChanged: false,
+      saveProfileAndContacts: vi.fn(async (): Promise<SaveProfileAndContactsResult> => ({
+        ok: true,
+        profile: savedProfile,
+      })),
+      saveFoodMapProfile: vi.fn(async () => true),
+      isSubmissionCurrent: () => true,
+      syncProfileFields: vi.fn(),
+      replaceContactsWithSavedMasks: vi.fn(),
+      resetBaseline: () => {
+        storage.persist(localCardStyle)
+        styleBaseline = structuredClone(localCardStyle)
+      },
+      showSuccess: vi.fn(),
+      showFailure: vi.fn(),
+    })).resolves.toBe(true)
+
+    expect(setStorage).toHaveBeenCalledOnce()
+    expect(JSON.parse(setStorage.mock.calls[0]![0])).toEqual(localCardStyle)
+    expect(styleBaseline).toEqual(localCardStyle)
+  })
+
+  it.each<[
+    string,
+    () => Promise<SaveProfileAndContactsResult>,
+    () => Promise<boolean>,
+    boolean,
+  ]>([
+    ['profile failure', async () => ({ ok: false, profilePersisted: false }), async () => true, true],
+    ['food-map failure', async () => ({ ok: true, profile: savedProfile }), async () => false, true],
+    ['stale success', async () => ({ ok: true, profile: savedProfile }), async () => true, false],
+  ])('does not persist local style after %s', async (_name, saveProfileAndContacts, saveFoodMapProfile, current) => {
+    const setStorage = vi.fn()
+    const storage = createLocalCardStyleStorage({ get: vi.fn(() => ''), set: setStorage })
+
+    await executeProfilePageSave({
+      profileForm,
+      contactDrafts: [],
+      contactsChanged: false,
+      saveProfileAndContacts,
+      foodMapPayload,
+      saveFoodMapProfile,
+      isSubmissionCurrent: () => current,
+      syncProfileFields: vi.fn(),
+      replaceContactsWithSavedMasks: vi.fn(),
+      resetBaseline: () => { storage.persist(localCardStyle) },
+      showSuccess: vi.fn(),
+      showFailure: vi.fn(),
+    })
+
+    expect(setStorage).not.toHaveBeenCalled()
+  })
+
+  it('does not persist local style when hiding the map is only a partial save', async () => {
+    const setStorage = vi.fn()
+    const storage = createLocalCardStyleStorage({ get: vi.fn(() => ''), set: setStorage })
+
+    await expect(executeProfilePageSave({
+      profileForm,
+      contactDrafts: [],
+      contactsChanged: false,
+      saveProfileAndContacts: vi.fn(async (): Promise<SaveProfileAndContactsResult> => ({
+        ok: true,
+        profile: savedProfile,
+      })),
+      hideFoodMap: true,
+      hideHasOtherFoodMapEdits: true,
+      saveFoodMapProfile: vi.fn(async () => true),
+      hideFoodMapProfile: vi.fn(async () => true),
+      isSubmissionCurrent: () => true,
+      syncProfileFields: vi.fn(),
+      replaceContactsWithSavedMasks: vi.fn(),
+      resetBaseline: () => { storage.persist(localCardStyle) },
+      resetBaselineAfterHide: vi.fn(),
+      showSuccess: vi.fn(),
+      showPartialSuccess: vi.fn(),
+      showFailure: vi.fn(),
+    })).resolves.toBe(true)
+
+    expect(setStorage).not.toHaveBeenCalled()
+  })
+
+  it('keeps a completed server save successful when platform storage rejects the local style', async () => {
+    const storage = createLocalCardStyleStorage({
+      get: vi.fn(() => ''),
+      set: vi.fn(() => { throw new Error('private style payload') }),
+    })
+    const showSuccess = vi.fn()
+    const showFailure = vi.fn()
+    let styleBaseline: LocalCardStyle | null = null
+
+    await expect(executeProfilePageSave({
+      profileForm,
+      contactDrafts: [],
+      contactsChanged: false,
+      saveProfileAndContacts: vi.fn(async (): Promise<SaveProfileAndContactsResult> => ({
+        ok: true,
+        profile: savedProfile,
+      })),
+      saveFoodMapProfile: vi.fn(async () => true),
+      isSubmissionCurrent: () => true,
+      syncProfileFields: vi.fn(),
+      replaceContactsWithSavedMasks: vi.fn(),
+      resetBaseline: () => {
+        storage.persist(localCardStyle)
+        styleBaseline = structuredClone(localCardStyle)
+      },
+      showSuccess,
+      showFailure,
+    })).resolves.toBe(true)
+
+    expect(showSuccess).toHaveBeenCalledWith(false)
+    expect(showFailure).not.toHaveBeenCalled()
+    expect(styleBaseline).toEqual(localCardStyle)
+  })
+
   it('keeps server-filled district and precise locations while two non-map saves both skip map PUT', async () => {
     for (const locationPrecision of ['DISTRICT', 'PRECISE'] as const) {
       const baseline = {

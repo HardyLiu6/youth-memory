@@ -729,20 +729,29 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('cityCode: controlledFoodMapCityCode,')
   })
 
-  it('persists local card style at the dirty-baseline reset and restores it before the baseline forms', () => {
+  it('persists local card style only after a successful save and never while establishing load baselines', () => {
     expect(pageSource).toContain("const CARD_STYLE_STORAGE_KEY = 'ym_profile_card_style_v1'")
 
     const persist = functionBlock('persistCardStyle')
-    expect(persist).toContain('uni.setStorageSync(CARD_STYLE_STORAGE_KEY, JSON.stringify({')
-    expect(persist).toContain('accent: cardAccent.value')
-    expect(persist).toContain('avatarShape: avatarShape.value')
-    expect(persist).toContain('background: cardBackground.value')
-    expect(persist).toContain('show: { ...showCard }')
+    expect(pageSource).toContain('set: value => uni.setStorageSync(CARD_STYLE_STORAGE_KEY, value)')
+    expect(persist).toContain('cardStyleStorage.persist(currentCardStyle())')
+    const currentStyle = functionBlock('currentCardStyle')
+    expect(currentStyle).toContain('accent: cardAccent.value')
+    expect(currentStyle).toContain('avatarShape: avatarShape.value')
+    expect(currentStyle).toContain('background: cardBackground.value')
+    expect(currentStyle).toContain('show: { ...showCard }')
 
-    // 持久化发生在保存成功后 dirty 基线重置的同一时机，先写入再取快照
-    const reset = functionBlock('resetDirtyBaseline')
-    const persistIndex = reset.indexOf('persistCardStyle()')
-    const baselineIndex = reset.indexOf('dirtyBaseline.value = normalizeFoodMapTransientFields')
+    const establish = functionBlock('establishDirtyBaseline')
+    expect(establish).toContain('dirtyBaseline.value = normalizeFoodMapTransientFields')
+    expect(establish).not.toContain('persistCardStyle()')
+    expect(functionBlock('establishProfileDirtyBaseline')).not.toContain('persistCardStyle()')
+
+    // 只有完整保存成功的 resetBaseline 回调才写本机样式，且写入发生在建立新基线之前。
+    const resetAfterSave = pageSource.match(
+      /resetBaseline:\s*\(\)\s*=>\s*\{[\s\S]*?\n\s*\},/u,
+    )?.[0] ?? ''
+    const persistIndex = resetAfterSave.indexOf('persistCardStyle()')
+    const baselineIndex = resetAfterSave.indexOf('establishDirtyBaseline()')
     expect(persistIndex).toBeGreaterThan(-1)
     expect(baselineIndex).toBeGreaterThan(persistIndex)
     // 部分保存（仅关闭展示）不重置名片基线，也不得持久化名片样式
@@ -757,25 +766,25 @@ describe('profile center design implementation', () => {
       'function retryFoodMapDependencies',
     )
     const restoreIndex = pageLoad.indexOf('restoreCardStyle,')
-    const resetIndex = pageLoad.indexOf('resetDirtyBaseline,')
+    const resetIndex = pageLoad.indexOf('resetDirtyBaseline: establishDirtyBaseline,')
     expect(restoreIndex).toBeGreaterThan(-1)
     expect(resetIndex).toBeGreaterThan(restoreIndex)
+    expect(pageLoad).toContain('resetProfileDirtyBaseline: establishProfileDirtyBaseline,')
+    expect(pageLoad).not.toContain('persistCardStyle()')
   })
 
   it('validates restored card style values and falls back to defaults for illegal storage data', () => {
     const restore = functionBlock('restoreCardStyle')
-    expect(restore).toContain('uni.getStorageSync(CARD_STYLE_STORAGE_KEY)')
-    expect(restore).toContain('JSON.parse')
-    expect(restore).toContain('if (isCardAccentValue(style.accent)) cardAccent.value = style.accent')
-    expect(restore).toContain('cardBackground.value = resolveStoredCardBackground(style.background)')
-    expect(restore).toContain('if (isAvatarShapeValue(style.avatarShape)) avatarShape.value = style.avatarShape')
-    expect(restore).toContain("if (typeof value === 'boolean') showCard[key] = value")
+    expect(pageSource).toContain('get: () => uni.getStorageSync(CARD_STYLE_STORAGE_KEY)')
+    expect(restore).toContain('cardStyleStorage.restore(currentCardStyle())')
+    expect(restore).toContain('cardAccent.value = style.accent')
+    expect(restore).toContain('cardBackground.value = style.background')
+    expect(restore).toContain('avatarShape.value = style.avatarShape')
+    expect(restore).toContain('Object.assign(showCard, style.show)')
 
     // 校验必须收敛到受控选项列表，未通过校验的字段保留组件默认值
-    expect(functionBlock('isCardAccentValue')).toContain('accentOptions.some(option => option.value === value)')
-    expect(pageSource).toContain('resolveStoredCardBackground(style.background)')
+    expect(pageSource).toContain('createLocalCardStyleStorage')
     expect(pageSource).not.toContain("value === 'custom'")
-    expect(functionBlock('isAvatarShapeValue')).toContain("value === 'circle' || value === 'squircle'")
   })
 
   it('states the device-only card boundary and removes fake future-facing controls', () => {
@@ -826,7 +835,7 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('foodMapMod.options.value')
     expect(pageSource).toContain('foodMapMod.hideMyProfile')
     expect(pageSource).not.toContain("privacyPolicyVersion: 'v2'")
-    const resetBaselineBlock = pageSource.match(/resetBaseline:\s*\(\)\s*=>\s*\{[\s\S]*?resetDirtyBaseline\(\)[\s\S]*?\},/u)?.[0] || ''
+    const resetBaselineBlock = pageSource.match(/resetBaseline:\s*\(\)\s*=>\s*\{[\s\S]*?establishDirtyBaseline\(\)[\s\S]*?\},/u)?.[0] || ''
     expect(resetBaselineBlock).toContain('foodForm.locationConfirmed = false')
     expect(resetBaselineBlock).not.toContain("foodForm.lng = ''")
     expect(resetBaselineBlock).not.toContain("foodForm.lat = ''")
