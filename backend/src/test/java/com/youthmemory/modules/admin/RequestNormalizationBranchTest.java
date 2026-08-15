@@ -3,6 +3,9 @@ package com.youthmemory.modules.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import com.youthmemory.modules.admin.dto.AdminFoodMapActionRequest;
 import com.youthmemory.modules.admin.dto.AdminInviteCodeCreateRequest;
 import com.youthmemory.modules.admin.dto.AdminInviteCodeDisableRequest;
@@ -12,12 +15,23 @@ import com.youthmemory.modules.foodmap.dto.UpdateFoodMapProfileRequest;
 import com.youthmemory.modules.foodmap.service.AvailabilityStatus;
 import com.youthmemory.modules.foodmap.service.FoodTag;
 import com.youthmemory.modules.foodmap.service.LocationPrecision;
+import com.youthmemory.modules.user.card.CardAccent;
+import com.youthmemory.modules.user.card.CardAvatarShape;
+import com.youthmemory.modules.user.card.CardBackground;
+import com.youthmemory.modules.user.card.CardStyleResponse;
+import com.youthmemory.modules.user.card.UpdateCardStyleRequest;
 import com.youthmemory.modules.user.dto.UpdateMyContactsRequest;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class RequestNormalizationBranchTest {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();
 
     @Test
     void foodMapGovernanceRequestPreservesNullsAndReportsMissingReasonSafely() {
@@ -135,5 +149,51 @@ class RequestNormalizationBranchTest {
         assertThat(nullable.toString()).contains("count=0");
         assertThat(copied.contacts()).isEmpty();
         assertThat(copied.toString()).contains("count=0");
+    }
+
+    @Test
+    void cardStyleDefaultsUseTheDocumentedImmutableValues() {
+        CardStyleResponse defaults = CardStyleResponse.defaults();
+
+        assertThat(defaults.background()).isEqualTo(CardBackground.GRAIN);
+        assertThat(defaults.backgroundAssetId()).isNull();
+        assertThat(defaults.accent()).isEqualTo(CardAccent.DEFAULT);
+        assertThat(defaults.avatarShape()).isEqualTo(CardAvatarShape.CIRCLE);
+        assertThat(defaults.showAvatar()).isTrue();
+        assertThat(defaults.showRealNameBadge()).isTrue();
+        assertThat(defaults.showBio()).isTrue();
+        assertThat(defaults.showCity()).isTrue();
+        assertThat(defaults.showGraduationYear()).isTrue();
+        assertThat(defaults.showClassName()).isTrue();
+        assertThat(defaults.showCurrentStatus()).isTrue();
+    }
+
+    @Test
+    void cardStyleUpdateRequiresAllEnumeratedStyleChoices() {
+        UpdateCardStyleRequest request = new UpdateCardStyleRequest(
+                null, null, null, true, true, true, true, true, true, true);
+
+        assertThat(VALIDATOR.validate(request))
+                .extracting(violation -> violation.getPropertyPath().toString())
+                .containsExactlyInAnyOrder("background", "accent", "avatarShape");
+    }
+
+    @Test
+    void cardStyleUpdateRejectsClientProvidedAssetIdAndUnknownEnumAtJsonBinding() {
+        String withAssetId = """
+                {"background":"CUSTOM","backgroundAssetId":"%s","accent":"DEFAULT","avatarShape":"CIRCLE",
+                "showAvatar":true,"showRealNameBadge":true,"showBio":true,"showCity":true,
+                "showGraduationYear":true,"showClassName":true,"showCurrentStatus":true}
+                """.formatted(UUID.randomUUID());
+        String withUnknownBackground = """
+                {"background":"UNKNOWN","accent":"DEFAULT","avatarShape":"CIRCLE",
+                "showAvatar":true,"showRealNameBadge":true,"showBio":true,"showCity":true,
+                "showGraduationYear":true,"showClassName":true,"showCurrentStatus":true}
+                """;
+
+        assertThatThrownBy(() -> JSON.readValue(withAssetId, UpdateCardStyleRequest.class))
+                .isInstanceOf(UnrecognizedPropertyException.class);
+        assertThatThrownBy(() -> JSON.readValue(withUnknownBackground, UpdateCardStyleRequest.class))
+                .isInstanceOf(InvalidFormatException.class);
     }
 }

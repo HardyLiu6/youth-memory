@@ -37,7 +37,8 @@ class DatabaseMigrationContractTest {
             "admin_audit_logs",
             "contact_view_logs",
             "member_activity_events",
-            "district_catalog");
+            "district_catalog",
+            "user_card_styles");
     private static final Map<String, Integer> V6_DISTRICT_COUNTS_BY_CITY = Map.of(
             "110100", 16,
             "310100", 16,
@@ -283,13 +284,15 @@ class DatabaseMigrationContractTest {
     }
 
     @Test
-    void currentMigrationsContainExactlyElevenTablesAndV5OnlyAddsSafeActivityFacts() throws Exception {
+    void currentMigrationsContainCardStylesAndV5OnlyAddsSafeActivityFacts() throws Exception {
         String v1 = migrationSql("db/migration/V1__init_schema.sql");
         String v5 = migrationSql("db/migration/V5__create_member_activity_events.sql");
         String v6 = migrationSql("db/migration/V6__create_district_catalog.sql");
+        String v7 = migrationSql("db/migration/V7__create_user_card_styles.sql");
         Set<String> current = new TreeSet<>(createdTables(v1));
         current.addAll(createdTables(v5));
         current.addAll(createdTables(v6));
+        current.addAll(createdTables(v7));
         String normalized = normalize(v5);
 
         assertThat(current).containsExactlyInAnyOrderElementsOf(CURRENT_TABLES);
@@ -384,6 +387,43 @@ class DatabaseMigrationContractTest {
         assertThat(tupleCount).isEqualTo(148);
         assertThat(districtCodes).hasSize(148);
         assertThat(countsByCity).containsExactlyInAnyOrderEntriesOf(V6_DISTRICT_COUNTS_BY_CITY);
+    }
+
+    @Test
+    void v7CreatesOneAuditedCardStylePerUserAndExtendsMediaPurpose() throws Exception {
+        String v7 = migrationSql("db/migration/V7__create_user_card_styles.sql");
+        String normalized = normalize(v7);
+        String cardStyles = tableBlock(normalized, "user_card_styles");
+
+        assertThat(createdTables(v7)).containsExactly("user_card_styles");
+        assertThat(cardStyles)
+                .contains("USER_ID UUID NOT NULL UNIQUE")
+                .contains("BACKGROUND VARCHAR(16) NOT NULL")
+                .contains("BACKGROUND_ASSET_ID UUID")
+                .contains("ACCENT VARCHAR(16) NOT NULL")
+                .contains("AVATAR_SHAPE VARCHAR(16) NOT NULL")
+                .contains("SHOW_AVATAR BOOLEAN NOT NULL")
+                .contains("SHOW_REAL_NAME_BADGE BOOLEAN NOT NULL")
+                .contains("SHOW_BIO BOOLEAN NOT NULL")
+                .contains("SHOW_CITY BOOLEAN NOT NULL")
+                .contains("SHOW_GRADUATION_YEAR BOOLEAN NOT NULL")
+                .contains("SHOW_CLASS_NAME BOOLEAN NOT NULL")
+                .contains("SHOW_CURRENT_STATUS BOOLEAN NOT NULL")
+                .contains("CREATED_AT TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP")
+                .contains("UPDATED_AT TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP")
+                .contains("CREATED_BY UUID")
+                .contains("UPDATED_BY UUID")
+                .contains("DELETED_AT TIMESTAMPTZ")
+                .contains("VERSION INTEGER NOT NULL DEFAULT 0")
+                .contains("BACKGROUND = 'CUSTOM' AND BACKGROUND_ASSET_ID IS NOT NULL")
+                .contains("BACKGROUND <> 'CUSTOM' AND BACKGROUND_ASSET_ID IS NULL")
+                .contains("BACKGROUND IN ('GRAIN', 'FILMSTRIP', 'CONTOUR', 'BLUEPRINT', 'CAMPUS', 'WARM', 'CUSTOM')")
+                .contains("ACCENT IN ('DEFAULT', 'FILM', 'BLUE', 'GREEN')")
+                .contains("AVATAR_SHAPE IN ('CIRCLE', 'SQUIRCLE')");
+        assertThat(normalized)
+                .contains("ALTER TABLE MEDIA_ASSETS DROP CONSTRAINT CK_MEDIA_PURPOSE")
+                .contains("CONSTRAINT CK_MEDIA_PURPOSE CHECK")
+                .contains("PURPOSE IN ('AVATAR', 'SITE_IMAGE', 'PROFILE_CARD_BACKGROUND')");
     }
 
     private static String migrationSql() throws Exception {
