@@ -1,5 +1,6 @@
 package com.youthmemory.modules.user.dto;
 
+import com.youthmemory.modules.user.card.CardStyleResponse;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,6 +20,7 @@ import java.util.UUID;
  * @param showAvatar 是否展示头像
  * @param avatarAssetId 允许展示头像时的资源主键
  * @param contacts 脱敏联系方式
+ * @param cardStyle 服务端权威名片样式
  * @author LJD
  */
 public record MyProfileResponse(
@@ -34,7 +36,8 @@ public record MyProfileResponse(
         boolean showRealName,
         boolean showAvatar,
         UUID avatarAssetId,
-        List<UserContactResponse> contacts) {
+        List<UserContactResponse> contacts,
+        CardStyleResponse cardStyle) {
 
     /**
      * 创建不可变的当前用户资料响应。

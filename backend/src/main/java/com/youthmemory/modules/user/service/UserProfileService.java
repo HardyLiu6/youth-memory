@@ -6,6 +6,7 @@ import com.youthmemory.common.security.CurrentUserService;
 import com.youthmemory.modules.activity.service.MemberActivityScope;
 import com.youthmemory.modules.activity.service.MemberActivityService;
 import com.youthmemory.modules.activity.service.MemberActivityType;
+import com.youthmemory.modules.user.card.UserCardStyleService;
 import com.youthmemory.modules.user.dto.MyProfileResponse;
 import com.youthmemory.modules.user.dto.UpdateMyContactsRequest;
 import com.youthmemory.modules.user.dto.UpdateMyProfileRequest;
@@ -54,6 +55,7 @@ public class UserProfileService {
     private final ContactMaskingService maskingService;
     private final Clock clock;
     private final MemberActivityService activityService;
+    private final UserCardStyleService cardStyleService;
 
     /**
      * 创建用户本人资料服务。
@@ -65,6 +67,7 @@ public class UserProfileService {
      * @param maskingService 联系方式脱敏服务
      * @param clock 应用时钟
      * @param activityService 成员动态服务
+     * @param cardStyleService 名片样式服务
      * @author LJD
      */
     public UserProfileService(
@@ -74,7 +77,8 @@ public class UserProfileService {
             ContactEncryptionService encryptionService,
             ContactMaskingService maskingService,
             Clock clock,
-            MemberActivityService activityService) {
+            MemberActivityService activityService,
+            UserCardStyleService cardStyleService) {
         this.currentUserService = currentUserService;
         this.userRepository = userRepository;
         this.contactRepository = contactRepository;
@@ -82,6 +86,7 @@ public class UserProfileService {
         this.maskingService = maskingService;
         this.clock = clock;
         this.activityService = activityService;
+        this.cardStyleService = cardStyleService;
     }
 
     /**
@@ -273,7 +278,7 @@ public class UserProfileService {
                 user.getNickname(), user.getRealName(), user.getClassName(), user.getMajor(),
                 user.getGraduationYear(), user.getCurrentCityCode(), user.getCurrentStatus(), user.getBio(),
                 Boolean.TRUE.equals(user.getDirectoryVisible()), Boolean.TRUE.equals(user.getShowRealName()),
-                showAvatar, showAvatar ? user.getAvatarAssetId() : null, contacts);
+                showAvatar, showAvatar ? user.getAvatarAssetId() : null, contacts, cardStyleService.get(userId));
     }
 
     private UserContactResponse toContactResponse(UserContactEntity contact) {

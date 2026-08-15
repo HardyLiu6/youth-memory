@@ -23,6 +23,8 @@ import com.youthmemory.modules.user.dto.UpdateMyContactsRequest;
 import com.youthmemory.modules.user.dto.UpdateMyProfileRequest;
 import com.youthmemory.modules.user.dto.UserContactRequest;
 import com.youthmemory.modules.user.config.ContactEncryptionProperties;
+import com.youthmemory.modules.user.card.UserCardStyleService;
+import com.youthmemory.modules.user.card.CardStyleResponse;
 import com.youthmemory.modules.user.entity.UserContactEntity;
 import com.youthmemory.modules.user.entity.UserEntity;
 import com.youthmemory.modules.user.repository.UserContactRepository;
@@ -68,6 +70,7 @@ class UserProfileServiceTest {
     private ContactEncryptionService encryptionService;
     @Mock private ContactMaskingService maskingService;
     @Mock private MemberActivityService activityService;
+    @Mock private UserCardStyleService cardStyleService;
 
     private UserProfileService service;
 
@@ -85,7 +88,8 @@ class UserProfileServiceTest {
                 encryptionService,
                 maskingService,
                 Clock.fixed(NOW, ZoneOffset.UTC),
-                activityService);
+                activityService,
+                cardStyleService);
     }
 
     @Test
@@ -97,11 +101,13 @@ class UserProfileServiceTest {
         user.setPasswordHash("password-hash");
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(contactRepository.findActiveByUserId(USER_ID)).thenReturn(List.of());
+        when(cardStyleService.get(USER_ID)).thenReturn(CardStyleResponse.defaults());
 
         MyProfileResponse response = service.getMyProfile(USER_ID);
 
         assertThat(response.nickname()).isEqualTo("昵称");
         assertThat(response.avatarAssetId()).isEqualTo(AVATAR_ID);
+        assertThat(response.cardStyle()).isEqualTo(CardStyleResponse.defaults());
         assertThat(response.toString()).doesNotContain("login@example.com", "password-hash");
         verify(currentUserService).requireSelfProfileAccess(USER_ID);
     }

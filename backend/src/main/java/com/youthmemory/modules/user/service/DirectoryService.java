@@ -7,7 +7,10 @@ import com.youthmemory.common.security.CurrentUserService;
 import com.youthmemory.modules.user.dto.ContactRevealRequest;
 import com.youthmemory.modules.user.dto.ContactRevealResponse;
 import com.youthmemory.modules.user.dto.DirectoryUserResponse;
+import com.youthmemory.modules.user.dto.PublicUserProfileResponse;
 import com.youthmemory.modules.user.dto.UserContactResponse;
+import com.youthmemory.modules.user.card.CardStyleResponse;
+import com.youthmemory.modules.user.card.UserCardStyleService;
 import com.youthmemory.modules.user.entity.ContactViewLogEntity;
 import com.youthmemory.modules.user.entity.UserContactEntity;
 import com.youthmemory.modules.user.repository.ContactViewLogRepository;
@@ -45,6 +48,7 @@ public class DirectoryService {
     private final ContactMaskingService maskingService;
     private final OriginIpMasker originIpMasker;
     private final Clock clock;
+    private final UserCardStyleService cardStyleService;
 
     /**
      * 创建同学录服务。
@@ -58,6 +62,7 @@ public class DirectoryService {
      * @param maskingService 联系方式脱敏服务
      * @param originIpMasker 请求来源 IP 脱敏组件
      * @param clock 应用时钟
+     * @param cardStyleService 名片样式服务
      * @author LJD
      */
     public DirectoryService(
@@ -69,7 +74,8 @@ public class DirectoryService {
             ContactEncryptionService encryptionService,
             ContactMaskingService maskingService,
             OriginIpMasker originIpMasker,
-            Clock clock) {
+            Clock clock,
+            UserCardStyleService cardStyleService) {
         this.currentUserService = currentUserService;
         this.userRepository = userRepository;
         this.contactRepository = contactRepository;
@@ -79,6 +85,7 @@ public class DirectoryService {
         this.maskingService = maskingService;
         this.originIpMasker = originIpMasker;
         this.clock = clock;
+        this.cardStyleService = cardStyleService;
     }
 
     /**
@@ -119,11 +126,11 @@ public class DirectoryService {
      * @author LJD
      */
     @Transactional(readOnly = true)
-    public DirectoryUserResponse getDirectoryUser(UUID viewerId, UUID targetUserId) {
+    public PublicUserProfileResponse getDirectoryUser(UUID viewerId, UUID targetUserId) {
         currentUserService.requireActive(viewerId);
         return userRepository.findDirectoryById(targetUserId)
-                .map(user -> toResponse(user, loadVisibleContacts(List.of(user))
-                        .getOrDefault(user.userId(), List.of())))
+                .map(user -> toPublicResponse(user, loadVisibleContacts(List.of(user))
+                        .getOrDefault(user.userId(), List.of()), cardStyleService.get(user.userId())))
                 .orElseThrow(() -> new BusinessException(ApiResultCode.NOT_FOUND));
     }
 
@@ -209,6 +216,25 @@ public class DirectoryService {
                 user.userId(), user.nickname(), user.realName(), user.className(), user.major(),
                 user.graduationYear(), user.currentCityCode(), user.currentStatus(), user.bio(),
                 user.avatarAssetId(), contacts);
+    }
+
+    private static PublicUserProfileResponse toPublicResponse(
+            DirectoryUserProjection user,
+            List<UserContactResponse> contacts,
+            CardStyleResponse style) {
+        return new PublicUserProfileResponse(
+                user.userId(),
+                user.nickname(),
+                style.showRealNameBadge() ? user.realName() : null,
+                style.showClassName() ? user.className() : null,
+                user.major(),
+                style.showGraduationYear() ? user.graduationYear() : null,
+                style.showCity() ? user.currentCityCode() : null,
+                style.showCurrentStatus() ? user.currentStatus() : null,
+                style.showBio() ? user.bio() : null,
+                style.showAvatar() ? user.avatarAssetId() : null,
+                contacts,
+                style);
     }
 
     private Map<UUID, List<UserContactResponse>> loadVisibleContacts(List<DirectoryUserProjection> users) {

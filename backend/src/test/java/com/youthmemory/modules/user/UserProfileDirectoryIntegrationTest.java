@@ -219,6 +219,17 @@ class UserProfileDirectoryIntegrationTest extends PostgresTestContainerSupport {
     @Test
     void detailUsesDirectoryVisibilityAndReturnsOnlySafeVisibleFieldsAndMaskedContacts() {
         HttpHeaders headers = bearerHeaders("viewer@private.example");
+        jdbcTemplate.update(
+                """
+                INSERT INTO user_card_styles (
+                    id, user_id, background, accent, avatar_shape,
+                    show_avatar, show_real_name_badge, show_bio, show_city,
+                    show_graduation_year, show_class_name, show_current_status,
+                    created_by, updated_by
+                ) VALUES (?, ?, 'FILMSTRIP', 'BLUE', 'SQUIRCLE',
+                    true, true, false, false, false, false, false, ?, ?)
+                """,
+                UUID.randomUUID(), VISIBLE_TARGET_ID, VISIBLE_TARGET_ID, VISIBLE_TARGET_ID);
 
         ResponseEntity<String> response = get("/api/v1/users/" + VISIBLE_TARGET_ID, headers, String.class);
 
@@ -226,15 +237,80 @@ class UserProfileDirectoryIntegrationTest extends PostgresTestContainerSupport {
         assertThat(response.getBody())
                 .contains("\"realName\":\"林青春\"", "\"avatarAssetId\":\"72000000-0000-0000-0000-000000000001\"")
                 .contains("\"type\":\"WECHAT\"", "lin****2026")
+                .contains("\"className\":null", "\"graduationYear\":null", "\"currentCityCode\":null")
+                .contains("\"currentStatus\":null", "\"bio\":null")
+                .contains("\"cardStyle\":{", "\"background\":\"FILMSTRIP\"", "\"accent\":\"BLUE\"")
                 .doesNotContain(
                         VISIBLE_WECHAT, HIDDEN_PHONE, "PHONE", "QQ", "87654321", "ciphertext", "encryptedValue",
                         "encryptionKeyId", "private-object-key", "visible@private.example", "passwordHash");
 
-        for (UUID hiddenId : List.of(HIDDEN_DIRECTORY_ID, PENDING_ID, DELETED_ID)) {
+        ResponseEntity<String> list = get("/api/v1/users?page=1&pageSize=20", headers, String.class);
+        assertThat(list.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(list.getBody()).doesNotContain("cardStyle");
+
+        jdbcTemplate.update(
+                """
+                UPDATE users
+                SET account_status = 'DISABLED', disabled_previous_status = 'ACTIVE', directory_visible = true
+                WHERE id = ?
+                """,
+                DISABLED_ID);
+        for (UUID hiddenId : List.of(HIDDEN_DIRECTORY_ID, PENDING_ID, DISABLED_ID, DELETED_ID)) {
             ResponseEntity<Map> hidden = get("/api/v1/users/" + hiddenId, headers, Map.class);
             assertThat(hidden.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
             assertThat(hidden.getBody()).containsEntry("code", ApiResultCode.NOT_FOUND.getCode());
         }
+    }
+
+    @Test
+    void ownProfileReadsDefaultsWithoutInsertAndCardStylePutFullyReplacesIt() {
+        HttpHeaders headers = bearerHeaders("viewer@private.example");
+
+        ResponseEntity<Map> initial = get("/api/v1/users/me", headers, Map.class);
+
+        assertThat(initial.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat((Map<String, Object>) data(initial.getBody()).get("cardStyle"))
+                .containsEntry("background", "GRAIN")
+                .containsEntry("backgroundAssetId", null)
+                .containsEntry("showAvatar", true);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM user_card_styles WHERE user_id = ?", Integer.class, VIEWER_ID)).isZero();
+
+        Map<String, Object> request = Map.ofEntries(
+                Map.entry("background", "CONTOUR"),
+                Map.entry("accent", "GREEN"),
+                Map.entry("avatarShape", "SQUIRCLE"),
+                Map.entry("showAvatar", false),
+                Map.entry("showRealNameBadge", false),
+                Map.entry("showBio", false),
+                Map.entry("showCity", true),
+                Map.entry("showGraduationYear", false),
+                Map.entry("showClassName", true),
+                Map.entry("showCurrentStatus", false));
+        ResponseEntity<Map> updated = restTemplate.exchange(
+                url("/api/v1/users/me/card-style"), HttpMethod.PUT,
+                new HttpEntity<>(request, headers), Map.class);
+
+        assertThat(updated.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(data(updated.getBody()))
+                .containsEntry("background", "CONTOUR")
+                .containsEntry("accent", "GREEN")
+                .containsEntry("avatarShape", "SQUIRCLE")
+                .containsEntry("showAvatar", false)
+                .containsEntry("showCity", true)
+                .containsEntry("showCurrentStatus", false);
+        assertThat(jdbcTemplate.queryForMap(
+                """
+                SELECT background, accent, avatar_shape, show_avatar, show_city, show_current_status
+                FROM user_card_styles WHERE user_id = ? AND deleted_at IS NULL
+                """,
+                VIEWER_ID))
+                .containsEntry("BACKGROUND", "CONTOUR")
+                .containsEntry("ACCENT", "GREEN")
+                .containsEntry("AVATAR_SHAPE", "SQUIRCLE")
+                .containsEntry("SHOW_AVATAR", false)
+                .containsEntry("SHOW_CITY", true)
+                .containsEntry("SHOW_CURRENT_STATUS", false);
     }
 
     @Test

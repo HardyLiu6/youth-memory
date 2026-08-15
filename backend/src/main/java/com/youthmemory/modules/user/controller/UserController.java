@@ -8,12 +8,16 @@ import com.youthmemory.modules.user.dto.ContactRevealRequest;
 import com.youthmemory.modules.user.dto.ContactRevealResponse;
 import com.youthmemory.modules.user.dto.DirectoryUserResponse;
 import com.youthmemory.modules.user.dto.MyProfileResponse;
+import com.youthmemory.modules.user.dto.PublicUserProfileResponse;
 import com.youthmemory.modules.user.dto.UpdateMyContactsRequest;
 import com.youthmemory.modules.user.dto.UpdateMyProfileRequest;
 import com.youthmemory.modules.user.dto.UserContactResponse;
 import com.youthmemory.modules.user.service.DirectoryService;
 import com.youthmemory.modules.user.service.UserLifecycleService;
 import com.youthmemory.modules.user.service.UserProfileService;
+import com.youthmemory.modules.user.card.CardStyleResponse;
+import com.youthmemory.modules.user.card.UpdateCardStyleRequest;
+import com.youthmemory.modules.user.card.UserCardStyleService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -48,6 +52,7 @@ public class UserController {
     private final UserProfileService userProfileService;
     private final DirectoryService directoryService;
     private final UserLifecycleService lifecycleService;
+    private final UserCardStyleService cardStyleService;
 
     /**
      * 创建用户接口控制器。
@@ -55,13 +60,15 @@ public class UserController {
      * @param userProfileService 用户本人资料服务
      * @param directoryService 同学录服务
      * @param lifecycleService 用户生命周期服务
+     * @param cardStyleService 名片样式服务
      * @author LJD
      */
     public UserController(UserProfileService userProfileService, DirectoryService directoryService,
-            UserLifecycleService lifecycleService) {
+            UserLifecycleService lifecycleService, UserCardStyleService cardStyleService) {
         this.userProfileService = userProfileService;
         this.directoryService = directoryService;
         this.lifecycleService = lifecycleService;
+        this.cardStyleService = cardStyleService;
     }
 
     /**
@@ -121,6 +128,21 @@ public class UserController {
     }
 
     /**
+     * 完整替换当前 ACTIVE 用户的受控名片样式。
+     *
+     * @param jwt Spring Security 校验后的访问令牌
+     * @param request 已完成 Bean Validation 校验的完整样式请求
+     * @return 更新后的服务端权威名片样式
+     * @author LJD
+     */
+    @PutMapping("/me/card-style")
+    public ApiResponse<CardStyleResponse> updateCardStyle(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody UpdateCardStyleRequest request) {
+        return ApiResponseFactory.success(cardStyleService.update(currentUserId(jwt), request));
+    }
+
+    /**
      * 完整替换当前用户联系方式，响应只包含脱敏值。
      *
      * @param jwt Spring Security 校验后的访问令牌
@@ -173,7 +195,7 @@ public class UserController {
      * @author LJD
      */
     @GetMapping("/{userId}")
-    public ApiResponse<DirectoryUserResponse> getDirectoryUser(
+    public ApiResponse<PublicUserProfileResponse> getDirectoryUser(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID userId) {
         return ApiResponseFactory.success(directoryService.getDirectoryUser(currentUserId(jwt), userId));

@@ -11,6 +11,11 @@ import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUserService;
 import com.youthmemory.modules.user.dto.ContactRevealRequest;
+import com.youthmemory.modules.user.card.UserCardStyleService;
+import com.youthmemory.modules.user.card.CardAccent;
+import com.youthmemory.modules.user.card.CardAvatarShape;
+import com.youthmemory.modules.user.card.CardBackground;
+import com.youthmemory.modules.user.card.CardStyleResponse;
 import com.youthmemory.modules.user.entity.ContactViewLogEntity;
 import com.youthmemory.modules.user.entity.UserContactEntity;
 import com.youthmemory.modules.user.repository.ContactViewLogRepository;
@@ -50,13 +55,14 @@ class DirectoryServiceTest {
     @Mock private ContactEncryptionService encryptionService;
     @Mock private ContactMaskingService maskingService;
     @Mock private OriginIpMasker originIpMasker;
+    @Mock private UserCardStyleService cardStyleService;
     private DirectoryService service;
 
     @BeforeEach
     void setUp() {
         service = new DirectoryService(currentUserService, userRepository, contactRepository,
                 viewLogRepository, rateLimiter, encryptionService, maskingService, originIpMasker,
-                Clock.fixed(Instant.parse("2026-07-13T01:00:00Z"), ZoneOffset.UTC));
+                Clock.fixed(Instant.parse("2026-07-13T01:00:00Z"), ZoneOffset.UTC), cardStyleService);
     }
 
     @Test
@@ -64,6 +70,53 @@ class DirectoryServiceTest {
         assertThat(service.listMaskedVisibleContacts(VIEWER_ID, null)).isEmpty();
         assertThat(service.listMaskedVisibleContacts(VIEWER_ID, List.of())).isEmpty();
         verifyNoInteractions(contactRepository, encryptionService, maskingService);
+    }
+
+    @Test
+    void publicDetailStyleCanOnlyHideFieldsAlreadyAllowedByDirectoryProjection() {
+        var projection = new com.youthmemory.modules.user.repository.DirectoryUserProjection(
+                TARGET_ID, "昵称", null, "计科一班", "计算机", (short) 2024,
+                "310100", "WORKING", "简介", null);
+        CardStyleResponse style = new CardStyleResponse(
+                CardBackground.FILMSTRIP, null, CardAccent.BLUE, CardAvatarShape.SQUIRCLE,
+                true, true, false, false, false, false, false);
+        when(userRepository.findDirectoryById(TARGET_ID)).thenReturn(Optional.of(projection));
+        when(contactRepository.findVisibleActiveByUserIds(List.of(TARGET_ID))).thenReturn(List.of());
+        when(cardStyleService.get(TARGET_ID)).thenReturn(style);
+
+        var response = service.getDirectoryUser(VIEWER_ID, TARGET_ID);
+
+        assertThat(response.nickname()).isEqualTo("昵称");
+        assertThat(response.major()).isEqualTo("计算机");
+        assertThat(response.realName()).isNull();
+        assertThat(response.avatarAssetId()).isNull();
+        assertThat(response.className()).isNull();
+        assertThat(response.graduationYear()).isNull();
+        assertThat(response.currentCityCode()).isNull();
+        assertThat(response.currentStatus()).isNull();
+        assertThat(response.bio()).isNull();
+        assertThat(response.cardStyle()).isEqualTo(style);
+    }
+
+    @Test
+    void publicDetailStyleHidesAllowedRealNameAndAvatarWhenCardSwitchesAreOff() {
+        UUID avatarId = UUID.fromString("20000000-0000-0000-0000-000000000012");
+        var projection = new com.youthmemory.modules.user.repository.DirectoryUserProjection(
+                TARGET_ID, "昵称", "允许公开姓名", "计科一班", "计算机", (short) 2024,
+                "310100", "WORKING", "简介", avatarId);
+        CardStyleResponse style = new CardStyleResponse(
+                CardBackground.GRAIN, null, CardAccent.DEFAULT, CardAvatarShape.CIRCLE,
+                false, false, true, true, true, true, true);
+        when(userRepository.findDirectoryById(TARGET_ID)).thenReturn(Optional.of(projection));
+        when(contactRepository.findVisibleActiveByUserIds(List.of(TARGET_ID))).thenReturn(List.of());
+        when(cardStyleService.get(TARGET_ID)).thenReturn(style);
+
+        var response = service.getDirectoryUser(VIEWER_ID, TARGET_ID);
+
+        assertThat(response.realName()).isNull();
+        assertThat(response.avatarAssetId()).isNull();
+        assertThat(response.className()).isEqualTo("计科一班");
+        assertThat(response.bio()).isEqualTo("简介");
     }
 
     @Test
