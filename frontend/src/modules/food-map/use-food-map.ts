@@ -16,6 +16,7 @@ import { withCityAdcodes } from './adcodes'
 import { parseCityCatalogResponse } from './city-catalog'
 import { parseDistrictCatalogResponse } from './district-catalog'
 import { hasValidFoodMapOptions } from './options'
+import { normalizeFoodMapCities } from './region-drill'
 
 export interface FoodMapMemberRegion {
   key: string
@@ -117,7 +118,7 @@ export function useFoodMap() {
         tag: tagFilter.value || undefined,
       })
       if (generation !== citiesGeneration) return
-      cities.value = result.map(withCityAdcodes)
+      cities.value = normalizeFoodMapCities(result.map(withCityAdcodes))
       if (selectedCity.value) {
         const refreshedSelection = cities.value.find(
           (city) => city.cityCode === selectedCity.value?.cityCode,

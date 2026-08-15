@@ -43,7 +43,7 @@
         <text>{{ fm.citiesError.value }}</text>
         <text class="state-action" @tap="reloadMapData">重试</text>
       </view>
-      <view v-else-if="!fm.citiesLoading.value && fm.cities.value.length === 0" class="data-state">
+      <view v-else-if="!fm.citiesLoading.value && canonicalCities.length === 0" class="data-state">
         <text>暂时没有同学加入蹭饭地图</text>
       </view>
       <view v-if="fm.optionsError.value" class="data-state error-state">
@@ -349,6 +349,7 @@ import {
   getCityScopeDrillState,
   getMapCityDrillTarget,
   getProvinceDrillState,
+  normalizeFoodMapCities,
   searchFoodMapTargets,
 } from '@/modules/food-map/region-drill'
 import { createAmapRenderer } from '@/platform/map'
@@ -463,23 +464,24 @@ const memberLayerRuntime = createFoodMapMemberLayerRuntime({
     memberScrollTarget.value = target
   },
 })
-const provinceAggregations = computed(() => buildProvinceAggregations(fm.cities.value))
+const canonicalCities = computed(() => normalizeFoodMapCities(fm.cities.value))
+const provinceAggregations = computed(() => buildProvinceAggregations(canonicalCities.value))
 const hasMemberScope = computed(() => Boolean(fm.selectedCity.value || fm.selectedMemberRegion.value))
 const selectedRegionCities = computed(() => {
   const region = fm.selectedMemberRegion.value
   if (!region) return []
   return region.cityCodes
-    .map((cityCode) => fm.cities.value.find((city) => city.cityCode === cityCode))
+    .map((cityCode) => canonicalCities.value.find((city) => city.cityCode === cityCode))
     .filter((city): city is CityAggregation => Boolean(city))
 })
 const drawerCities = computed(() => {
   if (fm.selectedCity.value) return [fm.selectedCity.value]
   if (fm.selectedMemberRegion.value) return selectedRegionCities.value
   if (selectedProvinceName.value) {
-    return fm.cities.value.filter((city) => city.provinceName === selectedProvinceName.value)
+    return canonicalCities.value.filter((city) => city.provinceName === selectedProvinceName.value)
   }
   if (provinceFilter.value) return provinceCities.value
-  return fm.cities.value
+  return canonicalCities.value
 })
 const drawerTitle = computed(() => {
   if (fm.selectedCity.value) return fm.selectedCity.value.cityName
@@ -504,18 +506,18 @@ const provinceOptions = computed(() => {
     .sort((a, b) => b.count - a.count)
 })
 const provinceCities = computed(() => {
-  if (!provinceFilter.value) return fm.cities.value
-  return fm.cities.value.filter((c) => c.provinceName === provinceFilter.value)
+  if (!provinceFilter.value) return canonicalCities.value
+  return canonicalCities.value.filter((c) => c.provinceName === provinceFilter.value)
 })
 const cityOptions = computed(() =>
   provinceFilter.value
-    ? getProvinceDrillState(provinceFilter.value, fm.cities.value).nextCities
+    ? getProvinceDrillState(provinceFilter.value, canonicalCities.value).nextCities
     : provinceCities.value
       .slice()
       .sort((a, b) => b.visibleMemberCount - a.visibleMemberCount),
 )
 const provinceDrillState = computed(() =>
-  provinceFilter.value ? getProvinceDrillState(provinceFilter.value, fm.cities.value) : null,
+  provinceFilter.value ? getProvinceDrillState(provinceFilter.value, canonicalCities.value) : null,
 )
 const hasProvinceNextLevel = computed(() => Boolean(provinceDrillState.value?.hasNextLevel))
 const filteredCities = computed(() => {
@@ -605,7 +607,7 @@ const selectedMarkerKey = computed(() => {
   return null
 })
 const searchResults = computed(() =>
-  searchFoodMapTargets(fm.cities.value, mapSearchKeyword.value),
+  searchFoodMapTargets(canonicalCities.value, mapSearchKeyword.value),
 )
 const showSearchResults = computed(() =>
   Boolean(searchFocused.value && mapSearchKeyword.value.trim() && searchResults.value.length > 0),
@@ -635,7 +637,7 @@ function onMapMemberSelect(event: MapMemberSelectEvent) {
   void memberLayerRuntime.select(event.memberId, displayMembers.value)
 }
 function memberCityName(m: FoodMapMember) {
-  return fm.cities.value.find((city) => city.cityCode === m.cityCode)?.cityName
+  return canonicalCities.value.find((city) => city.cityCode === m.cityCode)?.cityName
     || m.locationText
     || drawerTitle.value
 }
@@ -741,7 +743,7 @@ function onGeometryCityTap(c: { cityCode: string; cityName: string; markerLevel:
     selectProvincePreview(c.cityName)
     return
   }
-  const city = fm.cities.value.find((x) => x.cityCode === c.cityCode)
+  const city = canonicalCities.value.find((x) => x.cityCode === c.cityCode)
   if (city) selectCity(city)
 }
 
@@ -750,7 +752,7 @@ function onGeometryCityDblClick(c: { cityCode: string; cityName: string; markerL
     enterProvinceScope(c.cityName)
     return
   }
-  const city = fm.cities.value.find((x) => x.cityCode === c.cityCode)
+  const city = canonicalCities.value.find((x) => x.cityCode === c.cityCode)
   if (city) enterCityScope(city)
 }
 
@@ -836,11 +838,11 @@ function showNotice(message: string, title = '区域提示', tone: 'info' | 'suc
 }
 
 function provinceHasNextLevel(provinceName: string) {
-  return getProvinceDrillState(provinceName, fm.cities.value).hasNextLevel
+  return getProvinceDrillState(provinceName, canonicalCities.value).hasNextLevel
 }
 
 function getProvinceCities(provinceName: string) {
-  return getProvinceDrillState(provinceName, fm.cities.value).nextCities
+  return getProvinceDrillState(provinceName, canonicalCities.value).nextCities
 }
 
 async function selectMemberRegion(key: string, title: string, cities: CityAggregation[]) {
@@ -850,7 +852,7 @@ async function selectMemberRegion(key: string, title: string, cities: CityAggreg
 async function selectCountryMembers() {
   selectedProvinceName.value = ''
   selectedCityName.value = ''
-  await selectMemberRegion('country', '全国', fm.cities.value)
+  await selectMemberRegion('country', '全国', canonicalCities.value)
 }
 
 function renderMarkers(fitView = false) {
@@ -900,7 +902,7 @@ function selectProvincePreview(provinceName: string, resetView = false) {
 }
 
 function enterProvinceScope(provinceName: string) {
-  const drillState = getProvinceDrillState(provinceName, fm.cities.value)
+  const drillState = getProvinceDrillState(provinceName, canonicalCities.value)
   if (!drillState.hasNextLevel) {
     selectProvincePreview(provinceName)
     showNotice(drillState.hint, '已到末级区域', 'warning')
@@ -929,7 +931,7 @@ async function selectProvince(provinceName: string) {
   }
 
   if (provinceName && !provinceHasNextLevel(provinceName)) {
-    showNotice(getProvinceDrillState(provinceName, fm.cities.value).hint, '已到末级区域', 'warning')
+    showNotice(getProvinceDrillState(provinceName, canonicalCities.value).hint, '已到末级区域', 'warning')
   }
 
   nextTick(() => {
@@ -955,7 +957,7 @@ function selectRegionCity(cityCode: string) {
   }
 
   const targetCity = provinceCities.value.find((city) => city.cityCode === cityCode)
-    || fm.cities.value.find((city) => city.cityCode === cityCode)
+    || canonicalCities.value.find((city) => city.cityCode === cityCode)
   if (targetCity) {
     enterCityScope(targetCity)
   } else {
@@ -977,7 +979,7 @@ function onMapMarkerSelect(e: MapCitySelectEvent) {
     return
   }
 
-  const city = fm.cities.value.find((c) => c.cityCode === e.cityCode)
+  const city = canonicalCities.value.find((c) => c.cityCode === e.cityCode)
   if (!city) return
   if (e.action === 'drill') {
     enterCityScope(city)
@@ -1002,7 +1004,7 @@ function handleSearchResult(result: FoodMapSearchTarget) {
     selectProvincePreview(result.provinceName, true)
     return
   }
-  const city = fm.cities.value.find((c) => c.cityCode === result.cityCode)
+  const city = canonicalCities.value.find((c) => c.cityCode === result.cityCode)
   if (city) selectCity(city)
 }
 

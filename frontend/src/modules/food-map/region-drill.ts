@@ -82,7 +82,7 @@ function mergeCityStatistics(
  * 只接受后端受控目录的六位行政区城市码。同码且身份完全一致时合并统计最大值；
  * 同码身份冲突时整组丢弃，避免输入顺序决定用户看到的城市身份或坐标。
  */
-function uniqueCities(cities: CityAggregation[]): CityAggregation[] {
+export function normalizeFoodMapCities(cities: CityAggregation[]): CityAggregation[] {
   const byCode = new Map<string, CityAggregation>()
   const rejectedCodes = new Set<string>()
   cities.forEach((city) => {
@@ -109,7 +109,7 @@ export function getProvinceMarkerKey(provinceName: string): string {
 export function buildProvinceAggregations(cities: CityAggregation[]): ProvinceAggregation[] {
   const groups = new Map<string, ProvinceAggregation & { weightedMemberCount: number }>()
 
-  uniqueCities(cities).forEach((city) => {
+  normalizeFoodMapCities(cities).forEach((city) => {
     const key = city.provinceName
     const weight = Math.max(city.visibleMemberCount, 1)
     const existing = groups.get(key)
@@ -182,7 +182,7 @@ export function searchFoodMapTargets(
       visibleMemberCount: province.visibleMemberCount,
     }))
 
-  const cityResults: FoodMapSearchTarget[] = sortCitiesByMembers(uniqueCities(cities))
+  const cityResults: FoodMapSearchTarget[] = sortCitiesByMembers(normalizeFoodMapCities(cities))
     .filter((city) =>
       containsKeyword(city.cityName, keyword)
       || containsKeyword(city.provinceName, keyword),
@@ -204,7 +204,7 @@ export function getProvinceDrillState(
   cities: CityAggregation[],
 ): RegionDrillState {
   const nextCities = sortCitiesByMembers(
-    uniqueCities(cities).filter((city) => city.provinceName === provinceName),
+    normalizeFoodMapCities(cities).filter((city) => city.provinceName === provinceName),
   )
   const hasNextLevel = nextCities.length > 0
 

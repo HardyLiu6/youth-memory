@@ -51,12 +51,12 @@ const cities: CityAggregation[] = [
   },
 ]
 
-function createMapHarness() {
+function createMapHarness(inputCities: CityAggregation[] = cities) {
   const members = ref([])
   const selectedCity = ref<CityAggregation | null>(null)
   const selectedMemberRegion = ref(null)
   return {
-    cities: ref(cities), citiesLoading: ref(false), citiesError: ref(''),
+    cities: ref(inputCities), citiesLoading: ref(false), citiesError: ref(''),
     members, membersLoading: ref(false), membersError: ref(''), memberTotal: ref(0),
     selectedCity, selectedMemberRegion,
     options: ref({ availabilityStatuses: [], foodTags: [], locationPrecisions: [], contactVisibilityLevels: [] }),
@@ -72,8 +72,8 @@ function createMapHarness() {
   }
 }
 
-async function mountPage() {
-  harness.current = createMapHarness()
+async function mountPage(inputCities: CityAggregation[] = cities, clearInitialSelections = true) {
+  harness.current = createMapHarness(inputCities)
   const wrapper = mount(FoodMapPage, {
     global: {
       stubs: {
@@ -85,8 +85,10 @@ async function mountPage() {
   })
   document.body.appendChild(wrapper.element)
   await flushPromises()
-  harness.current.selectMemberRegion.mockClear()
-  harness.current.selectCity.mockClear()
+  if (clearInitialSelections) {
+    harness.current.selectMemberRegion.mockClear()
+    harness.current.selectCity.mockClear()
+  }
   return wrapper
 }
 
@@ -112,6 +114,41 @@ afterEach(() => {
 })
 
 describe('food map mounted geography search', () => {
+  const unsafeCities: CityAggregation[] = [
+    cities[1],
+    { ...cities[0], cityCode: 'invalid', cityName: '非法城市', visibleMemberCount: 99 },
+    cities[0],
+    { ...cities[0], cityName: '伪造广州', longitude: cities[0].longitude + 1, visibleMemberCount: 88 },
+  ]
+
+  it('builds the initial country member region only from canonical non-conflicting cities', async () => {
+    const wrapper = await mountPage(unsafeCities, false)
+
+    expect(harness.current.selectMemberRegion).toHaveBeenCalledOnce()
+    expect(harness.current.selectMemberRegion).toHaveBeenCalledWith({
+      key: 'country',
+      title: '全国',
+      cities: [cities[1]],
+    })
+    wrapper.unmount()
+  })
+
+  it('never renders or selects malformed and conflicting city markers after province drill', async () => {
+    const wrapper = await mountPage(unsafeCities)
+    const guangdong = wrapper.findAll('.region-strip .chip')
+      .find((chip) => chip.text().includes('广东省'))
+    expect(guangdong).toBeDefined()
+
+    await guangdong!.trigger('tap')
+    await nextTick()
+
+    const markers = wrapper.findAll('.pin')
+    expect(markers.map((marker) => marker.text())).toEqual(['深圳 · 16'])
+    await markers[0].trigger('tap')
+    expect(harness.current.selectCity).toHaveBeenCalledWith(cities[1])
+    wrapper.unmount()
+  })
+
   it('opens an accessible combobox and selects the second result by click', async () => {
     const wrapper = await mountPage()
     const input = await openSearch(wrapper)

@@ -104,14 +104,18 @@ describe('useFoodMap composable', () => {
   describe('loadCities', () => {
     it('should load cities successfully', async () => {
       const mockCities = [
-        { cityCode: 'BJ', cityName: '北京', visibleMemberCount: 5 },
+        {
+          cityCode: '110100', cityName: '北京', provinceName: '北京市',
+          longitude: 116.4074, latitude: 39.9042,
+          visibleMemberCount: 5, openToMeetCount: 3, coffeeCount: 1,
+        },
       ]
       vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue(mockCities as never)
 
       const { loadCities, cities, citiesLoading, citiesError } = useFoodMap()
       await loadCities()
 
-      expect(cities.value).toEqual(mockCities)
+      expect(cities.value).toEqual([expect.objectContaining(mockCities[0])])
       expect(citiesLoading.value).toBe(false)
       expect(citiesError.value).toBe('')
     })
@@ -150,6 +154,67 @@ describe('useFoodMap composable', () => {
         status: 'OPEN_TO_MEET',
         tag: undefined,
       })
+    })
+
+    it('exposes only canonical non-conflicting cities and merges identical duplicates', async () => {
+      const shanghai = {
+        cityCode: '310100', cityName: '上海', provinceName: '上海市',
+        longitude: 121.4737, latitude: 31.2304,
+        visibleMemberCount: 2, openToMeetCount: 1, coffeeCount: 0,
+      }
+      const guangzhou = {
+        cityCode: '440100', cityName: '广州', provinceName: '广东省',
+        longitude: 113.2644, latitude: 23.1291,
+        visibleMemberCount: 4, openToMeetCount: 2, coffeeCount: 1,
+      }
+      vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue([
+        { ...shanghai, visibleMemberCount: 3 },
+        { ...guangzhou, visibleMemberCount: 8 },
+        { ...shanghai, openToMeetCount: 2, coffeeCount: 1 },
+        { ...guangzhou, cityName: '伪造广州', longitude: 114.2644, visibleMemberCount: 99 },
+        { ...shanghai, cityCode: ' 310100 ', cityName: '空格编码', visibleMemberCount: 100 },
+      ])
+
+      const map = useFoodMap()
+      await map.loadCities()
+
+      expect(map.cities.value).toEqual([expect.objectContaining({
+        cityCode: '310100',
+        cityName: '上海',
+        visibleMemberCount: 3,
+        openToMeetCount: 2,
+        coffeeCount: 1,
+      })])
+    })
+
+    it('never creates a country cursor or member request for malformed and conflicting API cities', async () => {
+      const safe = {
+        cityCode: '310100', cityName: '上海', provinceName: '上海市',
+        longitude: 121.4737, latitude: 31.2304,
+        visibleMemberCount: 1, openToMeetCount: 1, coffeeCount: 0,
+      }
+      const conflicting = {
+        cityCode: '440100', cityName: '广州', provinceName: '广东省',
+        longitude: 113.2644, latitude: 23.1291,
+        visibleMemberCount: 1, openToMeetCount: 1, coffeeCount: 0,
+      }
+      vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue([
+        { ...safe, cityCode: 'invalid' },
+        conflicting,
+        { ...conflicting, cityName: '伪造广州', latitude: 24.1291 },
+        safe,
+      ])
+      vi.mocked(foodMapApi.listMembers).mockResolvedValue({
+        items: [], total: 0, page: 1, pageSize: 20,
+      })
+      const map = useFoodMap()
+
+      await map.loadCities()
+      await map.selectMemberRegion({ key: 'country', title: '全国', cities: map.cities.value })
+
+      expect(map.selectedMemberRegion.value?.cityCodes).toEqual(['310100'])
+      expect(foodMapApi.listMembers).toHaveBeenCalledTimes(1)
+      expect(foodMapApi.listMembers).toHaveBeenCalledWith('310100', expect.any(Object))
     })
   })
 
@@ -406,7 +471,11 @@ describe('useFoodMap composable', () => {
 
   describe('setStatusFilter', () => {
     it('should set status, reload cities and members', async () => {
-      const city = { cityCode: 'BJ', cityName: '北京' } as never
+      const city = {
+        cityCode: '110100', cityName: '北京', provinceName: '北京市',
+        longitude: 116.4074, latitude: 39.9042,
+        visibleMemberCount: 1, openToMeetCount: 1, coffeeCount: 0,
+      } as never
       vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue([city] as never)
       vi.mocked(foodMapApi.listMembers).mockResolvedValue({
         items: [],
@@ -431,13 +500,17 @@ describe('useFoodMap composable', () => {
 
       expect(statusFilter.value).toBe('OPEN_TO_MEET')
       expect(foodMapApi.listCityAggregations).toHaveBeenCalled()
-      expect(foodMapApi.listMembers).toHaveBeenCalledWith('BJ', expect.objectContaining({ status: 'OPEN_TO_MEET' }))
+      expect(foodMapApi.listMembers).toHaveBeenCalledWith('110100', expect.objectContaining({ status: 'OPEN_TO_MEET' }))
     })
   })
 
   describe('setTagFilter', () => {
     it('should set tag, reload cities and members', async () => {
-      const city = { cityCode: 'BJ', cityName: '北京' } as never
+      const city = {
+        cityCode: '110100', cityName: '北京', provinceName: '北京市',
+        longitude: 116.4074, latitude: 39.9042,
+        visibleMemberCount: 1, openToMeetCount: 1, coffeeCount: 0,
+      } as never
       vi.mocked(foodMapApi.listCityAggregations).mockResolvedValue([city] as never)
       vi.mocked(foodMapApi.listMembers).mockResolvedValue({
         items: [],
@@ -462,7 +535,7 @@ describe('useFoodMap composable', () => {
 
       expect(tagFilter.value).toBe('COFFEE')
       expect(foodMapApi.listCityAggregations).toHaveBeenCalled()
-      expect(foodMapApi.listMembers).toHaveBeenCalledWith('BJ', expect.objectContaining({ tag: 'COFFEE' }))
+      expect(foodMapApi.listMembers).toHaveBeenCalledWith('110100', expect.objectContaining({ tag: 'COFFEE' }))
     })
   })
 
@@ -844,16 +917,26 @@ describe('useFoodMap composable', () => {
 
   it('ignores a stale city response after filters change', async () => {
     let finishOld!: (value: never[]) => void
+    const oldCity = {
+      cityCode: '110100', cityName: '北京', provinceName: '北京市',
+      longitude: 116.4074, latitude: 39.9042,
+      visibleMemberCount: 1, openToMeetCount: 1, coffeeCount: 0,
+    }
+    const freshCity = {
+      cityCode: '310100', cityName: '上海', provinceName: '上海市',
+      longitude: 121.4737, latitude: 31.2304,
+      visibleMemberCount: 1, openToMeetCount: 1, coffeeCount: 0,
+    }
     vi.mocked(foodMapApi.listCityAggregations)
       .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve }))
-      .mockResolvedValueOnce([{ cityCode: 'new', cityName: '新结果' }] as never)
+      .mockResolvedValueOnce([freshCity] as never)
     const map = useFoodMap()
     const old = map.loadCities()
     const fresh = map.setStatusFilter('OPEN_TO_MEET')
     await fresh
-    finishOld([{ cityCode: 'old', cityName: '旧结果' }] as never)
+    finishOld([oldCity] as never)
     await old
-    expect(map.cities.value.map((city) => city.cityCode)).toEqual(['new'])
+    expect(map.cities.value.map((city) => city.cityCode)).toEqual(['310100'])
   })
 
   it('rebinds the selected city to refreshed aggregation counts', async () => {
