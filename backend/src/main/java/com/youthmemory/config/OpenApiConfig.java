@@ -45,12 +45,14 @@ public class OpenApiConfig {
             key(PathItem.HttpMethod.GET, "/api/v1/media/{id}/access-url"),
             key(PathItem.HttpMethod.GET, "/api/v1/users/me"),
             key(PathItem.HttpMethod.PUT, "/api/v1/users/me"),
+            key(PathItem.HttpMethod.PUT, "/api/v1/users/me/card-style"),
             key(PathItem.HttpMethod.PUT, "/api/v1/users/me/contacts"),
             key(PathItem.HttpMethod.GET, "/api/v1/users/{userId}"),
             key(PathItem.HttpMethod.POST, "/api/v1/users/{userId}/contacts/reveal"),
             key(PathItem.HttpMethod.GET, "/api/v1/admin/users/{userId}"));
     private static final Set<String> CONFLICT_OPERATIONS = Set.of(
             key(PathItem.HttpMethod.POST, "/api/v1/auth/register"),
+            key(PathItem.HttpMethod.PUT, "/api/v1/users/me/card-style"),
             key(PathItem.HttpMethod.PATCH, "/api/v1/admin/users"),
             key(PathItem.HttpMethod.PATCH, "/api/v1/admin/users/{userId}"),
             key(PathItem.HttpMethod.PATCH, "/api/v1/admin/invite-codes"),

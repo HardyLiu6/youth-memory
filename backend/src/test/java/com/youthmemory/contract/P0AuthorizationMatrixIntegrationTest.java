@@ -45,7 +45,7 @@ import org.springframework.util.MultiValueMap;
 /**
  * P0 API 授权矩阵门禁。
  *
- * <p>正式分母只包含 32 个受保护 canonical 操作；4 个旧 collection PATCH
+ * <p>正式分母只包含 33 个受保护 canonical 操作；4 个旧 collection PATCH
  * 作为 supplemental 单列验证。测试按接口的实际权限语义区分合法非 ACTIVE 状态，
  * 不把 {@code /auth/me}、{@code /auth/reapply}、本人资料或删除幂等路径伪造成统一 403。
  *
@@ -110,6 +110,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
             operation("POST", "/api/v1/media", BodyKind.MEDIA_MULTIPART),
             operation("GET", "/api/v1/media/" + NIL_UUID + "/access-url"),
             operation("POST", "/api/v1/users/me/avatar", BodyKind.AVATAR_MULTIPART),
+            operation("PUT", "/api/v1/users/me/card-style", BodyKind.CARD_STYLE),
             operation("PUT", "/api/v1/users/me/contacts", BodyKind.CONTACTS),
             operation("GET", "/api/v1/users?page=1&pageSize=1"),
             operation("GET", "/api/v1/users/" + TARGET_USER_ID),
@@ -178,7 +179,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
     }
 
     @Test
-    void matrixInventoryExactlyMatchesThirtyTwoProtectedCanonicalAndFourSupplementalOperations() throws Exception {
+    void matrixInventoryExactlyMatchesThirtyThreeProtectedCanonicalAndFourSupplementalOperations() throws Exception {
         Path testClasses = Path.of(P0AuthorizationMatrixIntegrationTest.class
                 .getProtectionDomain().getCodeSource().getLocation().toURI());
         JsonNode manifest = new ObjectMapper().readTree(
@@ -188,9 +189,9 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
         Set<OperationKey> protectedCanonical = new LinkedHashSet<>(manifestCanonical);
         protectedCanonical.removeAll(PUBLIC_OPERATIONS);
 
-        assertThat(manifestCanonical).hasSize(35);
+        assertThat(manifestCanonical).hasSize(36);
         assertThat(protectedCanonical)
-                .hasSize(32)
+                .hasSize(33)
                 .containsExactlyInAnyOrderElementsOf(keys(CANONICAL_PROTECTED_OPERATIONS));
         assertThat(operationKeys(manifest.path("compatibilityOperations")))
                 .hasSize(4)
@@ -432,6 +433,17 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
                     Map.entry("showRealName", false),
                     Map.entry("showAvatar", false));
             case CONTACTS -> Map.of("contacts", List.of());
+            case CARD_STYLE -> Map.ofEntries(
+                    Map.entry("background", "GRAIN"),
+                    Map.entry("accent", "DEFAULT"),
+                    Map.entry("avatarShape", "CIRCLE"),
+                    Map.entry("showAvatar", true),
+                    Map.entry("showRealNameBadge", true),
+                    Map.entry("showBio", true),
+                    Map.entry("showCity", true),
+                    Map.entry("showGraduationYear", true),
+                    Map.entry("showClassName", true),
+                    Map.entry("showCurrentStatus", true));
             case FOOD_MAP_PROFILE -> Map.of(
                     "cityCode", "310100",
                     "locationPrecision", "CITY",
@@ -641,6 +653,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
         REAPPLY,
         PROFILE,
         CONTACTS,
+        CARD_STYLE,
         FOOD_MAP_PROFILE,
         FOOD_MAP_VISIBILITY,
         CONTACT_REVEAL,

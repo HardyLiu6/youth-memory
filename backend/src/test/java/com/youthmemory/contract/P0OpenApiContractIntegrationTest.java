@@ -279,9 +279,15 @@ class P0OpenApiContractIntegrationTest {
         assertSchemaFields(api, "DirectoryUserResponse", "userId", "nickname", "realName", "className",
                 "major", "graduationYear", "currentCityCode", "currentStatus", "bio", "avatarAssetId",
                 "contacts");
+        assertSchemaFields(api, "PublicUserProfileResponse", "userId", "nickname", "realName", "className",
+                "major", "graduationYear", "currentCityCode", "currentStatus", "bio", "avatarAssetId",
+                "contacts", "cardStyle");
         assertSchemaFields(api, "MyProfileResponse", "nickname", "realName", "className", "major",
                 "graduationYear", "currentCityCode", "currentStatus", "bio", "directoryVisible",
-                "showRealName", "showAvatar", "avatarAssetId", "contacts");
+                "showRealName", "showAvatar", "avatarAssetId", "contacts", "cardStyle");
+        assertSchemaFields(api, "CardStyleResponse", "background", "backgroundAssetId", "accent", "avatarShape",
+                "showAvatar", "showRealNameBadge", "showBio", "showCity", "showGraduationYear", "showClassName",
+                "showCurrentStatus");
         assertSchemaFields(api, "AdminAuditLogResponse", "id", "actorId", "actorIp", "targetType",
                 "targetId", "action", "reasonSummary", "createdAt");
         assertSchemaFields(api, "MediaUploadResponse", "id", "purpose", "contentType", "sizeBytes",
@@ -310,8 +316,11 @@ class P0OpenApiContractIntegrationTest {
                 "cityCode", "cityName", "availabilityStatus", "message", "visible", "moderationStatus",
                 "hiddenAt", "updatedAt");
         assertArrayPropertyReference(api, "DirectoryUserResponse", "contacts", "UserContactResponse");
+        assertArrayPropertyReference(api, "PublicUserProfileResponse", "contacts", "UserContactResponse");
         assertArrayPropertyReference(api, "MyProfileResponse", "contacts", "UserContactResponse");
         assertArrayPropertyReference(api, "FoodMapMemberResponse", "contacts", "UserContactResponse");
+        assertPropertyReference(api, "PublicUserProfileResponse", "cardStyle", "CardStyleResponse");
+        assertPropertyReference(api, "MyProfileResponse", "cardStyle", "CardStyleResponse");
 
         Set<String> forbiddenDirectoryFields = Set.of(
                 "email", "password", "passwordHash", "accessToken", "url", "objectKey", "inviteCode",
@@ -559,6 +568,14 @@ class P0OpenApiContractIntegrationTest {
         assertThat(item.path("$ref").asText())
                 .as("%s.%s item schema", schemaName, property)
                 .isEqualTo("#/components/schemas/" + expectedItemSchema);
+    }
+
+    private static void assertPropertyReference(
+            JsonNode api, String schemaName, String property, String expectedSchema) {
+        JsonNode propertySchema = api.at("/components/schemas/" + schemaName + "/properties/" + property);
+        assertThat(propertySchema.path("$ref").asText())
+                .as("%s.%s schema", schemaName, property)
+                .isEqualTo("#/components/schemas/" + expectedSchema);
     }
 
     private static void assertSensitiveResponseFieldOwners(

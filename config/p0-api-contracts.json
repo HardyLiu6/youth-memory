@@ -2,7 +2,7 @@
   "version": 2,
   "basePath": "/api/v1",
   "counts": {
-    "canonical": 35,
+    "canonical": 36,
     "compatibility": 4
   },
   "canonicalOperations": [
@@ -29,6 +29,7 @@
     { "method": "POST", "path": "/api/v1/users/me/deletion-request", "failureResponses": ["401", "403", "405", "500"] },
     { "method": "GET", "path": "/api/v1/users/me", "failureResponses": ["401", "403", "404", "405", "500"] },
     { "method": "PUT", "path": "/api/v1/users/me", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
+    { "method": "PUT", "path": "/api/v1/users/me/card-style", "failureResponses": ["400", "401", "403", "404", "405", "409", "500"] },
     { "method": "PUT", "path": "/api/v1/users/me/contacts", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
     { "method": "GET", "path": "/api/v1/users", "failureResponses": ["400", "401", "403", "405", "500"] },
     { "method": "GET", "path": "/api/v1/users/{userId}", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
