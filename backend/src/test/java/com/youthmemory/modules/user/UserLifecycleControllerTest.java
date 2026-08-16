@@ -12,6 +12,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.youthmemory.modules.media.dto.MediaUploadResponse;
 import com.youthmemory.modules.media.service.MediaPurpose;
 import com.youthmemory.modules.user.controller.UserController;
+import com.youthmemory.modules.user.card.CardAccent;
+import com.youthmemory.modules.user.card.CardAvatarShape;
+import com.youthmemory.modules.user.card.CardBackground;
+import com.youthmemory.modules.user.card.CardStyleResponse;
+import com.youthmemory.modules.user.card.UserCardStyleService;
 import com.youthmemory.modules.user.service.DirectoryService;
 import com.youthmemory.modules.user.service.UserLifecycleService;
 import com.youthmemory.modules.user.service.UserProfileService;
@@ -33,6 +38,7 @@ class UserLifecycleControllerTest {
     @MockitoBean private UserProfileService profiles;
     @MockitoBean private DirectoryService directory;
     @MockitoBean private UserLifecycleService lifecycle;
+    @MockitoBean private UserCardStyleService cardStyles;
 
     @Test
     void avatarRouteAcceptsMultipartAndReturnsSafeBoundAssetResponse() throws Exception {
@@ -60,5 +66,25 @@ class UserLifecycleControllerTest {
                 .andExpect(jsonPath("$.code").value(0));
 
         verify(lifecycle).requestDeletion(USER_ID);
+    }
+
+    @Test
+    void cardBackgroundRouteAcceptsMultipartAndReturnsOnlyTheSafeBinding() throws Exception {
+        byte[] bytes = {1, 2, 3};
+        when(cardStyles.replaceBackground(any(), any(), any(), any())).thenReturn(
+                new CardStyleResponse(
+                        CardBackground.CUSTOM, ASSET_ID, CardAccent.DEFAULT, CardAvatarShape.CIRCLE,
+                        true, true, true, true, true, true, true));
+
+        mockMvc.perform(multipart("/api/v1/users/me/card-background")
+                        .file(new MockMultipartFile("file", "background.png", "image/png", bytes))
+                        .with(jwt().jwt(token -> token.subject(USER_ID.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.background").value("CUSTOM"))
+                .andExpect(jsonPath("$.data.backgroundAssetId").value(ASSET_ID.toString()))
+                .andExpect(jsonPath("$.data.objectKey").doesNotExist())
+                .andExpect(jsonPath("$.data.bucketName").doesNotExist());
+
+        verify(cardStyles).replaceBackground(USER_ID, bytes, "background.png", "image/png");
     }
 }

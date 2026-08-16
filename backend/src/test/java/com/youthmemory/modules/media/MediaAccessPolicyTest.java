@@ -21,10 +21,11 @@ class MediaAccessPolicyTest {
     @Test
     void ownerCanAccessWithoutCrossModuleVisibilityLookup() {
         UUID ownerId = UUID.randomUUID();
+        when(userVisibility.lockActiveParticipants(ownerId, ownerId)).thenReturn(true);
 
         assertThat(policy.canAccess(ownerId, asset(ownerId, MediaPurpose.AVATAR))).isTrue();
 
-        verifyNoInteractions(userVisibility);
+        verify(userVisibility).lockActiveParticipants(ownerId, ownerId);
     }
 
     @Test
@@ -33,9 +34,11 @@ class MediaAccessPolicyTest {
         UUID assetId = UUID.randomUUID();
         MediaAssetEntity asset = asset(ownerId, MediaPurpose.AVATAR);
         asset.setId(assetId);
+        UUID viewerId = UUID.randomUUID();
+        when(userVisibility.lockActiveParticipants(viewerId, ownerId)).thenReturn(true);
         when(userVisibility.isAvatarVisible(ownerId, assetId)).thenReturn(true);
 
-        assertThat(policy.canAccess(UUID.randomUUID(), asset)).isTrue();
+        assertThat(policy.canAccess(viewerId, asset)).isTrue();
 
         verify(userVisibility).isAvatarVisible(ownerId, assetId);
     }
@@ -43,10 +46,56 @@ class MediaAccessPolicyTest {
     @Test
     void nonOwnerSiteImageIsNotVisibleInP0() {
         UUID ownerId = UUID.randomUUID();
+        UUID viewerId = UUID.randomUUID();
+        when(userVisibility.lockActiveParticipants(viewerId, ownerId)).thenReturn(true);
 
-        assertThat(policy.canAccess(UUID.randomUUID(), asset(ownerId, MediaPurpose.SITE_IMAGE))).isFalse();
+        assertThat(policy.canAccess(viewerId, asset(ownerId, MediaPurpose.SITE_IMAGE))).isFalse();
 
-        verifyNoInteractions(userVisibility);
+        verify(userVisibility).lockActiveParticipants(viewerId, ownerId);
+    }
+
+    @Test
+    void nonOwnerCardBackgroundRequiresTheCurrentPublicBinding() {
+        UUID ownerId = UUID.randomUUID();
+        UUID assetId = UUID.randomUUID();
+        MediaAssetEntity asset = asset(ownerId, MediaPurpose.PROFILE_CARD_BACKGROUND);
+        asset.setId(assetId);
+        UUID viewerId = UUID.randomUUID();
+        when(userVisibility.lockActiveParticipants(viewerId, ownerId)).thenReturn(true);
+        when(userVisibility.isCurrentPublicCardBackground(ownerId, assetId)).thenReturn(true);
+
+        assertThat(policy.canAccess(viewerId, asset)).isTrue();
+
+        verify(userVisibility).isCurrentPublicCardBackground(ownerId, assetId);
+    }
+
+    @Test
+    void nonOwnerCannotAccessDetachedCardBackground() {
+        UUID ownerId = UUID.randomUUID();
+        UUID assetId = UUID.randomUUID();
+        MediaAssetEntity asset = asset(ownerId, MediaPurpose.PROFILE_CARD_BACKGROUND);
+        asset.setId(assetId);
+        UUID viewerId = UUID.randomUUID();
+        when(userVisibility.lockActiveParticipants(viewerId, ownerId)).thenReturn(true);
+        when(userVisibility.isCurrentPublicCardBackground(ownerId, assetId)).thenReturn(false);
+
+        assertThat(policy.canAccess(viewerId, asset)).isFalse();
+
+        verify(userVisibility).isCurrentPublicCardBackground(ownerId, assetId);
+    }
+
+    @Test
+    void inactiveOwnerFailsClosedBeforeBindingLookup() {
+        UUID ownerId = UUID.randomUUID();
+        UUID viewerId = UUID.randomUUID();
+        MediaAssetEntity asset = asset(ownerId, MediaPurpose.PROFILE_CARD_BACKGROUND);
+        when(userVisibility.lockActiveParticipants(viewerId, ownerId)).thenReturn(false);
+
+        assertThat(policy.canAccess(viewerId, asset)).isFalse();
+
+        verify(userVisibility).lockActiveParticipants(viewerId, ownerId);
+        verify(userVisibility, org.mockito.Mockito.never())
+                .isCurrentPublicCardBackground(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
     private static MediaAssetEntity asset(UUID ownerId, MediaPurpose purpose) {

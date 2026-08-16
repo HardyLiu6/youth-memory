@@ -368,6 +368,7 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 | Bucket | 内容 | 访问策略 |
 |---|---|---|
 | `youth-memory-avatar` | 用户头像 | 私有 |
+| `youth-memory-card-background` | 用户名片自定义背景 | 私有 |
 | `youth-memory-memories` | 回忆墙图片 | 私有 |
 | `youth-memory-site` | 经授权可在公开首页使用的站点资源 | 可公开读或私有签名读，按资源单独决定 |
 | `youth-memory-temp` | 未完成上传的临时对象 | 私有，定期清理 |
@@ -477,7 +478,7 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 | `id`、`owner_id` | 资源 ID 与上传者 |
 | `bucket_name`、`object_key` | 私有对象定位，组合唯一 |
 | `content_type`、`size_bytes`、`width`、`height`、`sha256` | 服务端识别出的元数据 |
-| `purpose` | P0 仅 `AVATAR` / `SITE_IMAGE`；`MEMORY_IMAGE` 随 P1 回忆墙迁移加入 |
+| `purpose` | P0 仅 `AVATAR` / `SITE_IMAGE` / `PROFILE_CARD_BACKGROUND`；`MEMORY_IMAGE` 随 P1 回忆墙迁移加入 |
 | `status` | `TEMPORARY` / `ACTIVE` / `PENDING_DELETE` / `DELETED` |
 | `created_at`、`deleted_at` | 生命周期追踪 |
 
@@ -546,6 +547,8 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 | `PUT` | `/api/v1/users/me` | `ACTIVE`、`PENDING`、`REJECTED` | 更新我的资料和展示设置 |
 | `PUT` | `/api/v1/users/me/contacts` | `ACTIVE` | 完整替换我的联系方式设置；登录邮箱与公开联系方式保持分离 |
 | `POST` | `/api/v1/users/me/avatar` | `ACTIVE` | 上传/替换头像 |
+| `PUT` | `/api/v1/users/me/card-style` | `ACTIVE` | 完整替换服务端名片样式；自定义背景只能保留当前绑定 |
+| `POST` | `/api/v1/users/me/card-background` | `ACTIVE` | 上传、净化并原子替换私有名片背景 |
 | `POST` | `/api/v1/users/me/deletion-request` | `ACTIVE`、`PENDING`、`REJECTED`；`DELETED` 旧令牌重试保持幂等成功 | 立即隐藏账号并提交删除请求 |
 | `GET` | `/api/v1/users` | `ACTIVE` | 同学录；支持 `keyword`、`cityCode`、`currentStatus`、`className`、`graduationYear`、分页 |
 | `GET` | `/api/v1/users/{userId}` | `ACTIVE` | 获取经隐私过滤后的用户详情（联系方式返回脱敏值） |
@@ -573,7 +576,7 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 | `PATCH` | `/api/v1/admin/media-assets/{assetId}` | 管理员 | 将指定 ACTIVE 媒体标记为待删除（canonical item PATCH） |
 | `GET` | `/api/v1/admin/audit-logs` | 管理员 | 查看审计日志 |
 
-P0 canonical 清单共 35 个操作（包含受控区县目录读取）。为兼容旧管理端请求，后端暂时保留 `PATCH /api/v1/admin/users`、`PATCH /api/v1/admin/invite-codes`、`PATCH /api/v1/admin/media-assets`、`PATCH /api/v1/admin/food-map-profiles` 四个 collection PATCH；它们仅作为兼容入口，不计入 canonical 分母，新客户端必须使用上表的 item PATCH。
+P0 canonical 清单共 37 个操作（包含受控区县目录读取、名片样式与名片背景替换）。为兼容旧管理端请求，后端暂时保留 `PATCH /api/v1/admin/users`、`PATCH /api/v1/admin/invite-codes`、`PATCH /api/v1/admin/media-assets`、`PATCH /api/v1/admin/food-map-profiles` 四个 collection PATCH；它们仅作为兼容入口，不计入 canonical 分母，新客户端必须使用上表的 item PATCH。
 
 P1 新增 `/api/v1/memories` 与对应后台审核接口。图片上传不同时保留专用的 `/memories/upload` 接口，统一由媒体接口处理，减少重复权限和类型校验逻辑。
 

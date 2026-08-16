@@ -88,6 +88,22 @@ public class UserController {
     }
 
     /**
+     * 上传、净化并原子替换当前 ACTIVE 用户的私有名片背景。
+     *
+     * @param jwt Spring Security 校验后的访问令牌
+     * @param file 待安全处理的名片背景图片
+     * @return 只包含安全绑定信息的最新名片样式
+     * @throws IOException 无法读取上传内容时抛出
+     * @author LJD
+     */
+    @PostMapping(path = "/me/card-background", consumes = "multipart/form-data")
+    public ApiResponse<CardStyleResponse> uploadCardBackground(
+            @AuthenticationPrincipal Jwt jwt, @RequestPart("file") MultipartFile file) throws IOException {
+        return ApiResponseFactory.success(cardStyleService.replaceBackground(
+                currentUserId(jwt), file.getBytes(), file.getOriginalFilename(), file.getContentType()));
+    }
+
+    /**
      * 申请删除当前账号并立即关闭全部成员可见入口。
      *
      * @param jwt Spring Security 校验后的访问令牌

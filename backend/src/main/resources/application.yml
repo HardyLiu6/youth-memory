@@ -33,9 +33,12 @@ app:
     secret-key: ${MINIO_SECRET_KEY}
     avatar-bucket: ${MEDIA_AVATAR_BUCKET:youth-memory-avatar}
     site-image-bucket: ${MEDIA_SITE_BUCKET:youth-memory-site}
+    card-background-bucket: ${MEDIA_CARD_BACKGROUND_BUCKET:youth-memory-card-background}
     avatar-max-bytes: ${MEDIA_AVATAR_MAX_BYTES:2097152}
     site-image-max-bytes: ${MEDIA_SITE_MAX_BYTES:10485760}
+    card-background-max-bytes: ${MEDIA_CARD_BACKGROUND_MAX_BYTES:10485760}
     max-pixels: ${MEDIA_MAX_PIXELS:20000000}
+    card-background-max-pixels: ${MEDIA_CARD_BACKGROUND_MAX_PIXELS:20000000}
     access-url-ttl: ${MEDIA_ACCESS_URL_TTL:5m}
     temporary-retention: ${MEDIA_TEMPORARY_RETENTION:24h}
     cleanup-batch-size: ${MEDIA_CLEANUP_BATCH_SIZE:100}

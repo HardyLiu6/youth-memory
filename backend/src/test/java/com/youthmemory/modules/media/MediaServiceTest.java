@@ -48,6 +48,7 @@ class MediaServiceTest {
         properties = new MediaProperties();
         properties.setAvatarBucket("avatars-private");
         properties.setSiteImageBucket("site-private");
+        properties.setCardBackgroundBucket("card-background-private");
         properties.setAccessUrlTtl(Duration.ofMinutes(5));
         service = new MediaService(currentUsers, processor, storage, repository, accessPolicy, properties);
     }
@@ -73,6 +74,7 @@ class MediaServiceTest {
         properties.setAccessUrlTtl(ttl);
         when(repository.findActiveById(assetId)).thenReturn(Optional.of(asset));
         when(accessPolicy.canAccess(viewerId, asset)).thenReturn(true);
+        when(repository.findActiveByIdForShare(assetId)).thenReturn(Optional.of(asset));
 
         assertThatThrownBy(() -> service.createAccessUrl(viewerId, assetId))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
@@ -117,6 +119,70 @@ class MediaServiceTest {
         order.verify(repository).insert(asset.getValue());
         order.verify(storage).put("avatars-private", asset.getValue().getObjectKey(), sanitized, "image/jpeg");
         order.verify(repository).activateTemporary(asset.getValue().getId());
+    }
+
+    @Test
+    void stagesCardBackgroundInDedicatedPrivateLocationWithoutUserDataOrActivation() {
+        byte[] original = {1, 2};
+        byte[] sanitized = {3, 4};
+        when(processor.process(original, "image/png", MediaPurpose.PROFILE_CARD_BACKGROUND))
+                .thenReturn(new MediaImageProcessor.ProcessedImage(sanitized, "image/png", "png", 10, 20,
+                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+        when(repository.insert(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = service.stageTemporaryCardBackground(
+                ownerId, original, "alice@example.com.png", "image/png");
+
+        assertThat(result.purpose()).isEqualTo(MediaPurpose.PROFILE_CARD_BACKGROUND);
+        var asset = org.mockito.ArgumentCaptor.forClass(MediaAssetEntity.class);
+        verify(repository).insert(asset.capture());
+        assertThat(asset.getValue().getStatus()).isEqualTo("TEMPORARY");
+        assertThat(asset.getValue().getBucketName()).isEqualTo("card-background-private");
+        assertThat(asset.getValue().getObjectKey()).startsWith("card-backgrounds/").endsWith(".png")
+                .doesNotContain("alice").doesNotContain(ownerId.toString());
+        verify(storage).put("card-background-private", asset.getValue().getObjectKey(), sanitized, "image/png");
+        verify(repository, never()).activateStagedCardBackground(any(), any());
+        verify(repository, never()).activateTemporary(any());
+    }
+
+    @Test
+    void genericUploadCannotActivateAnUnboundCardBackground() {
+        assertThatThrownBy(() -> service.upload(
+                ownerId, MediaPurpose.PROFILE_CARD_BACKGROUND,
+                new byte[] {1}, "background.png", "image/png"))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST));
+
+        verify(processor, never()).process(any(), any(), any());
+        verify(repository, never()).insert(any());
+        verify(storage, never()).put(any(), any(), any(), any());
+    }
+
+    @Test
+    void activatesOnlyTheDedicatedStagedCardBackgroundContract() {
+        UUID assetId = UUID.randomUUID();
+        when(repository.activateStagedCardBackground(ownerId, assetId)).thenReturn(true);
+
+        service.activateStagedCardBackground(ownerId, assetId);
+
+        verify(repository).activateStagedCardBackground(ownerId, assetId);
+    }
+
+    @Test
+    void cardBackgroundExtensionMismatchFailsBeforePersistence() {
+        byte[] original = {1, 2};
+        when(processor.process(original, "image/png", MediaPurpose.PROFILE_CARD_BACKGROUND))
+                .thenReturn(new MediaImageProcessor.ProcessedImage(
+                        new byte[] {3, 4}, "image/png", "png", 10, 20,
+                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+
+        assertThatThrownBy(() -> service.stageTemporaryCardBackground(
+                ownerId, original, "background.webp", "image/png"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("图片文件扩展名与真实格式不一致");
+
+        verify(repository, never()).insert(any());
+        verify(storage, never()).put(any(), any(), any(), any());
     }
 
     @ParameterizedTest(name = "{0}")
@@ -273,6 +339,7 @@ class MediaServiceTest {
         MediaAssetEntity asset = asset(assetId, ownerId, MediaPurpose.AVATAR);
         when(repository.findActiveById(assetId)).thenReturn(Optional.of(asset));
         when(accessPolicy.canAccess(viewerId, asset)).thenReturn(true);
+        when(repository.findActiveByIdForShare(assetId)).thenReturn(Optional.of(asset));
         URI uri = URI.create("https://storage.invalid/signed");
         when(storage.presignGet("avatars-private", "avatars/random.jpg", Duration.ofMinutes(5))).thenReturn(uri);
 
@@ -280,6 +347,22 @@ class MediaServiceTest {
 
         assertThat(result.url()).isEqualTo(uri.toString());
         assertThat(result.expiresInSeconds()).isEqualTo(300);
+        verify(repository).findActiveByIdForShare(assetId);
+    }
+
+    @Test
+    void refusesToSignWhenAssetIsRevokedBeforeTheFinalShareLock() {
+        UUID assetId = UUID.randomUUID();
+        MediaAssetEntity asset = asset(assetId, ownerId, MediaPurpose.PROFILE_CARD_BACKGROUND);
+        when(repository.findActiveById(assetId)).thenReturn(Optional.of(asset));
+        when(accessPolicy.canAccess(viewerId, asset)).thenReturn(true);
+        when(repository.findActiveByIdForShare(assetId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.createAccessUrl(viewerId, assetId))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.NOT_FOUND));
+
+        verify(storage, never()).presignGet(any(), any(), any());
     }
 
     @Test

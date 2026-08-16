@@ -45,7 +45,7 @@ import org.springframework.util.MultiValueMap;
 /**
  * P0 API 授权矩阵门禁。
  *
- * <p>正式分母只包含 33 个受保护 canonical 操作；4 个旧 collection PATCH
+ * <p>正式分母只包含 34 个受保护 canonical 操作；4 个旧 collection PATCH
  * 作为 supplemental 单列验证。测试按接口的实际权限语义区分合法非 ACTIVE 状态，
  * 不把 {@code /auth/me}、{@code /auth/reapply}、本人资料或删除幂等路径伪造成统一 403。
  *
@@ -110,6 +110,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
             operation("POST", "/api/v1/media", BodyKind.MEDIA_MULTIPART),
             operation("GET", "/api/v1/media/" + NIL_UUID + "/access-url"),
             operation("POST", "/api/v1/users/me/avatar", BodyKind.AVATAR_MULTIPART),
+            operation("POST", "/api/v1/users/me/card-background", BodyKind.CARD_BACKGROUND_MULTIPART),
             operation("PUT", "/api/v1/users/me/card-style", BodyKind.CARD_STYLE),
             operation("PUT", "/api/v1/users/me/contacts", BodyKind.CONTACTS),
             operation("GET", "/api/v1/users?page=1&pageSize=1"),
@@ -179,7 +180,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
     }
 
     @Test
-    void matrixInventoryExactlyMatchesThirtyThreeProtectedCanonicalAndFourSupplementalOperations() throws Exception {
+    void matrixInventoryExactlyMatchesThirtyFourProtectedCanonicalAndFourSupplementalOperations() throws Exception {
         Path testClasses = Path.of(P0AuthorizationMatrixIntegrationTest.class
                 .getProtectionDomain().getCodeSource().getLocation().toURI());
         JsonNode manifest = new ObjectMapper().readTree(
@@ -189,9 +190,9 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
         Set<OperationKey> protectedCanonical = new LinkedHashSet<>(manifestCanonical);
         protectedCanonical.removeAll(PUBLIC_OPERATIONS);
 
-        assertThat(manifestCanonical).hasSize(36);
+        assertThat(manifestCanonical).hasSize(37);
         assertThat(protectedCanonical)
-                .hasSize(33)
+                .hasSize(34)
                 .containsExactlyInAnyOrderElementsOf(keys(CANONICAL_PROTECTED_OPERATIONS));
         assertThat(operationKeys(manifest.path("compatibilityOperations")))
                 .hasSize(4)
@@ -321,7 +322,8 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
 
     private ResponseEntity<Map> exchange(Operation operation, HttpHeaders headers) {
         if (operation.bodyKind() == BodyKind.MEDIA_MULTIPART
-                || operation.bodyKind() == BodyKind.AVATAR_MULTIPART) {
+                || operation.bodyKind() == BodyKind.AVATAR_MULTIPART
+                || operation.bodyKind() == BodyKind.CARD_BACKGROUND_MULTIPART) {
             return multipart(operation, headers);
         }
         if (operation.bodyKind() == BodyKind.NONE) {
@@ -413,7 +415,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
 
     private static Map<String, Object> jsonBody(BodyKind kind) {
         return switch (kind) {
-            case NONE, MEDIA_MULTIPART, AVATAR_MULTIPART -> Map.of();
+            case NONE, MEDIA_MULTIPART, AVATAR_MULTIPART, CARD_BACKGROUND_MULTIPART -> Map.of();
             case REAPPLY -> Map.of(
                     "realName", "授权矩阵同学",
                     "nickname", "矩阵",
@@ -659,6 +661,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
         CONTACT_REVEAL,
         MEDIA_MULTIPART,
         AVATAR_MULTIPART,
+        CARD_BACKGROUND_MULTIPART,
         ADMIN_USER_PATH,
         ADMIN_USER_COLLECTION,
         ADMIN_INVITE_CREATE,

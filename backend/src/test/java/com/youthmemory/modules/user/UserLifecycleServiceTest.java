@@ -15,6 +15,7 @@ import com.youthmemory.modules.media.service.MediaPurpose;
 import com.youthmemory.modules.media.service.MediaService;
 import com.youthmemory.modules.user.repository.UserRepository;
 import com.youthmemory.modules.user.repository.UserAvatarBinding;
+import com.youthmemory.modules.user.card.UserCardStyleService;
 import com.youthmemory.modules.user.service.UserLifecycleService;
 import java.time.Clock;
 import java.time.Instant;
@@ -37,13 +38,15 @@ class UserLifecycleServiceTest {
     @Mock private CurrentUserService currentUsers;
     @Mock private UserRepository users;
     @Mock private MediaService media;
+    @Mock private UserCardStyleService cardStyleService;
     @Mock private MemberActivityService activityService;
     private UserLifecycleService service;
 
     @BeforeEach
     void setUp() {
         service = new UserLifecycleService(
-                currentUsers, users, media, Clock.fixed(NOW, ZoneOffset.UTC), activityService);
+                currentUsers, users, media, cardStyleService,
+                Clock.fixed(NOW, ZoneOffset.UTC), activityService);
     }
 
     @Test
@@ -150,6 +153,8 @@ class UserLifecycleServiceTest {
 
         service.requestDeletion(USER_ID);
 
+        verify(cardStyleService).detachBackgroundForAccountDeletion(
+                USER_ID, USER_ID, NOW.atOffset(ZoneOffset.UTC));
         verify(media).scheduleOwnerMediaDeletion(USER_ID, NOW.atOffset(ZoneOffset.UTC));
     }
 

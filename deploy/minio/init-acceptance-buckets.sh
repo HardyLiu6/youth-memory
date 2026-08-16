@@ -9,7 +9,7 @@ export MC_HOST_acceptance="http://${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}@minio:
 if [ "${1:-init}" = "verify" ]; then
   bucket="${2:-}"
   case "${bucket}" in
-    youth-memory-avatar|youth-memory-memories|youth-memory-site|youth-memory-temp) ;;
+    youth-memory-avatar|youth-memory-card-background|youth-memory-memories|youth-memory-site|youth-memory-temp) ;;
     *) printf '%s\n' 'Invalid acceptance bucket.' >&2; exit 2 ;;
   esac
   mc stat "acceptance/${bucket}" >/dev/null
@@ -23,7 +23,7 @@ if [ "${1:-init}" = "verify" ]; then
   exit 0
 fi
 
-for bucket in youth-memory-avatar youth-memory-memories youth-memory-site youth-memory-temp; do
+for bucket in youth-memory-avatar youth-memory-card-background youth-memory-memories youth-memory-site youth-memory-temp; do
   mc mb --quiet --ignore-existing "acceptance/${bucket}"
   mc anonymous set none "acceptance/${bucket}" >/dev/null
 done

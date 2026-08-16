@@ -3,6 +3,7 @@ package com.youthmemory.modules.user.card;
 import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUserService;
+import com.youthmemory.modules.media.dto.MediaUploadResponse;
 import com.youthmemory.modules.media.service.MediaService;
 import com.youthmemory.modules.user.repository.UserRepository;
 import java.time.Clock;
@@ -110,6 +111,101 @@ public class UserCardStyleService {
             mediaService.scheduleDeletion(userId, boundAssetId);
         }
         return response;
+    }
+
+    /**
+     * 净化、暂存并原子替换当前 ACTIVE 用户的名片背景。
+     *
+     * <p>媒体元数据以独立事务暂存；名片绑定、新媒体激活和旧媒体删除调度在同一
+     * 用户事务内完成。后三步任一失败时回滚旧绑定，新媒体保持 TEMPORARY 供定时清理。</p>
+     *
+     * @param userId 当前用户主键
+     * @param bytes 原始图片内容
+     * @param originalFilename 原始文件名
+     * @param claimedContentType 客户端声明的 MIME 类型
+     * @return 包含服务端当前背景绑定的权威名片样式
+     * @author LJD
+     */
+    @Transactional
+    public CardStyleResponse replaceBackground(
+            UUID userId,
+            byte[] bytes,
+            String originalFilename,
+            String claimedContentType) {
+        MediaUploadResponse staged = mediaService.stageTemporaryCardBackground(
+                userId, bytes, originalFilename, claimedContentType);
+        String status = userRepository.lockAccountStatusById(userId)
+                .orElseThrow(() -> new BusinessException(ApiResultCode.NOT_FOUND));
+        if (!"ACTIVE".equals(status)) {
+            throw new BusinessException(ApiResultCode.ACCOUNT_NOT_ACTIVE);
+        }
+
+        UserCardStyleRepository.StoredCardStyle stored = repository.lockByUserId(userId).orElse(null);
+        Integer expectedVersion = stored == null ? null : stored.version();
+        CardStyleResponse existing = stored == null ? CardStyleResponse.defaults() : stored.style();
+        UUID oldAssetId = existing.backgroundAssetId();
+        OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+
+        if (!repository.bindCustom(userId, staged.id(), expectedVersion, userId, now)) {
+            throw new BusinessException(ApiResultCode.INTERNAL_ERROR, "名片背景绑定失败");
+        }
+        mediaService.activateStagedCardBackground(userId, staged.id());
+        if (oldAssetId != null) {
+            mediaService.scheduleDeletion(userId, oldAssetId);
+        }
+        return new CardStyleResponse(
+                CardBackground.CUSTOM,
+                staged.id(),
+                existing.accent(),
+                existing.avatarShape(),
+                existing.showAvatar(),
+                existing.showRealNameBadge(),
+                existing.showBio(),
+                existing.showCity(),
+                existing.showGraduationYear(),
+                existing.showClassName(),
+                existing.showCurrentStatus());
+    }
+
+    /**
+     * 在账号删除事务内撤销当前名片背景绑定。
+     *
+     * @param userId 被删除的用户主键
+     * @param actorId 操作人主键
+     * @param now 撤销时间
+     * @author LJD
+     */
+    @Transactional
+    public void detachBackgroundForAccountDeletion(UUID userId, UUID actorId, OffsetDateTime now) {
+        UserCardStyleRepository.StoredCardStyle stored = repository.lockByUserId(userId).orElse(null);
+        if (stored == null || stored.style().backgroundAssetId() == null) {
+            return;
+        }
+        if (!repository.clearBindingIfMatches(userId, stored.style().backgroundAssetId(),
+                stored.version(), actorId, now)) {
+            throw new BusinessException(ApiResultCode.INTERNAL_ERROR, "名片背景撤销失败");
+        }
+    }
+
+    /**
+     * 在管理员媒体删除事务内撤销仍匹配的名片背景绑定。
+     *
+     * @param assetId 待删除媒体主键
+     * @param actorId 管理员主键
+     * @author LJD
+     */
+    @Transactional
+    public void detachBackgroundForMediaDeletion(UUID assetId, UUID actorId) {
+        UserCardStyleRepository.BackgroundBinding binding = repository.lockByBackgroundAssetId(assetId)
+                .orElse(null);
+        if (binding == null) {
+            return;
+        }
+        OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        if (!repository.clearBindingIfMatches(
+                binding.userId(), binding.assetId(), binding.version(), actorId, now)) {
+            throw new BusinessException(ApiResultCode.INTERNAL_ERROR, "名片背景撤销失败");
+        }
     }
 
     private static CardStyleResponse response(UpdateCardStyleRequest request, UUID backgroundAssetId) {

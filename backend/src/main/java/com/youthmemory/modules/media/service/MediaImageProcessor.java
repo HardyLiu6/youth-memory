@@ -10,8 +10,11 @@ import java.io.ByteArrayOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.Locale;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import org.springframework.stereotype.Component;
 
 /**
@@ -36,10 +39,18 @@ public class MediaImageProcessor {
      * @author LJD
      */
     public ProcessedImage process(byte[] bytes, String claimedContentType, MediaPurpose purpose) {
-        long limit = purpose == MediaPurpose.AVATAR ? properties.getAvatarMaxBytes() : properties.getSiteImageMaxBytes();
+        long limit = switch (purpose) {
+            case AVATAR -> properties.getAvatarMaxBytes();
+            case SITE_IMAGE -> properties.getSiteImageMaxBytes();
+            case PROFILE_CARD_BACKGROUND -> properties.getCardBackgroundMaxBytes();
+        };
         if (bytes == null || bytes.length == 0) throw bad("图片文件不能为空");
         if (bytes.length > limit) {
-            String label = purpose == MediaPurpose.AVATAR ? "头像图片" : "站点图片";
+            String label = switch (purpose) {
+                case AVATAR -> "头像图片";
+                case SITE_IMAGE -> "站点图片";
+                case PROFILE_CARD_BACKGROUND -> "名片背景图片";
+            };
             throw bad(label + "不能超过 " + limit + " 字节");
         }
         ImageFormat format = ImageFormat.detect(bytes);
@@ -48,11 +59,10 @@ public class MediaImageProcessor {
             throw bad("图片声明类型与真实格式不一致");
         }
         try {
-            BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(bytes));
-            if (decoded == null) throw bad("图片内容无法解码");
-            long pixels = Math.multiplyExact((long) decoded.getWidth(), decoded.getHeight());
-            if (pixels > properties.getMaxPixels()) throw bad("图片像素尺寸超过限制");
-            if (format == ImageFormat.WEBP && containsWebpAnimation(bytes)) throw bad("不支持动画 WebP 图片");
+            long pixelLimit = purpose == MediaPurpose.PROFILE_CARD_BACKGROUND
+                    ? properties.getCardBackgroundMaxPixels()
+                    : properties.getMaxPixels();
+            BufferedImage decoded = decodeWithinPixelLimit(bytes, format, pixelLimit);
             BufferedImage clean = normalized(decoded, format);
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             if (!ImageIO.write(clean, format.writer, output)) throw bad("图片格式暂不支持安全处理");
@@ -63,6 +73,36 @@ public class MediaImageProcessor {
             throw exception;
         } catch (Exception exception) {
             throw bad("图片内容无法安全处理");
+        }
+    }
+
+    private static BufferedImage decodeWithinPixelLimit(byte[] bytes, ImageFormat format, long pixelLimit)
+            throws java.io.IOException {
+        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            if (input == null) throw bad("图片内容无法解码");
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) throw bad("图片内容无法解码");
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(input, false, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                if (width <= 0 || height <= 0 || Math.multiplyExact((long) width, height) > pixelLimit) {
+                    throw bad("图片像素尺寸超过限制");
+                }
+                if (format == ImageFormat.WEBP && containsWebpAnimation(bytes)) {
+                    throw bad("不支持动画 WebP 图片");
+                }
+                BufferedImage decoded = reader.read(0);
+                if (decoded == null) throw bad("图片内容无法解码");
+                return decoded;
+            } catch (BusinessException exception) {
+                throw exception;
+            } catch (java.io.IOException exception) {
+                throw bad("图片内容无法解码");
+            } finally {
+                reader.dispose();
+            }
         }
     }
 

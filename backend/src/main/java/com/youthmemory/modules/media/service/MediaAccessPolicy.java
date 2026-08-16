@@ -33,12 +33,23 @@ public class MediaAccessPolicy {
      * @author LJD
      */
     public boolean canAccess(UUID viewerId, MediaAssetEntity asset) {
+        if (!userMediaVisibilityService.lockActiveParticipants(viewerId, asset.getOwnerId())) {
+            return false;
+        }
         if (viewerId.equals(asset.getOwnerId())) {
             return true;
         }
-        if (!MediaPurpose.AVATAR.name().equals(asset.getPurpose())) {
+        MediaPurpose purpose;
+        try {
+            purpose = MediaPurpose.valueOf(asset.getPurpose());
+        } catch (IllegalArgumentException | NullPointerException exception) {
             return false;
         }
-        return userMediaVisibilityService.isAvatarVisible(asset.getOwnerId(), asset.getId());
+        return switch (purpose) {
+            case AVATAR -> userMediaVisibilityService.isAvatarVisible(asset.getOwnerId(), asset.getId());
+            case PROFILE_CARD_BACKGROUND -> userMediaVisibilityService.isCurrentPublicCardBackground(
+                    asset.getOwnerId(), asset.getId());
+            case SITE_IMAGE -> false;
+        };
     }
 }

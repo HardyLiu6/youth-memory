@@ -272,6 +272,7 @@ class MediaControllerTest {
         UUID assetId = UUID.randomUUID();
         MediaAssetEntity asset = activeAsset(assetId, OWNER_ID);
         when(repository.findActiveById(assetId)).thenReturn(Optional.of(asset));
+        when(repository.findActiveByIdForShare(assetId)).thenReturn(Optional.of(asset));
         when(accessPolicy.canAccess(OWNER_ID, asset)).thenReturn(true);
         when(storage.presignGet("avatars-private", "avatars/random.jpg", Duration.ofMinutes(5)))
                 .thenReturn(URI.create("https://storage.invalid/signed-owner"));
@@ -288,6 +289,7 @@ class MediaControllerTest {
         UUID visibleId = UUID.randomUUID();
         MediaAssetEntity visible = activeAsset(visibleId, OWNER_ID);
         when(repository.findActiveById(visibleId)).thenReturn(Optional.of(visible));
+        when(repository.findActiveByIdForShare(visibleId)).thenReturn(Optional.of(visible));
         when(accessPolicy.canAccess(VIEWER_ID, visible)).thenReturn(true);
         when(storage.presignGet("avatars-private", "avatars/random.jpg", Duration.ofMinutes(5)))
                 .thenReturn(URI.create("https://storage.invalid/signed-visible"));

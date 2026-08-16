@@ -8,6 +8,7 @@ import com.youthmemory.modules.admin.dto.AdminMediaActionRequest;
 import com.youthmemory.modules.auth.service.AdmissionRateLimiter;
 import com.youthmemory.modules.media.dto.MediaGovernanceAssetResponse;
 import com.youthmemory.modules.media.service.MediaGovernanceService;
+import com.youthmemory.modules.user.card.UserCardStyleService;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,7 @@ public class AdminMediaGovernanceService {
     private static final String AUDIT_ACTION = "MEDIA_DELETE";
     private final CurrentUserService currentUserService;
     private final MediaGovernanceService mediaGovernanceService;
+    private final UserCardStyleService cardStyleService;
     private final AdminAuditService adminAuditService;
     private final AdmissionRateLimiter admissionRateLimiter;
 
@@ -32,15 +34,17 @@ public class AdminMediaGovernanceService {
      *
      * @param currentUserService 当前用户服务
      * @param mediaGovernanceService 媒体公开治理服务
+     * @param cardStyleService 用户名片样式公开应用服务
      * @param adminAuditService 管理员审计服务
      * @param admissionRateLimiter 管理员写限流器
      * @author LJD
      */
     public AdminMediaGovernanceService(CurrentUserService currentUserService,
-            MediaGovernanceService mediaGovernanceService, AdminAuditService adminAuditService,
-            AdmissionRateLimiter admissionRateLimiter) {
+            MediaGovernanceService mediaGovernanceService, UserCardStyleService cardStyleService,
+            AdminAuditService adminAuditService, AdmissionRateLimiter admissionRateLimiter) {
         this.currentUserService = currentUserService;
         this.mediaGovernanceService = mediaGovernanceService;
+        this.cardStyleService = cardStyleService;
         this.adminAuditService = adminAuditService;
         this.admissionRateLimiter = admissionRateLimiter;
     }
@@ -97,10 +101,11 @@ public class AdminMediaGovernanceService {
         String reason = AdminGovernanceReasonPolicy.require("DELETE", request.reason());
         admissionRateLimiter.checkAdminWrite(actorId);
         reason = adminAuditService.sanitizeReasonSummary(reason);
+        adminAuditService.append(actorId, actorIp, TARGET_TYPE, assetId, AUDIT_ACTION, reason);
+        cardStyleService.detachBackgroundForMediaDeletion(assetId, actorId);
         if (!mediaGovernanceService.scheduleDeletion(assetId)) {
             throw new BusinessException(ApiResultCode.CONFLICT, "媒体状态已变更，请刷新后重试");
         }
-        adminAuditService.append(actorId, actorIp, TARGET_TYPE, assetId, AUDIT_ACTION, reason);
     }
 
     private static void requireDeleteAction(String value) {

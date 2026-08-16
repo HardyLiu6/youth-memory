@@ -34,9 +34,10 @@ MINIO_SECRET_KEY="${MINIO_SECRET_KEY:?MINIO_SECRET_KEY is required (set in .env 
 MINIO_CONTAINER="${MINIO_CONTAINER:-youth-memory-minio-1}"
 MINIO_NETWORK="${MINIO_NETWORK:-$(docker inspect "${MINIO_CONTAINER}" --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' 2>/dev/null || echo youth-memory_default)}"
 
-# 需求文档 §7.1：头像 / 回忆图片 / 站点资源 / 临时对象，默认均为私有
+# 需求文档 §7.1：所有业务媒体与临时对象默认均为私有
 BUCKETS=(
   "youth-memory-avatar"
+  "youth-memory-card-background"
   "youth-memory-memories"
   "youth-memory-site"
   "youth-memory-temp"

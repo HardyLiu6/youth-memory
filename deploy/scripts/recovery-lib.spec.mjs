@@ -534,7 +534,7 @@ test('CLI is a real same-SHA two-run orchestrator and never shells secrets throu
   assert.doesNotMatch(cli, /console\.(?:log|error)\([^)]*(?:token|password|email|contact|url)/i)
 })
 
-test('pinned mc transfer script covers four buckets, metadata manifest and private permissions', async () => {
+test('pinned mc transfer script covers every private media bucket, metadata manifest and permissions', async () => {
   const script = await readFile(new URL('../minio/recovery-transfer.sh', import.meta.url), 'utf8')
   assert.match(script, /^#!\/bin\/sh\n/m)
   assert.match(script, /set -eu/)
@@ -596,7 +596,8 @@ esac
 })
 
 const RECOVERY_BUCKET_NAMES = [
-  'youth-memory-avatar', 'youth-memory-memories', 'youth-memory-site', 'youth-memory-temp',
+  'youth-memory-avatar', 'youth-memory-card-background', 'youth-memory-memories',
+  'youth-memory-site', 'youth-memory-temp',
 ]
 
 function run(role, basePort) {
@@ -644,7 +645,7 @@ function passingReport() {
     target: { projectName: `ym-acceptance-${sha.slice(0, 12)}-b12345`, serviceCount: 6 },
     backup: {
       manifestSha256: '4'.repeat(64), postgresSha256: '5'.repeat(64),
-      objectInventorySha256: '6'.repeat(64), objectCount: 1, bucketCount: 4,
+      objectInventorySha256: '6'.repeat(64), objectCount: 1, bucketCount: RECOVERY_BUCKET_NAMES.length,
       privateBackupRetained: true,
     },
     sourceSnapshot,

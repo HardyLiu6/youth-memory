@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 媒体上传、元数据持久化与短时访问授权应用服务。
@@ -65,6 +66,9 @@ public class MediaService {
      */
     public MediaUploadResponse upload(UUID userId, MediaPurpose purpose, byte[] bytes,
             String originalFilename, String claimedContentType) {
+        if (purpose == MediaPurpose.PROFILE_CARD_BACKGROUND) {
+            throw new BusinessException(ApiResultCode.BAD_REQUEST, "名片背景必须通过专用绑定接口上传");
+        }
         StagedMedia staged = stage(userId, purpose, bytes, originalFilename, claimedContentType);
         if (!repository.activateTemporary(staged.response().id())) {
             try {
@@ -105,6 +109,35 @@ public class MediaService {
         }
     }
 
+    /**
+     * 安全处理并暂存当前 ACTIVE 用户的名片背景，不提前激活媒体。
+     *
+     * @param ownerId 媒体所有者主键
+     * @param bytes 原始图片内容
+     * @param originalFilename 原始文件名
+     * @param claimedContentType 客户端声明的 MIME 类型
+     * @return 不含对象定位信息的 TEMPORARY 媒体响应
+     * @author LJD
+     */
+    public MediaUploadResponse stageTemporaryCardBackground(UUID ownerId, byte[] bytes,
+            String originalFilename, String claimedContentType) {
+        return stage(ownerId, MediaPurpose.PROFILE_CARD_BACKGROUND,
+                bytes, originalFilename, claimedContentType).response();
+    }
+
+    /**
+     * 在调用方事务内条件激活所有者名下已暂存的名片背景。
+     *
+     * @param ownerId 媒体所有者主键
+     * @param assetId 暂存名片背景资源主键
+     * @author LJD
+     */
+    public void activateStagedCardBackground(UUID ownerId, UUID assetId) {
+        if (!repository.activateStagedCardBackground(ownerId, assetId)) {
+            throw new BusinessException(ApiResultCode.INTERNAL_ERROR, "名片背景媒体激活失败");
+        }
+    }
+
     private static String requireSafeOriginalFilename(String originalFilename) {
         if (originalFilename == null || originalFilename.indexOf('/') >= 0 || originalFilename.indexOf('\\') >= 0
                 || originalFilename.chars().anyMatch(Character::isISOControl)) {
@@ -128,6 +161,7 @@ public class MediaService {
      * @return 不超过五分钟的预签名链接
      * @author LJD
      */
+    @Transactional
     public MediaAccessUrlResponse createAccessUrl(UUID viewerId, UUID assetId) {
         currentUsers.requireActive(viewerId);
         MediaAssetEntity asset = repository.findActiveById(assetId)
@@ -139,8 +173,12 @@ public class MediaService {
         if (ttl.isNegative() || ttl.isZero() || ttl.compareTo(java.time.Duration.ofMinutes(5)) > 0) {
             throw new BusinessException(ApiResultCode.INTERNAL_ERROR, "媒体访问配置无效");
         }
+        MediaAssetEntity lockedAsset = repository.findActiveByIdForShare(assetId)
+                .filter(current -> asset.getOwnerId().equals(current.getOwnerId()))
+                .filter(current -> asset.getPurpose().equals(current.getPurpose()))
+                .orElseThrow(() -> new BusinessException(ApiResultCode.NOT_FOUND));
         return new MediaAccessUrlResponse(
-                storage.presignGet(asset.getBucketName(), asset.getObjectKey(), ttl).toString(),
+                storage.presignGet(lockedAsset.getBucketName(), lockedAsset.getObjectKey(), ttl).toString(),
                 ttl.toSeconds());
     }
 
@@ -177,8 +215,16 @@ public class MediaService {
             throw new BusinessException(ApiResultCode.BAD_REQUEST, "图片文件扩展名与真实格式不一致");
         }
         UUID id = UUID.randomUUID();
-        String bucket = purpose == MediaPurpose.AVATAR ? properties.getAvatarBucket() : properties.getSiteImageBucket();
-        String prefix = purpose == MediaPurpose.AVATAR ? "avatars/" : "site/";
+        String bucket = switch (purpose) {
+            case AVATAR -> properties.getAvatarBucket();
+            case SITE_IMAGE -> properties.getSiteImageBucket();
+            case PROFILE_CARD_BACKGROUND -> properties.getCardBackgroundBucket();
+        };
+        String prefix = switch (purpose) {
+            case AVATAR -> "avatars/";
+            case SITE_IMAGE -> "site/";
+            case PROFILE_CARD_BACKGROUND -> "card-backgrounds/";
+        };
         String objectKey = prefix + UUID.randomUUID() + "." + image.extension();
         repository.insert(entity(id, userId, bucket, objectKey, purpose, image));
         storage.put(bucket, objectKey, image.bytes(), image.contentType());

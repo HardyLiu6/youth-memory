@@ -7,5 +7,6 @@ package com.youthmemory.modules.media.service;
  */
 public enum MediaPurpose {
     AVATAR,
-    SITE_IMAGE
+    SITE_IMAGE,
+    PROFILE_CARD_BACKGROUND
 }

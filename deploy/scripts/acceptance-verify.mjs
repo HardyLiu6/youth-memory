@@ -62,6 +62,7 @@ validateEmptyBusinessBaseline(baselineCounts)
 
 const buckets = [
   'youth-memory-avatar',
+  'youth-memory-card-background',
   'youth-memory-memories',
   'youth-memory-site',
   'youth-memory-temp',

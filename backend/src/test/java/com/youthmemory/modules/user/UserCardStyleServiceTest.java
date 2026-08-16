@@ -2,6 +2,7 @@ package com.youthmemory.modules.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
@@ -12,6 +13,8 @@ import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUserService;
 import com.youthmemory.modules.media.service.MediaService;
+import com.youthmemory.modules.media.dto.MediaUploadResponse;
+import com.youthmemory.modules.media.service.MediaPurpose;
 import com.youthmemory.modules.user.card.CardAccent;
 import com.youthmemory.modules.user.card.CardAvatarShape;
 import com.youthmemory.modules.user.card.CardBackground;
@@ -140,6 +143,61 @@ class UserCardStyleServiceTest {
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyInt(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void replacementStagesBindsActivatesAndSchedulesThePreviousBackgroundInOrder() {
+        UUID newAssetId = UUID.fromString("82000000-0000-0000-0000-000000000002");
+        CardStyleResponse custom = new CardStyleResponse(
+                CardBackground.CUSTOM, ASSET_ID, CardAccent.FILM, CardAvatarShape.SQUIRCLE,
+                false, true, false, true, false, true, false);
+        when(mediaService.stageTemporaryCardBackground(
+                OWNER_ID, new byte[] {1, 2}, "new.png", "image/png"))
+                .thenReturn(new MediaUploadResponse(
+                        newAssetId, MediaPurpose.PROFILE_CARD_BACKGROUND, "image/png", 2, 1, 1));
+        when(userRepository.lockAccountStatusById(OWNER_ID)).thenReturn(Optional.of("ACTIVE"));
+        when(repository.lockByUserId(OWNER_ID))
+                .thenReturn(Optional.of(new UserCardStyleRepository.StoredCardStyle(custom, 4)));
+        when(repository.bindCustom(OWNER_ID, newAssetId, 4, OWNER_ID, NOW)).thenReturn(true);
+
+        CardStyleResponse response = service.replaceBackground(
+                OWNER_ID, new byte[] {1, 2}, "new.png", "image/png");
+
+        assertThat(response).isEqualTo(new CardStyleResponse(
+                CardBackground.CUSTOM, newAssetId, CardAccent.FILM, CardAvatarShape.SQUIRCLE,
+                false, true, false, true, false, true, false));
+        InOrder order = inOrder(repository, mediaService);
+        order.verify(mediaService).stageTemporaryCardBackground(
+                OWNER_ID, new byte[] {1, 2}, "new.png", "image/png");
+        order.verify(repository).lockByUserId(OWNER_ID);
+        order.verify(repository).bindCustom(OWNER_ID, newAssetId, 4, OWNER_ID, NOW);
+        order.verify(mediaService).activateStagedCardBackground(OWNER_ID, newAssetId);
+        order.verify(mediaService).scheduleDeletion(OWNER_ID, ASSET_ID);
+    }
+
+    @Test
+    void bindingFailureLeavesTheNewBackgroundStagedAndTheOldBindingUntouched() {
+        UUID newAssetId = UUID.fromString("82000000-0000-0000-0000-000000000002");
+        CardStyleResponse custom = new CardStyleResponse(
+                CardBackground.CUSTOM, ASSET_ID, CardAccent.DEFAULT, CardAvatarShape.CIRCLE,
+                true, true, true, true, true, true, true);
+        when(mediaService.stageTemporaryCardBackground(
+                OWNER_ID, new byte[] {1}, "new.png", "image/png"))
+                .thenReturn(new MediaUploadResponse(
+                        newAssetId, MediaPurpose.PROFILE_CARD_BACKGROUND, "image/png", 1, 1, 1));
+        when(userRepository.lockAccountStatusById(OWNER_ID)).thenReturn(Optional.of("ACTIVE"));
+        when(repository.lockByUserId(OWNER_ID))
+                .thenReturn(Optional.of(new UserCardStyleRepository.StoredCardStyle(custom, 2)));
+        when(repository.bindCustom(OWNER_ID, newAssetId, 2, OWNER_ID, NOW)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.replaceBackground(
+                OWNER_ID, new byte[] {1}, "new.png", "image/png"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getResultCode())
+                                .isEqualTo(ApiResultCode.INTERNAL_ERROR));
+
+        verify(mediaService, never()).activateStagedCardBackground(any(), any());
+        verify(mediaService, never()).scheduleDeletion(any(), any());
     }
 
     @Test

@@ -16,6 +16,7 @@ import com.youthmemory.modules.admin.service.AdminAuditService;
 import com.youthmemory.modules.admin.service.AdminMediaGovernanceService;
 import com.youthmemory.modules.auth.service.AdmissionRateLimiter;
 import com.youthmemory.modules.media.service.MediaGovernanceService;
+import com.youthmemory.modules.user.card.UserCardStyleService;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,12 +33,14 @@ class AdminMediaGovernanceServiceTest {
     @Mock private MediaGovernanceService mediaGovernanceService;
     @Mock private AdminAuditService adminAuditService;
     @Mock private AdmissionRateLimiter admissionRateLimiter;
+    @Mock private UserCardStyleService cardStyleService;
     private AdminMediaGovernanceService service;
 
     @BeforeEach
     void setUp() {
         service = new AdminMediaGovernanceService(
-                currentUserService, mediaGovernanceService, adminAuditService, admissionRateLimiter);
+                currentUserService, mediaGovernanceService, cardStyleService,
+                adminAuditService, admissionRateLimiter);
     }
 
     @Test
@@ -62,16 +65,19 @@ class AdminMediaGovernanceServiceTest {
         service.delete(ACTOR_ID, ASSET_ID,
                 new AdminMediaActionRequest(null, " delete ", "联系 secret@example.com"), "127.0.0.1");
 
-        InOrder order = inOrder(currentUserService, admissionRateLimiter, mediaGovernanceService, adminAuditService);
+        InOrder order = inOrder(currentUserService, admissionRateLimiter, cardStyleService,
+                mediaGovernanceService, adminAuditService);
         order.verify(currentUserService).requireAdmin(ACTOR_ID);
         order.verify(admissionRateLimiter).checkAdminWrite(ACTOR_ID);
-        order.verify(mediaGovernanceService).scheduleDeletion(ASSET_ID);
         order.verify(adminAuditService).append(ACTOR_ID, "127.0.0.1", "MEDIA_ASSET", ASSET_ID,
                 "MEDIA_DELETE", "联系 [email]");
+        order.verify(cardStyleService).detachBackgroundForMediaDeletion(ASSET_ID, ACTOR_ID);
+        order.verify(mediaGovernanceService).scheduleDeletion(ASSET_ID);
     }
 
     @Test
-    void repeatedOrConcurrentDeleteConflictsWithoutAudit() {
+    void repeatedOrConcurrentDeleteConflictsAfterTransactionalAuditInsert() {
+        when(adminAuditService.sanitizeReasonSummary("重复操作")).thenReturn("重复操作");
         when(mediaGovernanceService.scheduleDeletion(ASSET_ID)).thenReturn(false);
 
         assertThatThrownBy(() -> service.delete(ACTOR_ID, ASSET_ID,
@@ -79,7 +85,8 @@ class AdminMediaGovernanceServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(error -> ((BusinessException) error).getResultCode())
                 .isEqualTo(ApiResultCode.CONFLICT);
-        verify(adminAuditService, never()).append(any(), any(), any(), any(), any(), any());
+        verify(adminAuditService).append(ACTOR_ID, "127.0.0.1", "MEDIA_ASSET", ASSET_ID,
+                "MEDIA_DELETE", "重复操作");
     }
 
     @Test

@@ -6,6 +6,8 @@ import com.youthmemory.modules.media.dto.MediaAccessUrlResponse;
 import com.youthmemory.modules.media.dto.MediaUploadResponse;
 import com.youthmemory.modules.media.service.MediaPurpose;
 import com.youthmemory.modules.media.service.MediaService;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.io.IOException;
 import java.util.UUID;
 import org.springframework.http.MediaType;
@@ -50,7 +52,9 @@ public class MediaController {
      */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<MediaUploadResponse> upload(@AuthenticationPrincipal Jwt jwt,
-            @RequestParam MediaPurpose purpose, @RequestParam("file") MultipartFile file) throws IOException {
+            @Parameter(schema = @Schema(allowableValues = {"AVATAR", "SITE_IMAGE"}))
+            @RequestParam MediaPurpose purpose,
+            @RequestParam("file") MultipartFile file) throws IOException {
         return ApiResponseFactory.success(service.upload(userId(jwt), purpose, file.getBytes(),
                 file.getOriginalFilename(), file.getContentType()));
     }

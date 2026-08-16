@@ -13,6 +13,7 @@ export const RECOVERY_APPLICATION_KEYS = Object.freeze([
 
 export const RECOVERY_BUCKETS = Object.freeze([
   'youth-memory-avatar',
+  'youth-memory-card-background',
   'youth-memory-memories',
   'youth-memory-site',
   'youth-memory-temp',
@@ -83,14 +84,14 @@ export function buildRecoveryCommandPlan({ source, target, backupDirectory, sour
     command('PROVE_QUIESCENCE', 'docker', compose(source, ['ps', '--status', 'running', '--services', 'frontend', 'backend'])),
     command('CAPTURE_RECOVERY_POINT', 'clock', ['utc-now']),
     command('POSTGRES_BACKUP', 'pg_dump', ['--format=custom', '--no-owner', '--no-privileges', '--file', join(backupDirectory, 'postgres.dump')]),
-    command('MINIO_BACKUP', 'minio-mc-pinned', ['backup-four-private-buckets', backupDirectory]),
+    command('MINIO_BACKUP', 'minio-mc-pinned', ['backup-five-private-buckets', backupDirectory]),
     command('VERIFY_BACKUP', 'local-hash', ['joint-manifest']),
     command('CREATE_POST_BACKUP_MARKER', 'controlled-marker', ['database-and-object']),
     command('CAPTURE_SIMULATED_FAILURE', 'clock', ['utc-now']),
     command('STOP_SOURCE_INFRA', 'docker', compose(source, ['stop', 'postgres', 'minio', 'minio-init', 'mailpit'])),
     command('START_TARGET_INFRA', 'docker', compose(target, ['up', '-d', '--wait', 'postgres', 'minio', 'mailpit'])),
     command('RESTORE_POSTGRES', 'pg_restore', ['--clean', '--if-exists', '--no-owner', '--no-privileges', join(backupDirectory, 'postgres.dump')]),
-    command('RESTORE_MINIO', 'minio-mc-pinned', ['restore-four-private-buckets', backupDirectory]),
+    command('RESTORE_MINIO', 'minio-mc-pinned', ['restore-five-private-buckets', backupDirectory]),
     command('TAG_IMMUTABLE_IMAGES', 'docker', ['tag-by-image-id', sourceImageIds.backend, sourceImageIds.frontend]),
     command('START_TARGET_APPS_NO_BUILD', 'docker', compose(target, ['up', '-d', '--no-build', '--wait', 'backend', 'frontend'])),
     command('FRESH_LOGIN_AND_VERIFY', 'native-fetch', ['p0-recovery-verification']),
@@ -545,7 +546,7 @@ export function validateRecoveryReport(report) {
     'manifestSha256', 'postgresSha256', 'objectInventorySha256', 'objectCount', 'bucketCount', 'privateBackupRetained',
   ], 'Recovery backup')
   if (![report.backup.manifestSha256, report.backup.postgresSha256, report.backup.objectInventorySha256].every((hash) => SHA256.test(hash ?? ''))
-      || !nonnegative(report.backup.objectCount) || report.backup.bucketCount !== 4
+      || !nonnegative(report.backup.objectCount) || report.backup.bucketCount !== RECOVERY_BUCKETS.length
       || report.backup.privateBackupRetained !== true) throw new Error('Recovery backup evidence is invalid')
   validateSnapshot(report.sourceSnapshot, false)
   validateSnapshot(report.targetSnapshot, true)

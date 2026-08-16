@@ -239,6 +239,7 @@ class P0OpenApiContractIntegrationTest {
 
         assertMultipartFile(api, "/api/v1/media", true);
         assertMultipartFile(api, "/api/v1/users/me/avatar", false);
+        assertMultipartFile(api, "/api/v1/users/me/card-background", false);
 
         JsonNode bearer = api.at("/components/securitySchemes/bearerAuth");
         assertThat(bearer.path("type").asText()).isEqualTo("http");

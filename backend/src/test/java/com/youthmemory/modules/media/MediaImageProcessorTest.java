@@ -15,6 +15,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.zip.CRC32;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
@@ -104,6 +105,69 @@ class MediaImageProcessorTest {
     }
 
     @Test
+    void rejectsCardBackgroundLargerThanItsDedicatedLimit() {
+        assertThatThrownBy(() -> processor.process(
+                new byte[10_001], "image/png", MediaPurpose.PROFILE_CARD_BACKGROUND))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.BAD_REQUEST);
+                    assertThat(exception).hasMessage("名片背景图片不能超过 10000 字节");
+                });
+    }
+
+    @ParameterizedTest(name = "card background {0}")
+    @MethodSource("cardBackgroundImages")
+    void detectsAndReencodesSupportedCardBackgroundMagic(
+            String format, byte[] bytes, String contentType, String extension) throws Exception {
+        var result = processor.process(bytes, contentType, MediaPurpose.PROFILE_CARD_BACKGROUND);
+
+        assertThat(result.contentType()).isEqualTo(contentType);
+        assertThat(result.extension()).isEqualTo(extension);
+        assertThat(result.bytes()).isNotEmpty();
+        assertThat(ImageIO.read(new java.io.ByteArrayInputStream(result.bytes()))).isNotNull();
+    }
+
+    @Test
+    void rejectsSvgCardBackgroundEvenWhenClaimedAsAnImage() {
+        byte[] svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"
+                .getBytes(StandardCharsets.UTF_8);
+
+        assertThatThrownBy(() -> processor.process(
+                svg, "image/svg+xml", MediaPurpose.PROFILE_CARD_BACKGROUND))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("仅支持 JPG、PNG 或 WebP 图片");
+    }
+
+    @Test
+    void rejectsAnimatedCardBackgroundWebp() {
+        byte[] animated = appendRiffChunk(validWebp(), "ANMF", new byte[16]);
+
+        assertThatThrownBy(() -> processor.process(
+                animated, "image/webp", MediaPurpose.PROFILE_CARD_BACKGROUND))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("不支持动画 WebP 图片");
+    }
+
+    @Test
+    void rejectsCardBackgroundExceedingPixelLimit() throws Exception {
+        byte[] png = image("png", 11, 10);
+
+        assertThatThrownBy(() -> processor.process(
+                png, "image/png", MediaPurpose.PROFILE_CARD_BACKGROUND))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("图片像素尺寸超过限制");
+    }
+
+    @Test
+    void rejectsOversizedDimensionsBeforeFullRasterDecode() throws Exception {
+        byte[] headerOnlyPng = oversizedHeaderOnlyPng(1_000, 1_000);
+
+        assertThatThrownBy(() -> processor.process(
+                headerOnlyPng, "image/png", MediaPurpose.PROFILE_CARD_BACKGROUND))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("图片像素尺寸超过限制");
+    }
+
+    @Test
     void rejectsRecognizedMagicWhenImageIoCannotDecodeContent() {
         byte[] headerOnlyWebp = ascii("RIFF0000WEBP");
 
@@ -153,6 +217,32 @@ class MediaImageProcessorTest {
         assertThat(new String(result.bytes(), StandardCharsets.ISO_8859_1)).doesNotContain("TEST");
         assertThat(result.bytes()).isNotEqualTo(webp);
         assertThat(ImageIO.getImageWritersByFormatName("webp")).hasNext();
+    }
+
+    @Test
+    void stripsJpegExifDuringCardBackgroundReencoding() throws Exception {
+        byte[] jpegWithExif = insertJpegApp1(
+                image("jpg", 8, 6), "Exif\0\0GPS-private-metadata".getBytes(StandardCharsets.ISO_8859_1));
+
+        var result = processor.process(
+                jpegWithExif, "image/jpeg", MediaPurpose.PROFILE_CARD_BACKGROUND);
+
+        assertThat(new String(result.bytes(), StandardCharsets.ISO_8859_1))
+                .doesNotContain("Exif", "GPS-private-metadata");
+        assertThat(result.bytes()).isNotEqualTo(jpegWithExif);
+    }
+
+    @Test
+    void stripsPngTextDuringCardBackgroundReencoding() throws Exception {
+        byte[] pngWithText = insertPngText(
+                image("png", 8, 6), "Comment\0private-metadata".getBytes(StandardCharsets.ISO_8859_1));
+
+        var result = processor.process(
+                pngWithText, "image/png", MediaPurpose.PROFILE_CARD_BACKGROUND);
+
+        assertThat(new String(result.bytes(), StandardCharsets.ISO_8859_1))
+                .doesNotContain("private-metadata");
+        assertThat(result.bytes()).isNotEqualTo(pngWithText);
     }
 
     @Test
@@ -226,6 +316,13 @@ class MediaImageProcessorTest {
                 Arguments.of("WebP WEBP 尾字节错误", ascii("RIFF0000WEBX")));
     }
 
+    private static Stream<Arguments> cardBackgroundImages() throws Exception {
+        return Stream.of(
+                Arguments.of("JPEG", image("jpg", 8, 6), "image/jpeg", "jpg"),
+                Arguments.of("PNG", image("png", 8, 6), "image/png", "png"),
+                Arguments.of("WebP", validWebp(), "image/webp", "webp"));
+    }
+
     private static Stream<Arguments> emptyImages() {
         return Stream.of(Arguments.of("null bytes", null), Arguments.of("empty bytes", new byte[0]));
     }
@@ -264,11 +361,54 @@ class MediaImageProcessorTest {
         return result;
     }
 
+    private static byte[] insertJpegApp1(byte[] source, byte[] payload) {
+        int segmentLength = payload.length + 2;
+        byte[] result = new byte[source.length + payload.length + 4];
+        result[0] = source[0];
+        result[1] = source[1];
+        result[2] = (byte) 0xff;
+        result[3] = (byte) 0xe1;
+        result[4] = (byte) (segmentLength >>> 8);
+        result[5] = (byte) segmentLength;
+        System.arraycopy(payload, 0, result, 6, payload.length);
+        System.arraycopy(source, 2, result, 6 + payload.length, source.length - 2);
+        return result;
+    }
+
+    private static byte[] insertPngText(byte[] source, byte[] payload) {
+        int iendOffset = source.length - 12;
+        byte[] type = ascii("tEXt");
+        CRC32 crc = new CRC32();
+        crc.update(type);
+        crc.update(payload);
+        ByteBuffer chunk = ByteBuffer.allocate(payload.length + 12);
+        chunk.putInt(payload.length);
+        chunk.put(type);
+        chunk.put(payload);
+        chunk.putInt((int) crc.getValue());
+        byte[] result = new byte[source.length + chunk.array().length];
+        System.arraycopy(source, 0, result, 0, iendOffset);
+        System.arraycopy(chunk.array(), 0, result, iendOffset, chunk.array().length);
+        System.arraycopy(source, iendOffset, result, iendOffset + chunk.array().length, 12);
+        return result;
+    }
+
+    private static byte[] oversizedHeaderOnlyPng(int width, int height) throws Exception {
+        byte[] result = java.util.Arrays.copyOf(image("png", 1, 1), 33);
+        ByteBuffer.wrap(result, 16, 8).putInt(width).putInt(height);
+        CRC32 crc = new CRC32();
+        crc.update(result, 12, 17);
+        ByteBuffer.wrap(result, 29, 4).putInt((int) crc.getValue());
+        return result;
+    }
+
     private static MediaProperties properties() {
         MediaProperties properties = new MediaProperties();
         properties.setAvatarMaxBytes(100);
         properties.setSiteImageMaxBytes(10_000);
+        properties.setCardBackgroundMaxBytes(10_000);
         properties.setMaxPixels(100);
+        properties.setCardBackgroundMaxPixels(100);
         return properties;
     }
 

@@ -10,6 +10,7 @@ import com.youthmemory.modules.media.dto.MediaUploadResponse;
 import com.youthmemory.modules.media.service.MediaService;
 import com.youthmemory.modules.user.repository.UserAvatarBinding;
 import com.youthmemory.modules.user.repository.UserRepository;
+import com.youthmemory.modules.user.card.UserCardStyleService;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -28,6 +29,7 @@ public class UserLifecycleService {
     private final CurrentUserService currentUsers;
     private final UserRepository users;
     private final MediaService media;
+    private final UserCardStyleService cardStyleService;
     private final Clock clock;
     private final MemberActivityService activityService;
 
@@ -37,15 +39,17 @@ public class UserLifecycleService {
      * @param currentUsers 当前用户校验服务
      * @param users 用户仓储
      * @param media 媒体公开应用服务
+     * @param cardStyleService 名片样式公开应用服务
      * @param clock 应用时钟
      * @param activityService 成员动态服务
      * @author LJD
      */
     public UserLifecycleService(CurrentUserService currentUsers, UserRepository users, MediaService media,
-            Clock clock, MemberActivityService activityService) {
+            UserCardStyleService cardStyleService, Clock clock, MemberActivityService activityService) {
         this.currentUsers = currentUsers;
         this.users = users;
         this.media = media;
+        this.cardStyleService = cardStyleService;
         this.clock = clock;
         this.activityService = activityService;
     }
@@ -93,6 +97,7 @@ public class UserLifecycleService {
     public void requestDeletion(UUID userId) {
         OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
         if (users.requestDeletion(userId, userId, now)) {
+            cardStyleService.detachBackgroundForAccountDeletion(userId, userId, now);
             media.scheduleOwnerMediaDeletion(userId, now);
             activityService.suppressAllEvents(userId);
             return;

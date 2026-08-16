@@ -1795,6 +1795,7 @@ test('verification source checks health, Flyway success, empty baseline and brow
   assert.match(source, /access-url/)
   for (const bucket of [
     'youth-memory-avatar',
+    'youth-memory-card-background',
     'youth-memory-memories',
     'youth-memory-site',
     'youth-memory-temp',

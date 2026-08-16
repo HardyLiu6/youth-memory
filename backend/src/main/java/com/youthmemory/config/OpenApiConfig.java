@@ -45,6 +45,7 @@ public class OpenApiConfig {
             key(PathItem.HttpMethod.GET, "/api/v1/media/{id}/access-url"),
             key(PathItem.HttpMethod.GET, "/api/v1/users/me"),
             key(PathItem.HttpMethod.PUT, "/api/v1/users/me"),
+            key(PathItem.HttpMethod.POST, "/api/v1/users/me/card-background"),
             key(PathItem.HttpMethod.PUT, "/api/v1/users/me/card-style"),
             key(PathItem.HttpMethod.PUT, "/api/v1/users/me/contacts"),
             key(PathItem.HttpMethod.GET, "/api/v1/users/{userId}"),

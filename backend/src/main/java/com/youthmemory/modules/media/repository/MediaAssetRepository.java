@@ -126,6 +126,25 @@ public class MediaAssetRepository {
     }
 
     /**
+     * 在调用方事务内将所有者名下的 TEMPORARY 名片背景条件激活。
+     *
+     * @param ownerId 媒体所有者主键
+     * @param assetId 媒体资源主键
+     * @return 仅当资源属于所有者、用途为 PROFILE_CARD_BACKGROUND 且仍为 TEMPORARY 时返回 true
+     * @author LJD
+     */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public boolean activateStagedCardBackground(UUID ownerId, UUID assetId) {
+        return mapper.update(null, Wrappers.lambdaUpdate(MediaAssetEntity.class)
+                .set(MediaAssetEntity::getStatus, "ACTIVE")
+                .eq(MediaAssetEntity::getId, assetId)
+                .eq(MediaAssetEntity::getOwnerId, ownerId)
+                .eq(MediaAssetEntity::getPurpose, "PROFILE_CARD_BACKGROUND")
+                .eq(MediaAssetEntity::getStatus, "TEMPORARY")
+                .isNull(MediaAssetEntity::getDeletedAt)) == 1;
+    }
+
+    /**
      * 查询一批超过保留阈值的临时媒体。
      *
      * @param cutoff 过期时间上界
@@ -223,6 +242,19 @@ public class MediaAssetRepository {
         return Optional.ofNullable(mapper.selectOne(Wrappers.lambdaQuery(MediaAssetEntity.class)
                 .eq(MediaAssetEntity::getId, id).eq(MediaAssetEntity::getStatus, "ACTIVE")
                 .isNull(MediaAssetEntity::getDeletedAt).last("LIMIT 1")));
+    }
+
+    /**
+     * 在调用方事务内共享锁定未删除 ACTIVE 媒体，使链接签发与撤销线性化。
+     *
+     * @param id 媒体资源主键
+     * @return 持锁的 ACTIVE 媒体实体
+     * @author LJD
+     */
+    public Optional<MediaAssetEntity> findActiveByIdForShare(UUID id) {
+        return Optional.ofNullable(mapper.selectOne(Wrappers.lambdaQuery(MediaAssetEntity.class)
+                .eq(MediaAssetEntity::getId, id).eq(MediaAssetEntity::getStatus, "ACTIVE")
+                .isNull(MediaAssetEntity::getDeletedAt).last("LIMIT 1 FOR SHARE")));
     }
 
     /**

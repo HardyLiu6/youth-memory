@@ -27,6 +27,8 @@ import org.springframework.test.context.jdbc.Sql;
 @SuppressWarnings({"rawtypes", "unchecked", "null"}) // RestTemplate Map.class JSON boundary.
 class AdminMediaGovernanceIntegrationTest extends PostgresTestContainerSupport {
     private static final UUID ACTIVE_ASSET = UUID.fromString("92000000-0000-0000-0000-000000000001");
+    private static final UUID CARD_BACKGROUND_ASSET =
+            UUID.fromString("92000000-0000-0000-0000-000000000004");
     @LocalServerPort private int port;
     @Autowired private TestRestTemplate restTemplate;
     @Autowired private JdbcTemplate jdbcTemplate;
@@ -78,6 +80,39 @@ class AdminMediaGovernanceIntegrationTest extends PostgresTestContainerSupport {
         assertThat(repeated.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(repeated.getBody().toString()).doesNotContain(reason, "private-avatar", "private-one", "secret@example.com");
         assertThat(auditCount(ACTIVE_ASSET)).isEqualTo(1);
+    }
+
+    @Test
+    void deletingCurrentCardBackgroundAtomicallyClearsItsBinding() {
+        ResponseEntity<Map> deleted = exchange("/api/v1/admin/media-assets/" + CARD_BACKGROUND_ASSET,
+                HttpMethod.PATCH, Map.of("action", "DELETE", "reason", "资源违规"),
+                "media-admin@example.com");
+
+        assertThat(deleted.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(status(CARD_BACKGROUND_ASSET)).isEqualTo("PENDING_DELETE");
+        assertThat(jdbcTemplate.queryForMap(
+                "SELECT background, background_asset_id FROM user_card_styles WHERE id = ?",
+                UUID.fromString("93000000-0000-0000-0000-000000000001")))
+                .containsEntry("background", "GRAIN")
+                .containsEntry("background_asset_id", null);
+    }
+
+    @Test
+    void failedCardBackgroundDeletionRollsBackBindingClear() {
+        jdbcTemplate.update(
+                "UPDATE media_assets SET status = 'PENDING_DELETE' WHERE id = ?", CARD_BACKGROUND_ASSET);
+
+        ResponseEntity<Map> failed = exchange("/api/v1/admin/media-assets/" + CARD_BACKGROUND_ASSET,
+                HttpMethod.PATCH, Map.of("action", "DELETE", "reason", "重复删除"),
+                "media-admin@example.com");
+
+        assertThat(failed.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(auditCount(CARD_BACKGROUND_ASSET)).isZero();
+        assertThat(jdbcTemplate.queryForMap(
+                "SELECT background, background_asset_id FROM user_card_styles WHERE id = ?",
+                UUID.fromString("93000000-0000-0000-0000-000000000001")))
+                .containsEntry("background", "CUSTOM")
+                .containsEntry("background_asset_id", CARD_BACKGROUND_ASSET);
     }
 
     @Test

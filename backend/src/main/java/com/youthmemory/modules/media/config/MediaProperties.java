@@ -23,9 +23,15 @@ public class MediaProperties {
     private String secretKey;
     private String avatarBucket = "youth-memory-avatar";
     private String siteImageBucket = "youth-memory-site";
+    @NotBlank
+    private String cardBackgroundBucket = "youth-memory-card-background";
     private long avatarMaxBytes = 2L * 1024 * 1024;
     private long siteImageMaxBytes = 10L * 1024 * 1024;
+    @Min(1)
+    private long cardBackgroundMaxBytes = 10L * 1024 * 1024;
     private long maxPixels = 20_000_000;
+    @Min(1)
+    private long cardBackgroundMaxPixels = 20_000_000;
     private Duration accessUrlTtl = Duration.ofMinutes(5);
     private Duration temporaryRetention = Duration.ofHours(24);
     @Min(1)
@@ -137,6 +143,22 @@ public class MediaProperties {
      */
     public void setSiteImageBucket(String siteImageBucket) { this.siteImageBucket = siteImageBucket; }
     /**
+     * 获取名片背景私有 Bucket。
+     *
+     * @return 名片背景私有 Bucket
+     * @author LJD
+     */
+    public String getCardBackgroundBucket() { return cardBackgroundBucket; }
+    /**
+     * 设置名片背景私有 Bucket。
+     *
+     * @param cardBackgroundBucket 名片背景私有 Bucket
+     * @author LJD
+     */
+    public void setCardBackgroundBucket(String cardBackgroundBucket) {
+        this.cardBackgroundBucket = cardBackgroundBucket;
+    }
+    /**
      * 获取头像最大字节数。
      *
      * @return 头像最大字节数
@@ -165,6 +187,22 @@ public class MediaProperties {
      */
     public void setSiteImageMaxBytes(long siteImageMaxBytes) { this.siteImageMaxBytes = siteImageMaxBytes; }
     /**
+     * 获取名片背景最大字节数。
+     *
+     * @return 名片背景最大字节数
+     * @author LJD
+     */
+    public long getCardBackgroundMaxBytes() { return cardBackgroundMaxBytes; }
+    /**
+     * 设置名片背景最大字节数。
+     *
+     * @param cardBackgroundMaxBytes 名片背景最大字节数
+     * @author LJD
+     */
+    public void setCardBackgroundMaxBytes(long cardBackgroundMaxBytes) {
+        this.cardBackgroundMaxBytes = cardBackgroundMaxBytes;
+    }
+    /**
      * 获取图片最大像素数。
      *
      * @return 图片最大像素数
@@ -178,6 +216,22 @@ public class MediaProperties {
      * @author LJD
      */
     public void setMaxPixels(long maxPixels) { this.maxPixels = maxPixels; }
+    /**
+     * 获取名片背景最大像素数。
+     *
+     * @return 名片背景最大像素数
+     * @author LJD
+     */
+    public long getCardBackgroundMaxPixels() { return cardBackgroundMaxPixels; }
+    /**
+     * 设置名片背景最大像素数。
+     *
+     * @param cardBackgroundMaxPixels 名片背景最大像素数
+     * @author LJD
+     */
+    public void setCardBackgroundMaxPixels(long cardBackgroundMaxPixels) {
+        this.cardBackgroundMaxPixels = cardBackgroundMaxPixels;
+    }
     /**
      * 获取预签名访问链接有效期。
      *

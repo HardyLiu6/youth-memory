@@ -52,6 +52,58 @@ public class UserCardStyleRepository {
     }
 
     /**
+     * 按当前自定义背景资源锁定名片绑定，供媒体治理原子撤销。
+     *
+     * @param assetId 名片背景媒体主键
+     * @return 匹配的用户、资源和版本快照
+     * @author LJD
+     */
+    public Optional<BackgroundBinding> lockByBackgroundAssetId(UUID assetId) {
+        List<BackgroundBinding> bindings = jdbcTemplate.query(
+                """
+                SELECT user_id, background_asset_id, version
+                FROM user_card_styles
+                WHERE background = 'CUSTOM' AND background_asset_id = ? AND deleted_at IS NULL
+                FOR UPDATE
+                """,
+                (resultSet, rowNumber) -> new BackgroundBinding(
+                        resultSet.getObject("user_id", UUID.class),
+                        resultSet.getObject("background_asset_id", UUID.class),
+                        resultSet.getInt("version")),
+                assetId);
+        return bindings.stream().findFirst();
+    }
+
+    /**
+     * 判断资源是否为 ACTIVE 且开启同学录展示用户的当前名片背景。
+     * 媒体资源本身的 ACTIVE 状态由媒体模块在调用本谓词前校验。
+     *
+     * @param ownerId 背景所有者主键
+     * @param assetId 媒体资源主键
+     * @return 当前公开绑定匹配时返回 true
+     * @author LJD
+     */
+    public boolean isCurrentPublicBackground(UUID ownerId, UUID assetId) {
+        Integer count = jdbcTemplate.queryForObject(
+                """
+                SELECT count(*)
+                FROM user_card_styles card
+                JOIN users owner ON owner.id = card.user_id
+                WHERE card.user_id = ?
+                  AND card.background = 'CUSTOM'
+                  AND card.background_asset_id = ?
+                  AND card.deleted_at IS NULL
+                  AND owner.account_status = 'ACTIVE'
+                  AND owner.directory_visible = true
+                  AND owner.deleted_at IS NULL
+                """,
+                Integer.class,
+                ownerId,
+                assetId);
+        return count != null && count > 0;
+    }
+
+    /**
      * 新建或按预期版本完整替换内置名片样式。
      *
      * <p>无预期版本时只允许首次插入；已有（包括软删除）同用户记录不会被复活。</p>
@@ -259,5 +311,16 @@ public class UserCardStyleRepository {
      * @author LJD
      */
     public record StoredCardStyle(CardStyleResponse style, int version) {
+    }
+
+    /**
+     * 当前自定义背景绑定的锁定快照。
+     *
+     * @param userId 用户主键
+     * @param assetId 背景媒体主键
+     * @param version 名片版本
+     * @author LJD
+     */
+    public record BackgroundBinding(UUID userId, UUID assetId, int version) {
     }
 }

@@ -141,7 +141,7 @@ P0 使用受长度约束的字符串列（当前为 `varchar(16)` 或 `varchar(3
 | `food_map_profiles.availability_status` | `varchar(32)` | `OPEN_TO_MEET`、`LIMITED_AVAILABILITY`、`PASSING_BY` |
 | `food_map_profile_tags.tag` | `varchar(32)` | `COFFEE`、`MILK_TEA`、`HOT_POT`、`BBQ`、`CANTEEN_MEMORY`、`CITY_WALK`、`WEEKEND_MEAL`、`OTHER` |
 | `food_map_profiles.moderation_status` | `varchar(16)` | `NORMAL`、`HIDDEN` |
-| `media_assets.purpose` | `varchar(32)` | `AVATAR`、`SITE_IMAGE` |
+| `media_assets.purpose` | `varchar(32)` | `AVATAR`、`SITE_IMAGE`、`PROFILE_CARD_BACKGROUND` |
 | `media_assets.status` | `varchar(32)` | `TEMPORARY`、`ACTIVE`、`PENDING_DELETE`、`DELETED` |
 | `admin_audit_logs.target_type` | `varchar(32)` | `USER`、`FOOD_MAP_PROFILE`、`INVITE_CODE`、`MEDIA_ASSET` |
 | `admin_audit_logs.action` | `varchar(32)` | `APPROVE`、`REJECT`、`DISABLE`、`ENABLE`、`HIDE`、`RESTORE`、`INVITE_CREATE`、`INVITE_DISABLE`、`DELETE_REQUEST`、`MEDIA_DELETE` |
@@ -469,7 +469,7 @@ CREATE INDEX idx_food_map_profile_tags_tag_profile
 | `width` | `int` | NULL | 像素宽 |
 | `height` | `int` | NULL | 像素高 |
 | `sha256` | `char(64)` | NOT NULL | 内容指纹 |
-| `purpose` | `varchar(32)` | NOT NULL | `AVATAR` / `SITE_IMAGE` |
+| `purpose` | `varchar(32)` | NOT NULL | `AVATAR` / `SITE_IMAGE` / `PROFILE_CARD_BACKGROUND` |
 | `status` | `varchar(32)` | NOT NULL DEFAULT `'TEMPORARY'` | 生命周期状态 |
 | 通用列 | - | - | `deleted_at` 标记数据库侧不可用，不等于对象已物理删除 |
 
@@ -496,7 +496,7 @@ CREATE INDEX idx_media_assets_cleanup
 
 **约束：**
 
-- `CHECK purpose IN ('AVATAR', 'SITE_IMAGE')`
+- `CHECK purpose IN ('AVATAR', 'SITE_IMAGE', 'PROFILE_CARD_BACKGROUND')`
 - `CHECK status IN ('TEMPORARY', 'ACTIVE', 'PENDING_DELETE', 'DELETED')`
 - `CHECK size_bytes > 0`
 - `CHECK width IS NULL OR width > 0`

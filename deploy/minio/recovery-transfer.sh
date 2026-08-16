@@ -16,7 +16,7 @@ esac
 
 umask 077
 export MC_HOST_recovery="http://${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}@minio:9000"
-buckets='youth-memory-avatar youth-memory-memories youth-memory-site youth-memory-temp'
+buckets='youth-memory-avatar youth-memory-card-background youth-memory-memories youth-memory-site youth-memory-temp'
 metadata_file="${backup_root}/metadata.jsonl"
 
 if [ "${action}" = 'backup' ]; then
