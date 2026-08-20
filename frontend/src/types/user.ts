@@ -24,6 +24,51 @@ export type CurrentStatus =
   | 'JOB_SEEKING'
   | 'OTHER';
 
+/** 服务端支持的名片背景。值与后端枚举严格一致。 */
+export type CardBackground =
+  | 'GRAIN'
+  | 'FILMSTRIP'
+  | 'CONTOUR'
+  | 'BLUEPRINT'
+  | 'CAMPUS'
+  | 'WARM'
+  | 'CUSTOM';
+
+/** 服务端支持的名片强调色。值与后端枚举严格一致。 */
+export type CardAccent = 'DEFAULT' | 'FILM' | 'BLUE' | 'GREEN';
+
+/** 服务端支持的头像形状。值与后端枚举严格一致。 */
+export type CardAvatarShape = 'CIRCLE' | 'SQUIRCLE';
+
+/** 服务端权威名片样式。自定义背景资源只可由专用上传接口绑定。 */
+export interface CardStyle {
+  background: CardBackground;
+  backgroundAssetId: string | null;
+  accent: CardAccent;
+  avatarShape: CardAvatarShape;
+  showAvatar: boolean;
+  showRealNameBadge: boolean;
+  showBio: boolean;
+  showCity: boolean;
+  showGraduationYear: boolean;
+  showClassName: boolean;
+  showCurrentStatus: boolean;
+}
+
+/** 完整替换名片受控字段的请求；媒体资源主键不属于该契约。 */
+export interface UpdateCardStylePayload {
+  background: CardBackground;
+  accent: CardAccent;
+  avatarShape: CardAvatarShape;
+  showAvatar: boolean;
+  showRealNameBadge: boolean;
+  showBio: boolean;
+  showCity: boolean;
+  showGraduationYear: boolean;
+  showClassName: boolean;
+  showCurrentStatus: boolean;
+}
+
 /** 联系方式（与登录邮箱分离） */
 export interface UserContact {
   type: ContactType;
@@ -55,6 +100,7 @@ export interface MyProfile {
   showRealName: boolean;
   showAvatar: boolean;
   contacts: UserContact[];
+  cardStyle: CardStyle;
 }
 
 /** 同学录卡片（经隐私过滤，字段按调用方权限缺省） */
@@ -71,6 +117,11 @@ export interface DirectoryUser {
   avatarAssetId: string | null;
   /** 联系方式返回脱敏值，查看明文需单独请求 */
   contacts: UserContact[];
+}
+
+/** 单个成员公开主页资料；区别于不携带名片样式的同学录列表项。 */
+export interface PublicUserProfile extends DirectoryUser {
+  cardStyle: CardStyle;
 }
 
 /** 同学录查询参数 */

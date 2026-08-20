@@ -101,6 +101,23 @@ export interface FoodMapMember {
   updatedAt: string;
 }
 
+/** 目标成员公开蹭饭资料，不包含真实姓名或联系方式。 */
+export interface PublicFoodMapProfile {
+  userId: string;
+  nickname: string | null;
+  avatarAssetId: string | null;
+  cityCode: string;
+  districtCode: string | null;
+  locationPrecision: LocationPrecision;
+  locationLat: number | null;
+  locationLng: number | null;
+  locationText: string | null;
+  availabilityStatus: AvailabilityStatus;
+  foodTags: FoodTag[];
+  message: string | null;
+  updatedAt: string;
+}
+
 /** 地图选项：状态/标签/当前隐私文案版本 */
 export interface FoodMapOptions {
   availabilityStatuses: AvailabilityStatus[];

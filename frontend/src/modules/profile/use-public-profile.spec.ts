@@ -24,6 +24,19 @@ const profile = (userId: string) => ({
   bio: null,
   avatarAssetId: 'avatar-1',
   contacts: [{ type: 'WECHAT' as const, maskedValue: 'wx_****', visibleToActiveUsers: true }],
+  cardStyle: {
+    background: 'GRAIN' as const,
+    backgroundAssetId: null,
+    accent: 'DEFAULT' as const,
+    avatarShape: 'CIRCLE' as const,
+    showAvatar: true,
+    showRealNameBadge: true,
+    showBio: true,
+    showCity: true,
+    showGraduationYear: true,
+    showClassName: true,
+    showCurrentStatus: true,
+  },
 })
 
 describe('usePublicProfile', () => {

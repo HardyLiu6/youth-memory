@@ -8,6 +8,7 @@ import type {
   MyFoodMapProfile,
   PageData,
   PageParams,
+  PublicFoodMapProfile,
   UpdateFoodMapProfilePayload,
   UpdateFoodMapVisibilityPayload,
 } from '@/types';
@@ -50,6 +51,12 @@ export const foodMapApi = {
   /** 我的地图资料，含管理员隐藏提示 */
   getMyProfile() {
     return http.get<MyFoodMapProfile>('/food-map/me');
+  },
+  /** 获取目标成员当前仍公开的蹭饭资料。 */
+  getPublicMember(userId: string) {
+    return http.get<PublicFoodMapProfile>(
+      `/food-map/members/${encodeURIComponent(userId)}`,
+    );
   },
   /** 创建或完整更新我的地图资料 */
   updateMyProfile(payload: UpdateFoodMapProfilePayload) {

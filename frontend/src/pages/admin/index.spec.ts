@@ -16,6 +16,7 @@ import type {
 import {
   canDeleteAdminMedia,
   getAdminUserActions,
+  mediaPurposeLabel,
   useAdminPageActions,
 } from './admin-page-actions'
 
@@ -444,6 +445,14 @@ describe('admin governance action state rules', () => {
     ['DELETED', false],
   ] as const)('allows media DELETE only for %s', (status, expected) => {
     expect(canDeleteAdminMedia(status)).toBe(expected)
+  })
+
+  it.each([
+    ['AVATAR', '头像媒体'],
+    ['SITE_IMAGE', '站点图片'],
+    ['PROFILE_CARD_BACKGROUND', '名片背景'],
+  ] as const)('labels media purpose %s independently', (purpose, expected) => {
+    expect(mediaPurposeLabel(purpose)).toBe(expected)
   })
 })
 

@@ -21,6 +21,8 @@ vi.mock('@/api', () => ({
     getDetail: vi.fn(),
     revealContact: vi.fn(),
     uploadAvatar: vi.fn(),
+    updateCardStyle: vi.fn(),
+    uploadCardBackground: vi.fn(),
     requestDeletion: vi.fn(),
   },
   mediaApi: {
@@ -54,7 +56,34 @@ const mockReLaunch = vi.fn()
 
 import { useProfile } from '@/modules/profile/use-profile'
 import { userApi, mediaApi, ApiError } from '@/api'
-import type { MyProfile, UpdateMyProfilePayload } from '@/types'
+import type { CardStyle, MyProfile, UpdateCardStylePayload, UpdateMyProfilePayload } from '@/types'
+
+const defaultCardStyle: CardStyle = {
+  background: 'GRAIN',
+  backgroundAssetId: null,
+  accent: 'DEFAULT',
+  avatarShape: 'CIRCLE',
+  showAvatar: true,
+  showRealNameBadge: true,
+  showBio: true,
+  showCity: true,
+  showGraduationYear: true,
+  showClassName: true,
+  showCurrentStatus: true,
+}
+
+const hiddenCardPayload: UpdateCardStylePayload = {
+  background: 'BLUEPRINT',
+  accent: 'BLUE',
+  avatarShape: 'SQUIRCLE',
+  showAvatar: false,
+  showRealNameBadge: false,
+  showBio: true,
+  showCity: false,
+  showGraduationYear: true,
+  showClassName: false,
+  showCurrentStatus: true,
+}
 
 const updatePayload = {
   nickname: '小林',
@@ -85,6 +114,7 @@ function profileFixture(overrides: Partial<MyProfile> = {}): MyProfile {
     showRealName: false,
     showAvatar: true,
     contacts: [],
+    cardStyle: defaultCardStyle,
     ...overrides,
   }
 }
@@ -109,7 +139,7 @@ describe('useProfile composable', () => {
 
   describe('loadProfile', () => {
     it('should load profile successfully', async () => {
-      const mockProfile = { userId: 'u1', realName: '张三' } as never
+      const mockProfile = profileFixture({ realName: '张三' })
       vi.mocked(userApi.getMyProfile).mockResolvedValue(mockProfile)
 
       const { loadProfile, profile, loading, error } = useProfile()
@@ -410,6 +440,201 @@ describe('useProfile composable', () => {
     })
   })
 
+  describe('server-owned card style', () => {
+    it('loads the server style and resolves only its current background asset', async () => {
+      const style = { ...defaultCardStyle, background: 'CUSTOM', backgroundAssetId: 'background-current' } as const
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(profileFixture({ cardStyle: style }))
+      vi.mocked(mediaApi.getAccessUrl).mockResolvedValue({
+        url: 'https://signed/background-current', expiresInSeconds: 300,
+      })
+      const state = useProfile()
+
+      await state.loadProfile()
+
+      expect(state.cardStyle.value).toEqual(style)
+      expect(mediaApi.getAccessUrl).toHaveBeenCalledOnce()
+      expect(mediaApi.getAccessUrl).toHaveBeenCalledWith('background-current')
+      expect(state.cardBackgroundUrl.value).toBe('https://signed/background-current')
+    })
+
+    it('does not request a short URL when the server style has no current asset', async () => {
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(profileFixture())
+      const state = useProfile()
+
+      await state.loadProfile()
+
+      expect(mediaApi.getAccessUrl).not.toHaveBeenCalled()
+      expect(state.cardBackgroundUrl.value).toBe('')
+    })
+
+    it('clears a stale background error when a later server style has no asset', async () => {
+      vi.mocked(userApi.getMyProfile)
+        .mockResolvedValueOnce(profileFixture({
+          cardStyle: { ...defaultCardStyle, background: 'CUSTOM', backgroundAssetId: 'background-old' },
+        }))
+        .mockResolvedValueOnce(profileFixture())
+      vi.mocked(mediaApi.getAccessUrl).mockRejectedValueOnce(new Error('network'))
+      const state = useProfile()
+
+      await state.loadProfile()
+      expect(state.cardStyleError.value).toBe('名片背景暂时无法显示')
+      await state.loadProfile()
+
+      expect(state.cardBackgroundUrl.value).toBe('')
+      expect(state.cardStyleError.value).toBe('')
+    })
+
+    it('guards duplicate style saves and applies only the successful server response', async () => {
+      let finish!: (style: CardStyle) => void
+      vi.mocked(userApi.updateCardStyle).mockImplementationOnce(
+        () => new Promise((resolve) => { finish = resolve }),
+      )
+      const state = useProfile()
+
+      const first = state.updateCardStyle(hiddenCardPayload)
+      expect(await state.updateCardStyle(hiddenCardPayload)).toBe(false)
+      finish({ ...defaultCardStyle, ...hiddenCardPayload })
+
+      await expect(first).resolves.toBe(true)
+      expect(userApi.updateCardStyle).toHaveBeenCalledOnce()
+      expect(state.cardStyle.value).toEqual({ ...defaultCardStyle, ...hiddenCardPayload })
+      expect(state.cardStyleSaving.value).toBe(false)
+    })
+
+    it('keeps the last successful server style when a later save fails', async () => {
+      const stored = { ...defaultCardStyle, accent: 'FILM' } as const
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(profileFixture({ cardStyle: stored }))
+      vi.mocked(userApi.updateCardStyle).mockRejectedValue(new Error('network'))
+      const state = useProfile()
+      await state.loadProfile()
+
+      await expect(state.updateCardStyle(hiddenCardPayload)).resolves.toBe(false)
+
+      expect(state.cardStyle.value).toEqual(stored)
+      expect(state.cardStyleError.value).toBe('名片样式保存失败')
+    })
+
+    it('guards duplicate background uploads and resolves the newly bound current asset', async () => {
+      let finishUpload!: (style: CardStyle) => void
+      const uploaded = {
+        ...defaultCardStyle,
+        background: 'CUSTOM',
+        backgroundAssetId: 'background-new',
+      } as const
+      vi.mocked(userApi.uploadCardBackground).mockImplementationOnce(
+        () => new Promise((resolve) => { finishUpload = resolve }),
+      )
+      vi.mocked(mediaApi.getAccessUrl).mockResolvedValue({
+        url: 'https://signed/background-new', expiresInSeconds: 300,
+      })
+      const state = useProfile()
+
+      const first = state.uploadCardBackground('/tmp/background.png')
+      expect(await state.uploadCardBackground('/tmp/other.png')).toBe(false)
+      finishUpload(uploaded)
+
+      await expect(first).resolves.toBe(true)
+      expect(userApi.uploadCardBackground).toHaveBeenCalledOnce()
+      expect(mediaApi.getAccessUrl).toHaveBeenCalledWith('background-new')
+      expect(state.cardStyle.value).toEqual(uploaded)
+      expect(state.cardBackgroundUrl.value).toBe('https://signed/background-new')
+      expect(state.cardBackgroundUploading.value).toBe(false)
+    })
+
+    it('keeps the last successful style and URL when a background upload fails', async () => {
+      const stored = {
+        ...defaultCardStyle,
+        background: 'CUSTOM',
+        backgroundAssetId: 'background-current',
+      } as const
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(profileFixture({ cardStyle: stored }))
+      vi.mocked(mediaApi.getAccessUrl).mockResolvedValue({
+        url: 'https://signed/background-current', expiresInSeconds: 300,
+      })
+      vi.mocked(userApi.uploadCardBackground).mockRejectedValue(new Error('network'))
+      const state = useProfile()
+      await state.loadProfile()
+
+      await expect(state.uploadCardBackground('/tmp/background.png')).resolves.toBe(false)
+
+      expect(state.cardStyle.value).toEqual(stored)
+      expect(state.cardBackgroundUrl.value).toBe('https://signed/background-current')
+      expect(state.cardStyleError.value).toBe('名片背景上传失败，请稍后重试')
+    })
+
+    it('discards a late background URL after the server switches to a built-in style', async () => {
+      let finishUrl!: (value: { url: string; expiresInSeconds: number }) => void
+      vi.mocked(userApi.getMyProfile)
+        .mockResolvedValueOnce(profileFixture({
+          cardStyle: { ...defaultCardStyle, background: 'CUSTOM', backgroundAssetId: 'background-old' },
+        }))
+        .mockResolvedValueOnce(profileFixture())
+      vi.mocked(mediaApi.getAccessUrl).mockImplementationOnce(
+        () => new Promise((resolve) => { finishUrl = resolve }),
+      )
+      const state = useProfile()
+
+      const oldLoad = state.loadProfile()
+      await vi.waitFor(() => expect(mediaApi.getAccessUrl).toHaveBeenCalledWith('background-old'))
+      await state.loadProfile()
+      finishUrl({ url: 'https://signed/background-old-late', expiresInSeconds: 300 })
+      await oldLoad
+
+      expect(state.cardStyle.value).toEqual(defaultCardStyle)
+      expect(state.cardBackgroundUrl.value).toBe('')
+    })
+
+    it('does not mutate card state when a save resolves after scope disposal', async () => {
+      let finish!: (style: CardStyle) => void
+      vi.mocked(userApi.updateCardStyle).mockImplementationOnce(
+        () => new Promise((resolve) => { finish = resolve }),
+      )
+      const scope = effectScope()
+      const state = scope.run(() => useProfile())!
+      const saving = state.updateCardStyle(hiddenCardPayload)
+
+      scope.stop()
+      finish({ ...defaultCardStyle, ...hiddenCardPayload })
+      await saving
+
+      expect(state.cardStyle.value).toEqual(defaultCardStyle)
+    })
+
+    it('releases the save guard when a later profile reload supersedes its response', async () => {
+      let finish!: (style: CardStyle) => void
+      vi.mocked(userApi.updateCardStyle).mockImplementationOnce(
+        () => new Promise((resolve) => { finish = resolve }),
+      )
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(profileFixture())
+      const state = useProfile()
+
+      const saving = state.updateCardStyle(hiddenCardPayload)
+      await state.loadProfile()
+      finish({ ...defaultCardStyle, ...hiddenCardPayload })
+      await saving
+
+      expect(state.cardStyle.value).toEqual(defaultCardStyle)
+      expect(state.cardStyleSaving.value).toBe(false)
+    })
+
+    it('accepts a successful save response when a later profile reload fails', async () => {
+      let finish!: (style: CardStyle) => void
+      const stored = { ...defaultCardStyle, ...hiddenCardPayload }
+      vi.mocked(userApi.updateCardStyle).mockImplementationOnce(
+        () => new Promise((resolve) => { finish = resolve }),
+      )
+      vi.mocked(userApi.getMyProfile).mockRejectedValueOnce(new Error('network'))
+      const state = useProfile()
+
+      const saving = state.updateCardStyle(hiddenCardPayload)
+      await state.loadProfile()
+      finish(stored)
+
+      await expect(saving).resolves.toBe(true)
+      expect(state.cardStyle.value).toEqual(stored)
+    })
+  })
+
   describe('updateProfile', () => {
     it('sends the complete profile payload exactly and refreshes server truth', async () => {
       const mockProfile = profileFixture({ realName: '李四' })
@@ -447,6 +672,29 @@ describe('useProfile composable', () => {
       expect(result).toBe(false)
       expect(error.value).toBe('保存失败')
     })
+
+    it('reconciles the independent card state from the returned profile authority', async () => {
+      const oldStyle = {
+        ...defaultCardStyle, background: 'CUSTOM', backgroundAssetId: 'background-old',
+      } as const
+      const newStyle = {
+        ...defaultCardStyle, background: 'CUSTOM', backgroundAssetId: 'background-new',
+      } as const
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(profileFixture({ cardStyle: oldStyle }))
+      vi.mocked(userApi.updateMyProfile).mockResolvedValue(profileFixture({ cardStyle: newStyle }))
+      vi.mocked(mediaApi.getAccessUrl)
+        .mockResolvedValueOnce({ url: 'https://signed/background-old', expiresInSeconds: 300 })
+        .mockResolvedValueOnce({ url: 'https://signed/background-new', expiresInSeconds: 300 })
+      const state = useProfile()
+      await state.loadProfile()
+
+      await expect(state.updateProfile(updatePayload)).resolves.toBe(true)
+
+      expect(state.profile.value?.cardStyle).toEqual(newStyle)
+      expect(state.cardStyle.value).toEqual(newStyle)
+      expect(state.cardBackgroundUrl.value).toBe('https://signed/background-new')
+      expect(mediaApi.getAccessUrl).toHaveBeenLastCalledWith('background-new')
+    })
   })
 
   describe('saveProfileAndContacts', () => {
@@ -460,6 +708,27 @@ describe('useProfile composable', () => {
       expect(result).toEqual({ ok: true, profile: updated })
       expect(userApi.updateMyProfile).toHaveBeenCalledWith(updatePayload)
       expect(userApi.updateContacts).not.toHaveBeenCalled()
+    })
+
+    it('clears the former background state when the returned profile uses a built-in style', async () => {
+      const oldStyle = {
+        ...defaultCardStyle, background: 'CUSTOM', backgroundAssetId: 'background-old',
+      } as const
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(profileFixture({ cardStyle: oldStyle }))
+      vi.mocked(userApi.updateMyProfile).mockResolvedValue(profileFixture())
+      vi.mocked(mediaApi.getAccessUrl).mockResolvedValue({
+        url: 'https://signed/background-old', expiresInSeconds: 300,
+      })
+      const state = useProfile()
+      await state.loadProfile()
+
+      const result = await state.saveProfileAndContacts(updatePayload)
+
+      expect(result.ok).toBe(true)
+      expect(state.profile.value?.cardStyle).toEqual(defaultCardStyle)
+      expect(state.cardStyle.value).toEqual(defaultCardStyle)
+      expect(state.cardBackgroundUrl.value).toBe('')
+      expect(mediaApi.getAccessUrl).toHaveBeenCalledOnce()
     })
 
     it('maps all eight edited kinds into the exact contacts request body', async () => {

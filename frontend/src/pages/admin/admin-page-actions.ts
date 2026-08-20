@@ -5,6 +5,7 @@ import type {
   AdminInviteCodeCreatePayload,
   AdminUserAction,
   MediaAssetStatus,
+  MediaPurpose,
 } from '@/types'
 import type { AdminTabKey } from '@/modules/admin/config'
 import type { useAdmin } from '@/modules/admin/use-admin'
@@ -45,6 +46,15 @@ export function getAdminUserActions(status: AccountStatus): AdminUserAction[] {
 /** 仅使用中的媒体允许执行最终删除。 */
 export function canDeleteAdminMedia(status: MediaAssetStatus): boolean {
   return status === 'ACTIVE'
+}
+
+/** 管理端媒体用途独立标签，避免把私有名片背景误标为站点图片。 */
+export function mediaPurposeLabel(purpose: MediaPurpose): string {
+  switch (purpose) {
+    case 'AVATAR': return '头像媒体'
+    case 'SITE_IMAGE': return '站点图片'
+    case 'PROFILE_CARD_BACKGROUND': return '名片背景'
+  }
 }
 
 /** 管理页真实生命周期与交互接线；业务查询和写操作仍由 useAdmin 统一处理。 */

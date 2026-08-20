@@ -2,11 +2,14 @@ import { http } from './request';
 import type {
   ContactRevealResponse,
   ContactType,
+  CardStyle,
   DirectoryUser,
   MediaUploadResponse,
   MyProfile,
   PageData,
   PageParams,
+  PublicUserProfile,
+  UpdateCardStylePayload,
   UpdateMyProfilePayload,
   UserContact,
   UserContactInput,
@@ -29,6 +32,14 @@ export const userApi = {
   /** 上传或替换当前用户头像 */
   uploadAvatar(filePath: string) {
     return http.upload<MediaUploadResponse>('/users/me/avatar', filePath);
+  },
+  /** 完整替换服务端名片样式；背景资源只能保留当前绑定，不能由此接口指定。 */
+  updateCardStyle(payload: UpdateCardStylePayload) {
+    return http.put<CardStyle>('/users/me/card-style', payload);
+  },
+  /** 上传、净化并原子替换当前用户的私有名片背景。 */
+  uploadCardBackground(filePath: string) {
+    return http.upload<CardStyle>('/users/me/card-background', filePath);
   },
   /** 申请删除当前账号 */
   requestDeletion() {
@@ -56,7 +67,7 @@ export const userApi = {
   },
   /** 经隐私过滤的用户详情 */
   getDetail(userId: string) {
-    return http.get<DirectoryUser>(`/users/${encodeURIComponent(userId)}`);
+    return http.get<PublicUserProfile>(`/users/${encodeURIComponent(userId)}`);
   },
   /** 查看目标用户某联系方式的明文 */
   revealContact(userId: string, contactType: ContactType) {

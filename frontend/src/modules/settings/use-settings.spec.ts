@@ -19,6 +19,11 @@ const profile: MyProfile = {
   nickname: null, realName: '林小满', className: null, major: null, graduationYear: null,
   currentCityCode: null, currentStatus: null, bio: null, avatarAssetId: 'asset-1',
   directoryVisible: true, showRealName: false, showAvatar: true, contacts: [],
+  cardStyle: {
+    background: 'GRAIN', backgroundAssetId: null, accent: 'DEFAULT', avatarShape: 'CIRCLE',
+    showAvatar: true, showRealNameBadge: true, showBio: true, showCity: true,
+    showGraduationYear: true, showClassName: true, showCurrentStatus: true,
+  },
 }
 
 describe('settings local draft state', () => {

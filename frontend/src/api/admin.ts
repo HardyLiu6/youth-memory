@@ -38,7 +38,7 @@ const AVAILABILITY_STATUSES: readonly AvailabilityStatus[] = [
 ]
 const MODERATION_STATUSES: readonly ModerationStatus[] = ['NORMAL', 'HIDDEN']
 const MEDIA_STATUSES: readonly MediaAssetStatus[] = ['TEMPORARY', 'ACTIVE', 'PENDING_DELETE', 'DELETED']
-const MEDIA_PURPOSES: readonly MediaPurpose[] = ['AVATAR', 'SITE_IMAGE']
+const MEDIA_PURPOSES: readonly MediaPurpose[] = ['AVATAR', 'SITE_IMAGE', 'PROFILE_CARD_BACKGROUND']
 const AUDIT_TARGET_TYPES: readonly AdminAuditTargetType[] = [
   'USER', 'FOOD_MAP_PROFILE', 'INVITE_CODE', 'MEDIA_ASSET',
 ]

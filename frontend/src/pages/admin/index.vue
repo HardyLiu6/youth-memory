@@ -121,6 +121,7 @@
               <option value="">全部用途</option>
               <option value="AVATAR">头像</option>
               <option value="SITE_IMAGE">站点图片</option>
+              <option value="PROFILE_CARD_BACKGROUND">名片背景</option>
             </select>
           </template>
 
@@ -425,11 +426,11 @@ import type {
   AdminAuditTargetType,
   AvailabilityStatus,
   MediaAssetStatus,
-  MediaPurpose,
 } from '@/types'
 import {
   canDeleteAdminMedia,
   getAdminUserActions,
+  mediaPurposeLabel,
   useAdminPageActions,
   type GovernanceAction,
   type GovernanceKind,
@@ -626,7 +627,6 @@ function userStatusLabel(status: AccountStatus) {
 function availabilityLabel(status: AvailabilityStatus) {
   return ({ OPEN_TO_MEET: '欢迎约饭', LIMITED_AVAILABILITY: '建议提前联系', PASSING_BY: '路过可问' } as const)[status]
 }
-function mediaPurposeLabel(purpose: MediaPurpose) { return purpose === 'AVATAR' ? '头像媒体' : '站点图片' }
 function mediaStatusLabel(status: MediaAssetStatus) {
   return MEDIA_STATUS_OPTIONS.find((item) => item.value === status)?.label || status
 }

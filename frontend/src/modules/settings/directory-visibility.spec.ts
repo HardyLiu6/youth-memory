@@ -7,6 +7,11 @@ const fixture = (visible = true): MyProfile => ({
   nickname: null, realName: '林小满', className: null, major: null, graduationYear: null,
   currentCityCode: null, currentStatus: null, bio: null, avatarAssetId: null,
   directoryVisible: visible, showRealName: false, showAvatar: true, contacts: [],
+  cardStyle: {
+    background: 'GRAIN', backgroundAssetId: null, accent: 'DEFAULT', avatarShape: 'CIRCLE',
+    showAvatar: true, showRealNameBadge: true, showBio: true, showCity: true,
+    showGraduationYear: true, showClassName: true, showCurrentStatus: true,
+  },
 })
 
 describe('directory visibility setting', () => {

@@ -154,6 +154,18 @@ describe('foodMapApi', () => {
     })
   })
 
+  describe('getPublicMember', () => {
+    it('loads the encoded target from the dedicated public member endpoint', async () => {
+      const member = { userId: 'member/1', locationPrecision: 'CITY' } as never
+      vi.mocked(http.get).mockResolvedValue(member)
+
+      const result = await foodMapApi.getPublicMember('member/1')
+
+      expect(http.get).toHaveBeenCalledWith('/food-map/members/member%2F1')
+      expect(result).toEqual(member)
+    })
+  })
+
   describe('updateMyProfile', () => {
     it('should call PUT /food-map/me with payload', async () => {
       const mockProfile = { visible: true } as never

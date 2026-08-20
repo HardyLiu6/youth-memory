@@ -122,6 +122,28 @@ describe('adminApi', () => {
     })
   })
 
+  it('accepts and forwards the dedicated profile-card background purpose', async () => {
+    vi.mocked(http.get).mockResolvedValue(page([{
+      id: UUID,
+      ownerId: UUID_2,
+      purpose: 'PROFILE_CARD_BACKGROUND',
+      status: 'ACTIVE',
+      contentType: 'image/webp',
+      sizeBytes: 2048,
+      width: 1200,
+      height: 800,
+      createdAt: '2026-07-15T00:00:00Z',
+      updatedAt: '2026-07-15T00:00:00Z',
+    }]))
+
+    const result = await adminApi.listMediaAssets({ purpose: 'PROFILE_CARD_BACKGROUND' })
+
+    expect(http.get).toHaveBeenCalledWith('/admin/media-assets', {
+      purpose: 'PROFILE_CARD_BACKGROUND', page: 1, pageSize: 20,
+    })
+    expect(result.items[0]?.purpose).toBe('PROFILE_CARD_BACKGROUND')
+  })
+
   it('accepts an empty optional map message returned by the backend contract', async () => {
     vi.mocked(http.get).mockResolvedValue(page([{
       profileId: UUID,

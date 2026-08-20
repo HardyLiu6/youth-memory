@@ -28,7 +28,21 @@ vi.mock('@/utils', () => ({
 
 import { userApi } from '@/api/user'
 import { http } from './request'
-import type { MyProfile, UpdateMyProfilePayload } from '@/types'
+import type { CardStyle, MyProfile, UpdateCardStylePayload, UpdateMyProfilePayload } from '@/types'
+
+const cardStyleFixture = {
+  background: 'GRAIN',
+  backgroundAssetId: null,
+  accent: 'DEFAULT',
+  avatarShape: 'CIRCLE',
+  showAvatar: true,
+  showRealNameBadge: true,
+  showBio: true,
+  showCity: true,
+  showGraduationYear: true,
+  showClassName: true,
+  showCurrentStatus: true,
+} satisfies CardStyle
 
 const profileFixture = {
   nickname: '小林',
@@ -44,6 +58,7 @@ const profileFixture = {
   showRealName: false,
   showAvatar: false,
   contacts: [],
+  cardStyle: cardStyleFixture,
 } satisfies MyProfile
 
 const updateProfilePayload = {
@@ -155,6 +170,55 @@ describe('userApi', () => {
       await userApi.getDetail('u/1')
 
       expect(http.get).toHaveBeenCalledWith('/users/u%2F1')
+    })
+
+    it('returns the public detail card style instead of the directory-list shape', async () => {
+      const detail = { userId: 'u1', cardStyle: cardStyleFixture } as never
+      vi.mocked(http.get).mockResolvedValue(detail)
+
+      const result = await userApi.getDetail('u1')
+
+      expect(result.cardStyle).toEqual(cardStyleFixture)
+    })
+  })
+
+  describe('card style', () => {
+    it('fully replaces every controlled field without sending an asset id', async () => {
+      const payload = {
+        background: 'FILMSTRIP',
+        accent: 'BLUE',
+        avatarShape: 'SQUIRCLE',
+        showAvatar: false,
+        showRealNameBadge: false,
+        showBio: true,
+        showCity: false,
+        showGraduationYear: true,
+        showClassName: false,
+        showCurrentStatus: true,
+      } satisfies UpdateCardStylePayload
+      vi.mocked(http.put).mockResolvedValue({ ...cardStyleFixture, ...payload })
+
+      await userApi.updateCardStyle(payload)
+
+      expect(http.put).toHaveBeenCalledWith('/users/me/card-style', payload)
+      expect(vi.mocked(http.put).mock.calls[0]?.[1]).not.toHaveProperty('backgroundAssetId')
+    })
+
+    it('uploads a selected file through the dedicated multipart endpoint', async () => {
+      const uploaded = {
+        ...cardStyleFixture,
+        background: 'CUSTOM',
+        backgroundAssetId: 'asset-background',
+      } satisfies CardStyle
+      vi.mocked(http.upload).mockResolvedValue(uploaded)
+
+      const result = await userApi.uploadCardBackground('/tmp/private-background.png')
+
+      expect(http.upload).toHaveBeenCalledWith(
+        '/users/me/card-background',
+        '/tmp/private-background.png',
+      )
+      expect(result).toEqual(uploaded)
     })
   })
 

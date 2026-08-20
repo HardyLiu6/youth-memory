@@ -1,5 +1,5 @@
 /** P0 媒体用途 */
-export type MediaPurpose = 'AVATAR' | 'SITE_IMAGE';
+export type MediaPurpose = 'AVATAR' | 'SITE_IMAGE' | 'PROFILE_CARD_BACKGROUND';
 
 /** 上传成功后的安全媒体元数据，不包含对象 Key 或访问链接 */
 export interface MediaUploadResponse {

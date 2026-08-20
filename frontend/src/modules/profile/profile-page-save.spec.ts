@@ -72,6 +72,12 @@ const savedContacts = [{
   visibleToActiveUsers: true,
 }] satisfies UserContact[]
 
+const serverCardStyle = {
+  background: 'GRAIN', backgroundAssetId: null, accent: 'DEFAULT', avatarShape: 'CIRCLE',
+  showAvatar: true, showRealNameBadge: true, showBio: true, showCity: true,
+  showGraduationYear: true, showClassName: true, showCurrentStatus: true,
+} as const
+
 const savedProfile = {
   nickname: '服务端昵称',
   realName: '林小满',
@@ -86,6 +92,7 @@ const savedProfile = {
   showRealName: false,
   showAvatar: true,
   contacts: savedContacts,
+  cardStyle: serverCardStyle,
 } satisfies MyProfile
 
 const foodMapPayload: UpdateFoodMapProfilePayload = {

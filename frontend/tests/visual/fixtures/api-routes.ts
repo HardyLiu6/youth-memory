@@ -57,6 +57,11 @@ const myProfile: MyProfile = {
   showRealName: true,
   showAvatar: true,
   contacts: [{ type: 'WECHAT', maskedValue: 'wind_****_26', visibleToActiveUsers: true }],
+  cardStyle: {
+    background: 'GRAIN', backgroundAssetId: null, accent: 'DEFAULT', avatarShape: 'CIRCLE',
+    showAvatar: true, showRealNameBadge: true, showBio: true, showCity: true,
+    showGraduationYear: true, showClassName: true, showCurrentStatus: true,
+  },
 }
 
 const publicProfile: DirectoryUser = {
