@@ -146,6 +146,111 @@ test('acceptance Compose config does not require an inactive pgAdmin password', 
   }))
 })
 
+test('Compose sends one card-background configuration to backend runtime and bucket provisioning', async () => {
+  const root = await temporaryRepository()
+  const runtime = await writeAcceptanceEnvironment({
+    repositoryRoot: root,
+    runDirectory: join(root, '.artifacts', 'acceptance', 'card-background-config'),
+    candidateSha: '0123456789abcdef0123456789abcdef01234567',
+    ports: completePorts(15200),
+  })
+  const environment = await readEnvironmentFile(runtime.envFile)
+  Object.assign(environment, {
+    MEDIA_CARD_BACKGROUND_BUCKET: 'tenant-card-background',
+    MEDIA_CARD_BACKGROUND_MAX_BYTES: '7340032',
+    MEDIA_CARD_BACKGROUND_MAX_PIXELS: '12000000',
+  })
+  const emptyEnvironmentFile = join(root, 'empty.env')
+  await writeFile(emptyEnvironmentFile, '')
+  const { stdout } = await execFileAsync('docker', [
+    'compose',
+    '--env-file', emptyEnvironmentFile,
+    '-f', join(await realpath(repositoryRoot), 'docker-compose.yml'),
+    '--profile', 'acceptance',
+    'config',
+  ], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, ...environment },
+  })
+
+  const backend = serviceBlock(stdout, 'backend')
+  const minioInit = serviceBlock(stdout, 'minio-init')
+  for (const service of [backend, minioInit]) {
+    assert.equal(composeEnvironmentValue(service, 'MEDIA_CARD_BACKGROUND_BUCKET'), 'tenant-card-background')
+  }
+  assert.equal(composeEnvironmentValue(backend, 'MEDIA_CARD_BACKGROUND_MAX_BYTES'), '7340032')
+  assert.equal(composeEnvironmentValue(backend, 'MEDIA_CARD_BACKGROUND_MAX_PIXELS'), '12000000')
+})
+
+test('local and acceptance MinIO initializers provision the configured card-background bucket', async () => {
+  const root = trackTemporaryPath(join(tmpdir(), `ym-card-bucket-init-${process.pid}-${crypto.randomUUID()}`))
+  const bin = join(root, 'bin')
+  const minioDirectory = join(root, 'deploy', 'minio')
+  await mkdir(bin, { recursive: true })
+  await mkdir(minioDirectory, { recursive: true })
+  await writeFile(join(bin, 'docker'), '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+  await chmod(join(bin, 'docker'), 0o700)
+  const localInit = await readFile(new URL('../minio/init-buckets.sh', import.meta.url), 'utf8')
+  const localScript = join(minioDirectory, 'init-buckets.sh')
+  await writeFile(localScript, localInit, { mode: 0o700 })
+  await chmod(localScript, 0o700)
+  const local = await execFileAsync('/bin/bash', [localScript], {
+    encoding: 'utf8',
+    env: {
+      PATH: `${bin}:${process.env.PATH}`,
+      MINIO_ACCESS_KEY: 'test-access',
+      MINIO_SECRET_KEY: 'test-secret',
+      MINIO_NETWORK: 'test-network',
+      MEDIA_CARD_BACKGROUND_BUCKET: 'tenant-card-background',
+    },
+  })
+  assert.match(local.stdout, /创建\/确认 bucket：tenant-card-background/)
+  assert.doesNotMatch(local.stdout, /创建\/确认 bucket：youth-memory-card-background/)
+  await assert.rejects(execFileAsync('/bin/bash', [localScript], {
+    encoding: 'utf8',
+    env: {
+      PATH: `${bin}:${process.env.PATH}`,
+      MINIO_ACCESS_KEY: 'test-access',
+      MINIO_SECRET_KEY: 'test-secret',
+      MINIO_NETWORK: 'test-network',
+      MEDIA_CARD_BACKGROUND_BUCKET: 'youth-memory-avatar',
+    },
+  }))
+
+  const callLog = join(root, 'mc-calls.log')
+  const fakeMc = join(bin, 'mc')
+  await writeFile(fakeMc, '#!/bin/sh\nprintf "%s\\n" "$*" >> "$MC_CALL_LOG"\n', { mode: 0o700 })
+  await chmod(fakeMc, 0o700)
+  const acceptanceScript = new URL('../minio/init-acceptance-buckets.sh', import.meta.url)
+  await execFileAsync('/bin/sh', [acceptanceScript.pathname], {
+    encoding: 'utf8',
+    env: {
+      PATH: `${bin}:${process.env.PATH}`,
+      MC_CALL_LOG: callLog,
+      MINIO_ACCESS_KEY: 'test-access',
+      MINIO_SECRET_KEY: 'test-secret',
+      MEDIA_CARD_BACKGROUND_BUCKET: 'tenant-card-background',
+    },
+  })
+  const calls = await readFile(callLog, 'utf8')
+  assert.match(calls, /acceptance\/tenant-card-background/)
+  assert.doesNotMatch(calls, /acceptance\/youth-memory-card-background/)
+
+  for (const bucket of ['unsafe/bucket', 'youth-memory-avatar']) {
+    await assert.rejects(execFileAsync('/bin/sh', [acceptanceScript.pathname], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        MC_CALL_LOG: callLog,
+        MINIO_ACCESS_KEY: 'test-access',
+        MINIO_SECRET_KEY: 'test-secret',
+        MEDIA_CARD_BACKGROUND_BUCKET: bucket,
+      },
+    }))
+  }
+})
+
 test('Docker Compose preflight accepts 2.24.4 or newer and rejects older or ambiguous output', () => {
   for (const version of ['2.24.4', 'v2.24.4', '2.24.5', '2.25.0', '2.40.3-desktop.1', '3.0.0']) {
     assert.doesNotThrow(() => assertMinimumDockerComposeVersion(version))
@@ -569,7 +674,7 @@ test('generated runtime credentials are private, non-placeholder and not returne
   assert.match(env, /^POSTGRES_DB=youth_memory_acc_[0-9a-f]{8}_[0-9a-f]{6,}$/m)
 })
 
-test('recovery target inherits only the six required application secrets while infrastructure remains isolated', async () => {
+test('recovery target inherits required application settings while infrastructure remains isolated', async () => {
   const root = await temporaryRepository()
   const source = await writeAcceptanceEnvironment({
     repositoryRoot: root,
@@ -622,6 +727,9 @@ test('acceptance environment uses an exact key schema and cannot inject process 
   assert.equal(environment.APP_SOURCE_STATE, 'clean')
   assert.equal(Object.hasOwn(environment, 'VITE_AMAP_WEB_KEY'), false)
   assert.equal(environment.MINIO_PUBLIC_ENDPOINT, `http://127.0.0.1:${environment.ACCEPTANCE_MINIO_PORT}`)
+  assert.equal(environment.MEDIA_CARD_BACKGROUND_BUCKET, 'youth-memory-card-background')
+  assert.equal(environment.MEDIA_CARD_BACKGROUND_MAX_BYTES, '10485760')
+  assert.equal(environment.MEDIA_CARD_BACKGROUND_MAX_PIXELS, '20000000')
   assert.equal(environment.SPRING_MAIL_HOST, 'mailpit')
   assert.equal(environment.SPRING_MAIL_PORT, '1025')
   assert.equal(environment.SPRING_MAIL_USERNAME, '')
@@ -660,6 +768,9 @@ test('acceptance environment uses an exact key schema and cannot inject process 
     original.replace(/^SPRING_PROFILES_ACTIVE=prod$/m, 'SPRING_PROFILES_ACTIVE=dev'),
     original.replace(/^MINIO_PUBLIC_ENDPOINT=.*$/m, 'MINIO_PUBLIC_ENDPOINT=https://attacker.invalid'),
     original.replace(/^SPRING_MAIL_HOST=mailpit$/m, 'SPRING_MAIL_HOST=attacker.invalid'),
+    original.replace(/^MEDIA_CARD_BACKGROUND_BUCKET=.*$/m, 'MEDIA_CARD_BACKGROUND_BUCKET=unsafe/bucket'),
+    original.replace(/^MEDIA_CARD_BACKGROUND_MAX_BYTES=.*$/m, 'MEDIA_CARD_BACKGROUND_MAX_BYTES=0'),
+    original.replace(/^MEDIA_CARD_BACKGROUND_MAX_PIXELS=.*$/m, 'MEDIA_CARD_BACKGROUND_MAX_PIXELS=not-a-number'),
   ]
   for (const mutation of mutations) {
     await writeFile(runtime.envFile, mutation, { mode: 0o600 })
@@ -1950,6 +2061,12 @@ function serviceBlock(compose, serviceName) {
   const match = compose.match(new RegExp(`^  ${serviceName}:\\n([\\s\\S]*?)(?=^  [a-zA-Z0-9_-]+:\\n|^volumes:\\n)`, 'm'))
   assert.ok(match, `missing Compose service block: ${serviceName}`)
   return match[0]
+}
+
+function composeEnvironmentValue(service, key) {
+  const match = service.match(new RegExp(`^      ${key}: (?:"([^"]*)"|(\\S+))$`, 'm'))
+  assert.ok(match, `missing Compose environment key: ${key}`)
+  return match[1] ?? match[2]
 }
 
 function trackTemporaryPath(path) {

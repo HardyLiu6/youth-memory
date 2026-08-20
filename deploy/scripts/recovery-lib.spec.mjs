@@ -31,6 +31,7 @@ import {
   writeRecoveryReport,
   waitForBoundedChild,
 } from './recovery-lib.mjs'
+import * as recoveryLib from './recovery-lib.mjs'
 
 const paths = new Set()
 after(async () => Promise.all([...paths].map((path) => rm(path, { recursive: true, force: true }))))
@@ -487,7 +488,7 @@ test('canonical hashing is stable across object key insertion order', () => {
   assert.equal(hashCanonical({ b: 2, a: [{ d: 4, c: 3 }] }), hashCanonical({ a: [{ c: 3, d: 4 }], b: 2 }))
 })
 
-test('the inherited application key contract is exactly the six recovery-required settings', () => {
+test('the inherited application key contract includes card-background runtime settings', () => {
   assert.deepEqual([...RECOVERY_APPLICATION_KEYS], [
     'JWT_SECRET',
     'INVITE_CODE_PEPPER',
@@ -495,6 +496,9 @@ test('the inherited application key contract is exactly the six recovery-require
     'CONTACT_ENCRYPTION_KEYS_V1',
     'ADMIN_BOOTSTRAP_EMAIL',
     'ADMIN_BOOTSTRAP_PASSWORD',
+    'MEDIA_CARD_BACKGROUND_BUCKET',
+    'MEDIA_CARD_BACKGROUND_MAX_BYTES',
+    'MEDIA_CARD_BACKGROUND_MAX_PIXELS',
   ])
 })
 
@@ -548,6 +552,30 @@ test('pinned mc transfer script covers every private media bucket, metadata mani
   assert.doesNotMatch(script, /echo .*MINIO_(?:ACCESS_KEY|SECRET_KEY)/)
   assert.doesNotMatch(script, /\bgrep\b/)
   assert.match(script, /mc stat --json/)
+})
+
+test('recovery bucket contract substitutes one validated card-background bucket', () => {
+  const configuredBuckets = recoveryLib.recoveryBucketNames('tenant-card-background')
+  assert.deepEqual(configuredBuckets, [
+    'youth-memory-avatar',
+    'tenant-card-background',
+    'youth-memory-memories',
+    'youth-memory-site',
+    'youth-memory-temp',
+  ])
+  assert.deepEqual(recoveryLib.recoveryBucketNames(), RECOVERY_BUCKET_NAMES)
+  const customRecord = JSON.stringify({
+    status: 'success', type: 'file', lastModified: '2026-07-22T02:02:48.959Z', size: 70,
+    key: 'card-backgrounds/member.png', etag: 'e2f45903fe7bfffebcdae893b57f7b23',
+    url: 'http://minio:9000/tenant-card-background/', versionOrdinal: 1, storageClass: 'STANDARD',
+  })
+  assert.deepEqual(canonicalizeObjectInventoryRecords([customRecord], configuredBuckets), [{
+    path: 'tenant-card-background/card-backgrounds/member.png', size: 70, storageClass: 'STANDARD',
+  }])
+  assert.throws(() => canonicalizeObjectInventoryRecords([customRecord]), /url/i)
+  for (const bucket of ['unsafe/bucket', '-leading-hyphen', 'UPPERCASE', 'ab', 'youth-memory-avatar']) {
+    assert.throws(() => recoveryLib.recoveryBucketNames(bucket), /bucket/i)
+  }
 })
 
 test('marker shell path accepts only the fixed mc single JSON missing record and fails closed otherwise', async () => {

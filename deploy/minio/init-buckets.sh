@@ -29,6 +29,17 @@ fi
 MINIO_INIT_ENDPOINT="${MINIO_INIT_ENDPOINT:-${MINIO_ENDPOINT:-http://minio:9000}}"
 MINIO_ACCESS_KEY="${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY is required (set in .env or env)}"
 MINIO_SECRET_KEY="${MINIO_SECRET_KEY:?MINIO_SECRET_KEY is required (set in .env or env)}"
+MEDIA_CARD_BACKGROUND_BUCKET="${MEDIA_CARD_BACKGROUND_BUCKET:-youth-memory-card-background}"
+if [[ ${#MEDIA_CARD_BACKGROUND_BUCKET} -lt 3 || ${#MEDIA_CARD_BACKGROUND_BUCKET} -gt 63
+  || "${MEDIA_CARD_BACKGROUND_BUCKET}" == *[!a-z0-9-]*
+  || ! "${MEDIA_CARD_BACKGROUND_BUCKET}" =~ ^[a-z0-9].*[a-z0-9]$
+  || "${MEDIA_CARD_BACKGROUND_BUCKET}" == "youth-memory-avatar"
+  || "${MEDIA_CARD_BACKGROUND_BUCKET}" == "youth-memory-memories"
+  || "${MEDIA_CARD_BACKGROUND_BUCKET}" == "youth-memory-site"
+  || "${MEDIA_CARD_BACKGROUND_BUCKET}" == "youth-memory-temp" ]]; then
+  echo '==> 错误：MEDIA_CARD_BACKGROUND_BUCKET 必须是 3-63 位小写字母、数字或连字符，且首尾为字母或数字' >&2
+  exit 2
+fi
 
 # 2. 自动探测 minio 容器所在的 docker 网络（默认 youth-memory_default）
 MINIO_CONTAINER="${MINIO_CONTAINER:-youth-memory-minio-1}"
@@ -37,7 +48,7 @@ MINIO_NETWORK="${MINIO_NETWORK:-$(docker inspect "${MINIO_CONTAINER}" --format '
 # 需求文档 §7.1：所有业务媒体与临时对象默认均为私有
 BUCKETS=(
   "youth-memory-avatar"
-  "youth-memory-card-background"
+  "${MEDIA_CARD_BACKGROUND_BUCKET}"
   "youth-memory-memories"
   "youth-memory-site"
   "youth-memory-temp"

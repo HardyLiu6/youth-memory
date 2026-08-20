@@ -98,3 +98,48 @@ git diff --check
 ## 遗留与下一步
 
 本任务无已知功能或事务遗留。真实 MinIO 全链路上传/下载属于候选 SHA 的联合验收证据，本次未启动完整 acceptance 环境；部署脚本及恢复逻辑已由 Node 测试验证，不以此替代正式候选验收。
+
+## Fix round 1/5：自定义背景桶配置同源传播
+
+状态：`DONE`
+
+修复基线：`de82fbb78f1ce27cc408592c49943a082422a1d6`
+
+实现提交：本报告下一提交（最终交付记录完整 SHA）。
+
+### 审查问题与根因
+
+`application.yml` 与 `.env.example` 已声明 `MEDIA_CARD_BACKGROUND_BUCKET`、`MEDIA_CARD_BACKGROUND_MAX_BYTES` 和 `MEDIA_CARD_BACKGROUND_MAX_PIXELS`，但 Compose backend 未透传；本地、验收和恢复 MinIO 脚本还分别硬编码默认桶。自定义桶因此只改变 Spring runtime，不改变 provision/verify/recovery 目标。
+
+根因是同一部署链维护了彼此独立的默认值，没有让 Compose 的同一环境快照同时驱动 backend 与 `minio-init`。
+
+### 修复内容
+
+- `docker-compose.yml` 向 backend 透传三个背景配置，向 `minio-init` 透传背景桶；保持原默认值兼容。
+- 本地及验收初始化脚本均从 `MEDIA_CARD_BACKGROUND_BUCKET` 创建和校验目标桶；桶名不合法或与其他用途桶重名时 fail closed，错误不包含凭据。
+- acceptance 的冻结环境快照纳入三个设置；recovery target 继承同一应用配置，不继承源数据库或对象存储凭据。
+- acceptance 私有桶检查、recovery transfer、inventory canonicalization 与报告桶计数使用同一个已校验背景桶列表；source/target 配置漂移会在恢复前失败。
+- 未修改前端 `MediaPurpose`，该项仍按 Task 5 范围处理。
+
+### TDD 证据
+
+RED：先新增真实 Compose 输出、本地/验收初始化执行和 recovery 动态桶契约测试。定向运行 3/3 失败：Compose 输出没有三变量；本地脚本仍创建 `youth-memory-card-background`；`recoveryBucketNames` 不存在。另补充与其他用途桶重名的拒绝测试，旧脚本出现“Missing expected rejection”。
+
+GREEN：
+
+```bash
+node --test --test-isolation=none --test-reporter=spec \
+  deploy/scripts/acceptance.spec.mjs deploy/scripts/recovery-lib.spec.mjs
+```
+
+结果：86/86 PASS。
+
+```bash
+docker compose --profile app config --quiet
+docker compose --profile acceptance config --quiet
+env -u DISPLAY mvn -q -f backend/pom.xml -Dtest=MediaPropertiesValidationTest test
+```
+
+结果：两个 Compose profile 均通过只读配置展开；backend 配置校验 2/2 PASS。
+
+完整 MinIO acceptance/recovery 演练未在本 fix round 启动；此次门禁验证配置传播、脚本实际行为和恢复契约，不替代正式候选 SHA 的运行态证据。

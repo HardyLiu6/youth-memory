@@ -9,15 +9,28 @@ export const RECOVERY_APPLICATION_KEYS = Object.freeze([
   'CONTACT_ENCRYPTION_KEYS_V1',
   'ADMIN_BOOTSTRAP_EMAIL',
   'ADMIN_BOOTSTRAP_PASSWORD',
+  'MEDIA_CARD_BACKGROUND_BUCKET',
+  'MEDIA_CARD_BACKGROUND_MAX_BYTES',
+  'MEDIA_CARD_BACKGROUND_MAX_PIXELS',
 ])
 
-export const RECOVERY_BUCKETS = Object.freeze([
-  'youth-memory-avatar',
-  'youth-memory-card-background',
-  'youth-memory-memories',
-  'youth-memory-site',
-  'youth-memory-temp',
-])
+export function recoveryBucketNames(cardBackgroundBucket = 'youth-memory-card-background') {
+  if (typeof cardBackgroundBucket !== 'string'
+      || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(cardBackgroundBucket)) {
+    throw new Error('Recovery card-background bucket is invalid')
+  }
+  const buckets = [
+    'youth-memory-avatar',
+    cardBackgroundBucket,
+    'youth-memory-memories',
+    'youth-memory-site',
+    'youth-memory-temp',
+  ]
+  if (new Set(buckets).size !== buckets.length) throw new Error('Recovery bucket names must be distinct')
+  return Object.freeze(buckets)
+}
+
+export const RECOVERY_BUCKETS = recoveryBucketNames()
 
 export const P0_TABLES = Object.freeze([
   'city_catalog',
@@ -286,9 +299,13 @@ export function canonicalizeObjectMetadataRecords(records, objectIdentities, opt
   return canonicalRecords.sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0)
 }
 
-export function canonicalizeObjectInventoryRecords(records) {
+export function canonicalizeObjectInventoryRecords(records, allowedBuckets = RECOVERY_BUCKETS) {
   if (!Array.isArray(records) || records.length > 10_000) {
     throw new Error('Recovery inventory record count is invalid')
+  }
+  if (!Array.isArray(allowedBuckets) || allowedBuckets.length !== RECOVERY_BUCKETS.length
+      || new Set(allowedBuckets).size !== allowedBuckets.length) {
+    throw new Error('Recovery inventory bucket contract is invalid')
   }
   const paths = new Set()
   return records.map((text) => {
@@ -312,7 +329,7 @@ export function canonicalizeObjectInventoryRecords(records) {
     let bucket
     try { bucket = decodeURIComponent(url.pathname.slice(1, -1)) } catch { throw new Error('Recovery inventory URL is invalid') }
     if (url.origin !== 'http://minio:9000' || url.username || url.password
-        || url.search || url.hash || url.pathname !== `/${bucket}/` || !RECOVERY_BUCKETS.includes(bucket)) {
+        || url.search || url.hash || url.pathname !== `/${bucket}/` || !allowedBuckets.includes(bucket)) {
       throw new Error('Recovery inventory URL is invalid')
     }
     const path = `${bucket}/${record.key}`

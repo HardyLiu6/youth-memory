@@ -43,6 +43,7 @@ import {
   createRecoveryWorkspace,
   hashCanonical,
   resolvePostBackupMarkerPresence,
+  recoveryBucketNames,
   waitForBoundedChild,
   validateJointSnapshot,
   writeRecoveryReport,
@@ -73,6 +74,7 @@ const targetStatePath = join(acceptanceRunDirectory('target'), 'state.json')
 let sourceResourcesAbsent = false
 let targetResourcesAbsent = false
 let inventorySequence = 0
+let recoveryBuckets = RECOVERY_BUCKETS
 
 try {
   await assertDockerComposeVersion({ commandRunner: boundedCommandRunner })
@@ -82,6 +84,11 @@ try {
   target = await createOwnedRun('target', {
     recoveryApplicationConfiguration: recoveryApplicationConfiguration(sourceEnvironment),
   })
+  recoveryBuckets = recoveryBucketNames(sourceEnvironment.MEDIA_CARD_BACKGROUND_BUCKET)
+  if (JSON.stringify(recoveryBuckets)
+      !== JSON.stringify(recoveryBucketNames(target.environment.MEDIA_CARD_BACKGROUND_BUCKET))) {
+    throw new Error('Recovery source and target bucket configurations differ')
+  }
   assertDistinctRecoveryRuns(summary(source), summary(target))
 
   phase = 'SOURCE_PREFLIGHT'
@@ -517,14 +524,14 @@ async function createJointManifest(backupDirectory, sourceSnapshot) {
     databaseFingerprint: sourceSnapshot.databaseFingerprint,
     activeMediaFingerprint: sourceSnapshot.activeMediaFingerprint,
     objectCount: sourceSnapshot.objectCount,
-    bucketCount: RECOVERY_BUCKETS.length,
+    bucketCount: recoveryBuckets.length,
   }
   const manifestPath = join(backupDirectory, 'joint-manifest.json')
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
   await chmod(manifestPath, 0o600)
   return {
     manifestSha256: await hashFile(manifestPath), postgresSha256, objectInventorySha256,
-    objectCount: sourceSnapshot.objectCount, bucketCount: RECOVERY_BUCKETS.length,
+    objectCount: sourceSnapshot.objectCount, bucketCount: recoveryBuckets.length,
     privateBackupRetained: true,
   }
 }
@@ -605,7 +612,7 @@ async function minioInventory(owned) {
   const records = lines(await readFile(join(backupDirectory, 'diagnostics', `${label}-inventory.jsonl`), 'utf8')).sort()
   const metadata = lines(await readFile(join(backupDirectory, 'diagnostics', `${label}-metadata.jsonl`), 'utf8')).sort()
   if (records.length !== metadata.length) throw new Error('MinIO inventory and metadata counts differ')
-  const canonicalRecords = canonicalizeObjectInventoryRecords(records)
+  const canonicalRecords = canonicalizeObjectInventoryRecords(records, recoveryBuckets)
   const identities = canonicalRecords.map(({ path, size }) => ({ path, size }))
   const canonicalMetadata = canonicalizeObjectMetadataRecords(metadata, identities, {
     allowMcAttrs: owned.role === 'target',

@@ -15,6 +15,9 @@ export const RECOVERY_APPLICATION_KEYS = Object.freeze([
   'CONTACT_ENCRYPTION_KEYS_V1',
   'ADMIN_BOOTSTRAP_EMAIL',
   'ADMIN_BOOTSTRAP_PASSWORD',
+  'MEDIA_CARD_BACKGROUND_BUCKET',
+  'MEDIA_CARD_BACKGROUND_MAX_BYTES',
+  'MEDIA_CARD_BACKGROUND_MAX_PIXELS',
 ])
 export const ACCEPTANCE_ENVIRONMENT_KEYS = Object.freeze([
   'COMPOSE_PROJECT_NAME',
@@ -30,6 +33,9 @@ export const ACCEPTANCE_ENVIRONMENT_KEYS = Object.freeze([
   'POSTGRES_PASSWORD',
   'MINIO_ACCESS_KEY',
   'MINIO_SECRET_KEY',
+  'MEDIA_CARD_BACKGROUND_BUCKET',
+  'MEDIA_CARD_BACKGROUND_MAX_BYTES',
+  'MEDIA_CARD_BACKGROUND_MAX_PIXELS',
   'JWT_SECRET',
   'INVITE_CODE_PEPPER',
   'CONTACT_ENCRYPTION_CURRENT_KEY_ID',
@@ -398,6 +404,9 @@ export async function writeAcceptanceEnvironment({
     CONTACT_ENCRYPTION_KEYS_V1: secrets.contactKey,
     ADMIN_BOOTSTRAP_EMAIL: adminEmail,
     ADMIN_BOOTSTRAP_PASSWORD: secrets.adminPassword,
+    MEDIA_CARD_BACKGROUND_BUCKET: 'youth-memory-card-background',
+    MEDIA_CARD_BACKGROUND_MAX_BYTES: '10485760',
+    MEDIA_CARD_BACKGROUND_MAX_PIXELS: '20000000',
   }
   const values = {
     COMPOSE_PROJECT_NAME: projectName,
@@ -861,9 +870,22 @@ function assertExactAcceptanceEnvironment(environment) {
   const expectedMinioPublicEndpoint = `http://127.0.0.1:${environment.ACCEPTANCE_MINIO_PORT}`
   if (Object.entries(fixedControls).some(([key, value]) => environment[key] !== value)
       || environment.MINIO_PUBLIC_ENDPOINT !== expectedMinioPublicEndpoint
+      || !validCardBackgroundBucket(environment.MEDIA_CARD_BACKGROUND_BUCKET)
+      || !validPositiveIntegerText(environment.MEDIA_CARD_BACKGROUND_MAX_BYTES)
+      || !validPositiveIntegerText(environment.MEDIA_CARD_BACKGROUND_MAX_PIXELS)
       || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(environment.APP_REVISION)) {
     throw new Error('Acceptance environment control values do not match the exact schema')
   }
+}
+
+function validCardBackgroundBucket(value) {
+  return typeof value === 'string' && /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(value)
+    && !['youth-memory-avatar', 'youth-memory-memories', 'youth-memory-site', 'youth-memory-temp'].includes(value)
+}
+
+function validPositiveIntegerText(value) {
+  return typeof value === 'string' && /^[1-9][0-9]*$/.test(value)
+    && Number.isSafeInteger(Number(value))
 }
 
 function assertExactRecoveryApplicationConfiguration(configuration) {
@@ -871,8 +893,11 @@ function assertExactRecoveryApplicationConfiguration(configuration) {
   const expectedKeys = [...RECOVERY_APPLICATION_KEYS].sort()
   if (JSON.stringify(actualKeys) !== JSON.stringify(expectedKeys)
       || RECOVERY_APPLICATION_KEYS.some((key) => typeof configuration[key] !== 'string'
-        || configuration[key].length === 0 || /[\r\n]/.test(configuration[key]))) {
-    throw new Error('Recovery application configuration does not match the exact six-key schema')
+        || configuration[key].length === 0 || /[\r\n]/.test(configuration[key]))
+      || !validCardBackgroundBucket(configuration.MEDIA_CARD_BACKGROUND_BUCKET)
+      || !validPositiveIntegerText(configuration.MEDIA_CARD_BACKGROUND_MAX_BYTES)
+      || !validPositiveIntegerText(configuration.MEDIA_CARD_BACKGROUND_MAX_PIXELS)) {
+    throw new Error('Recovery application configuration does not match the required schema')
   }
 }
 

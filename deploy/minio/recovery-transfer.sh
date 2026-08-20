@@ -3,6 +3,13 @@ set -eu
 
 : "${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY is required}"
 : "${MINIO_SECRET_KEY:?MINIO_SECRET_KEY is required}"
+MEDIA_CARD_BACKGROUND_BUCKET="${MEDIA_CARD_BACKGROUND_BUCKET:-youth-memory-card-background}"
+case "${MEDIA_CARD_BACKGROUND_BUCKET}" in
+  *[!a-z0-9-]*|-*|*-|youth-memory-avatar|youth-memory-memories|youth-memory-site|youth-memory-temp) exit 2 ;;
+esac
+if [ "${#MEDIA_CARD_BACKGROUND_BUCKET}" -lt 3 ] || [ "${#MEDIA_CARD_BACKGROUND_BUCKET}" -gt 63 ]; then
+  exit 2
+fi
 
 action="${1:-}"
 backup_root="${2:-/backup}"
@@ -16,7 +23,7 @@ esac
 
 umask 077
 export MC_HOST_recovery="http://${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}@minio:9000"
-buckets='youth-memory-avatar youth-memory-card-background youth-memory-memories youth-memory-site youth-memory-temp'
+buckets="youth-memory-avatar ${MEDIA_CARD_BACKGROUND_BUCKET} youth-memory-memories youth-memory-site youth-memory-temp"
 metadata_file="${backup_root}/metadata.jsonl"
 
 if [ "${action}" = 'backup' ]; then

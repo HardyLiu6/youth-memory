@@ -59,6 +59,7 @@ services:
     environment:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY is required}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?MINIO_SECRET_KEY is required}
+      MEDIA_CARD_BACKGROUND_BUCKET: ${MEDIA_CARD_BACKGROUND_BUCKET:-youth-memory-card-background}
       MC_CONFIG_DIR: /tmp/.mc
     volumes:
       - ${ACCEPTANCE_RUNTIME_CONTEXT:-.}/deploy/minio/init-acceptance-buckets.sh:/opt/youth-memory/init-acceptance-buckets.sh:ro
@@ -110,6 +111,9 @@ services:
       MINIO_REGION: ${MINIO_REGION:-us-east-1}
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY is required}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?MINIO_SECRET_KEY is required}
+      MEDIA_CARD_BACKGROUND_BUCKET: ${MEDIA_CARD_BACKGROUND_BUCKET:-youth-memory-card-background}
+      MEDIA_CARD_BACKGROUND_MAX_BYTES: ${MEDIA_CARD_BACKGROUND_MAX_BYTES:-10485760}
+      MEDIA_CARD_BACKGROUND_MAX_PIXELS: ${MEDIA_CARD_BACKGROUND_MAX_PIXELS:-20000000}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       JWT_EXPIRE_SECONDS: ${JWT_EXPIRE_SECONDS:-7200}
       INVITE_CODE_PEPPER: ${INVITE_CODE_PEPPER:?INVITE_CODE_PEPPER is required}
