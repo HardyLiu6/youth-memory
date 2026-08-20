@@ -34,6 +34,7 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
     private static final String MAP_OWNER_ID = "82000000-0000-0000-0000-000000000002";
     private static final String MAP_OPEN_ID = "82000000-0000-0000-0000-000000000003";
     private static final String MAP_OLD_ID = "82000000-0000-0000-0000-000000000005";
+    private static final String MAP_HIDDEN_ID = "82000000-0000-0000-0000-000000000006";
 
     @LocalServerPort
     private int port;
@@ -277,6 +278,10 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
                 """);
         jdbcTemplate.update("UPDATE district_catalog SET enabled=false WHERE district_code='310115'");
         HttpHeaders headers = bearerHeaders("map-viewer@example.com");
+        ResponseEntity<Map> missingResponse = get(
+                "/api/v1/food-map/members/00000000-0000-0000-0000-000000000000", headers);
+        assertThat(missingResponse.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        Map<String, Object> missing = missingResponse.getBody();
 
         assertThat((List<Map<String, Object>>) get("/api/v1/food-map/cities", headers).getBody().get("data"))
                 .isEmpty();
@@ -284,6 +289,8 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
                 "/api/v1/food-map/members?cityCode=310100&page=1&pageSize=10", headers));
         assertThat(members).containsEntry("total", 0);
         assertThat((List<?>) members.get("items")).isEmpty();
+        assertNotFoundPublicMember(headers, MAP_HIDDEN_ID, missing);
+        assertNotFoundPublicMember(headers, MAP_OWNER_ID, missing);
     }
 
     @Test

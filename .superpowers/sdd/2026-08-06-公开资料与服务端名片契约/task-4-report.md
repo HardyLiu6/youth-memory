@@ -44,7 +44,7 @@ mvn -f backend/pom.xml -Dtest=FoodMapApiIntegrationTest,P0OpenApiContractIntegra
 mvn -f backend/pom.xml -Dtest=FoodMapApiIntegrationTest,P0OpenApiContractIntegrationTest test
 ```
 
-结果：`29/29 PASS`，覆盖真实 PostgreSQL、HTTP 路由、同学录关闭后仍可读取、三档位置、目标所有不可公开分支统一 404 与 OpenAPI 字段白名单。
+结果：`29/29 PASS`，覆盖真实 PostgreSQL、HTTP 路由、同学录关闭后仍可读取、三档位置、目标所有不可公开分支统一 404 与 OpenAPI 字段白名单。禁用区县分支在本轮复核前仅由聚合/分页覆盖。
 
 ```bash
 mvn -f backend/pom.xml -Dtest=FoodMap*,P0AuthorizationMatrixIntegrationTest test
@@ -64,7 +64,23 @@ git diff --check
 
 ## 审查
 
-独立只读审阅结论为可合入，无 Critical 或 Important。审阅确认公开谓词确实复用、目录可见性未参与查询、DTO 无真实姓名/联系方式/邮箱字段、404 语义一致且契约分母同步。Minor：详情接口可在后续单独追加“区县被禁用”的 404 断言；当前实现复用同一谓词，且已有分页/聚合回归覆盖该谓词，因此不阻塞本次提交。
+独立只读审阅结论为可合入，无 Critical 或 Important。审阅确认公开谓词确实复用、目录可见性未参与查询、DTO 无真实姓名/联系方式/邮箱字段、404 语义一致且契约分母同步。
+
+## Fix round 1/5：禁用区县详情 404 补证
+
+状态：`DONE`
+
+审阅后发现的 Important 是证据缺口，不是生产实现缺陷：`disabledDistrictHidesStoredDistrictAndPreciseProfilesFromAllPublicReads` 已验证禁用区县后的城市聚合和成员列表，却没有调用新详情端点。
+
+本轮在同一个真实 PostgreSQL/Testcontainers HTTP 场景中新增两次详情读取：常规 `HIDDEN` 目标与因区县禁用而不可公开的同一 `MAP_OWNER_ID`。两者均与不存在 UUID 对照，断言 HTTP `404`、业务码、消息和空 `data` 完全一致；时间戳不参与同构比较。未修改生产代码。
+
+该补证属于现有实现直接 GREEN 的测试增强，不能也不会伪造 RED。复验：
+
+```bash
+mvn -f backend/pom.xml -Dtest=FoodMapApiIntegrationTest,P0OpenApiContractIntegrationTest,P0AuthorizationMatrixIntegrationTest test
+```
+
+结果见本轮最终提交验证记录。
 
 ## 遗留与下一步
 
