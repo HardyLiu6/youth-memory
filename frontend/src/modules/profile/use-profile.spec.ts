@@ -477,11 +477,11 @@ describe('useProfile composable', () => {
       const state = useProfile()
 
       await state.loadProfile()
-      expect(state.cardStyleError.value).toBe('名片背景暂时无法显示')
+      expect(state.cardBackgroundError.value).toBe('名片背景暂时无法显示')
       await state.loadProfile()
 
       expect(state.cardBackgroundUrl.value).toBe('')
-      expect(state.cardStyleError.value).toBe('')
+      expect(state.cardBackgroundError.value).toBe('')
     })
 
     it('guards duplicate style saves and applies only the successful server response', async () => {
@@ -512,6 +512,30 @@ describe('useProfile composable', () => {
 
       expect(state.cardStyle.value).toEqual(stored)
       expect(state.cardStyleError.value).toBe('名片样式保存失败')
+    })
+
+    it('keeps the last successful style and URL when a malformed 2xx is rejected safely', async () => {
+      const stored = {
+        ...defaultCardStyle,
+        background: 'CUSTOM',
+        backgroundAssetId: 'background-current',
+      } as const
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(profileFixture({ cardStyle: stored }))
+      vi.mocked(mediaApi.getAccessUrl).mockResolvedValue({
+        url: 'https://signed/background-current', expiresInSeconds: 300,
+      })
+      vi.mocked(userApi.updateCardStyle).mockRejectedValue(
+        new ApiError(50000, '响应异常，请稍后重试', 200),
+      )
+      const state = useProfile()
+      await state.loadProfile()
+
+      await expect(state.updateCardStyle(hiddenCardPayload)).resolves.toBe(false)
+
+      expect(state.cardStyle.value).toEqual(stored)
+      expect(state.cardBackgroundUrl.value).toBe('https://signed/background-current')
+      expect(state.cardStyleError.value).toBe('响应异常，请稍后重试')
+      expect(state.cardBackgroundError.value).toBe('')
     })
 
     it('guards duplicate background uploads and resolves the newly bound current asset', async () => {
@@ -560,6 +584,99 @@ describe('useProfile composable', () => {
       expect(state.cardStyle.value).toEqual(stored)
       expect(state.cardBackgroundUrl.value).toBe('https://signed/background-current')
       expect(state.cardStyleError.value).toBe('名片背景上传失败，请稍后重试')
+    })
+
+    it('keeps mutation errors separate when a scheduled background refresh succeeds', async () => {
+      vi.useFakeTimers()
+      const stored = {
+        ...defaultCardStyle,
+        background: 'CUSTOM',
+        backgroundAssetId: 'background-current',
+      } as const
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(profileFixture({ cardStyle: stored }))
+      vi.mocked(mediaApi.getAccessUrl)
+        .mockResolvedValueOnce({ url: 'https://signed/first', expiresInSeconds: 60 })
+        .mockResolvedValueOnce({ url: 'https://signed/refreshed', expiresInSeconds: 60 })
+      vi.mocked(userApi.updateCardStyle).mockRejectedValue(new Error('network'))
+      const state = useProfile()
+      await state.loadProfile()
+      await state.updateCardStyle(hiddenCardPayload)
+
+      await vi.advanceTimersByTimeAsync(30_000)
+
+      expect(state.cardBackgroundUrl.value).toBe('https://signed/refreshed')
+      expect(state.cardBackgroundError.value).toBe('')
+      expect(state.cardStyleError.value).toBe('名片样式保存失败')
+    })
+
+    it('clears an expired URL, keeps retrying beyond four failures, then recovers', async () => {
+      vi.useFakeTimers()
+      const stored = {
+        ...defaultCardStyle,
+        background: 'CUSTOM',
+        backgroundAssetId: 'background-current',
+      } as const
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(profileFixture({ cardStyle: stored }))
+      vi.mocked(mediaApi.getAccessUrl)
+        .mockResolvedValueOnce({ url: 'https://signed/first', expiresInSeconds: 5 })
+        .mockRejectedValueOnce(new Error('refresh-1'))
+        .mockRejectedValueOnce(new Error('refresh-2'))
+        .mockRejectedValueOnce(new Error('refresh-3'))
+        .mockRejectedValueOnce(new Error('refresh-4'))
+        .mockResolvedValueOnce({ url: 'https://signed/recovered', expiresInSeconds: 60 })
+      const state = useProfile()
+      await state.loadProfile()
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(state.cardBackgroundUrl.value).toBe('https://signed/first')
+      expect(state.cardBackgroundError.value).toBe('名片背景暂时无法显示')
+
+      await vi.advanceTimersByTimeAsync(4_000)
+      expect(state.cardBackgroundUrl.value).toBe('')
+      expect(mediaApi.getAccessUrl).toHaveBeenCalledTimes(3)
+
+      await vi.advanceTimersByTimeAsync(20_000)
+      await vi.advanceTimersByTimeAsync(40_000)
+      expect(mediaApi.getAccessUrl).toHaveBeenCalledTimes(5)
+      expect(state.cardBackgroundUrl.value).toBe('')
+
+      await vi.advanceTimersByTimeAsync(40_000)
+      expect(mediaApi.getAccessUrl).toHaveBeenCalledTimes(6)
+      expect(state.cardBackgroundUrl.value).toBe('https://signed/recovered')
+      expect(state.cardBackgroundError.value).toBe('')
+    })
+
+    it('ignores an old refresh failure after an interleaved upload binds a new asset', async () => {
+      vi.useFakeTimers()
+      let failOldRefresh!: (error: unknown) => void
+      const oldStyle = {
+        ...defaultCardStyle,
+        background: 'CUSTOM',
+        backgroundAssetId: 'background-old',
+      } as const
+      const uploaded = {
+        ...defaultCardStyle,
+        background: 'CUSTOM',
+        backgroundAssetId: 'background-new',
+      } as const
+      vi.mocked(userApi.getMyProfile).mockResolvedValue(profileFixture({ cardStyle: oldStyle }))
+      vi.mocked(userApi.uploadCardBackground).mockResolvedValue(uploaded)
+      vi.mocked(mediaApi.getAccessUrl)
+        .mockResolvedValueOnce({ url: 'https://signed/old', expiresInSeconds: 31 })
+        .mockImplementationOnce(() => new Promise((_resolve, reject) => { failOldRefresh = reject }))
+        .mockResolvedValueOnce({ url: 'https://signed/new', expiresInSeconds: 300 })
+      const state = useProfile()
+      await state.loadProfile()
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      await expect(state.uploadCardBackground('/tmp/new.png')).resolves.toBe(true)
+      failOldRefresh(new Error('late old failure'))
+      await Promise.resolve()
+
+      expect(state.cardStyle.value).toEqual(uploaded)
+      expect(state.cardBackgroundUrl.value).toBe('https://signed/new')
+      expect(state.cardBackgroundError.value).toBe('')
+      expect(state.cardStyleError.value).toBe('')
     })
 
     it('discards a late background URL after the server switches to a built-in style', async () => {

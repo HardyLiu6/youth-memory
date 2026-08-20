@@ -121,10 +121,26 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
     const uploadForm = new FormData()
     uploadForm.set('purpose', 'SITE_IMAGE')
     uploadForm.set('file', new Blob(['visual'], { type: 'image/webp' }), 'visual.webp')
+    const cardBackgroundForm = new FormData()
+    cardBackgroundForm.set('file', new Blob(['card-background'], { type: 'image/webp' }), 'card-background.webp')
+    const cardStylePayload = {
+      background: 'FILMSTRIP',
+      accent: 'FILM',
+      avatarShape: 'SQUIRCLE',
+      showAvatar: true,
+      showRealNameBadge: false,
+      showBio: true,
+      showCity: false,
+      showGraduationYear: true,
+      showClassName: false,
+      showCurrentStatus: true,
+    }
 
     const [
       account,
       profile,
+      directoryUsers,
+      publicFoodMapProfile,
       cities,
       foodMapCities,
       foodMapMembers,
@@ -149,6 +165,8 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       updateProfile,
       updateContacts,
       uploadAvatar,
+      updateCardStyle,
+      uploadCardBackground,
       requestDeletion,
       revealContact,
       uploadMedia,
@@ -160,6 +178,8 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
     ] = await Promise.all([
       authenticatedGet('/api/v1/auth/me'),
       authenticatedGet(`/api/v1/users/${memberId}`),
+      authenticatedGet('/api/v1/users'),
+      authenticatedGet(`/api/v1/food-map/members/${memberId}`),
       authenticatedGet('/api/v1/cities'),
       authenticatedGet('/api/v1/food-map/cities'),
       authenticatedGet('/api/v1/food-map/members?cityCode=110100&page=1&pageSize=1&excludeSelf=true'),
@@ -184,6 +204,12 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       authenticatedMutation('/api/v1/users/me', 'PUT', { realName: '林同学' }),
       authenticatedMutation('/api/v1/users/me/contacts', 'PUT', { contacts: [] }),
       authenticatedMutation('/api/v1/users/me/avatar', 'POST'),
+      authenticatedMutation('/api/v1/users/me/card-style', 'PUT', cardStylePayload),
+      fetchJson('/api/v1/users/me/card-background', {
+        method: 'POST',
+        headers: { Authorization: authorizationHeader },
+        body: cardBackgroundForm,
+      }),
       authenticatedMutation('/api/v1/users/me/deletion-request', 'POST'),
       authenticatedMutation(`/api/v1/users/${memberId}/contacts/reveal`, 'POST', { contactType: 'WECHAT' }),
       fetchJson('/api/v1/media', {
@@ -200,6 +226,16 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
     const invalidUpdateFoodMap = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
       cityCode: '110100',
     })
+    const invalidCardStyleAsset = await authenticatedMutation('/api/v1/users/me/card-style', 'PUT', {
+      ...cardStylePayload,
+      backgroundAssetId: '66666666-6666-4666-8666-666666666666',
+    })
+    const invalidCardStyleMissingSwitch = await authenticatedMutation('/api/v1/users/me/card-style', 'PUT', {
+      ...cardStylePayload,
+      showCity: undefined,
+    })
+    const invalidCardBackgroundUpload = await authenticatedMutation('/api/v1/users/me/card-background', 'POST', {})
+    const wrongCardStyleMethod = await authenticatedMutation('/api/v1/users/me/card-style', 'POST', cardStylePayload)
     const invalidDuplicateTags = await authenticatedMutation('/api/v1/food-map/me', 'PUT', {
       cityCode: '110100',
       availabilityStatus: 'OPEN_TO_MEET',
@@ -302,6 +338,8 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
     return {
       account,
       profile,
+      directoryUsers,
+      publicFoodMapProfile,
       cities,
       foodMapCities,
       foodMapMembers,
@@ -326,6 +364,12 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
       updateProfile,
       updateContacts,
       uploadAvatar,
+      updateCardStyle,
+      uploadCardBackground,
+      invalidCardStyleAsset,
+      invalidCardStyleMissingSwitch,
+      invalidCardBackgroundUpload,
+      wrongCardStyleMethod,
       requestDeletion,
       revealContact,
       invalidUpdateFoodMap,
@@ -360,8 +404,33 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
   })
   expect(result.profile).toMatchObject({
     status: 200,
-    body: { code: 0, data: { userId: VISUAL_MEMBER_ID, currentCityCode: '110100' } },
+    body: {
+      code: 0,
+      data: {
+        userId: VISUAL_MEMBER_ID,
+        currentCityCode: '110100',
+        cardStyle: { background: 'GRAIN', backgroundAssetId: null },
+      },
+    },
   })
+  expect(result.directoryUsers.body.data).toMatchObject({
+    items: [{ userId: VISUAL_MEMBER_ID, currentCityCode: '110100' }],
+  })
+  expect(result.directoryUsers.body.data.items[0]).not.toHaveProperty('cardStyle')
+  expect(result.publicFoodMapProfile).toMatchObject({
+    status: 200,
+    body: {
+      code: 0,
+      data: {
+        userId: VISUAL_MEMBER_ID,
+        locationPrecision: 'DISTRICT',
+        locationLat: null,
+        locationLng: null,
+      },
+    },
+  })
+  expect(result.publicFoodMapProfile.body.data).not.toHaveProperty('realName')
+  expect(result.publicFoodMapProfile.body.data).not.toHaveProperty('contacts')
   expect(result.cities.body.data).toEqual(expect.arrayContaining([
     expect.objectContaining({ cityCode: '110100', cityName: '北京市' }),
     expect.objectContaining({ cityCode: '310100', cityName: '上海市' }),
@@ -422,6 +491,35 @@ test('视觉夹具只为当前应用源提供完整且需认证的 API 契约', 
   expect(result.updateProfile).toMatchObject({ status: 200, body: { code: 0, data: { realName: '林同学' } } })
   expect(result.updateContacts).toMatchObject({ status: 200, body: { code: 0, data: expect.any(Array) } })
   expect(result.uploadAvatar).toMatchObject({ status: 200, body: { code: 0, data: { id: expect.any(String) } } })
+  expect(result.updateCardStyle).toMatchObject({
+    status: 200,
+    body: {
+      code: 0,
+      data: {
+        background: 'FILMSTRIP',
+        backgroundAssetId: null,
+        accent: 'FILM',
+        avatarShape: 'SQUIRCLE',
+        showRealNameBadge: false,
+        showCity: false,
+        showClassName: false,
+      },
+    },
+  })
+  expect(result.uploadCardBackground).toMatchObject({
+    status: 200,
+    body: {
+      code: 0,
+      data: {
+        background: 'CUSTOM',
+        backgroundAssetId: '66666666-6666-4666-8666-666666666666',
+      },
+    },
+  })
+  expect(result.invalidCardStyleAsset).toMatchObject({ status: 400, body: { code: 40000, data: null } })
+  expect(result.invalidCardStyleMissingSwitch).toMatchObject({ status: 400, body: { code: 40000, data: null } })
+  expect(result.invalidCardBackgroundUpload).toMatchObject({ status: 400, body: { code: 40000, data: null } })
+  expect(result.wrongCardStyleMethod).toMatchObject({ status: 405, body: { code: 40500, data: null } })
   expect(result.requestDeletion).toMatchObject({ status: 200, body: { code: 0, data: null } })
   expect(result.revealContact).toMatchObject({ status: 200, body: { code: 0, data: { displaySeconds: 60 } } })
   expect(result.invalidUpdateFoodMap).toMatchObject({

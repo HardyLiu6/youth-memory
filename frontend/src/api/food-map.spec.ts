@@ -2,6 +2,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Mock the request module
 vi.mock('./request', () => ({
+  ApiError: class ApiError extends Error {
+    code: string | number
+    statusCode: number
+    constructor(code: string | number, message: string, statusCode: number) {
+      super(message)
+      this.name = 'ApiError'
+      this.code = code
+      this.statusCode = statusCode
+    }
+  },
   http: {
     get: vi.fn(),
     post: vi.fn(),
@@ -27,7 +37,30 @@ vi.mock('@/utils', () => ({
 }
 
 import { foodMapApi } from '@/api/food-map'
-import { http } from './request'
+import { ApiError, http } from './request'
+import type { PublicFoodMapProfile } from '@/types'
+
+const publicFoodMapProfile = {
+  userId: '22222222-2222-4222-8222-222222222222',
+  nickname: '拾光同学',
+  avatarAssetId: null,
+  cityCode: '110100',
+  districtCode: null,
+  locationPrecision: 'CITY',
+  locationLat: null,
+  locationLng: null,
+  locationText: null,
+  availabilityStatus: 'OPEN_TO_MEET',
+  foodTags: ['COFFEE'],
+  message: null,
+  updatedAt: '2026-08-20T12:00:00+08:00',
+} satisfies PublicFoodMapProfile
+
+async function expectSafeApiError(promise: Promise<unknown>) {
+  const error = await promise.catch((reason: unknown) => reason)
+  expect(error).toBeInstanceOf(ApiError)
+  expect(error).toMatchObject({ code: 50000, message: '响应异常，请稍后重试', statusCode: 200 })
+}
 
 describe('foodMapApi', () => {
   beforeEach(() => {
@@ -156,13 +189,18 @@ describe('foodMapApi', () => {
 
   describe('getPublicMember', () => {
     it('loads the encoded target from the dedicated public member endpoint', async () => {
-      const member = { userId: 'member/1', locationPrecision: 'CITY' } as never
-      vi.mocked(http.get).mockResolvedValue(member)
+      vi.mocked(http.get).mockResolvedValue(publicFoodMapProfile)
 
       const result = await foodMapApi.getPublicMember('member/1')
 
       expect(http.get).toHaveBeenCalledWith('/food-map/members/member%2F1')
-      expect(result).toEqual(member)
+      expect(result).toEqual(publicFoodMapProfile)
+    })
+
+    it('rejects a successful public detail containing a private contact projection', async () => {
+      vi.mocked(http.get).mockResolvedValue({ ...publicFoodMapProfile, contacts: [] })
+
+      await expectSafeApiError(foodMapApi.getPublicMember('member/1'))
     })
   })
 

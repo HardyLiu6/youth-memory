@@ -22,6 +22,9 @@ import type {
   MyFoodMapProfile,
   MyProfile,
   PageData,
+  PublicFoodMapProfile,
+  PublicUserProfile,
+  UpdateCardStylePayload,
 } from '../../../src/types'
 
 export const VISUAL_MEMBER_ID = '22222222-2222-4222-8222-222222222222'
@@ -64,7 +67,7 @@ const myProfile: MyProfile = {
   },
 }
 
-const publicProfile: DirectoryUser = {
+const directoryUser: DirectoryUser = {
   userId: VISUAL_MEMBER_ID,
   nickname: '拾光同学',
   realName: '周同学',
@@ -76,6 +79,11 @@ const publicProfile: DirectoryUser = {
   bio: '在北京继续学习，也期待和老同学再见。',
   avatarAssetId: null,
   contacts: [{ type: 'WECHAT', maskedValue: 'memory_****_26', visibleToActiveUsers: true }],
+}
+
+const publicProfile: PublicUserProfile = {
+  ...directoryUser,
+  cardStyle: { ...myProfile.cardStyle },
 }
 
 const cities: CityCatalogItem[] = [
@@ -137,8 +145,8 @@ const cityAggregations: CityAggregation[] = [{
 
 const foodMapMember: FoodMapMember = {
   userId: VISUAL_MEMBER_ID,
-  nickname: publicProfile.nickname,
-  realName: publicProfile.realName,
+  nickname: directoryUser.nickname,
+  realName: directoryUser.realName,
   avatarAssetId: null,
   cityCode: '110100',
   districtCode: '110108',
@@ -148,7 +156,23 @@ const foodMapMember: FoodMapMember = {
   availabilityStatus: 'OPEN_TO_MEET',
   foodTags: ['COFFEE'],
   message: '周末有空，一起喝杯咖啡。',
-  contacts: publicProfile.contacts,
+  contacts: directoryUser.contacts,
+  updatedAt: FIXTURE_TIMESTAMP,
+}
+
+const publicFoodMapProfile: PublicFoodMapProfile = {
+  userId: VISUAL_MEMBER_ID,
+  nickname: directoryUser.nickname,
+  avatarAssetId: null,
+  cityCode: '110100',
+  districtCode: '110108',
+  locationPrecision: 'DISTRICT',
+  locationLat: null,
+  locationLng: null,
+  locationText: '海淀区',
+  availabilityStatus: 'OPEN_TO_MEET',
+  foodTags: ['COFFEE'],
+  message: '周末有空，一起喝杯咖啡。',
   updatedAt: FIXTURE_TIMESTAMP,
 }
 
@@ -273,6 +297,7 @@ const PUBLIC_AUTH_ENTRIES = new Set([
 const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
 const USER_DETAIL_PATTERN = new RegExp(`^/api/v1/users/${UUID_PATTERN}$`, 'i')
 const CONTACT_REVEAL_PATTERN = new RegExp(`^/api/v1/users/${UUID_PATTERN}/contacts/reveal$`, 'i')
+const FOOD_MAP_MEMBER_DETAIL_PATTERN = new RegExp(`^/api/v1/food-map/members/${UUID_PATTERN}$`, 'i')
 const MEDIA_ACCESS_PATTERN = new RegExp(`^/api/v1/media/${UUID_PATTERN}/access-url$`, 'i')
 const ADMIN_USER_PATTERN = new RegExp(`^/api/v1/admin/users/${UUID_PATTERN}$`, 'i')
 const ADMIN_INVITE_PATTERN = new RegExp(`^/api/v1/admin/invite-codes/${UUID_PATTERN}$`, 'i')
@@ -296,6 +321,8 @@ export const VISUAL_ROUTE_MATRIX: readonly VisualRouteDefinition[] = [
   { methods: ['GET', 'PUT'], path: '/api/v1/users/me' },
   { methods: ['PUT'], path: '/api/v1/users/me/contacts' },
   { methods: ['POST'], path: '/api/v1/users/me/avatar' },
+  { methods: ['PUT'], path: '/api/v1/users/me/card-style' },
+  { methods: ['POST'], path: '/api/v1/users/me/card-background' },
   { methods: ['POST'], path: '/api/v1/users/me/deletion-request' },
   { methods: ['GET'], path: '/api/v1/users' },
   { methods: ['GET'], path: USER_DETAIL_PATTERN },
@@ -304,6 +331,7 @@ export const VISUAL_ROUTE_MATRIX: readonly VisualRouteDefinition[] = [
   { methods: ['GET'], path: DISTRICT_CATALOG_PATTERN },
   { methods: ['GET'], path: '/api/v1/food-map/cities' },
   { methods: ['GET'], path: '/api/v1/food-map/members' },
+  { methods: ['GET'], path: FOOD_MAP_MEMBER_DETAIL_PATTERN },
   { methods: ['GET'], path: '/api/v1/food-map/options' },
   { methods: ['GET', 'PUT'], path: '/api/v1/food-map/me' },
   { methods: ['PATCH'], path: '/api/v1/food-map/me/visibility' },
@@ -347,6 +375,22 @@ function isSupportedCoordinate(value: unknown, min: number, max: number): value 
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
 }
 
+const CARD_STYLE_PAYLOAD_KEYS: readonly (keyof UpdateCardStylePayload)[] = [
+  'background', 'accent', 'avatarShape', 'showAvatar', 'showRealNameBadge', 'showBio', 'showCity',
+  'showGraduationYear', 'showClassName', 'showCurrentStatus',
+]
+
+function isCardStylePayload(value: unknown): value is UpdateCardStylePayload {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const payload = value as Record<string, unknown>
+  if (Object.keys(payload).length !== CARD_STYLE_PAYLOAD_KEYS.length
+    || !CARD_STYLE_PAYLOAD_KEYS.every(key => Object.prototype.hasOwnProperty.call(payload, key))) return false
+  return ['GRAIN', 'FILMSTRIP', 'CONTOUR', 'BLUEPRINT', 'CAMPUS', 'WARM', 'CUSTOM'].includes(String(payload.background))
+    && ['DEFAULT', 'FILM', 'BLUE', 'GREEN'].includes(String(payload.accent))
+    && ['CIRCLE', 'SQUIRCLE'].includes(String(payload.avatarShape))
+    && CARD_STYLE_PAYLOAD_KEYS.slice(3).every(key => typeof payload[key] === 'boolean')
+}
+
 function findControlledDistrict(cityCode: string, districtCode: unknown): DistrictCatalogItem | null {
   if (typeof districtCode !== 'string') return null
   return districts.find((district) => (
@@ -378,6 +422,7 @@ export async function installVisualApiRoutes(
 
   let appOrigin = parseHttpOrigin(page.url())
   let currentAdminUser: AdminUser = { ...adminUser }
+  let currentCardStyle = { ...myProfile.cardStyle }
   let currentFoodMapProfile: MyFoodMapProfile = options.dashboardFoodMapState === 'incomplete'
     ? {
         ...foodMapProfile,
@@ -447,9 +492,35 @@ export async function installVisualApiRoutes(
       }
       return fulfill(route, uploadedAvatar)
     }
+    if (method === 'PUT' && path === '/api/v1/users/me/card-style') {
+      const payload = request.postDataJSON() as unknown
+      if (!isCardStylePayload(payload)) return fulfillError(route, 400, 40000, '名片样式参数无效')
+      if (payload.background === 'CUSTOM' && currentCardStyle.backgroundAssetId === null) {
+        return fulfillError(route, 400, 40000, '请先上传名片背景')
+      }
+      currentCardStyle = {
+        ...payload,
+        backgroundAssetId: payload.background === 'CUSTOM' ? currentCardStyle.backgroundAssetId : null,
+      }
+      return fulfill(route, currentCardStyle)
+    }
+    if (method === 'POST' && path === '/api/v1/users/me/card-background') {
+      const contentType = await request.headerValue('content-type')
+      const multipartBody = request.postData() ?? ''
+      if (!contentType?.toLowerCase().startsWith('multipart/form-data;')
+        || !multipartBody.includes('name="file"')) {
+        return fulfillError(route, 400, 40000, '名片背景文件必填')
+      }
+      currentCardStyle = {
+        ...currentCardStyle,
+        background: 'CUSTOM',
+        backgroundAssetId: MEDIA_ID,
+      }
+      return fulfill(route, currentCardStyle)
+    }
     if (method === 'POST' && path === '/api/v1/users/me/deletion-request') return fulfill(route, null)
     if (method === 'GET' && USER_DETAIL_PATTERN.test(path)) return fulfill(route, publicProfile)
-    if (method === 'GET' && path === '/api/v1/users') return fulfill(route, pageData([publicProfile]))
+    if (method === 'GET' && path === '/api/v1/users') return fulfill(route, pageData([directoryUser]))
     if (method === 'POST' && CONTACT_REVEAL_PATTERN.test(path)) {
       const revealedContact: ContactRevealResponse = {
         contactType: 'WECHAT',
@@ -540,6 +611,7 @@ export async function installVisualApiRoutes(
       return fulfill(route, currentFoodMapProfile)
     }
     if (method === 'GET' && path === '/api/v1/food-map/cities') return fulfill(route, cityAggregations)
+    if (method === 'GET' && FOOD_MAP_MEMBER_DETAIL_PATTERN.test(path)) return fulfill(route, publicFoodMapProfile)
     if (method === 'GET' && path === '/api/v1/food-map/members') {
       const cityCode = url.searchParams.get('cityCode')
       if (!cityCode) return fulfillError(route, 400, 40000, 'cityCode 必填')
@@ -580,7 +652,10 @@ export async function installVisualApiRoutes(
       return fulfill(route, uploadedMedia)
     }
     if (method === 'GET' && MEDIA_ACCESS_PATTERN.test(path)) {
-      const noExternalAsset: MediaAccessUrlResponse = { url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', expiresInSeconds: 300 }
+      const noExternalAsset: MediaAccessUrlResponse = {
+        url: 'https://visual-media.invalid/private?signature=redacted',
+        expiresInSeconds: 300,
+      }
       return fulfill(route, noExternalAsset)
     }
     if (method === 'GET' && path === '/api/v1/admin/users') return fulfill(route, pageData([currentAdminUser]))

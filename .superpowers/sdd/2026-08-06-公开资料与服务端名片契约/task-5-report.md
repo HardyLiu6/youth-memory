@@ -117,3 +117,88 @@ pnpm --dir frontend build:h5
 - Task 6 仍需让公开主页按用户资料、蹭饭资料、背景短链三个资源独立加载；本任务只提供其类型/API 契约。
 - Task 7 仍需删除个人中心本机样式 authority，并把页面保存与真实背景选择接到本任务提供的 `useProfile` 能力。
 - 本任务没有运行真实浏览器 + 后端 + MinIO E2E；单元测试、类型检查和 H5 构建不替代最终候选 SHA 的真实链路证据。
+
+## Fix round 1/5：运行时响应边界与背景短链恢复
+
+状态：`DONE`
+
+本轮基线：`59b66de73b685be5d972216fc9f5754acb452eb3`
+
+实现提交：本节所在提交。
+
+### Reviewer findings 闭环
+
+- 新增 `frontend/src/api/response-contracts.ts`，在 API 边界把不可信 2xx 数据解析为白名单 DTO。`CardStyle`、含嵌套名片的 `MyProfile`、`PublicUserProfile`、`PublicFoodMapProfile` 和 `MediaAccessUrlResponse` 均校验必填字段、服务端大写枚举、布尔开关、UUID 与受控编码；`CUSTOM` 必须绑定 UUID，内置背景必须没有资源 ID。
+- 公开 DTO 显式拒绝登录邮箱、密码/令牌、对象存储定位，以及公开用户详情中的私有展示开关、公开蹭饭详情中的真实姓名和联系方式；普通前向兼容字段不会进入解析后的投影。解析失败统一抛出 `ApiError(50000, '响应异常，请稍后重试', 200)`，不回显异常字段。
+- 媒体短链只接受绝对 `http:` / `https:` URL；`expiresInSeconds` 必须为 `1..300` 的整数，与后端 `MediaService` 五分钟上限一致。用户、公开蹭饭和媒体 API 使用 `unknown` 接收传输结果，解析成功后才返回业务类型。
+- `useProfile` 把名片写入错误 `cardStyleError` 与背景短链错误 `cardBackgroundError` 分离。短链成功时记录 `expiresAt`；刷新失败到达过期点立即清空 URL。重试指数退避封顶 40 秒但不会永久停止，后续成功可恢复 URL 和短链错误。
+- 刷新成功只清短链错误，不清样式保存/背景上传错误。旧资源刷新与新背景上传交错、scope dispose、当前资源变化和迟到响应继续由 generation/current-asset 守卫隔离。
+- visual fixture 将同学录 `DirectoryUser` 与含 `cardStyle` 的 `PublicUserProfile` 拆分，并新增 `PUT /users/me/card-style`、`POST /users/me/card-background`、`GET /food-map/members/{userId}` 的精确 method/path/payload 契约；样式更新拒绝缺字段和资源 ID，背景上传只接受 multipart `file`。
+- `frontend/src/pages/profile/index.vue` 与 `local-card-style.ts` 仍未修改，本轮没有提前迁移 Task 7 页面 authority。
+
+### TDD RED
+
+1. 新增响应 parser 测试后，定向运行因 `response-contracts.ts` 不存在而失败；最小 parser 转绿后，再给 API endpoint 增加接线测试，得到 9 FAIL / 32 PASS。失败均为 malformed 2xx 被原样返回，而不是固定安全 `ApiError`。
+2. `useProfile` 新增独立错误、跨过期连续失败恢复、刷新与保存/上传交错测试后，得到 5 FAIL / 49 PASS；失败首先表现为 `cardBackgroundError` 尚不存在。
+3. visual route matrix 测试扩展后，Playwright 得到 1 FAIL / 2 PASS；公开用户详情仍复用 `DirectoryUser`，响应缺少 `cardStyle`，且新增路由尚未声明。
+
+### 最终 GREEN
+
+Brief 与本轮 parser 定向：
+
+```bash
+pnpm --dir frontend exec vitest run \
+  src/api/response-contracts.spec.ts src/api/user.spec.ts \
+  src/api/food-map.spec.ts src/api/media.spec.ts \
+  src/modules/profile/card-style.spec.ts src/modules/profile/use-profile.spec.ts
+```
+
+结果：6 files，141/141 PASS。
+
+管理端回归：
+
+```bash
+pnpm --dir frontend exec vitest run \
+  src/api/admin.spec.ts src/modules/admin/use-admin.spec.ts src/pages/admin/index.spec.ts
+```
+
+结果：3 files，152/152 PASS。
+
+Visual API route：
+
+```bash
+pnpm --dir frontend exec playwright test \
+  tests/visual/fixtures/api-routes.spec.ts --project=chromium
+```
+
+标准沙箱的本地 preview 无法启动；按约定以 `require_escalated` 原命令运行。最终结果：3/3 PASS。
+
+类型门禁：
+
+```bash
+pnpm --dir frontend type-check
+```
+
+结果：exit 0。
+
+全量前端：
+
+```bash
+pnpm --dir frontend test:run
+```
+
+结果：87 files，1396/1396 PASS。
+
+H5 构建：
+
+```bash
+pnpm --dir frontend build:h5
+```
+
+结果：`DONE Build complete`；仍只有 uni 工具链既有循环依赖 warning。
+
+### 隐私、证据与遗留
+
+- 新增生产差异没有 `console`、短链持久化或调试 DOM 文案；短链及 `expiresAt` 只存在 composable 内存状态。
+- malformed 2xx 的 API 边界测试与 `useProfile` 最近成功状态测试共同证明：错误响应不会替换已接纳的名片样式或短链。
+- Playwright 本轮只验证可执行 mock route 契约，不等同于真实后端、对象存储和浏览器 E2E；该真实链路仍留给最终候选验收。

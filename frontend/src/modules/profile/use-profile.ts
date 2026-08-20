@@ -23,7 +23,7 @@ export type AvatarReplaceResult = 'success' | 'saved_without_preview' | 'failed'
 const AVATAR_REFRESH_RETRY_BASE_MS = 10_000
 const AVATAR_REFRESH_MAX_RETRIES = 3
 const CARD_BACKGROUND_REFRESH_RETRY_BASE_MS = 10_000
-const CARD_BACKGROUND_REFRESH_MAX_RETRIES = 3
+const CARD_BACKGROUND_REFRESH_RETRY_MAX_MS = 40_000
 
 /**
  * 个人资料模块：资料编辑、联系方式管理、展示设置
@@ -41,6 +41,7 @@ export function useProfile() {
   const cardBackgroundUrl = ref('')
   const cardBackgroundUploading = ref(false)
   const cardStyleError = ref('')
+  const cardBackgroundError = ref('')
   let avatarGeneration = 0
   let profileGeneration = 0
   let cardStyleGeneration = 0
@@ -49,6 +50,7 @@ export function useProfile() {
   let pendingUploadedAvatarAssetId: string | null = null
   let avatarRefreshTimer: ReturnType<typeof setTimeout> | null = null
   let cardBackgroundRefreshTimer: ReturnType<typeof setTimeout> | null = null
+  let cardBackgroundExpiresAt = 0
   let disposed = false
 
   function clearAvatarRefreshTimer() {
@@ -145,15 +147,29 @@ export function useProfile() {
   }
 
   function scheduleCardBackgroundRefreshRetry(assetId: string, retryAttempt: number) {
-    if (disposed || retryAttempt >= CARD_BACKGROUND_REFRESH_MAX_RETRIES) return
+    if (disposed) return
     clearCardBackgroundRefreshTimer()
-    const delay = CARD_BACKGROUND_REFRESH_RETRY_BASE_MS * (2 ** retryAttempt)
+    const backoffDelay = Math.min(
+      CARD_BACKGROUND_REFRESH_RETRY_BASE_MS * (2 ** Math.min(retryAttempt, 3)),
+      CARD_BACKGROUND_REFRESH_RETRY_MAX_MS,
+    )
+    const remainingLifetime = cardBackgroundUrl.value && cardBackgroundExpiresAt > Date.now()
+      ? Math.max(1, cardBackgroundExpiresAt - Date.now())
+      : backoffDelay
+    const delay = Math.min(backoffDelay, remainingLifetime)
     cardBackgroundRefreshTimer = setTimeout(() => {
       cardBackgroundRefreshTimer = null
       if (cardStyle.value.backgroundAssetId === assetId) {
-        void refreshCardBackground(assetId, retryAttempt + 1)
+        void refreshCardBackground(assetId, Math.min(retryAttempt + 1, 3))
       }
     }, delay)
+  }
+
+  function acceptCardBackgroundUrl(assetId: string, url: string, expiresInSeconds: number) {
+    cardBackgroundUrl.value = url
+    cardBackgroundExpiresAt = Date.now() + (expiresInSeconds * 1_000)
+    cardBackgroundError.value = ''
+    scheduleCardBackgroundRefresh(assetId, expiresInSeconds)
   }
 
   async function refreshCardBackground(assetId: string, retryAttempt = 0): Promise<boolean> {
@@ -166,9 +182,7 @@ export function useProfile() {
         || generation !== cardBackgroundGeneration
         || cardStyle.value.backgroundAssetId !== assetId
       ) return false
-      cardBackgroundUrl.value = response.url
-      cardStyleError.value = ''
-      scheduleCardBackgroundRefresh(assetId, response.expiresInSeconds)
+      acceptCardBackgroundUrl(assetId, response.url, response.expiresInSeconds)
       return true
     } catch {
       if (
@@ -176,6 +190,11 @@ export function useProfile() {
         || generation !== cardBackgroundGeneration
         || cardStyle.value.backgroundAssetId !== assetId
       ) return false
+      cardBackgroundError.value = '名片背景暂时无法显示'
+      if (cardBackgroundExpiresAt > 0 && Date.now() >= cardBackgroundExpiresAt) {
+        cardBackgroundUrl.value = ''
+        cardBackgroundExpiresAt = 0
+      }
       scheduleCardBackgroundRefreshRetry(assetId, retryAttempt)
       return false
     }
@@ -186,8 +205,9 @@ export function useProfile() {
     const generation = ++cardBackgroundGeneration
     clearCardBackgroundRefreshTimer()
     cardBackgroundUrl.value = ''
+    cardBackgroundExpiresAt = 0
     if (!assetId) {
-      cardStyleError.value = ''
+      cardBackgroundError.value = ''
       return true
     }
     try {
@@ -197,9 +217,7 @@ export function useProfile() {
         || generation !== cardBackgroundGeneration
         || cardStyle.value.backgroundAssetId !== assetId
       ) return false
-      cardBackgroundUrl.value = response.url
-      cardStyleError.value = ''
-      scheduleCardBackgroundRefresh(assetId, response.expiresInSeconds)
+      acceptCardBackgroundUrl(assetId, response.url, response.expiresInSeconds)
       return true
     } catch {
       if (
@@ -207,7 +225,7 @@ export function useProfile() {
         || generation !== cardBackgroundGeneration
         || cardStyle.value.backgroundAssetId !== assetId
       ) return false
-      cardStyleError.value = '名片背景暂时无法显示'
+      cardBackgroundError.value = '名片背景暂时无法显示'
       return false
     }
   }
@@ -453,6 +471,7 @@ export function useProfile() {
     cardBackgroundUrl,
     cardBackgroundUploading,
     cardStyleError,
+    cardBackgroundError,
     loadProfile,
     resolveAvatar,
     replaceAvatar,

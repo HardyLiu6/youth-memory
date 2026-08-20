@@ -2,6 +2,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Mock the request module - vi.mock is hoisted, so factory must be self-contained
 vi.mock('./request', () => ({
+  ApiError: class ApiError extends Error {
+    code: string | number
+    statusCode: number
+    constructor(code: string | number, message: string, statusCode: number) {
+      super(message)
+      this.name = 'ApiError'
+      this.code = code
+      this.statusCode = statusCode
+    }
+  },
   http: {
     get: vi.fn(),
     post: vi.fn(),
@@ -27,8 +37,11 @@ vi.mock('@/utils', () => ({
 }
 
 import { userApi } from '@/api/user'
-import { http } from './request'
-import type { CardStyle, MyProfile, UpdateCardStylePayload, UpdateMyProfilePayload } from '@/types'
+import { ApiError, http } from './request'
+import type { CardStyle, MyProfile, PublicUserProfile, UpdateCardStylePayload, UpdateMyProfilePayload } from '@/types'
+
+const USER_ID = '22222222-2222-4222-8222-222222222222'
+const BACKGROUND_ASSET_ID = '66666666-6666-4666-8666-666666666666'
 
 const cardStyleFixture = {
   background: 'GRAIN',
@@ -61,6 +74,27 @@ const profileFixture = {
   cardStyle: cardStyleFixture,
 } satisfies MyProfile
 
+const publicProfileFixture = {
+  userId: USER_ID,
+  nickname: '小林',
+  realName: '林同学',
+  className: '计科1班',
+  major: '计算机科学与技术',
+  graduationYear: 2026,
+  currentCityCode: '310000',
+  currentStatus: 'WORKING',
+  bio: '欢迎联系',
+  avatarAssetId: null,
+  contacts: [],
+  cardStyle: cardStyleFixture,
+} satisfies PublicUserProfile
+
+async function expectSafeApiError(promise: Promise<unknown>) {
+  const error = await promise.catch((reason: unknown) => reason)
+  expect(error).toBeInstanceOf(ApiError)
+  expect(error).toMatchObject({ code: 50000, message: '响应异常，请稍后重试', statusCode: 200 })
+}
+
 const updateProfilePayload = {
   nickname: '小林',
   realName: '林同学',
@@ -89,6 +123,15 @@ describe('userApi', () => {
       expect(http.get).toHaveBeenCalledWith('/users/me')
       expect(result).toEqual(profileFixture)
     })
+
+    it('rejects a malformed successful profile instead of returning partial state', async () => {
+      vi.mocked(http.get).mockResolvedValue({
+        ...profileFixture,
+        cardStyle: { ...cardStyleFixture, showCity: 'true' },
+      })
+
+      await expectSafeApiError(userApi.getMyProfile())
+    })
   })
 
   describe('updateMyProfile', () => {
@@ -99,6 +142,12 @@ describe('userApi', () => {
 
       expect(http.put).toHaveBeenCalledWith('/users/me', updateProfilePayload)
       expect(result).toEqual(profileFixture)
+    })
+
+    it('rejects sensitive fields added to a successful update response', async () => {
+      vi.mocked(http.put).mockResolvedValue({ ...profileFixture, email: 'private@example.invalid' })
+
+      await expectSafeApiError(userApi.updateMyProfile(updateProfilePayload))
     })
   })
 
@@ -157,7 +206,7 @@ describe('userApi', () => {
 
   describe('getDetail', () => {
     it('should call GET /users/{userId}', async () => {
-      vi.mocked(http.get).mockResolvedValue({ userId: 'u1' } as never)
+      vi.mocked(http.get).mockResolvedValue(publicProfileFixture)
 
       await userApi.getDetail('u1')
 
@@ -165,7 +214,7 @@ describe('userApi', () => {
     })
 
     it('should encode the user id path parameter', async () => {
-      vi.mocked(http.get).mockResolvedValue({ userId: 'u/1' } as never)
+      vi.mocked(http.get).mockResolvedValue(publicProfileFixture)
 
       await userApi.getDetail('u/1')
 
@@ -173,12 +222,17 @@ describe('userApi', () => {
     })
 
     it('returns the public detail card style instead of the directory-list shape', async () => {
-      const detail = { userId: 'u1', cardStyle: cardStyleFixture } as never
-      vi.mocked(http.get).mockResolvedValue(detail)
+      vi.mocked(http.get).mockResolvedValue(publicProfileFixture)
 
       const result = await userApi.getDetail('u1')
 
       expect(result.cardStyle).toEqual(cardStyleFixture)
+    })
+
+    it('rejects a successful public detail that contains private profile flags', async () => {
+      vi.mocked(http.get).mockResolvedValue({ ...publicProfileFixture, directoryVisible: true })
+
+      await expectSafeApiError(userApi.getDetail(USER_ID))
     })
   })
 
@@ -204,11 +258,21 @@ describe('userApi', () => {
       expect(vi.mocked(http.put).mock.calls[0]?.[1]).not.toHaveProperty('backgroundAssetId')
     })
 
+    it('rejects an invalid enum in a successful style update response', async () => {
+      vi.mocked(http.put).mockResolvedValue({ ...cardStyleFixture, accent: 'purple' })
+
+      await expectSafeApiError(userApi.updateCardStyle({
+        background: 'GRAIN', accent: 'DEFAULT', avatarShape: 'CIRCLE',
+        showAvatar: true, showRealNameBadge: true, showBio: true, showCity: true,
+        showGraduationYear: true, showClassName: true, showCurrentStatus: true,
+      }))
+    })
+
     it('uploads a selected file through the dedicated multipart endpoint', async () => {
       const uploaded = {
         ...cardStyleFixture,
         background: 'CUSTOM',
-        backgroundAssetId: 'asset-background',
+        backgroundAssetId: BACKGROUND_ASSET_ID,
       } satisfies CardStyle
       vi.mocked(http.upload).mockResolvedValue(uploaded)
 
@@ -219,6 +283,14 @@ describe('userApi', () => {
         '/tmp/private-background.png',
       )
       expect(result).toEqual(uploaded)
+    })
+
+    it('rejects a successful upload response whose CUSTOM asset id is malformed', async () => {
+      vi.mocked(http.upload).mockResolvedValue({
+        ...cardStyleFixture, background: 'CUSTOM', backgroundAssetId: 'asset-background',
+      })
+
+      await expectSafeApiError(userApi.uploadCardBackground('/tmp/private-background.png'))
     })
   })
 
