@@ -10,6 +10,7 @@ import com.youthmemory.modules.foodmap.dto.DistrictCatalogResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapMemberResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapOptionsResponse;
 import com.youthmemory.modules.foodmap.dto.MyFoodMapProfileResponse;
+import com.youthmemory.modules.foodmap.dto.PublicFoodMapProfileResponse;
 import com.youthmemory.modules.foodmap.dto.UpdateFoodMapProfileRequest;
 import com.youthmemory.modules.foodmap.dto.UpdateFoodMapVisibilityRequest;
 import com.youthmemory.modules.foodmap.service.AvailabilityStatus;
@@ -128,6 +129,22 @@ public class FoodMapController {
         UUID viewerId = userId(jwt);
         return ApiResponseFactory.success(service.members(
                 viewerId, cityCode, keyword, status, tag, excludeSelf, page, pageSize));
+    }
+
+    /**
+     * 获取指定成员当前可公开的蹭饭资料投影。
+     *
+     * @param jwt 已认证用户的 JWT
+     * @param userId 目标成员主键
+     * @return 不包含真实姓名、联系方式和登录标识的蹭饭资料
+     * @throws com.youthmemory.common.exception.BusinessException
+     *         当前用户不是 ACTIVE 或目标不可公开时抛出
+     * @author LJD
+     */
+    @GetMapping("/food-map/members/{userId}")
+    public ApiResponse<PublicFoodMapProfileResponse> member(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable UUID userId) {
+        return ApiResponseFactory.success(service.publicMember(userId(jwt), userId));
     }
 
     /**

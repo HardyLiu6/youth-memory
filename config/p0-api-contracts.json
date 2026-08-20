@@ -2,7 +2,7 @@
   "version": 2,
   "basePath": "/api/v1",
   "counts": {
-    "canonical": 37,
+    "canonical": 38,
     "compatibility": 4
   },
   "canonicalOperations": [
@@ -17,6 +17,7 @@
     { "method": "GET", "path": "/api/v1/cities/{cityCode}/districts", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
     { "method": "GET", "path": "/api/v1/food-map/cities", "failureResponses": ["400", "401", "403", "405", "500"] },
     { "method": "GET", "path": "/api/v1/food-map/members", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
+    { "method": "GET", "path": "/api/v1/food-map/members/{userId}", "failureResponses": ["400", "401", "403", "404", "405", "500"] },
     { "method": "GET", "path": "/api/v1/food-map/options", "failureResponses": ["401", "403", "405", "500"] },
     { "method": "GET", "path": "/api/v1/food-map/me", "failureResponses": ["401", "403", "405", "500"] },
     { "method": "PUT", "path": "/api/v1/food-map/me", "failureResponses": ["400", "401", "403", "404", "405", "500"] },

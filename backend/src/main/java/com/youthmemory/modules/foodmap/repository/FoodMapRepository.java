@@ -6,6 +6,7 @@ import com.youthmemory.modules.foodmap.dto.DistrictCatalogResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapMemberResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapGovernanceProfileResponse;
 import com.youthmemory.modules.foodmap.dto.MyFoodMapProfileResponse;
+import com.youthmemory.modules.foodmap.dto.PublicFoodMapProfileResponse;
 import com.youthmemory.modules.foodmap.dto.UpdateFoodMapProfileRequest;
 import com.youthmemory.modules.foodmap.service.AvailabilityStatus;
 import com.youthmemory.modules.foodmap.service.FoodTag;
@@ -185,6 +186,48 @@ public class FoodMapRepository {
                     item.contacts(), item.updatedAt());
         }).toList();
         return new MemberPage(items, total == null ? 0 : total);
+    }
+
+    /**
+     * 查询一个当前可公开的成员蹭饭资料，不关联同学录展示意愿。
+     *
+     * <p>与成员分页共用 {@link #VISIBLE} 谓词，保证账号、展示、治理、隐私版本、软删除和
+     * V6 区县有效性规则不会漂移。
+     *
+     * @param userId 目标成员主键
+     * @param version 当前隐私协议版本
+     * @return 最小公开白名单资料；目标不存在或不满足当前公开条件时为空
+     * @author LJD
+     */
+    public java.util.Optional<PublicFoodMapProfileResponse> findPublicMember(UUID userId, String version) {
+        record PublicMemberRow(PublicFoodMapProfileResponse response, UUID profileId) {}
+        List<PublicMemberRow> rows = jdbcTemplate.query("""
+                SELECT u.id,u.nickname,CASE WHEN u.show_avatar THEN u.avatar_asset_id END,p.city_code,
+                       CASE WHEN p.location_precision IN ('DISTRICT','PRECISE') THEN p.district_code END,
+                       p.location_precision,
+                       CASE WHEN p.location_precision='PRECISE' THEN p.location_lat END,
+                       CASE WHEN p.location_precision='PRECISE' THEN p.location_lng END,
+                       CASE WHEN p.location_precision IN ('DISTRICT','PRECISE') THEN p.location_text END,
+                       p.availability_status,p.message,p.updated_at,p.id
+                FROM food_map_profiles p JOIN users u ON u.id=p.user_id
+                WHERE
+                """ + VISIBLE + " AND u.id=?",
+                (rs, n) -> new PublicMemberRow(new PublicFoodMapProfileResponse(
+                        rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class), rs.getString(4),
+                        rs.getString(5), LocationPrecision.valueOf(rs.getString(6)), rs.getBigDecimal(7),
+                        rs.getBigDecimal(8), rs.getString(9), AvailabilityStatus.valueOf(rs.getString(10)), List.of(),
+                        rs.getString(11), rs.getObject(12, OffsetDateTime.class)), rs.getObject(13, UUID.class)),
+                version, userId);
+        if (rows.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        PublicMemberRow row = rows.getFirst();
+        PublicFoodMapProfileResponse profile = row.response();
+        return java.util.Optional.of(new PublicFoodMapProfileResponse(
+                profile.userId(), profile.nickname(), profile.avatarAssetId(), profile.cityCode(), profile.districtCode(),
+                profile.locationPrecision(), profile.locationLat(), profile.locationLng(), profile.locationText(),
+                profile.availabilityStatus(), tags(List.of(row.profileId())).getOrDefault(row.profileId(), List.of()),
+                profile.message(), profile.updatedAt()));
     }
 
     /**

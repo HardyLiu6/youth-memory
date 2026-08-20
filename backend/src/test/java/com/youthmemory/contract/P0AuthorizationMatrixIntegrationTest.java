@@ -45,7 +45,7 @@ import org.springframework.util.MultiValueMap;
 /**
  * P0 API 授权矩阵门禁。
  *
- * <p>正式分母只包含 34 个受保护 canonical 操作；4 个旧 collection PATCH
+ * <p>正式分母只包含 35 个受保护 canonical 操作；4 个旧 collection PATCH
  * 作为 supplemental 单列验证。测试按接口的实际权限语义区分合法非 ACTIVE 状态，
  * 不把 {@code /auth/me}、{@code /auth/reapply}、本人资料或删除幂等路径伪造成统一 403。
  *
@@ -103,6 +103,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
             operation("GET", "/api/v1/cities/310100/districts"),
             operation("GET", "/api/v1/food-map/cities"),
             operation("GET", "/api/v1/food-map/members?cityCode=310100"),
+            operation("GET", "/api/v1/food-map/members/" + TARGET_USER_ID),
             operation("GET", "/api/v1/food-map/options"),
             operation("GET", "/api/v1/food-map/me"),
             operation("PUT", "/api/v1/food-map/me", BodyKind.FOOD_MAP_PROFILE),
@@ -180,7 +181,7 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
     }
 
     @Test
-    void matrixInventoryExactlyMatchesThirtyFourProtectedCanonicalAndFourSupplementalOperations() throws Exception {
+    void matrixInventoryExactlyMatchesThirtyFiveProtectedCanonicalAndFourSupplementalOperations() throws Exception {
         Path testClasses = Path.of(P0AuthorizationMatrixIntegrationTest.class
                 .getProtectionDomain().getCodeSource().getLocation().toURI());
         JsonNode manifest = new ObjectMapper().readTree(
@@ -190,9 +191,9 @@ class P0AuthorizationMatrixIntegrationTest extends PostgresTestContainerSupport 
         Set<OperationKey> protectedCanonical = new LinkedHashSet<>(manifestCanonical);
         protectedCanonical.removeAll(PUBLIC_OPERATIONS);
 
-        assertThat(manifestCanonical).hasSize(37);
+        assertThat(manifestCanonical).hasSize(38);
         assertThat(protectedCanonical)
-                .hasSize(34)
+                .hasSize(35)
                 .containsExactlyInAnyOrderElementsOf(keys(CANONICAL_PROTECTED_OPERATIONS));
         assertThat(operationKeys(manifest.path("compatibilityOperations")))
                 .hasSize(4)

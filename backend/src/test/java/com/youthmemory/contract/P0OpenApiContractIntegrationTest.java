@@ -306,6 +306,11 @@ class P0OpenApiContractIntegrationTest {
         assertSchemaFields(api, "FoodMapMemberResponse", "userId", "nickname", "realName", "avatarAssetId",
                 "cityCode", "districtCode", "locationLat", "locationLng", "locationText", "availabilityStatus",
                 "foodTags", "message", "contacts", "updatedAt");
+        assertSchemaFields(api, "PublicFoodMapProfileResponse", "userId", "nickname", "avatarAssetId", "cityCode",
+                "districtCode", "locationPrecision", "locationLat", "locationLng", "locationText",
+                "availabilityStatus", "foodTags", "message", "updatedAt");
+        assertResponsePropertyEnum(api, "/api/v1/food-map/members/{userId}", "get",
+                "data.locationPrecision", "CITY", "DISTRICT", "PRECISE");
         assertSchemaFields(api, "MyFoodMapProfileResponse", "cityCode", "districtCode", "locationLat", "locationLng",
                 "locationText", "locationPrecision", "availabilityStatus", "foodTags", "message", "visible",
                 "moderationStatus", "privacyPolicyVersion", "privacyConfirmedAt", "updatedAt");

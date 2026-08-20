@@ -14,6 +14,7 @@ import com.youthmemory.modules.foodmap.dto.DistrictCatalogResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapMemberResponse;
 import com.youthmemory.modules.foodmap.dto.FoodMapOptionsResponse;
 import com.youthmemory.modules.foodmap.dto.MyFoodMapProfileResponse;
+import com.youthmemory.modules.foodmap.dto.PublicFoodMapProfileResponse;
 import com.youthmemory.modules.foodmap.dto.UpdateFoodMapProfileRequest;
 import com.youthmemory.modules.foodmap.repository.FoodMapRepository;
 import com.youthmemory.modules.user.service.DirectoryService;
@@ -158,6 +159,24 @@ public class FoodMapService {
                 .map(member -> member.withContacts(contacts.getOrDefault(member.userId(), List.of())))
                 .toList();
         return PageResponse.of(items, page, pageSize, result.total());
+    }
+
+    /**
+     * 获取单个成员当前允许公开的蹭饭资料。
+     *
+     * <p>查看者必须为 ACTIVE；目标资料的可见性由仓储统一公开谓词裁决。未找到与不可见目标
+     * 统一映射为资源不存在，避免泄露成员或资料存在性。
+     *
+     * @param viewerId 当前查看用户主键
+     * @param targetUserId 目标成员主键
+     * @return 最小公开饭局资料
+     * @throws BusinessException 查看者非 ACTIVE 或目标不可公开时抛出
+     * @author LJD
+     */
+    public PublicFoodMapProfileResponse publicMember(UUID viewerId, UUID targetUserId) {
+        requireActive(viewerId);
+        return repository.findPublicMember(targetUserId, properties.privacyPolicyVersion())
+                .orElseThrow(() -> new BusinessException(ApiResultCode.NOT_FOUND, "资源不存在"));
     }
 
     /**

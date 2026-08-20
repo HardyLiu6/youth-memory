@@ -558,6 +558,7 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 | `GET` | `/api/v1/cities/{cityCode}/districts` | `ACTIVE` | 获取指定启用城市下的启用受控区县目录 |
 | `GET` | `/api/v1/food-map/cities` | `ACTIVE` | 获取城市聚合；支持 `status`、`tag` |
 | `GET` | `/api/v1/food-map/members` | `ACTIVE` | 按 `cityCode` 查询城市成员；支持 `keyword`、`status`、`tag`、分页，以及可选 `excludeSelf=true` 同时从结果和总数排除当前用户 |
+| `GET` | `/api/v1/food-map/members/{userId}` | `ACTIVE` | 获取指定成员当前可公开的最小蹭饭资料投影；不依赖同学录展示开关，不可见或不存在统一返回 `404` |
 | `GET` | `/api/v1/food-map/me` | `ACTIVE` | 获取我的地图资料，包括管理员隐藏提示 |
 | `PUT` | `/api/v1/food-map/me` | `ACTIVE` | 创建或完整更新我的地图资料；开启展示需提交隐私文案版本确认 |
 | `PATCH` | `/api/v1/food-map/me/visibility` | `ACTIVE` | 仅关闭我的地图展示，不改写位置、资料内容或管理员治理状态 |
@@ -576,18 +577,19 @@ P0 仅支持中国大陆城市。选择项来自服务端版本化城市目录�
 | `PATCH` | `/api/v1/admin/media-assets/{assetId}` | 管理员 | 将指定 ACTIVE 媒体标记为待删除（canonical item PATCH） |
 | `GET` | `/api/v1/admin/audit-logs` | 管理员 | 查看审计日志 |
 
-P0 canonical 清单共 37 个操作（包含受控区县目录读取、名片样式与名片背景替换）。为兼容旧管理端请求，后端暂时保留 `PATCH /api/v1/admin/users`、`PATCH /api/v1/admin/invite-codes`、`PATCH /api/v1/admin/media-assets`、`PATCH /api/v1/admin/food-map-profiles` 四个 collection PATCH；它们仅作为兼容入口，不计入 canonical 分母，新客户端必须使用上表的 item PATCH。
+P0 canonical 清单共 38 个操作（包含受控区县目录读取、成员公开蹭饭资料、名片样式与名片背景替换）。为兼容旧管理端请求，后端暂时保留 `PATCH /api/v1/admin/users`、`PATCH /api/v1/admin/invite-codes`、`PATCH /api/v1/admin/media-assets`、`PATCH /api/v1/admin/food-map-profiles` 四个 collection PATCH；它们仅作为兼容入口，不计入 canonical 分母，新客户端必须使用上表的 item PATCH。
 
 P1 新增 `/api/v1/memories` 与对应后台审核接口。图片上传不同时保留专用的 `/memories/upload` 接口，统一由媒体接口处理，减少重复权限和类型校验逻辑。
 
 ### 9.3 关键接口行为
 
 1. `GET /food-map/members` 的 `cityCode` 必填；不存在或未启用的城市返回 `404` 或字段错误，不接受自由城市名称。`excludeSelf` 默认 `false` 以保持兼容；为 `true` 时，分页内容和 `total` 均排除当前查看者。
-2. `PUT /food-map/me` 为幂等更新；当 `visible` 从 `false` 改为 `true` 或隐私文案版本变更时，必须携带当前版本确认，其他编辑不重复弹窗。`CITY` 清空区县和坐标；非 `CITY` 必须提交同城受控 `districtCode` 与成对坐标；`PRECISE` 新位置提交 `markerLabel`。请求中的 `locationText` 被忽略，响应文本由服务端生成；`DISTRICT` 成员响应的坐标必须为 `null`。
-3. 已有资料从 `visible = true` 改为 `false` 时使用专用 visibility PATCH；该接口只允许关闭，不得用于绕过隐私确认重新开启，也不得改写其他地图资料字段。
-4. 所有用户 DTO 通过白名单组装，不直接序列化实体；管理员 DTO 和普通用户 DTO 分开定义。
-5. 文件访问链接只对当前请求授权，链接失效后需重新调用授权接口；对象存储端口不得作为用户长期访问入口。
-6. `GET /activities` 只允许 `ACTIVE` 用户访问，按 `createdAt DESC, id DESC` 稳定排序；读取时仍须应用当前公开表面和隐私状态，不能只依据事件写入时的状态返回。
+2. `GET /food-map/members/{userId}` 复用城市成员分页的公开谓词：查看者和目标账号均为 `ACTIVE`、资料可见、治理状态为 `NORMAL`、隐私协议为当前版本且资料未删除；非 `CITY` 还须属于当前启用的同城受控区县。该接口不检查 `directory_visible`，所有目标缺失或不满足公开条件均以相同 `404` 响应返回。`CITY` 不返回区县、位置文本或坐标；`DISTRICT` 仅返回受控区县文本；`PRECISE` 才返回受控文本和成对坐标。
+3. `PUT /food-map/me` 为幂等更新；当 `visible` 从 `false` 改为 `true` 或隐私文案版本变更时，必须携带当前版本确认，其他编辑不重复弹窗。`CITY` 清空区县和坐标；非 `CITY` 必须提交同城受控 `districtCode` 与成对坐标；`PRECISE` 新位置提交 `markerLabel`。请求中的 `locationText` 被忽略，响应文本由服务端生成；`DISTRICT` 成员响应的坐标必须为 `null`。
+4. 已有资料从 `visible = true` 改为 `false` 时使用专用 visibility PATCH；该接口只允许关闭，不得用于绕过隐私确认重新开启，也不得改写其他地图资料字段。
+5. 所有用户 DTO 通过白名单组装，不直接序列化实体；管理员 DTO 和普通用户 DTO 分开定义。
+6. 文件访问链接只对当前请求授权，链接失效后需重新调用授权接口；对象存储端口不得作为用户长期访问入口。
+7. `GET /activities` 只允许 `ACTIVE` 用户访问，按 `createdAt DESC, id DESC` 稳定排序；读取时仍须应用当前公开表面和隐私状态，不能只依据事件写入时的状态返回。
 
 ---
 

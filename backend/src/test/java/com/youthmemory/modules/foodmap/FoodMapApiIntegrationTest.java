@@ -25,10 +25,15 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.jdbc.Sql;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"app.admin.bootstrap.enabled=false", "app.food-map.privacy-policy-version=2026-07-v1"})
+        properties = {"app.admin.bootstrap.enabled=false", "app.food-map.privacy-policy-version=2026-07-v1",
+                "app.admission.login-minute-limit=100"})
 @Sql(scripts = "/db/testdata/food-map-api.sql")
 @SuppressWarnings({"rawtypes", "unchecked", "null"}) // RestTemplate Map.class JSON boundary.
 class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
+
+    private static final String MAP_OWNER_ID = "82000000-0000-0000-0000-000000000002";
+    private static final String MAP_OPEN_ID = "82000000-0000-0000-0000-000000000003";
+    private static final String MAP_OLD_ID = "82000000-0000-0000-0000-000000000005";
 
     @LocalServerPort
     private int port;
@@ -155,6 +160,91 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
         assertThat(excluded).containsEntry("total", 1);
         assertThat((List<Map<String, Object>>) excluded.get("items"))
                 .noneMatch(member -> "星河".equals(member.get("nickname")));
+    }
+
+    @Test
+    void publicMemberDetailProjectsOnlyCurrentVisibleFoodMapDataWithoutDirectoryVisibility() {
+        jdbcTemplate.update("UPDATE users SET directory_visible=false WHERE id=?", java.util.UUID.fromString(MAP_OWNER_ID));
+        jdbcTemplate.update("UPDATE users SET directory_visible=false WHERE id=?", java.util.UUID.fromString(MAP_OPEN_ID));
+        jdbcTemplate.update("""
+                UPDATE food_map_profiles
+                SET district_code='310115', location_precision='PRECISE',
+                    location_lat=31.2200000, location_lng=121.4800000,
+                    location_text='上海市 · 浦东新区 · 公司', privacy_policy_version='2026-07-v1'
+                WHERE user_id=?
+                """, java.util.UUID.fromString(MAP_OLD_ID));
+        HttpHeaders headers = bearerHeaders("map-viewer@example.com");
+
+        Map<String, Object> city = data(get("/api/v1/food-map/members/" + MAP_OWNER_ID, headers));
+        Map<String, Object> district = data(get("/api/v1/food-map/members/" + MAP_OPEN_ID, headers));
+        Map<String, Object> precise = data(get("/api/v1/food-map/members/" + MAP_OLD_ID, headers));
+
+        assertPublicMemberDetailFields(city);
+        assertPublicMemberDetailFields(district);
+        assertPublicMemberDetailFields(precise);
+        assertThat(city).containsEntry("userId", MAP_OWNER_ID)
+                .containsEntry("locationPrecision", "CITY")
+                .containsEntry("districtCode", null)
+                .containsEntry("locationText", null)
+                .containsEntry("locationLat", null)
+                .containsEntry("locationLng", null);
+        assertThat(district).containsEntry("userId", MAP_OPEN_ID)
+                .containsEntry("locationPrecision", "DISTRICT")
+                .containsEntry("districtCode", "310115")
+                .containsEntry("locationText", "上海市 · 浦东新区")
+                .containsEntry("locationLat", null)
+                .containsEntry("locationLng", null);
+        assertThat(precise).containsEntry("userId", MAP_OLD_ID)
+                .containsEntry("locationPrecision", "PRECISE")
+                .containsEntry("districtCode", "310115")
+                .containsEntry("locationText", "上海市 · 浦东新区 · 公司")
+                .containsEntry("locationLat", 31.22)
+                .containsEntry("locationLng", 121.48);
+    }
+
+    @Test
+    void publicMemberDetailMapsMissingAndEveryNonPublicTargetToTheSameNotFoundResponse() {
+        HttpHeaders headers = bearerHeaders("map-viewer@example.com");
+        ResponseEntity<Map> missingResponse = get(
+                "/api/v1/food-map/members/00000000-0000-0000-0000-000000000000", headers);
+        assertThat(missingResponse.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        Map<String, Object> missing = missingResponse.getBody();
+
+        jdbcTemplate.update("UPDATE users SET account_status='PENDING' WHERE id=?", java.util.UUID.fromString(MAP_OWNER_ID));
+        assertNotFoundPublicMember(headers, MAP_OWNER_ID, missing);
+        jdbcTemplate.update("UPDATE users SET account_status='ACTIVE' WHERE id=?", java.util.UUID.fromString(MAP_OWNER_ID));
+
+        jdbcTemplate.update("UPDATE food_map_profiles SET visible=false WHERE user_id=?", java.util.UUID.fromString(MAP_OWNER_ID));
+        assertNotFoundPublicMember(headers, MAP_OWNER_ID, missing);
+        jdbcTemplate.update("UPDATE food_map_profiles SET visible=true WHERE user_id=?", java.util.UUID.fromString(MAP_OWNER_ID));
+
+        jdbcTemplate.update("UPDATE food_map_profiles SET moderation_status='HIDDEN', hidden_at=current_timestamp WHERE user_id=?",
+                java.util.UUID.fromString(MAP_OWNER_ID));
+        assertNotFoundPublicMember(headers, MAP_OWNER_ID, missing);
+        jdbcTemplate.update("UPDATE food_map_profiles SET moderation_status='NORMAL', hidden_at=null WHERE user_id=?",
+                java.util.UUID.fromString(MAP_OWNER_ID));
+
+        jdbcTemplate.update("UPDATE food_map_profiles SET privacy_policy_version='old-v1' WHERE user_id=?",
+                java.util.UUID.fromString(MAP_OWNER_ID));
+        assertNotFoundPublicMember(headers, MAP_OWNER_ID, missing);
+        jdbcTemplate.update("UPDATE food_map_profiles SET privacy_policy_version='2026-07-v1' WHERE user_id=?",
+                java.util.UUID.fromString(MAP_OWNER_ID));
+
+        jdbcTemplate.update("UPDATE food_map_profiles SET city_code='110100' WHERE user_id=?",
+                java.util.UUID.fromString(MAP_OPEN_ID));
+        assertNotFoundPublicMember(headers, MAP_OPEN_ID, missing);
+        jdbcTemplate.update("UPDATE food_map_profiles SET city_code='310100' WHERE user_id=?",
+                java.util.UUID.fromString(MAP_OPEN_ID));
+
+        jdbcTemplate.update("UPDATE food_map_profiles SET deleted_at=current_timestamp WHERE user_id=?",
+                java.util.UUID.fromString(MAP_OWNER_ID));
+        assertNotFoundPublicMember(headers, MAP_OWNER_ID, missing);
+    }
+
+    @Test
+    void publicMemberDetailRequiresAnActiveViewer() {
+        assertThat(get("/api/v1/food-map/members/" + MAP_OWNER_ID, bearerHeaders("map-pending@example.com"))
+                .getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 
     @Test
@@ -511,6 +601,23 @@ class FoodMapApiIntegrationTest extends PostgresTestContainerSupport {
 
     private ResponseEntity<Map> get(String path, HttpHeaders headers) {
         return restTemplate.exchange(url(path), HttpMethod.GET, new HttpEntity<>(headers), Map.class);
+    }
+
+    private static void assertPublicMemberDetailFields(Map<String, Object> detail) {
+        assertThat(detail).containsOnlyKeys(
+                "userId", "nickname", "avatarAssetId", "cityCode", "districtCode", "locationPrecision",
+                "locationLat", "locationLng", "locationText", "availabilityStatus", "foodTags", "message",
+                "updatedAt");
+        assertThat(detail).doesNotContainKeys("realName", "contacts", "email", "emailNormalized", "passwordHash");
+    }
+
+    private void assertNotFoundPublicMember(HttpHeaders headers, String targetId, Map<String, Object> missing) {
+        ResponseEntity<Map> response = get("/api/v1/food-map/members/" + targetId, headers);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(response.getBody()).containsEntry("code", missing.get("code"))
+                .containsEntry("message", missing.get("message"))
+                .containsEntry("data", missing.get("data"))
+                .doesNotContainKeys("email", "emailNormalized", "realName", "locationText", "locationLat", "locationLng");
     }
 
     private ResponseEntity<Map> put(String path, HttpHeaders headers, Map<String, Object> body) {
