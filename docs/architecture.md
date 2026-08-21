@@ -75,10 +75,10 @@ youth-memory/
 | `config` | Spring Security、CORS、MinIO、序列化与运行配置 | `common`；不放业务判断 |
 | `auth` | 注册、登录、JWT、邀请码校验、账号状态入口 | `user` 的受控服务接口、`common` |
 | `invite` | 邀请码校验、次数核销与注册准入协作 | `common` |
-| `user` | 个人资料、隐私开关、同学录、联系方式 | `common`、`media`、`activity` 的受控接口 |
+| `user` | 个人资料、隐私开关、同学录、联系方式、服务端名片样式与背景绑定 | `common`、`media`、`activity` 的受控接口 |
 | `foodmap` | 城市与受控区县目录、地图资料、聚合、成员查询、隐私确认；非 `CITY` 公开文本由区县目录裁决 | `user` 的展示策略、`activity` 的受控接口、`common` |
 | `activity` | 受控成员事件写入、当前公开表面读取投影与永久抑制 | `common`；以只读白名单投影联合 `users`、`user_contacts`、`food_map_profiles`、`city_catalog`、`district_catalog` 判断当前可见性 |
-| `media` | 上传校验、EXIF 清除、MinIO 对象、短时访问授权 | `common`、配置接口 |
+| `media` | 上传校验、EXIF 清除、MinIO 对象、短时访问授权与待清理资源回收 | `common`、配置接口 |
 | `admin` | 审核、禁用、邀请码治理、地图与媒体治理、审计日志 | 各业务模块暴露的应用服务和安全 DTO，不直接访问其他模块的 Entity / Repository |
 | `memory`（P1） | 回忆发布、查询、删除、内容治理 | `user`、`media`、`common` |
 
@@ -139,6 +139,8 @@ youth-memory/
 3. `activity` 服务只返回当前仍在公开表面可见的受控事件投影。事件写入与业务变化处于同一事务；关闭公开、治理隐藏、禁用或删除通过永久抑制使旧事件不可恢复。
 4. 页面把已加载的本人资料传给 `ym-topnav`，避免重复请求及欢迎语/头像名称不一致；其他页面未传入时保留顶栏的兼容加载路径。
 5. Playwright API 路由夹具只为布局与交互提供确定性响应，不能证明上述浏览器—后端—PostgreSQL 链路真实联通。
+6. `pages/profile/public` 通过 `modules/profile/use-public-profile` 并行读取 `/api/v1/users/{userId}` 和 `/api/v1/food-map/members/{userId}`，不建立跨域详情聚合接口。用户资料按同学录可见性裁决，地图资料按其独立公开谓词裁决；两者均以 `404` 隐藏不满足条件的目标存在性。任一域失败只影响自身区块，背景短链也不得阻塞其余资料。
+7. 名片背景由 `user` 服务锁定样式记录后调用 `media` 的公开应用服务暂存、激活和回收；`user` 不访问 `media` Repository。替换、切回内置背景、账号删除或管理员媒体治理会解除旧绑定并把旧资源调度为 `PENDING_DELETE`，因此包括原所有者在内的所有查看者都不能再取链；清理后资源进入 `DELETED`。关闭同学录不解绑、不回收，只撤销非所有者的公开授权；账号禁用也不解绑、不回收，但账号状态会阻止公开查看者和所有者以 `ACTIVE` 身份取链。短链授权始终校验资源为 `ACTIVE` 以及查看者和目标账号状态；非所有者还必须通过当前背景绑定与资料公开状态校验。
 
 ## 8. 部署目录规则
 

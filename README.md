@@ -12,6 +12,7 @@
 |---|---|
 | 前端 H5 | 认证、成员主页、资料与联系方式、同学录、蹭饭地图、成员动态、私有媒体和后台治理通过 `/api/v1` 客户端接线；成员主页各区块独立处理加载、空、失败与重试，生产业务 API 失败时不回退演示业务数据。公开首页的统计、城市和地图点是已标注的静态示例，不读取真实成员数据 |
 | 后端 P0 | `auth`、`invite`、`user`、`foodmap`、`activity`、`media`、`admin` 按 Controller → Service → Repository 实现，覆盖准入、资料、地图、受控成员动态、私有媒体与治理；Flyway 提供对应 P0 数据迁移 |
+| 服务端名片 | V7 的 `user_card_styles` 让样式、展示开关和私有背景绑定跨设备一致；公开成员页分别读取用户详情与蹭饭资料，任何一侧失败不会使另一侧回退为演示数据 |
 | 地图与隐私 | 地图渲染和一次性地址辅助分别经 `platform/map`、`platform/location` 隔离；地图 SDK 加载失败时保留城市列表，后端负责成员可见性和联系方式授权 |
 | 自动化 | 前端提供类型检查、单元测试、覆盖率、H5 构建和 Playwright 视觉回归；后端提供 Maven 测试、Testcontainers 集成测试和覆盖率门禁。视觉回归的数据夹具只位于测试目录，不证明真实后端联通 |
 | 候选验收入口 | 仓库提供隔离 Compose、五个真实 API E2E 覆盖域、性能、恢复、依赖安全和发布证据校验入口；每个最终候选仍须在同一完整 SHA、干净工作树上实际执行并留证 |
@@ -199,6 +200,7 @@ curl -fsS http://localhost:8080/actuator/health
 - SMTP 凭据、管理员引导密码、JWT 密钥、邀请码 Pepper、联系方式加密密钥及 MinIO 管理凭据只存在于运行环境，不进入前端、日志、提交或发布证据。
 - 本地 Compose 默认设置 `MANAGEMENT_HEALTH_MAIL_ENABLED=false`，避免未配置的外部 SMTP 阻断应用健康；生产接入并验证 SMTP 后可显式设为 `true`。
 - `MINIO_ENDPOINT` 用于后端内部存取，`MINIO_PUBLIC_ENDPOINT` 只用于生成浏览器可达的短时 URL；容器生产部署必须显式设置真实外部入口，bucket 保持私有。
+- 名片背景使用独立私有 bucket：`MEDIA_CARD_BACKGROUND_BUCKET`（默认 `youth-memory-card-background`）、`MEDIA_CARD_BACKGROUND_MAX_BYTES` 和 `MEDIA_CARD_BACKGROUND_MAX_PIXELS`；后端识别、净化并经授权签发最长 300 秒的访问链接。bucket、对象 key、MinIO 管理凭据和短链都不得进入前端持久化、日志或证据。Compose 的 `minio-init` 与 backend 共用这些变量，改名时必须同时检查 bucket 初始化。
 - 高德 Web Key 必须配置域名/Referer 限制；Docker 与 Vite 共用根 `.env` 中的 `AMAP_ENABLED`、`AMAP_WEB_KEY` 和 `AMAP_SECURITY_CODE_FILE`。安全码只存在于该路径指向的只读文件，并仅由 Nginx/Vite 同源代理读取，不得进入客户端变量、运行时公开对象或日志；启用安全码代理时，既有 Cloud Studio 所需的 `0.0.0.0` / `allowedHosts: all` 开发服务必须置于受控访问边界。
 - 令牌、密码、邀请码、验证码、登录邮箱、完整联系方式、对象键和预签名 URL 不得写入日志或验收证据。
 

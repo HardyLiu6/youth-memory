@@ -23,7 +23,7 @@
 | 模块与依赖边界 | [architecture.md](architecture.md) | 保持数据库职责不侵入前端渲染或后端授权边界 |
 | 后续结构变更 | 新增 Flyway 版本迁移 | 先校准受影响的需求与设计，再新增迁移；不得改写已发布迁移 |
 
-P0 的稳定结构边界是 10 张业务表，业务主键统一使用 UUID。`city_code`、`user_id`、`(profile_id, tag)` 等只作为受控业务键或唯一键，不替代 UUID 主键。P1 回忆墙开始时才新增 `memories` 表并扩展相关枚举；当前迁移中不存在该表。
+P0 的稳定结构边界是 12 张业务表，业务主键统一使用 UUID。`city_code`、`district_code`、`user_id`、`(profile_id, tag)` 等只作为受控业务键或唯一键，不替代 UUID 主键。P1 回忆墙开始时才新增 `memories` 表并扩展相关枚举；当前迁移中不存在该表。
 
 ---
 
@@ -157,7 +157,7 @@ P1 回忆墙开始时，通过新增迁移把 `MEMORY_IMAGE`、`MEMORY`、回忆
 | 业务域 | 持久化边界 | 不应新增的旁路结构 |
 |---|---|---|
 | 认证与审核 | `users` 保存账号、审核与基本资料；`invite_codes` 保存邀请码哈希和使用状态；短时邮箱验证码不进入业务表 | 不建立独立 dashboard 或审核快照表来复制权威状态 |
-| 资料与同学录 | `users` 保存展示开关和个人资料，`user_contacts` 保存逐类加密联系方式，`media_assets` 保存头像引用元数据 | 登录邮箱不得复制为公开联系方式；视图和 DTO 不得绕过展示开关 |
+| 资料与同学录 | `users` 保存展示开关和个人资料，`user_card_styles` 保存服务端名片样式与背景绑定，`user_contacts` 保存逐类加密联系方式，`media_assets` 保存头像/背景引用元数据 | 登录邮箱不得复制为公开联系方式；视图和 DTO 不得绕过展示开关或名片开关 |
 | 蹭饭地图 | `city_catalog` 与 V6 `district_catalog` 提供受控行政区划；`food_map_profiles` 保存三档精度、区县外键、展示与治理状态；`food_map_profile_tags` 保存最多 5 个标签 | 不把成员坐标用于城市聚合；不把自由输入城市名或区县名作为关联键 |
 | 联系方式明文查看 | `contact_view_logs` 只追加记录查看者、目标、类型、来源和时间 | 不记录联系方式明文或密文 |
 | 后台治理 | `admin_audit_logs` 只追加记录脱敏操作语义 | 不复制密码、邀请码原文、完整联系方式、对象 Key 或短时 URL |
@@ -166,7 +166,7 @@ P1 回忆墙开始时，通过新增迁移把 `MEMORY_IMAGE`、`MEMORY`、回忆
 
 ### 4.4 P0 / 后续迁移边界
 
-P0 只落以下 10 张业务表：`users`、`user_contacts`、`city_catalog`、`food_map_profiles`、`food_map_profile_tags`、`media_assets`、`invite_codes`、`admin_audit_logs`、`contact_view_logs`、`member_activity_events`。
+P0 只落以下 12 张业务表：`users`、`user_card_styles`、`user_contacts`、`city_catalog`、`district_catalog`、`food_map_profiles`、`food_map_profile_tags`、`media_assets`、`invite_codes`、`admin_audit_logs`、`contact_view_logs`、`member_activity_events`。
 
 P0 不落库：系统设置本地草稿、通知、TOTP、设备列表、动态首页 CMS、回忆墙 `memories` 表、回忆墙图片用途 `MEMORY_IMAGE`、回忆墙后台治理目标 `MEMORY`。这些能力如进入 P1/P2，必须通过新增 Flyway 迁移扩展表、CHECK 约束、前后端类型和测试，不能提前创建。
 
@@ -311,6 +311,23 @@ CREATE INDEX idx_users_class_name
 删除请求不立即释放登录邮箱唯一占用。只有完成项目隐私流程、必要字段匿名化或物理擦除后，才能让同一邮箱重新注册。
 
 账号从 `PENDING`、`ACTIVE` 或 `REJECTED` 禁用时，应用层必须在同一条件更新中保存 `disabled_previous_status`；启用时仅恢复该值并清空禁用字段。数据库组合约束保证 `DISABLED` 必须携带合法前态，非 `DISABLED` 必须清空前态。管理员不能将待审核或已拒绝账号通过“禁用再启用”变为 `ACTIVE`。
+
+### 5.2.1 `user_card_styles` - 服务端名片样式（V7）
+
+V7 新增该表，使名片样式、展示开关和自定义背景绑定成为用户域的唯一权威来源。读取不存在的记录时由应用层返回默认值，不为读取写入空行。
+
+| 列 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | `uuid` | PK | 名片样式 ID |
+| `user_id` | `uuid` | NOT NULL、UNIQUE、FK `users(id)` | 一位用户至多一条样式 |
+| `background` | `varchar(16)` | NOT NULL、受控 CHECK | 七种背景，含 `CUSTOM` |
+| `background_asset_id` | `uuid` | NULL FK `media_assets(id)` | 仅 `CUSTOM` 可绑定 |
+| `accent` | `varchar(16)` | NOT NULL、受控 CHECK | `DEFAULT` / `FILM` / `BLUE` / `GREEN` |
+| `avatar_shape` | `varchar(16)` | NOT NULL、受控 CHECK | `CIRCLE` / `SQUIRCLE` |
+| 七个 `show_*` 列 | `boolean` | NOT NULL | 头像、真实姓名徽标、简介、城市、毕业年份、班级、当前状态 |
+| 通用列及 `version` | - | NOT NULL / 软删除 | 审计、更新时间触发器、物理删除阻断与乐观并发控制 |
+
+`background` 有六种内置值和 `CUSTOM`（共七种背景）：`GRAIN`、`FILMSTRIP`、`CONTOUR`、`BLUEPRINT`、`CAMPUS`、`WARM`、`CUSTOM`；且 `(background='CUSTOM')` 与 `background_asset_id IS NOT NULL` 必须同时成立，内置背景必须没有资源绑定。名片开关只可收窄资料 DTO 已经允许的字段。背景媒体撤权/回收按以下边界执行：替换、切回内置背景、账号删除和管理员媒体治理会先解绑，并将原 `ACTIVE` 资源转为 `PENDING_DELETE`，在清理后为 `DELETED`，任何人均不能再取链；同学录目录关闭不解绑、不回收，只令非所有者公开授权失效，仍为 `ACTIVE` 的所有者可访问；账号禁用同样不解绑、不回收，但账号状态会同时拒绝公开查看者与所有者的访问请求。
 
 ### 5.3 `user_contacts` - 联系方式
 
@@ -674,6 +691,7 @@ CREATE INDEX idx_member_activity_events_actor_scope
 ```mermaid
 erDiagram
     users ||--o| food_map_profiles : "has"
+    users ||--o| user_card_styles : "styles"
     users ||--o{ user_contacts : "owns"
     users ||--o{ media_assets : "uploads"
     users ||--o{ invite_codes : "creates"
@@ -681,9 +699,12 @@ erDiagram
     users ||--o{ contact_view_logs : "views_contacts"
     users ||--o{ member_activity_events : "produces"
     city_catalog ||--o{ food_map_profiles : "locates_by_city_code"
+    city_catalog ||--o{ district_catalog : "contains"
+    district_catalog o|--o{ food_map_profiles : "locates_by_district_code"
     city_catalog ||--o{ users : "current_city_code"
     food_map_profiles ||--o{ food_map_profile_tags : "tagged"
     media_assets ||--o| users : "avatar_asset"
+    media_assets o|--o{ user_card_styles : "background_asset"
 ```
 
 ---
@@ -791,7 +812,7 @@ $$ LANGUAGE plpgsql;
 
 软删除由 Service 显式 `UPDATE deleted_at = current_timestamp` 完成。用户删除请求先即时隐藏账号和相关展示数据；真正的个人数据擦除由受控维护流程执行，需有单独权限、操作审计和备份保留策略说明。
 
-当前 `V1__init_schema.sql` 已给首批 9 张 P0 业务表挂载删除阻断触发器，V5 对第 10 张 `member_activity_events` 使用同一删除阻断函数，并额外限制事件更新。迁移没有创建数据库角色或执行 `REVOKE DELETE`。部署层仍须使用最小权限运行角色；若未来把角色授权纳入 Flyway，必须通过新增迁移实现并在目标环境验证，不能仅根据本文假设权限已收紧。
+当前 `V1__init_schema.sql` 已给首批 9 张 P0 业务表挂载删除阻断触发器，V5 对第 10 张 `member_activity_events` 使用同一删除阻断函数并额外限制事件更新，V6 对第 11 张 `district_catalog`、V7 对第 12 张 `user_card_styles` 也使用该阻断函数。迁移没有创建数据库角色或执行 `REVOKE DELETE`。部署层仍须使用最小权限运行角色；若未来把角色授权纳入 Flyway，必须通过新增迁移实现并在目标环境验证，不能仅根据本文假设权限已收紧。
 
 ### 9.2 底层变更审计
 
@@ -853,6 +874,8 @@ CREATE TABLE audit.logged_actions (
 | `V3__preserve_explicit_updated_at.sql` | 更新通用触发器：保留应用显式提交的 `updated_at`，未变更时仍由数据库写当前时间，同时递增 `version` |
 | `V4__seed_city_catalog.sql` | 以固定 UUID 和六位 `city_code` 写入首批受控城市；冲突时不覆盖既有记录 |
 | `V5__create_member_activity_events.sql` | 创建第 10 张 P0 表 `member_activity_events`、受控事件/范围 CHECK、当前可见列表索引、物理删除阻断和事件事实不可变/抑制单向触发器 |
+| `V6__create_district_catalog.sql` | 创建第 11 张 P0 表 `district_catalog`，并将地图资料收敛到城市、区县和精确三档位置；历史无有效区县的非城市级公开资料关闭展示 |
+| `V7__create_user_card_styles.sql` | 将 `PROFILE_CARD_BACKGROUND` 加入媒体用途 CHECK，创建第 12 张 P0 表 `user_card_styles`、`CUSTOM` 背景绑定约束、审计/软删除/版本列和触发器 |
 
 首个管理员不通过迁移 SQL 硬编码创建，由后端从运行环境读取引导配置，并仅在系统尚无管理员时初始化。当前迁移不含 `memories`、底层 `audit.logged_actions` 或数据库角色授权；这些能力不得由文档表述推断为已落地。
 
@@ -868,7 +891,7 @@ CREATE TABLE audit.logged_actions (
 
 ### 11.3 P0 迁移不变量
 
-后续迁移不得破坏以下不变量：10 张 P0 业务表的 UUID 主键；联系方式加密和查看日志；城市受控业务键；地图展示、治理和隐私版本的组合过滤；标签最多 5 个；只追加审计日志；成员动态事实不可变且抑制单向；业务物理删除阻断；同学录和动态安全查询边界。需要改变这些规则时，必须先修改产品/安全基线并提供数据迁移和回滚方案。
+后续迁移不得破坏以下不变量：12 张 P0 业务表的 UUID 主键；联系方式加密和查看日志；城市/区县受控业务键；地图展示、治理和隐私版本的组合过滤；名片 `CUSTOM` 绑定约束；标签最多 5 个；只追加审计日志；成员动态事实不可变且抑制单向；业务物理删除阻断；同学录和动态安全查询边界。需要改变这些规则时，必须先修改产品/安全基线并提供数据迁移和回滚方案。
 
 ---
 
@@ -941,10 +964,12 @@ P1 迁移需要：
 | 表 | 行数量级 | 说明 |
 |---|---:|---|
 | `users` | ~1,000 | 含待审核、拒绝、禁用账号会略高 |
+| `user_card_styles` | ~1,000 | 每用户最多一条服务端名片样式 |
 | `user_contacts` | ~6,000 | 每用户最多 8 类联系方式 |
+| `district_catalog` | ~2,000 | 受控区县目录，按城市目录版本化维护 |
 | `food_map_profiles` | ~1,000 | 每用户最多一条 |
 | `food_map_profile_tags` | ~5,000 | 每资料最多 5 个标签 |
-| `media_assets` | ~1,000-3,000 | P0 以头像和站点图为主 |
+| `media_assets` | ~1,000-3,000 | 含头像、站点图和私有名片背景 |
 | `city_catalog` | ~400 | 受控城市目录 |
 | `invite_codes` | ~500 | 视邀请策略而定 |
 | `admin_audit_logs` | ~10,000/年 | 管理操作审计 |
@@ -989,7 +1014,7 @@ V5 是向前兼容的加表迁移，旧应用版本不会使用该表，常规�
 
 ## 17. 实现映射与已知差异
 
-当前 Flyway 已实现 P0 11 张业务表、UUID 主键、受长度约束的 `varchar(N) + CHECK` 枚举、核心唯一/外键/检查约束、部分索引、标签上限、业务物理删除阻断、两类只追加日志、成员动态事实不可变/永久抑制和同学录安全视图。V6 已加入受控 `district_catalog` 及地图资料区县外键；联系方式密文及密钥版本、邀请码哈希、对象私有定位和地图隐私版本均有对应持久化字段。具体 SQL 仍以迁移目录为准，本文不把历史验证结果当成当前候选证据。
+当前 Flyway 已实现 P0 12 张业务表、UUID 主键、受长度约束的 `varchar(N) + CHECK` 枚举、核心唯一/外键/检查约束、部分索引、标签上限、业务物理删除阻断、两类只追加日志、成员动态事实不可变/永久抑制和同学录安全视图。V6 已加入受控 `district_catalog` 及地图资料区县外键，V7 已加入 `user_card_styles` 与名片背景绑定约束；联系方式密文及密钥版本、邀请码哈希、对象私有定位和地图隐私版本均有对应持久化字段。具体 SQL 仍以迁移目录为准，本文不把历史验证结果当成当前候选证据。
 
 以下差异必须保持显式，不能由设计目标推断为已经落地：
 
