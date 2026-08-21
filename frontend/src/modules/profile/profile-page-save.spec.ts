@@ -4,6 +4,7 @@ import {
   createProfilePageSaveController,
   executeProfilePageSave,
   getProfileFoodMapVisibilityState,
+  mergeDirtyBaselineAfterCardBackgroundUpload,
   normalizeFoodMapTransientFields,
   prepareProfilePageFoodMapSave,
 } from './profile-page-save'
@@ -855,6 +856,55 @@ it('个人资料无地图资料时仍可保存个人资料和联系方式', asyn
 })
 
 describe('executeProfilePageSave', () => {
+  it('keeps unsaved card accent and visibility dirty after confirmed background upload and submits them on the next unified save', async () => {
+    const beforeUploadBaseline = {
+      'card.background': '"GRAIN"',
+      'card.accent': '"DEFAULT"',
+      'card.show': '{"avatar":true,"badge":true}',
+    }
+    const draftAfterUpload = {
+      'card.background': '"CUSTOM"',
+      'card.accent': '"BLUE"',
+      'card.show': '{"avatar":true,"badge":false}',
+    }
+    const baselineAfterUpload = mergeDirtyBaselineAfterCardBackgroundUpload(
+      beforeUploadBaseline,
+      draftAfterUpload,
+    )
+    const nextUnifiedSave = {
+      ...cardStylePayload,
+      background: 'CUSTOM' as const,
+      accent: 'BLUE' as const,
+      showRealNameBadge: false,
+    }
+    const saveCardStyle = vi.fn(async () => true)
+
+    expect(baselineAfterUpload).toEqual({
+      'card.background': '"CUSTOM"',
+      'card.accent': '"DEFAULT"',
+      'card.show': '{"avatar":true,"badge":true}',
+    })
+    expect(countDirtyFields(draftAfterUpload, baselineAfterUpload)).toBe(2)
+
+    await expect(executeProfilePageSave({
+      profileForm,
+      contactDrafts: [],
+      contactsChanged: false,
+      saveProfileAndContacts: vi.fn(async () => ({ ok: true, profile: savedProfile })),
+      saveFoodMapProfile: vi.fn(async () => true),
+      cardStylePayload: nextUnifiedSave,
+      saveCardStyle,
+      isSubmissionCurrent: () => true,
+      syncProfileFields: vi.fn(),
+      replaceContactsWithSavedMasks: vi.fn(),
+      resetBaseline: vi.fn(),
+      showSuccess: vi.fn(),
+      showFailure: vi.fn(),
+    } as Parameters<typeof executeProfilePageSave>[0])).resolves.toBe(true)
+
+    expect(saveCardStyle).toHaveBeenCalledExactlyOnceWith(nextUnifiedSave)
+  })
+
   it('saves an independent immutable card-style snapshot before declaring the unified save successful', async () => {
     const saveCardStyle = vi.fn(async () => true)
     const resetBaseline = vi.fn()
@@ -1360,5 +1410,29 @@ describe('createProfilePageSaveController', () => {
     expect(controller.saving.value).toBe(false)
     await expect(controller.save()).resolves.toBe(true)
     expect(execute).toHaveBeenCalledTimes(2)
+  })
+
+  const sharedLockTerminalCases: Array<[
+    string,
+    () => Promise<boolean>,
+    'resolve' | 'reject',
+  ]> = [
+    ['false', (() => false) as unknown as () => Promise<boolean>, 'resolve'],
+    ['rejection', () => Promise.reject(new Error('network')), 'reject'],
+    ['synchronous exception', (): Promise<boolean> => { throw new Error('sync') }, 'reject'],
+  ]
+
+  it.each(sharedLockTerminalCases)('releases the shared lock after a save returns %s', async (_label, execute, outcome) => {
+    const lock = createProfileMutationLock()
+    const controller = createProfilePageSaveController(execute, lock)
+
+    if (outcome === 'resolve') await expect(controller.save()).resolves.toBe(false)
+    else await expect(controller.save()).rejects.toThrow(outcome === 'reject' ? /network|sync/u : '')
+
+    expect(lock.busy.value).toBe(false)
+    const release = lock.tryAcquire()
+    expect(release).toBeTypeOf('function')
+    release?.()
+    expect(lock.busy.value).toBe(false)
   })
 })

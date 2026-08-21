@@ -786,6 +786,7 @@ import {
   executeProfilePageSave,
   getProfileFoodMapVisibilityState,
   mergeDirtyBaselineAfterFoodMapHide,
+  mergeDirtyBaselineAfterCardBackgroundUpload,
   mergeDirtyBaselineAfterFoodMapReload,
   mergeDirtyBaselineAfterProfileReload,
   normalizeFoodMapTransientFields,
@@ -1839,17 +1840,11 @@ function establishDirtyBaseline() {
   dirtyBaseline.value = normalizeFoodMapTransientFields(currentDirtySnapshot.value)
 }
 
-/** 背景上传已由专用服务端接口提交，只提交名片基线，不能吞掉其他模块尚未保存的草稿。 */
-function establishCardStyleDirtyBaseline() {
+/** 背景上传已由专用服务端接口提交，只推进背景基线，不能吞掉名片的其他草稿。 */
+function establishCardBackgroundDirtyBaseline() {
   const current = currentDirtySnapshot.value
   const baseline = dirtyBaseline.value || current
-  dirtyBaseline.value = {
-    ...baseline,
-    'card.accent': current['card.accent'],
-    'card.avatarShape': current['card.avatarShape'],
-    'card.background': current['card.background'],
-    'card.show': current['card.show'],
-  }
+  dirtyBaseline.value = mergeDirtyBaselineAfterCardBackgroundUpload(baseline, current)
 }
 
 function establishProfileDirtyBaseline() {
@@ -1866,8 +1861,8 @@ const cardBackgroundUpload = createCardBackgroundUploadCoordinator({
   upload: filePath => profileMod.uploadCardBackground(filePath),
   isActive: () => !profilePageDisposed,
   onUploaded: () => {
-    applyCardStyle(profileMod.cardStyle.value)
-    establishCardStyleDirtyBaseline()
+    cardBackground.value = profileMod.cardStyle.value.background
+    establishCardBackgroundDirtyBaseline()
     ymToast({ title: '名片背景已更新', icon: 'success' })
   },
   onPickerFailed: () => ymToast({ title: '无法选择名片背景，请检查相册权限后重试', icon: 'none' }),
@@ -2126,6 +2121,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   profilePageDisposed = true
+  cardBackgroundUpload.dispose()
   profilePageLoad.dispose()
   addressSelectionGuard.dispose()
   profileLocationCoordinator.dispose()

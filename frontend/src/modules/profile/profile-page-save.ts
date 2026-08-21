@@ -200,6 +200,20 @@ export function mergeDirtyBaselineAfterProfileReload(
   return merged
 }
 
+/** 私有背景由专用接口确认后，只推进背景字段基线，保留其他名片草稿的未保存状态。 */
+export function mergeDirtyBaselineAfterCardBackgroundUpload(
+  baseline: DirtySnapshot,
+  current: DirtySnapshot,
+): DirtySnapshot {
+  const merged = { ...baseline }
+  if (Object.prototype.hasOwnProperty.call(current, 'card.background')) {
+    merged['card.background'] = current['card.background']
+  } else {
+    delete merged['card.background']
+  }
+  return merged
+}
+
 /** 区分用户展示意愿与管理员治理后的实际公开状态。 */
 export function getProfileFoodMapVisibilityState(
   profile: MyFoodMapProfile | null,
@@ -588,7 +602,7 @@ export function createProfilePageSaveController(
     saving.value = true
     let execution: Promise<boolean>
     try {
-      execution = execute()
+      execution = Promise.resolve(execute())
     } catch (error) {
       execution = Promise.reject(error)
     }

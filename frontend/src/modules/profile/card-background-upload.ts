@@ -31,77 +31,107 @@ export interface CardBackgroundUploadCoordinatorOptions {
  */
 export function createCardBackgroundUploadCoordinator(options: CardBackgroundUploadCoordinatorOptions) {
   let inFlight: Promise<CardBackgroundUploadResult> | null = null
+  let settleInFlight: ((result: CardBackgroundUploadResult) => void) | null = null
+  let releaseInFlight: (() => void) | null = null
+  let disposed = false
+
+  function finish(result: CardBackgroundUploadResult) {
+    const settle = settleInFlight
+    if (!settle) return
+    settleInFlight = null
+    inFlight = null
+    const release = releaseInFlight
+    releaseInFlight = null
+    release?.()
+    settle(result)
+  }
 
   function chooseAndUpload(): Promise<CardBackgroundUploadResult> {
+    if (disposed) return Promise.resolve('disposed')
     if (inFlight) return inFlight
     const release = options.lock.tryAcquire()
     if (!release) return Promise.resolve('blocked')
 
     const operation = new Promise<CardBackgroundUploadResult>((resolve) => {
-      const finish = (result: CardBackgroundUploadResult) => resolve(result)
-      try {
-        options.chooseImage({
-          count: 1,
-          sizeType: ['compressed'],
-          success: (selection) => {
-            const filePath = Array.isArray(selection.tempFilePaths)
-              ? selection.tempFilePaths[0]
-              : selection.tempFilePaths
-            if (!filePath) {
-              finish('cancelled')
-              return
-            }
-            void options.upload(filePath)
-              .then((uploaded) => {
-                if (!options.isActive()) {
-                  finish('disposed')
-                  return
-                }
-                if (!uploaded) {
-                  options.onUploadFailed()
-                  finish('upload_failed')
-                  return
-                }
-                options.onUploaded()
-                finish('uploaded')
-              })
-              .catch(() => {
-                if (!options.isActive()) {
-                  finish('disposed')
-                  return
-                }
-                options.onUploadFailed()
-                finish('upload_failed')
-              })
-          },
-          fail: (error) => {
-            if (!options.isActive()) {
+      settleInFlight = resolve
+    })
+    inFlight = operation
+    releaseInFlight = release
+
+    const isInactive = () => disposed || !options.isActive()
+    try {
+      options.chooseImage({
+        count: 1,
+        sizeType: ['compressed'],
+        success: (selection) => {
+          if (isInactive()) {
+            finish('disposed')
+            return
+          }
+          const filePath = Array.isArray(selection.tempFilePaths)
+            ? selection.tempFilePaths[0]
+            : selection.tempFilePaths
+          if (!filePath) {
+            finish('cancelled')
+            return
+          }
+          let upload: Promise<boolean>
+          try {
+            upload = Promise.resolve(options.upload(filePath))
+          } catch {
+            options.onUploadFailed()
+            finish('upload_failed')
+            return
+          }
+          void upload.then((uploaded) => {
+            if (isInactive()) {
               finish('disposed')
               return
             }
-            if (/cancel/i.test(error.errMsg || '')) {
-              finish('cancelled')
+            if (!uploaded) {
+              options.onUploadFailed()
+              finish('upload_failed')
               return
             }
-            options.onPickerFailed()
-            finish('picker_failed')
-          },
-        })
-      } catch {
-        if (!options.isActive()) {
-          finish('disposed')
-          return
-        }
+            options.onUploaded()
+            finish('uploaded')
+          }).catch(() => {
+            if (isInactive()) {
+              finish('disposed')
+              return
+            }
+            options.onUploadFailed()
+            finish('upload_failed')
+          })
+        },
+        fail: (error) => {
+          if (isInactive()) {
+            finish('disposed')
+            return
+          }
+          if (/cancel/i.test(error.errMsg || '')) {
+            finish('cancelled')
+            return
+          }
+          options.onPickerFailed()
+          finish('picker_failed')
+        },
+      })
+    } catch {
+      if (isInactive()) finish('disposed')
+      else {
         options.onPickerFailed()
         finish('picker_failed')
       }
-    }).finally(() => {
-      release()
-      if (inFlight === operation) inFlight = null
-    })
-    inFlight = operation
+    }
     return operation
   }
 
-  return { chooseAndUpload }
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    finish('disposed')
+  }
+
+  return { chooseAndUpload, dispose }
 }

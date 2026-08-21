@@ -38,6 +38,14 @@ function harness(overrides: Partial<{
   return { lock, coordinator, uploaded, pickerFailed, uploadFailed }
 }
 
+function expectLockReleased(lock: ReturnType<typeof createProfileMutationLock>) {
+  expect(lock.busy.value).toBe(false)
+  const release = lock.tryAcquire()
+  expect(release).toBeTypeOf('function')
+  release?.()
+  expect(lock.busy.value).toBe(false)
+}
+
 describe('card background upload coordinator', () => {
   it('uploads the selected path and updates only after the server confirms success', async () => {
     let options!: ChooseOptions
@@ -52,7 +60,7 @@ describe('card background upload coordinator', () => {
     await expect(result).resolves.toBe('uploaded')
     expect(upload).toHaveBeenCalledExactlyOnceWith('/tmp/background.png')
     expect(state.uploaded).toHaveBeenCalledOnce()
-    expect(state.lock.busy.value).toBe(false)
+    expectLockReleased(state.lock)
   })
 
   it('treats an empty selection and chooser cancellation as no-op without an error prompt', async () => {
@@ -72,6 +80,7 @@ describe('card background upload coordinator', () => {
       expect(state.uploaded).not.toHaveBeenCalled()
       expect(state.pickerFailed).not.toHaveBeenCalled()
       expect(state.uploadFailed).not.toHaveBeenCalled()
+      expectLockReleased(state.lock)
     }
   })
 
@@ -83,6 +92,7 @@ describe('card background upload coordinator', () => {
     await expect(pickerResult).resolves.toBe('picker_failed')
     expect(picker.pickerFailed).toHaveBeenCalledOnce()
     expect(picker.uploadFailed).not.toHaveBeenCalled()
+    expectLockReleased(picker.lock)
 
     let uploadOptions!: ChooseOptions
     const upload = harness({
@@ -94,6 +104,7 @@ describe('card background upload coordinator', () => {
     await expect(uploadResult).resolves.toBe('upload_failed')
     expect(upload.uploadFailed).toHaveBeenCalledOnce()
     expect(upload.pickerFailed).not.toHaveBeenCalled()
+    expectLockReleased(upload.lock)
   })
 
   it('coalesces duplicate taps and rejects a background selection while a save owns the lock', async () => {
@@ -115,24 +126,74 @@ describe('card background upload coordinator', () => {
     releaseSave?.()
   })
 
-  it('does not write back or show a prompt when disposal wins a late upload response', async () => {
+  it('immediately disposes an open chooser and turns late picker callbacks into no-ops', async () => {
     let options!: ChooseOptions
-    const upload = deferred<boolean>()
-    let active = true
-    const state = harness({
-      chooseImage: value => { options = value },
-      upload: () => upload.promise,
-      active: () => active,
-    })
+    const state = harness({ chooseImage: value => { options = value } })
+
     const result = state.coordinator.chooseAndUpload()
-    options.success({ tempFilePaths: ['/tmp/background.png'] })
-    active = false
-    upload.resolve(true)
+    state.coordinator.dispose()
+    state.coordinator.dispose()
 
     await expect(result).resolves.toBe('disposed')
+    expectLockReleased(state.lock)
+    options.success({ tempFilePaths: ['/tmp/late-background.png'] })
+    options.fail({ errMsg: 'chooseImage:fail permission denied' })
+    await Promise.resolve()
     expect(state.uploaded).not.toHaveBeenCalled()
     expect(state.pickerFailed).not.toHaveBeenCalled()
     expect(state.uploadFailed).not.toHaveBeenCalled()
-    expect(state.lock.busy.value).toBe(false)
+  })
+
+  it('does not write back or show a prompt when disposal wins a late upload response', async () => {
+    let options!: ChooseOptions
+    const upload = deferred<boolean>()
+    const state = harness({
+      chooseImage: value => { options = value },
+      upload: () => upload.promise,
+    })
+    const result = state.coordinator.chooseAndUpload()
+    options.success({ tempFilePaths: ['/tmp/background.png'] })
+    state.coordinator.dispose()
+    state.coordinator.dispose()
+
+    await expect(result).resolves.toBe('disposed')
+    expectLockReleased(state.lock)
+    upload.resolve(true)
+
+    await Promise.resolve()
+    expect(state.uploaded).not.toHaveBeenCalled()
+    expect(state.pickerFailed).not.toHaveBeenCalled()
+    expect(state.uploadFailed).not.toHaveBeenCalled()
+  })
+
+  it('releases the lock after upload rejection and a synchronous picker exception', async () => {
+    let uploadOptions!: ChooseOptions
+    const rejected = harness({
+      chooseImage: value => { uploadOptions = value },
+      upload: async () => { throw new Error('network') },
+    })
+    const uploadResult = rejected.coordinator.chooseAndUpload()
+    uploadOptions.success({ tempFilePaths: ['/tmp/background.png'] })
+    await expect(uploadResult).resolves.toBe('upload_failed')
+    expect(rejected.uploadFailed).toHaveBeenCalledOnce()
+    expectLockReleased(rejected.lock)
+
+    const picker = harness({
+      chooseImage: () => { throw new Error('picker unavailable') },
+    })
+    await expect(picker.coordinator.chooseAndUpload()).resolves.toBe('picker_failed')
+    expect(picker.pickerFailed).toHaveBeenCalledOnce()
+    expectLockReleased(picker.lock)
+
+    let synchronousUploadOptions!: ChooseOptions
+    const synchronousUpload = harness({
+      chooseImage: value => { synchronousUploadOptions = value },
+      upload: () => { throw new Error('upload setup failed') },
+    })
+    const synchronousUploadResult = synchronousUpload.coordinator.chooseAndUpload()
+    synchronousUploadOptions.success({ tempFilePaths: ['/tmp/background.png'] })
+    await expect(synchronousUploadResult).resolves.toBe('upload_failed')
+    expect(synchronousUpload.uploadFailed).toHaveBeenCalledOnce()
+    expectLockReleased(synchronousUpload.lock)
   })
 })
