@@ -9,6 +9,7 @@ import {
 } from './profile-page-save'
 import * as profilePageSave from './profile-page-save'
 import { countDirtyFields, toDirtySnapshot } from './dirty-state'
+import { createProfileMutationLock } from './profile-mutation-lock'
 import type {
   ContactDraftInput,
 } from './profile-contract'
@@ -26,10 +27,6 @@ import type {
 } from '@/types'
 import type { FoodMapProfileDraft } from '@/modules/food-map/profile-privacy'
 import type { SaveProfileAndContactsResult } from './use-profile'
-import {
-  createLocalCardStyleStorage,
-  type LocalCardStyle,
-} from './local-card-style'
 
 const profileForm = {
   nickname: '小林',
@@ -143,25 +140,9 @@ const existingMapProfile: MyFoodMapProfile = {
   privacyPolicyVersion: 'policy-current', privacyConfirmedAt: null, updatedAt: null,
 }
 
-const localCardStyle: LocalCardStyle = {
-  accent: 'film',
-  avatarShape: 'squircle',
-  background: 'campus',
-  show: {
-    avatar: true,
-    badge: false,
-    bio: true,
-    city: true,
-    year: false,
-    className: true,
-    status: true,
-  },
-}
-
 describe('profile page load lifecycle', () => {
   it('hydrates the editor from the server card style instead of restoring a device-local preference', async () => {
     const applyCardStyle = vi.fn()
-    const restoreCardStyle = vi.fn()
     const controller = createProfilePageLoadController({
       loadFoodMapDependencies: vi.fn(async () => true),
       loadProfile: vi.fn(async () => undefined),
@@ -169,21 +150,18 @@ describe('profile page load lifecycle', () => {
       applyProfile: vi.fn(),
       replaceContacts: vi.fn(),
       applyCardStyle,
-      restoreCardStyle,
       resetDirtyBaseline: vi.fn(),
     } as unknown as Parameters<typeof createProfilePageLoadController>[0])
 
     await expect(controller.load()).resolves.toBe(true)
 
     expect(applyCardStyle).toHaveBeenCalledExactlyOnceWith(savedProfile.cardStyle as CardStyle)
-    expect(restoreCardStyle).not.toHaveBeenCalled()
   })
 
   it('does not apply profile, contacts, card style or baseline after disposal', async () => {
     const pendingProfile = deferred<void>()
     const applyProfile = vi.fn()
     const replaceContacts = vi.fn()
-    const restoreCardStyle = vi.fn()
     const resetDirtyBaseline = vi.fn()
     const controller = createProfilePageLoadController({
       loadFoodMapDependencies: vi.fn(async () => true),
@@ -191,7 +169,7 @@ describe('profile page load lifecycle', () => {
       getProfile: () => savedProfile,
       applyProfile,
       replaceContacts,
-      restoreCardStyle,
+      applyCardStyle: vi.fn(),
       resetDirtyBaseline,
     })
 
@@ -202,7 +180,6 @@ describe('profile page load lifecycle', () => {
     await expect(loading).resolves.toBe(false)
     expect(applyProfile).not.toHaveBeenCalled()
     expect(replaceContacts).not.toHaveBeenCalled()
-    expect(restoreCardStyle).not.toHaveBeenCalled()
     expect(resetDirtyBaseline).not.toHaveBeenCalled()
   })
 
@@ -212,7 +189,6 @@ describe('profile page load lifecycle', () => {
     ['profile callback rejection', async () => undefined, () => { throw new Error('callback') }],
   ])('keeps baseline and contacts untouched after %s', async (_name, loadProfile, getProfile) => {
     const replaceContacts = vi.fn()
-    const restoreCardStyle = vi.fn()
     const resetDirtyBaseline = vi.fn()
     const controller = createProfilePageLoadController({
       loadFoodMapDependencies: vi.fn(async () => true),
@@ -220,7 +196,7 @@ describe('profile page load lifecycle', () => {
       getProfile,
       applyProfile: vi.fn(),
       replaceContacts,
-      restoreCardStyle,
+      applyCardStyle: vi.fn(),
       resetDirtyBaseline,
     })
 
@@ -229,7 +205,6 @@ describe('profile page load lifecycle', () => {
     expect(controller.canSave.value).toBe(false)
     expect(controller.error.value).toBe('个人资料加载失败，请重试')
     expect(replaceContacts).not.toHaveBeenCalled()
-    expect(restoreCardStyle).not.toHaveBeenCalled()
     expect(resetDirtyBaseline).not.toHaveBeenCalled()
   })
 
@@ -241,7 +216,7 @@ describe('profile page load lifecycle', () => {
       getProfile: () => profile,
       applyProfile: vi.fn(),
       replaceContacts: vi.fn(),
-      restoreCardStyle: vi.fn(),
+      applyCardStyle: vi.fn(),
       resetDirtyBaseline: vi.fn(),
     })
 
@@ -272,7 +247,7 @@ describe('profile page load lifecycle', () => {
       getProfile: () => profile,
       applyProfile: vi.fn(),
       replaceContacts: vi.fn(),
-      restoreCardStyle: vi.fn(),
+      applyCardStyle: vi.fn(),
       resetDirtyBaseline,
       resetProfileDirtyBaseline,
     })
@@ -301,7 +276,7 @@ describe('profile page load lifecycle', () => {
       getProfile: () => savedProfile,
       applyProfile: vi.fn(),
       replaceContacts: vi.fn(),
-      restoreCardStyle: vi.fn(),
+      applyCardStyle: vi.fn(),
       resetDirtyBaseline: vi.fn(),
     })
 
@@ -325,7 +300,7 @@ describe('profile page load lifecycle', () => {
       getProfile: () => currentProfile,
       applyProfile: profile => applied.push(profile.nickname || ''),
       replaceContacts: vi.fn(),
-      restoreCardStyle: vi.fn(),
+      applyCardStyle: vi.fn(),
       resetDirtyBaseline: vi.fn(),
     })
 
@@ -347,7 +322,7 @@ describe('profile page load lifecycle', () => {
       getProfile: () => savedProfile,
       applyProfile: vi.fn(() => { throw new Error('write') }),
       replaceContacts,
-      restoreCardStyle: vi.fn(),
+      applyCardStyle: vi.fn(),
       resetDirtyBaseline,
     })
 
@@ -368,7 +343,7 @@ describe('profile page load lifecycle', () => {
       getProfile: () => savedProfile,
       applyProfile: vi.fn(() => { order.push('profile-apply') }),
       replaceContacts: vi.fn(() => { order.push('contacts') }),
-      restoreCardStyle: vi.fn(() => { order.push('card-style') }),
+      applyCardStyle: vi.fn(() => { order.push('card-style') }),
       resetDirtyBaseline: vi.fn(() => { order.push('baseline') }),
     })
 
@@ -383,82 +358,6 @@ describe('profile page load lifecycle', () => {
     ])
   })
 
-  it.each([
-    ['valid style', JSON.stringify({
-      accent: 'film',
-      avatarShape: 'squircle',
-      background: 'warm',
-      show: {
-        avatar: true,
-        badge: false,
-        bio: true,
-        city: true,
-        year: true,
-        className: true,
-        status: true,
-      },
-    })],
-    ['invalid style', JSON.stringify({
-      accent: 'unknown',
-      avatarShape: 'triangle',
-      background: 'custom',
-      show: { avatar: 'yes', badge: false },
-    })],
-  ])('restores %s and establishes initial and retry baselines without any storage write', async (_name, raw) => {
-    const setStorage = vi.fn()
-    const storage = createLocalCardStyleStorage({
-      get: () => raw,
-      set: setStorage,
-    })
-    let currentStyle: LocalCardStyle = {
-      accent: 'default',
-      avatarShape: 'circle',
-      background: 'grain',
-      show: {
-        avatar: true,
-        badge: true,
-        bio: true,
-        city: true,
-        year: true,
-        className: true,
-        status: true,
-      },
-    }
-    let baselineStyle: LocalCardStyle | null = null
-    let contactsBaseline = 'unloaded'
-    let mapBaseline = 'server-map'
-    const restoreCardStyle = () => {
-      currentStyle = storage.restore(currentStyle)
-    }
-    const establishDirtyBaseline = () => {
-      baselineStyle = structuredClone(currentStyle)
-      contactsBaseline = 'server-contacts'
-      mapBaseline = 'server-map'
-    }
-    const establishProfileDirtyBaseline = () => {
-      baselineStyle = structuredClone(currentStyle)
-      contactsBaseline = 'server-contacts-retry'
-    }
-    const controller = createProfilePageLoadController({
-      loadFoodMapDependencies: vi.fn(async () => true),
-      loadProfile: vi.fn(async () => undefined),
-      getProfile: () => savedProfile,
-      applyProfile: vi.fn(),
-      replaceContacts: vi.fn(() => { contactsBaseline = 'server-contacts' }),
-      restoreCardStyle,
-      resetDirtyBaseline: establishDirtyBaseline,
-      resetProfileDirtyBaseline: establishProfileDirtyBaseline,
-    })
-
-    await expect(controller.load()).resolves.toBe(true)
-    mapBaseline = 'user-map-draft-baseline'
-    await expect(controller.retry()).resolves.toBe(true)
-
-    expect(baselineStyle).toEqual(currentStyle)
-    expect(contactsBaseline).toBe('server-contacts-retry')
-    expect(mapBaseline).toBe('user-map-draft-baseline')
-    expect(setStorage).not.toHaveBeenCalled()
-  })
 })
 const mapDraft: FoodMapProfileDraft = {
   cityCode: '310100', districtCode: '310115',
@@ -980,130 +879,6 @@ describe('executeProfilePageSave', () => {
     expect(resetBaseline).toHaveBeenCalledOnce()
   })
 
-  it('persists one valid local style and establishes the same baseline after a current successful save', async () => {
-    const setStorage = vi.fn()
-    const storage = createLocalCardStyleStorage({ get: vi.fn(() => ''), set: setStorage })
-    let styleBaseline: LocalCardStyle | null = null
-
-    await expect(executeProfilePageSave({
-      profileForm,
-      contactDrafts: [],
-      contactsChanged: false,
-      saveProfileAndContacts: vi.fn(async (): Promise<SaveProfileAndContactsResult> => ({
-        ok: true,
-        profile: savedProfile,
-      })),
-      saveFoodMapProfile: vi.fn(async () => true),
-      isSubmissionCurrent: () => true,
-      syncProfileFields: vi.fn(),
-      replaceContactsWithSavedMasks: vi.fn(),
-      resetBaseline: () => {
-        storage.persist(localCardStyle)
-        styleBaseline = structuredClone(localCardStyle)
-      },
-      showSuccess: vi.fn(),
-      showFailure: vi.fn(),
-    })).resolves.toBe(true)
-
-    expect(setStorage).toHaveBeenCalledOnce()
-    expect(JSON.parse(setStorage.mock.calls[0]![0])).toEqual(localCardStyle)
-    expect(styleBaseline).toEqual(localCardStyle)
-  })
-
-  it.each<[
-    string,
-    () => Promise<SaveProfileAndContactsResult>,
-    () => Promise<boolean>,
-    boolean,
-  ]>([
-    ['profile failure', async () => ({ ok: false, profilePersisted: false }), async () => true, true],
-    ['food-map failure', async () => ({ ok: true, profile: savedProfile }), async () => false, true],
-    ['stale success', async () => ({ ok: true, profile: savedProfile }), async () => true, false],
-  ])('does not persist local style after %s', async (_name, saveProfileAndContacts, saveFoodMapProfile, current) => {
-    const setStorage = vi.fn()
-    const storage = createLocalCardStyleStorage({ get: vi.fn(() => ''), set: setStorage })
-
-    await executeProfilePageSave({
-      profileForm,
-      contactDrafts: [],
-      contactsChanged: false,
-      saveProfileAndContacts,
-      foodMapPayload,
-      saveFoodMapProfile,
-      isSubmissionCurrent: () => current,
-      syncProfileFields: vi.fn(),
-      replaceContactsWithSavedMasks: vi.fn(),
-      resetBaseline: () => { storage.persist(localCardStyle) },
-      showSuccess: vi.fn(),
-      showFailure: vi.fn(),
-    })
-
-    expect(setStorage).not.toHaveBeenCalled()
-  })
-
-  it('does not persist local style when hiding the map is only a partial save', async () => {
-    const setStorage = vi.fn()
-    const storage = createLocalCardStyleStorage({ get: vi.fn(() => ''), set: setStorage })
-
-    await expect(executeProfilePageSave({
-      profileForm,
-      contactDrafts: [],
-      contactsChanged: false,
-      saveProfileAndContacts: vi.fn(async (): Promise<SaveProfileAndContactsResult> => ({
-        ok: true,
-        profile: savedProfile,
-      })),
-      hideFoodMap: true,
-      hideHasOtherFoodMapEdits: true,
-      saveFoodMapProfile: vi.fn(async () => true),
-      hideFoodMapProfile: vi.fn(async () => true),
-      isSubmissionCurrent: () => true,
-      syncProfileFields: vi.fn(),
-      replaceContactsWithSavedMasks: vi.fn(),
-      resetBaseline: () => { storage.persist(localCardStyle) },
-      resetBaselineAfterHide: vi.fn(),
-      showSuccess: vi.fn(),
-      showPartialSuccess: vi.fn(),
-      showFailure: vi.fn(),
-    })).resolves.toBe(true)
-
-    expect(setStorage).not.toHaveBeenCalled()
-  })
-
-  it('keeps a completed server save successful when platform storage rejects the local style', async () => {
-    const storage = createLocalCardStyleStorage({
-      get: vi.fn(() => ''),
-      set: vi.fn(() => { throw new Error('private style payload') }),
-    })
-    const showSuccess = vi.fn()
-    const showFailure = vi.fn()
-    let styleBaseline: LocalCardStyle | null = null
-
-    await expect(executeProfilePageSave({
-      profileForm,
-      contactDrafts: [],
-      contactsChanged: false,
-      saveProfileAndContacts: vi.fn(async (): Promise<SaveProfileAndContactsResult> => ({
-        ok: true,
-        profile: savedProfile,
-      })),
-      saveFoodMapProfile: vi.fn(async () => true),
-      isSubmissionCurrent: () => true,
-      syncProfileFields: vi.fn(),
-      replaceContactsWithSavedMasks: vi.fn(),
-      resetBaseline: () => {
-        storage.persist(localCardStyle)
-        styleBaseline = structuredClone(localCardStyle)
-      },
-      showSuccess,
-      showFailure,
-    })).resolves.toBe(true)
-
-    expect(showSuccess).toHaveBeenCalledWith(false)
-    expect(showFailure).not.toHaveBeenCalled()
-    expect(styleBaseline).toEqual(localCardStyle)
-  })
-
   it('keeps server-filled district and precise locations while two non-map saves both skip map PUT', async () => {
     for (const locationPrecision of ['DISTRICT', 'PRECISE'] as const) {
       const baseline = {
@@ -1522,6 +1297,33 @@ function deferred<T>() {
 }
 
 describe('createProfilePageSaveController', () => {
+  it('does not begin a save while a background selection owns the shared page mutation lock', async () => {
+    const lock = createProfileMutationLock()
+    const releaseBackground = lock.tryAcquire()
+    const execute = vi.fn(async () => true)
+    const controller = createProfilePageSaveController(execute, lock)
+
+    await expect(controller.save()).resolves.toBe(false)
+
+    expect(execute).not.toHaveBeenCalled()
+    expect(controller.saving.value).toBe(false)
+    releaseBackground?.()
+  })
+
+  it('holds the shared page mutation lock until a save completes, so a background selection cannot interleave', async () => {
+    const lock = createProfileMutationLock()
+    const pending = deferred<boolean>()
+    const controller = createProfilePageSaveController(() => pending.promise, lock)
+
+    const save = controller.save()
+
+    expect(lock.busy.value).toBe(true)
+    expect(lock.tryAcquire()).toBeNull()
+    pending.resolve(true)
+    await expect(save).resolves.toBe(true)
+    expect(lock.busy.value).toBe(false)
+  })
+
   it('reuses one in-flight promise and unlocks after completion for retry', async () => {
     const first = deferred<boolean>()
     const execute = vi.fn()

@@ -30,16 +30,16 @@
           type="button"
           tabindex="0"
           class="tb-btn primary profile-save-button"
-          :class="{ loading: saveController.saving.value || profilePageLoad.loading.value || foodMapDependencies.loading.value }"
-          :disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"
-          :aria-disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"
-          :aria-busy="saveController.saving.value || profilePageLoad.loading.value || foodMapDependencies.loading.value"
+          :class="{ loading: profileMutationLock.busy.value || profilePageLoad.loading.value || foodMapDependencies.loading.value }"
+          :disabled="profileMutationLock.busy.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"
+          :aria-disabled="profileMutationLock.busy.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"
+          :aria-busy="profileMutationLock.busy.value || profilePageLoad.loading.value || foodMapDependencies.loading.value"
           @click.stop="saveAll"
-          @keydown.enter.prevent.stop="activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value)"
-          @keydown.space.prevent.stop="activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value)"
+          @keydown.enter.prevent.stop="activateProfileControl($event, saveAll, profileMutationLock.busy.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value)"
+          @keydown.space.prevent.stop="activateProfileControl($event, saveAll, profileMutationLock.busy.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value)"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
-          <text>{{ profilePageLoad.loading.value || foodMapDependencies.loading.value ? '加载中…' : profilePageLoad.error.value ? '个人资料未就绪' : foodMapDependencies.error.value ? '地图资料未就绪' : saveController.saving.value ? '保存中…' : '保存资料' }}</text>
+          <text>{{ profilePageLoad.loading.value || foodMapDependencies.loading.value ? '加载中…' : profilePageLoad.error.value ? '个人资料未就绪' : foodMapDependencies.error.value ? '地图资料未就绪' : saveController.saving.value ? '保存中…' : cardBackgroundActionBusy ? '名片背景上传中…' : '保存资料' }}</text>
         </button>
       </view>
     </nav>
@@ -269,6 +269,8 @@
                         :data-name="bg.label"
                         :aria-label="`使用${bg.label}名片纹样`"
                         :aria-pressed="cardBackground === bg.value"
+                        :disabled="profileMutationLock.busy.value"
+                        :aria-disabled="profileMutationLock.busy.value"
                         @click="setBackground(bg.value)"
                       />
                     </view>
@@ -363,7 +365,7 @@
                   </view>
                 </view>
               </view>
-              <text class="fg-help">基本资料编辑后会同步到公开主页。本机名片预览仅用于当前设备预览，展示开关不会改变公开主页。</text>
+              <text class="fg-help">名片纹样、背景和展示开关保存后会同步到同学可见的公开主页。</text>
             </YmScrollPanel>
           </section>
 
@@ -766,7 +768,9 @@ import {
   toDirtySnapshot,
   type DirtySnapshot,
 } from '@/modules/profile/dirty-state'
-import type { CardSwitchKey } from '@/modules/profile/local-card-style'
+import type { CardSwitchKey } from '@/modules/profile/card-style'
+import { createCardBackgroundUploadCoordinator } from '@/modules/profile/card-background-upload'
+import { createProfileMutationLock } from '@/modules/profile/profile-mutation-lock'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
 import {
   createSavedContactDraft,
@@ -874,7 +878,6 @@ const cardBackground = ref<CardBackground>('GRAIN')
 const cardAccent = ref<CardAccent>('DEFAULT')
 const avatarShape = ref<CardAvatarShape>('CIRCLE')
 const avatarSelectionActive = ref(false)
-const cardBackgroundSelectionActive = ref(false)
 let profilePageDisposed = false
 const dirtyBaseline = ref<DirtySnapshot | null>(null)
 const contactBaseline = ref<DirtySnapshot | null>(null)
@@ -1163,11 +1166,8 @@ const activeModule = computed(() => navItems.find((item) => item.key === activeP
 const displayName = computed(() => form.nickname || '同学')
 const avatarText = computed(() => displayName.value.charAt(0) || '同')
 const avatarActionBusy = computed(() => avatarSelectionActive.value || profileMod.avatarUploading.value)
-const cardBackgroundActionBusy = computed(() => (
-  cardBackgroundSelectionActive.value
-  || profileMod.cardBackgroundUploading.value
-  || profileMod.cardStyleSaving.value
-))
+const profileMutationLock = createProfileMutationLock()
+const cardBackgroundActionBusy = computed(() => profileMutationLock.busy.value)
 const cardPreviewBackgroundStyle = computed(() => (
   cardBackground.value === 'CUSTOM' && profileMod.cardBackgroundUrl.value
     ? { backgroundImage: `url("${profileMod.cardBackgroundUrl.value}")` }
@@ -1394,6 +1394,7 @@ async function handlePreviewDialogEscape(event: AccessibleKeyboardEvent) {
 }
 
 function setBackground(value: Exclude<CardBackground, 'CUSTOM'>) {
+  if (profileMutationLock.busy.value) return
   cardBackground.value = value
   markDirty()
 }
@@ -1743,43 +1744,6 @@ async function chooseAvatar() {
   }
 }
 
-/** 只在本次选择回调中使用临时文件路径，服务端成功绑定后才更新名片预览。 */
-async function chooseCardBackground() {
-  if (cardBackgroundActionBusy.value) return
-  cardBackgroundSelectionActive.value = true
-  try {
-    const result = await new Promise<'cancelled' | 'picker_failed' | 'uploaded'>((resolve) => {
-      try {
-        uni.chooseImage({
-          count: 1,
-          sizeType: ['compressed'],
-          success: async (selection) => {
-            const filePath = selection.tempFilePaths[0]
-            if (!filePath) {
-              resolve('cancelled')
-              return
-            }
-            resolve(await profileMod.uploadCardBackground(filePath) ? 'uploaded' : 'picker_failed')
-          },
-          fail: error => resolve(/cancel/i.test(error.errMsg) ? 'cancelled' : 'picker_failed'),
-        })
-      } catch {
-        resolve('picker_failed')
-      }
-    })
-    if (profilePageDisposed) return
-    if (result === 'picker_failed') {
-      ymToast({ title: profileMod.cardStyleError.value || '名片背景上传失败，请稍后重试', icon: 'none' })
-    } else if (result === 'uploaded') {
-      applyCardStyle(profileMod.cardStyle.value)
-      ymToast({ title: '名片背景已更新', icon: 'success' })
-      establishCardStyleDirtyBaseline()
-    }
-  } finally {
-    cardBackgroundSelectionActive.value = false
-  }
-}
-
 function maskName(name: string) {
   if (!name) return '同学'
   if (name.length <= 1) return name
@@ -1894,6 +1858,24 @@ function establishProfileDirtyBaseline() {
     normalizeFoodMapTransientFields(dirtyBaseline.value || current),
     current,
   )
+}
+
+const cardBackgroundUpload = createCardBackgroundUploadCoordinator({
+  lock: profileMutationLock,
+  chooseImage: options => uni.chooseImage(options),
+  upload: filePath => profileMod.uploadCardBackground(filePath),
+  isActive: () => !profilePageDisposed,
+  onUploaded: () => {
+    applyCardStyle(profileMod.cardStyle.value)
+    establishCardStyleDirtyBaseline()
+    ymToast({ title: '名片背景已更新', icon: 'success' })
+  },
+  onPickerFailed: () => ymToast({ title: '无法选择名片背景，请检查相册权限后重试', icon: 'none' }),
+  onUploadFailed: () => ymToast({ title: '名片背景上传失败，请稍后重试', icon: 'none' }),
+})
+
+function chooseCardBackground() {
+  return cardBackgroundUpload.chooseAndUpload()
 }
 
 function applyFoodMapProfile(foodProfile: MyFoodMapProfile) {
@@ -2107,7 +2089,7 @@ async function executeSaveAll() {
   })
 }
 
-const saveController = createProfilePageSaveController(executeSaveAll)
+const saveController = createProfilePageSaveController(executeSaveAll, profileMutationLock)
 
 function saveAll() {
   return saveController.save()

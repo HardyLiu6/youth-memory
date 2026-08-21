@@ -15,6 +15,7 @@ import {
   markDirtyOnSuccessfulCommit,
   observeSuccessfulCommit,
   parseRuntimePrivacySecrets,
+  throwWithPrimaryAndCleanupErrors,
 } from '../tests/e2e/support/real-acceptance-evidence'
 import * as acceptanceEvidence from '../tests/e2e/support/real-acceptance-evidence'
 import { PENDING_MEMBER_REQUESTS } from '../tests/e2e/support/real-admission'
@@ -104,6 +105,27 @@ function foodMapMember(overrides: Record<string, unknown> = {}): Record<string, 
 }
 
 describe('P0 acceptance gap helper contracts', () => {
+  it('preserves both the primary card workflow error and a later cleanup error', () => {
+    const primary = new Error('primary-card-flow')
+    const cleanup = new Error('cleanup-close-context')
+
+    try {
+      throwWithPrimaryAndCleanupErrors(primary, [cleanup], '名片 E2E 主流程失败且清理未通过')
+      throw new Error('expected helper to throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(AggregateError)
+      expect((error as AggregateError).errors).toEqual([primary, cleanup])
+      expect((error as Error).message).toContain('名片 E2E 主流程失败且清理未通过')
+    }
+  })
+
+  it('throws only the primary error when cleanup completed cleanly', () => {
+    const primary = new Error('primary-card-flow')
+
+    expect(() => throwWithPrimaryAndCleanupErrors(primary, [], '名片 E2E 主流程失败且清理未通过'))
+      .toThrow(primary)
+  })
+
   it('allows AMap NOT_RUN only for explicit external prerequisite absence', () => {
     const classify = (acceptanceEvidence as Record<string, unknown>)
       .classifyAmapExternalPrerequisites as (

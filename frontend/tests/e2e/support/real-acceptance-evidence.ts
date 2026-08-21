@@ -149,6 +149,18 @@ export function assertCleanupStateClean(scope: string, dirtyState: CleanupDirtyS
   if (dirtyKeys.length > 0) throw new Error(`${scope}清理终态仍有脏状态：${dirtyKeys.join(', ')}`)
 }
 
+/** 主流程与 finally 清理都失败时，保留两个错误而不是让 close 覆盖主失败证据。 */
+export function throwWithPrimaryAndCleanupErrors(
+  primaryError: unknown,
+  cleanupErrors: readonly unknown[],
+  aggregateMessage: string,
+): never {
+  if (cleanupErrors.length > 0) {
+    throw new AggregateError([primaryError, ...cleanupErrors], aggregateMessage)
+  }
+  throw primaryError
+}
+
 /** 只在对应服务端写请求成功后标记脏状态，本地草稿不影响清理判定。 */
 export function markDirtyOnSuccessfulCommit(status: number, onCommitted: () => void): void {
   if (status >= 200 && status < 300) onCommitted()

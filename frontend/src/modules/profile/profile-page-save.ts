@@ -4,6 +4,7 @@ import { hasValidFoodMapOptions } from '@/modules/food-map/options'
 import type { ContactDraftInput } from './profile-contract'
 import type { DirtySnapshot } from './dirty-state'
 import type { SaveProfileAndContactsResult } from './use-profile'
+import type { ProfileMutationLock } from './profile-mutation-lock'
 import type {
   AvailabilityStatus,
   CardStyle,
@@ -383,9 +384,7 @@ export interface ProfilePageLoadControllerOptions {
   applyProfile: (profile: MyProfile) => void
   replaceContacts: (contacts: UserContact[]) => void
   /** 将 GET /users/me 返回的服务端权威名片样式回填到编辑草稿。 */
-  applyCardStyle?: (style: CardStyle) => void
-  /** @deprecated 仅供旧调用方兼容；页面不得再从设备存储恢复名片。 */
-  restoreCardStyle?: () => void
+  applyCardStyle: (style: CardStyle) => void
   resetDirtyBaseline: () => void
   resetProfileDirtyBaseline?: () => void
 }
@@ -412,8 +411,7 @@ export function createProfilePageLoadController(options: ProfilePageLoadControll
     if (!isCurrent(loadGeneration)) return false
     options.replaceContacts(profile.contacts ?? [])
     if (!isCurrent(loadGeneration)) return false
-    if (options.applyCardStyle) options.applyCardStyle(profile.cardStyle)
-    else options.restoreCardStyle?.()
+    options.applyCardStyle(profile.cardStyle)
     if (!isCurrent(loadGeneration)) return false
     resetBaseline()
     if (!isCurrent(loadGeneration)) return false
@@ -577,12 +575,15 @@ export function createProfileFoodMapDependenciesController(
 /** 为整条资料保存流程提供单一的并发锁和保存状态。 */
 export function createProfilePageSaveController(
   execute: () => Promise<boolean>,
+  mutationLock?: ProfileMutationLock,
 ): ProfilePageSaveController {
   const saving = ref(false)
   let inFlight: Promise<boolean> | null = null
 
   function save(): Promise<boolean> {
     if (inFlight) return inFlight
+    const release = mutationLock?.tryAcquire()
+    if (mutationLock && !release) return Promise.resolve(false)
 
     saving.value = true
     let execution: Promise<boolean>
@@ -597,6 +598,7 @@ export function createProfilePageSaveController(
           inFlight = null
           saving.value = false
         }
+        release?.()
       })
     inFlight = operation
     return operation

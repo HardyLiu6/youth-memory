@@ -140,7 +140,7 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain(':data-nav="item.key"')
     expect(pageSource).toContain("key: 'card' as PaneKey")
     expect(pageSource).toContain("key: 'foodmap' as PaneKey")
-    expect(pageSource).toContain('本机名片预览')
+    expect(pageSource).toContain('名片纹样、背景和展示开关保存后会同步到同学可见的公开主页。')
     expect(pageSource).toContain('蹭饭资料')
     expect(pageSource).toContain('联系方式')
     expect(pageSource).toContain('系统设置')
@@ -434,7 +434,7 @@ describe('profile center design implementation', () => {
       [desktopNav, '@click="setPane(item.key)"', 'activateProfileControl($event, () => setPane(item.key))'],
       [settings, '@click="openSettings"', 'activateProfileControl($event, openSettings)'],
       [topPreview, '@click="openPreview()"', 'activateProfileControl($event, () => openPreview())'],
-      [save, '@click.stop="saveAll"', 'activateProfileControl($event, saveAll, saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value)'],
+      [save, '@click.stop="saveAll"', 'activateProfileControl($event, saveAll, profileMutationLock.busy.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value)'],
       [precision, '@click="setPrecision(p.value)"', 'activateProfileControl($event, () => setPrecision(p.value))'],
       [mapTrigger, '@click="openMapPicker"', 'activateProfileControl($event, openMapPicker, foodForm.locationPrecision === \'CITY\')'],
       [locate, '@click="useCurrentLocation"', 'activateProfileControl($event, useCurrentLocation, !canUseCurrentLocation)'],
@@ -708,11 +708,11 @@ describe('profile center design implementation', () => {
   it('wires the real save action through the tested profile-page coordinator', () => {
     expect(pageSource).toContain('createProfilePageSaveController')
     expect(pageSource).toContain('return executeProfilePageSave({')
-    expect(pageSource).toContain('const saveController = createProfilePageSaveController(executeSaveAll)')
-    expect(pageSource).toContain(':disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"')
-    expect(pageSource).toContain(':aria-disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"')
-    expect(pageSource).toContain(':aria-busy="saveController.saving.value || profilePageLoad.loading.value || foodMapDependencies.loading.value"')
-    expect(pageSource).toContain(':class="{ loading: saveController.saving.value || profilePageLoad.loading.value || foodMapDependencies.loading.value }"')
+    expect(pageSource).toContain('const saveController = createProfilePageSaveController(executeSaveAll, profileMutationLock)')
+    expect(pageSource).toContain(':disabled="profileMutationLock.busy.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"')
+    expect(pageSource).toContain(':aria-disabled="profileMutationLock.busy.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"')
+    expect(pageSource).toContain(':aria-busy="profileMutationLock.busy.value || profilePageLoad.loading.value || foodMapDependencies.loading.value"')
+    expect(pageSource).toContain(':class="{ loading: profileMutationLock.busy.value || profilePageLoad.loading.value || foodMapDependencies.loading.value }"')
     expect(pageSource).toContain("profilePageLoad.loading.value || foodMapDependencies.loading.value ? '加载中…'")
     expect(pageSource).toContain('@click.stop="saveAll"')
     expect(pageSource).not.toContain('@tap.stop="saveAll"')
@@ -804,7 +804,7 @@ describe('profile center design implementation', () => {
   })
 
   it('gates saving behind retryable food-map dependency state', () => {
-    expect(pageSource).toContain(':disabled="saveController.saving.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"')
+    expect(pageSource).toContain(':disabled="profileMutationLock.busy.value || !foodMapDependencies.canSave.value || !profilePageLoad.canSave.value"')
     expect(pageSource).toContain('foodMapDependencies.loading.value')
     expect(pageSource).toContain('foodMapDependencies.error.value')
     expect(pageSource).toContain('@click="retryFoodMapDependencies"')

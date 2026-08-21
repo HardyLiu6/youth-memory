@@ -1,5 +1,8 @@
 import type { CardStyle, MyProfile } from '@/types'
 
+/** 名片展示开关与服务端 CardStyle 字段一一对应，不属于设备本地偏好。 */
+export type CardSwitchKey = 'avatar' | 'badge' | 'bio' | 'city' | 'year' | 'className' | 'status'
+
 /** 与后端 CardStyleResponse.defaults() 完全一致的无记录默认值。 */
 export const DEFAULT_CARD_STYLE: CardStyle = {
   background: 'GRAIN',
