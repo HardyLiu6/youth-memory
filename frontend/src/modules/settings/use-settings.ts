@@ -1,4 +1,5 @@
 import type { AccountStatus, MyProfile, UpdateMyProfilePayload } from '@/types'
+import { APPEARANCE_CHANGE_EVENT } from './appearance-events'
 
 export const SETTINGS_STORAGE_KEY = 'ym_settings_draft_v2'
 export const LEGACY_SETTINGS_STORAGE_KEY = 'ym_settings_draft_v1'
@@ -18,11 +19,6 @@ export interface SettingsSection {
 export interface SettingsDraft {
   theme: 'light' | 'dark' | 'system'
   reducedMotion: boolean
-}
-
-export interface SettingsThemePresentation {
-  dataTheme: SettingsDraft['theme']
-  classes: string[]
 }
 
 const icon = (path: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${path}</svg>`
@@ -71,13 +67,6 @@ export function createSettingsDraft(overrides: Record<string, unknown> = {}): Se
   }
 }
 
-export function getSettingsThemePresentation(theme: SettingsDraft['theme']): SettingsThemePresentation {
-  return {
-    dataTheme: theme,
-    classes: theme === 'light' ? [] : [`theme-${theme}`],
-  }
-}
-
 export function loadSettingsDraft(): SettingsDraft {
   try {
     const stored = uni.getStorageSync(SETTINGS_STORAGE_KEY)
@@ -96,6 +85,8 @@ export function loadSettingsDraft(): SettingsDraft {
 
 export function saveSettingsDraft(draft: SettingsDraft): void {
   uni.setStorageSync(SETTINGS_STORAGE_KEY, { theme: draft.theme, reducedMotion: draft.reducedMotion })
+  if (typeof window === 'undefined' || typeof CustomEvent === 'undefined') return
+  window.dispatchEvent(new CustomEvent(APPEARANCE_CHANGE_EVENT))
 }
 
 export function toUpdateMyProfilePayload(profile: MyProfile, directoryVisible: boolean): UpdateMyProfilePayload {

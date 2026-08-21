@@ -10,9 +10,9 @@ import {
   saveSettingsDraft,
   toUpdateMyProfilePayload,
   getSettingsAccountStatus,
-  getSettingsThemePresentation,
   LEGACY_SETTINGS_STORAGE_KEY,
 } from './use-settings'
+import { APPEARANCE_CHANGE_EVENT } from './appearance-events'
 import type { MyProfile } from '@/types'
 
 const profile: MyProfile = {
@@ -107,12 +107,26 @@ describe('settings local draft state', () => {
     expect(uni.getStorageSync(LEGACY_SETTINGS_STORAGE_KEY)).toBe('')
   })
 
-  it.each([
-    ['light', { dataTheme: 'light', classes: [] }],
-    ['dark', { dataTheme: 'dark', classes: ['theme-dark'] }],
-    ['system', { dataTheme: 'system', classes: ['theme-system'] }],
-  ] as const)('derives rendered theme attributes for %s', (theme, expected) => {
-    expect(getSettingsThemePresentation(theme)).toEqual(expected)
+  it('notifies the root runtime after saving only non-sensitive appearance preferences', () => {
+    const receivedEvents: CustomEvent[] = []
+    const receiveAppearanceChange = (event: Event) => receivedEvents.push(event as CustomEvent)
+    window.addEventListener(APPEARANCE_CHANGE_EVENT, receiveAppearanceChange)
+
+    saveSettingsDraft({ theme: 'dark', reducedMotion: true })
+
+    window.removeEventListener(APPEARANCE_CHANGE_EVENT, receiveAppearanceChange)
+    expect(uni.getStorageSync(SETTINGS_STORAGE_KEY)).toEqual({ theme: 'dark', reducedMotion: true })
+    expect(receivedEvents).toHaveLength(1)
+    expect(receivedEvents[0]?.detail).toBeNull()
+  })
+
+  it('still saves appearance preferences when a browser event target is unavailable', () => {
+    vi.stubGlobal('window', undefined)
+
+    expect(() => saveSettingsDraft({ theme: 'system', reducedMotion: false })).not.toThrow()
+    expect(uni.getStorageSync(SETTINGS_STORAGE_KEY)).toEqual({ theme: 'system', reducedMotion: false })
+
+    vi.unstubAllGlobals()
   })
 
   it('constructs the exact complete eleven-field profile PUT payload', () => {

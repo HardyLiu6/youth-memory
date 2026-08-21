@@ -1,5 +1,5 @@
 <template>
-  <view v-if="accessState === 'active'" class="settings-page" :class="[themePresentation.classes, { 'reduce-motion': draft.reducedMotion }]" :data-theme="themePresentation.dataTheme">
+  <view v-if="accessState === 'active'" class="settings-page">
     <nav class="topbar">
       <view class="brand"><text class="mark">档</text><text>青春档案馆</text></view>
       <view class="top-actions">
@@ -114,7 +114,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useProfile } from '@/modules/profile/use-profile'
 import { useAuthStore } from '@/stores/auth'
 import YmPageAccessState from '@/components/ym-page-access-state/ym-page-access-state.vue'
@@ -122,13 +122,12 @@ import { ymConfirm, ymToast } from '@/modules/feedback/use-feedback'
 import { useActivePageAccess } from '@/modules/auth/page-access'
 import { useAccountLifecycle } from '@/modules/settings/account-lifecycle'
 import { useDirectoryVisibility } from '@/modules/settings/directory-visibility'
+import { installAppearanceDraftWatcher } from '@/modules/settings/appearance-draft-watcher'
 import {
   SETTINGS_SECTIONS,
   loadSettingsDraft,
   resolveSettingsSection,
-  saveSettingsDraft,
   getSettingsAccountStatus,
-  getSettingsThemePresentation,
   type SettingsDraft,
   type SettingsSectionKey,
 } from '@/modules/settings/use-settings'
@@ -152,7 +151,6 @@ const visibilityError = directorySetting.error
 const displayName = computed(() => profileMod.profile.value?.nickname?.trim() || profileMod.profile.value?.realName?.trim() || '同学')
 const accountStatus = computed(() => getSettingsAccountStatus(authStore.account?.accountStatus))
 const avatarText = computed(() => displayName.value.charAt(0) || '同')
-const themePresentation = computed(() => getSettingsThemePresentation(draft.theme))
 const themeOptions: Array<{ label: string; value: SettingsDraft['theme'] }> = [
   { label: '浅色', value: 'light' }, { label: '深色', value: 'dark' }, { label: '跟随系统', value: 'system' },
 ]
@@ -178,7 +176,7 @@ function reLaunchHome(options: { url: string }): Promise<void> {
 
 const accountLifecycle = useAccountLifecycle({ confirm: showConfirm, reLaunch: reLaunchHome })
 
-watch(draft, () => saveSettingsDraft(draft), { deep: true })
+installAppearanceDraftWatcher(draft)
 
 async function loadSettings() {
   await directorySetting.load()
@@ -214,42 +212,18 @@ onMounted(async () => {
 
 <style lang="scss" scoped>
 .settings-page {
-  --settings-bg: #f4efe7;
-  --settings-paper: #fffdf8;
-  --settings-text: #2f2a25;
-  --settings-subtle: #8a8178;
-  --settings-border: #ebe2d7;
-  --settings-soft: #f4e8d8;
-  --settings-control: #f4efe7;
-  --settings-switch: #ddd4ca;
-  --settings-shadow: 0 10px 30px rgba(55, 42, 28, .06);
+  --settings-bg: var(--ym-bg);
+  --settings-paper: var(--ym-paper);
+  --settings-text: var(--ym-text-main);
+  --settings-subtle: var(--ym-text-sub);
+  --settings-border: var(--ym-border-light);
+  --settings-soft: var(--ym-primary-light);
+  --settings-control: var(--ym-bg-soft);
+  --settings-switch: var(--ym-border-light);
+  --settings-shadow: var(--ym-shadow-card);
   min-height: 100vh;
   color: var(--settings-text);
   background: var(--settings-bg);
-}
-.settings-page[data-theme='dark'] {
-  --settings-bg: #17130f;
-  --settings-paper: #241f1a;
-  --settings-text: #f2ece2;
-  --settings-subtle: #b7aa9a;
-  --settings-border: #40372e;
-  --settings-soft: #382d23;
-  --settings-control: #302820;
-  --settings-switch: #554a40;
-  --settings-shadow: 0 10px 30px rgba(0, 0, 0, .28);
-}
-@media (prefers-color-scheme: dark) {
-  .settings-page[data-theme='system'] {
-    --settings-bg: #17130f;
-    --settings-paper: #241f1a;
-    --settings-text: #f2ece2;
-    --settings-subtle: #b7aa9a;
-    --settings-border: #40372e;
-    --settings-soft: #382d23;
-    --settings-control: #302820;
-    --settings-switch: #554a40;
-    --settings-shadow: 0 10px 30px rgba(0, 0, 0, .28);
-  }
 }
 .topbar { height: 62px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; background: var(--settings-paper); border-bottom: 1px solid var(--settings-border); }
 .brand, .top-actions, .identity, .account-row, .setting-row { display: flex; align-items: center; }
@@ -267,6 +241,5 @@ onMounted(async () => {
 .segments { display: flex; padding: 3px; border-radius: 10px; background: var(--settings-control); }.segment { margin: 0; padding: 7px 11px; border: 0; border-radius: 8px; color: inherit; background: transparent; font-size: 12px; line-height: normal; }.segment.on { color: #8b5e3c; background: var(--settings-paper); }
 .button { border: 0; border-radius: 10px; padding: 9px 14px; font-size: 13px; }.button::after, .link::after, .nav-item::after, .switch::after, .segment::after { border: 0; }.button.secondary { color: var(--settings-subtle); background: var(--settings-control); }.button.danger { color: #d86a58; background: rgba(180,74,58,.12); }
 .inline-error, .state-card.error { color: #b44a3a; }.state-card { text-align: center; }.state-card .button { margin: 16px auto 0; }.danger-panel { border-color: rgba(180,74,58,.24); }
-.reduce-motion * { transition: none !important; animation: none !important; }
 @media (max-width: 760px) { .settings-shell { display: block; padding: 12px; }.sidebar { display: flex; overflow-x: auto; gap: 6px; margin-bottom: 12px; }.identity { display: none; }.nav-item { flex-shrink: 0; }.nav-subtitle { display: none; }.setting-row { align-items: flex-start; }.segments { flex-wrap: wrap; } }
 </style>

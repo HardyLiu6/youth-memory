@@ -49,7 +49,7 @@ page {
 }
 
 /* 暖色暗黑（保留档案馆温度，非 GitHub 黑） */
-[data-theme='dark'],
+:root[data-theme='dark'],
 page[data-theme='dark'] {
   --ym-primary: #c79a6e;
   --ym-primary-soft: #d8b48c;

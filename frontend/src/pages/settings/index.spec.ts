@@ -4,6 +4,8 @@ import { resolve } from 'node:path'
 
 const source = readFileSync(resolve(__dirname, 'index.vue'), 'utf8')
 const pagesJson = readFileSync(resolve(__dirname, '../../pages.json'), 'utf8')
+const themeSource = readFileSync(resolve(__dirname, '../../styles/theme.scss'), 'utf8')
+const animationsSource = readFileSync(resolve(__dirname, '../../styles/animations.scss'), 'utf8')
 
 describe('P0 system settings page', () => {
   it('gates the complete settings root behind a continuously verified ACTIVE session', () => {
@@ -50,17 +52,24 @@ describe('P0 system settings page', () => {
     expect(source).toContain('@tap="accountLifecycle.returnHome"')
   })
 
-  it('persists only local appearance preferences', () => {
-    expect(source).toContain('saveSettingsDraft(draft)')
-    expect(source).not.toContain('draft.directoryVisible')
+  it('delegates theme and motion state to root appearance runtime rather than a local container', () => {
+    expect(source).not.toContain(':data-theme=')
+    expect(source).not.toContain('themePresentation')
+    expect(source).not.toContain("'reduce-motion'")
+    expect(source).not.toContain("[data-theme='dark']")
+    expect(source).not.toContain('@media (prefers-color-scheme: dark)')
   })
 
-  it('applies dark and system themes with actual visual variables', () => {
-    expect(source).toContain('getSettingsThemePresentation(draft.theme)')
-    expect(source).toContain(':data-theme="themePresentation.dataTheme"')
-    expect(source).toContain("[data-theme='dark']")
-    expect(source).toContain('@media (prefers-color-scheme: dark)')
-    expect(source).toContain("[data-theme='system']")
+  it('does not retain a direct settings-save import after appearance watching moved into its helper', () => {
+    expect(source).not.toContain('saveSettingsDraft,')
+  })
+
+  it('uses root attributes to theme globally while preserving focusable, visible reduced-motion states', () => {
+    expect(themeSource).toContain(":root[data-theme='dark']")
+    expect(animationsSource).toContain(":root[data-reduced-motion='true']")
+    expect(animationsSource).toContain('scroll-behavior: auto !important')
+    expect(animationsSource).toContain('transition-duration: 0.01ms !important')
+    expect(animationsSource).not.toMatch(/display:\s*none|visibility:\s*hidden/)
   })
 
   it('uses keyboard-operable native controls with switch semantics', () => {

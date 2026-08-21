@@ -1,16 +1,26 @@
 <script setup lang="ts">
 import { onLaunch, onShow, onHide } from "@dcloudio/uni-app";
 import { onMounted, onUnmounted } from 'vue'
+import { installAppearanceRuntime } from './modules/settings/appearance-runtime'
+import { createAppearanceLifecycle } from './modules/settings/appearance-lifecycle'
 
 onLaunch(() => {
   // 不输出敏感信息到控制台（安全准则 §3）
 });
-onShow(() => {});
+onShow(() => {
+  // #ifdef H5
+  appearanceLifecycle.onShow()
+  // #endif
+});
 onHide(() => {});
 
 // #ifdef H5
 const DESKTOP_BREAKPOINT = 900
 const TAB_BAR_HEIGHT = '50px'
+const appearanceLifecycle = createAppearanceLifecycle({
+  install: installAppearanceRuntime,
+  hasDom: () => typeof window !== 'undefined' && typeof document !== 'undefined',
+})
 
 function syncTabBarViewport(isDesktop: boolean) {
   const root = document.documentElement
@@ -46,6 +56,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  appearanceLifecycle.onUnmounted()
   window.removeEventListener('resize', updateTabBarVisibility)
 })
 // #endif
