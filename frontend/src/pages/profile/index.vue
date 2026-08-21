@@ -224,6 +224,7 @@
                           type="button"
                           class="bc-act-btn card-background-upload-button"
                           tabindex="0"
+                          role="button"
                           aria-label="上传名片背景"
                           :aria-disabled="cardBackgroundActionBusy"
                           :aria-busy="cardBackgroundActionBusy"
