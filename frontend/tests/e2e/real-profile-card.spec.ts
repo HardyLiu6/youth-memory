@@ -56,10 +56,16 @@ test('真实后端名片样式、私有背景替换与跨会话公开投影一�
     const ownerPage = ownerSession.memberPage
     await runStage('加载名片编辑页', () => openProfileCard(ownerPage))
 
-    await runStage('保存内置名片样式', async () => {
+    await runStage('选择内置名片纹样', async () => {
       await ownerPage.locator('[data-bg="blueprint"]').click()
+    })
+    const saveButton = ownerPage.locator('.profile-save-button')
+    await runStage('等待资料保存依赖就绪', async () => {
+      await expect(saveButton).toBeEnabled()
+    })
+    await runStage('提交内置名片样式', async () => {
       const styleSave = apiResponse(ownerPage, '/api/v1/users/me/card-style', 'PUT')
-      await ownerPage.locator('.profile-save-button').click()
+      await saveButton.click()
       expect((await styleSave).status()).toBe(200)
       await expect(ownerPage.locator('.business-card')).toHaveAttribute('data-bg', 'blueprint')
     })
