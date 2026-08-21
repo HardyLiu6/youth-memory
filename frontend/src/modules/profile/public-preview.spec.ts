@@ -1,9 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import {
   toPublicPreviewContacts,
+  toPublicPreviewMajorRows,
   type PublicPreviewContact,
   type PublicPreviewContactSource,
 } from './public-preview'
+
+describe('toPublicPreviewMajorRows', () => {
+  it('projects a non-blank major as the public basic-information row', () => {
+    expect(toPublicPreviewMajorRows('  计算机科学与技术  ')).toEqual([
+      { key: '专业', value: '计算机科学与技术' },
+    ])
+  })
+
+  it.each(['', ' ', '\t\n'])('omits a blank major from the public preview', (major) => {
+    expect(toPublicPreviewMajorRows(major)).toEqual([])
+  })
+})
 
 describe('toPublicPreviewContacts', () => {
   it('keeps visible contacts in order and projects only labels with masked values', () => {

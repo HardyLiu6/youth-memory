@@ -242,6 +242,12 @@ describe('profile center design implementation', () => {
     expect(preview).toContain('暂无公开联系方式')
   })
 
+  it('projects a non-blank major into the public preview basic-information rows', () => {
+    expect(pageSource).toContain("import { toPublicPreviewContacts, toPublicPreviewMajorRows } from '@/modules/profile/public-preview'")
+    expect(pageSource).toMatch(/const previewInfoRows = computed\(\(\) => \[[\s\S]*\.\.\.toPublicPreviewMajorRows\(form\.major\),[\s\S]*\]\)/u)
+    expect(pageSource).not.toContain('showCard.major')
+  })
+
   it('derives the preview hero real-name badge from both profile and card visibility', () => {
     const previewBadge = openingTagForClass('text', 'real-name-badge')
 

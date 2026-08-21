@@ -21,6 +21,18 @@ export interface PublicPreviewContact {
   readonly maskedValue: string
 }
 
+/** 公开预览基本资料中的只读键值行。 */
+export interface PublicPreviewInfoRow {
+  readonly key: string
+  readonly value: string
+}
+
+/** 仅在专业非空白时生成公开预览行。 */
+export function toPublicPreviewMajorRows(major: string): readonly PublicPreviewInfoRow[] {
+  const value = major.trim()
+  return value ? [{ key: '专业', value }] : []
+}
+
 function maskGeneric(value: string): string {
   if (value.length <= 4) return HIDDEN
   return `${value.substring(0, 2)}${HIDDEN}${value.substring(value.length - 2)}`

@@ -815,7 +815,7 @@ import type { CardSwitchKey } from '@/modules/profile/card-style'
 import { createCardBackgroundUploadCoordinator } from '@/modules/profile/card-background-upload'
 import { createProfileMutationLock } from '@/modules/profile/profile-mutation-lock'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
-import { toPublicPreviewContacts } from '@/modules/profile/public-preview'
+import { toPublicPreviewContacts, toPublicPreviewMajorRows } from '@/modules/profile/public-preview'
 import {
   handlePreviewTabKeydown as handlePreviewTabKeyboardAction,
   type PreviewPane,
@@ -1313,6 +1313,7 @@ const previewInfoRows = computed(() => [
   ...(showCard.className && form.className
     ? [{ key: '班级', value: form.className }]
     : []),
+  ...toPublicPreviewMajorRows(form.major),
   ...(showCard.city && currentCityName.value
     ? [{ key: '当前城市', value: currentCityName.value }]
     : []),
