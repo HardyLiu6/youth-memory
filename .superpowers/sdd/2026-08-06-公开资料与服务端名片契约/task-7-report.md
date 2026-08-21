@@ -7,6 +7,8 @@
 - 修复 SHA：`c562248`
 - 修复提交：`fix(个人中心): 修复名片背景上传可访问性`
 - 最终代码候选 SHA：`cac035f751d7e3b4056698edad4183daec7be11f`
+- 独立审查修复代码 SHA：`0ebd5ce`
+- 修复提交：`fix(名片): 串行化保存与背景上传`
 
 ## 实现范围
 
@@ -81,9 +83,35 @@
 | 全量视觉回归 | PASS | 30/30 |
 | acceptance-down | PASS | 按 state 清理隔离栈、隔离卷与临时凭据；未使用 `down -v`，未触及日常 Compose 数据 |
 
+## 修复轮次 3：独立审查后的服务端权威与并发边界
+
+- I1：页面原先只有 `saveController` 和背景选择各自的局部 busy 状态，因此统一保存与 `chooseImage/uploadCardBackground` 可以交错。新增 `profile-mutation-lock.ts`，保存控制器与背景协调器以同步 `tryAcquire()` 争用同一页面级锁；模板的保存、上传、内置纹样也读取同一状态，但业务入口本身也有锁检查。这样旧的保存快照无法在新背景上传期间提交，更不会在上传成功后把服务端名片改回内置样式。
+- I2：删除 `local-card-style.ts` 和本机 storage 测试，去除加载协调器的 `restoreCardStyle` fallback；`CardSwitchKey` 移至服务端名片模块 `card-style.ts`。生产依赖图复查无 `CARD_STYLE_STORAGE_KEY`、`restoreCardStyle`、`persistCardStyle` 或 `local-card-style`。
+- I3：真实名片 E2E 在背景上传成功后保存 assetId；切回内置背景成功后，从 owner 与另一 `ACTIVE` 管理员会话分别访问 `/api/v1/media/{id}/access-url`，均严格断言 `404`，并只从浏览器返回“是否包含 URL/objectKey/bucket”布尔结论，避免短链或对象元数据进入 Node 日志。该新增真实断言等待下一次 clean-SHA 隔离 acceptance 执行。
+- I4：新增可注入 `card-background-upload.ts`，把 H5 选择器、临时路径、上传和页面回写协调为单次 mutation。模块测试覆盖成功、空路径、取消、选择器失败、上传失败、重复调用、保存占锁和 dispose 后迟到响应；所有失败提示由页面提供稳定中文文案，不暴露服务端错误内容。
+- I5：删除“本机名片预览/展示开关不会改变公开主页”的错误描述，改为“名片纹样、背景和展示开关保存后会同步到同学可见的公开主页”。桌面快照人工复核无计划外版式或入口变化，因此未更新快照。
+- M1：名片 E2E 改为先保留主体失败、再收集 `closeContexts` 失败，并通过受测 helper 在两者都失败时抛出包含二者的 `AggregateError`，不再由 finally 遮蔽主体证据。
+
+### 本轮 TDD 与当前门禁
+
+1. 先新增共享锁与可注入背景协调器的行为测试，执行 focused Vitest 得到预期 RED：两个缺失模块无法解析。
+2. 以最小实现新增锁/协调器后，新增保存控制器的交错锁测试；再次得到预期 RED：保存仍可在背景占锁时执行、保存期间未持锁。
+3. 接入页面后 focused GREEN；再为“主体错误 + cleanup 错误”新增 helper 测试，得到预期 RED（helper 未定义），实现后 GREEN。
+
+| 门禁 | 结果 | 证据 |
+|---|---|---|
+| focused 行为测试 | PASS | `profile-page-save`、`profile-mutation-lock`、`card-background-upload`、`card-style`、`profile index` 等当前 88 files / 1399 tests 通过 |
+| 前端全量 Vitest | PASS | `pnpm --dir frontend test:run`：88 files / 1399 tests，退出 0 |
+| 类型检查 | PASS | `pnpm --dir frontend type-check`，退出 0 |
+| H5 build | PASS | `pnpm --dir frontend build:h5`，退出 0 |
+| 相关视觉回归 | PASS | 名片 4 项串行重跑 4/4；桌面快照人工复核无计划外差异，未改快照 |
+| 全量视觉回归 | PASS | 30/30；本地 preview 输出流早退后，检查仍在运行的 Playwright 进程和 `.playwright/test-results/.last-run.json`，终态为 `status: passed`、无 failedTests |
+| 真实 Docker E2E | NOT_RUN（本轮） | 按任务指令不自行启动 Docker；新增撤销断言须在本轮提交后的 clean SHA 隔离 acceptance 中执行 |
+
 ## 约束与遗留
 
 - 未提交 `.env`、凭据、短时 URL、对象 key、`target` 或 `dist`；未推送。
 - 未提供真实 AMap 成对凭据，因此真实 AMap SDK 用例为显式 SKIP；其余真实后端、MinIO 与浏览器 E2E 已通过。
 - 最终发布仍须在最终干净 SHA 上重新启动隔离环境并重跑完整验收；本报告记录的是当前候选的可追溯验证结果。
+- 本轮代码/测试已提交为 `0ebd5ce`；以上“当前门禁”证明该代码候选。文档提交后的最终干净 SHA 仍不得复用旧 acceptance，须按隔离流程重跑真实验收。
 - 本次只实现 Task 7，未修改 Task 8 文档或全局主题。
