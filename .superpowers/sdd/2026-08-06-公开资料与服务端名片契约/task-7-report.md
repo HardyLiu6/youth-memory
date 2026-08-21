@@ -9,6 +9,8 @@
 - 最终代码候选 SHA：`cac035f751d7e3b4056698edad4183daec7be11f`
 - 独立审查修复代码 SHA：`0ebd5ce`
 - 修复提交：`fix(名片): 串行化保存与背景上传`
+- 独立审查第 2 轮修复代码 SHA：`5e553cd70d02b549902f41bfb342ef3dbaea3e41`
+- 修复提交：`fix(名片): 保留背景上传前的未保存草稿`
 
 ## 实现范围
 
@@ -108,10 +110,33 @@
 | 全量视觉回归 | PASS | 30/30；本地 preview 输出流早退后，检查仍在运行的 Playwright 进程和 `.playwright/test-results/.last-run.json`，终态为 `status: passed`、无 failedTests |
 | 真实 Docker E2E | NOT_RUN（本轮） | 按任务指令不自行启动 Docker；新增撤销断言须在本轮提交后的 clean SHA 隔离 acceptance 中执行 |
 
+## 修复轮次 4（独立审查 fix round 2/3）：背景确认合并与释放边界
+
+- I-new：背景上传成功时，`useProfile` 已把服务端完整 `cardStyle` 与内存短时背景 URL 写入 composable；页面此前再次 `applyCardStyle(...)` 会错误覆盖上传前尚未保存的 accent、头像形状与展示开关。现在页面只从服务端确认状态回填 `background`，并以 `mergeDirtyBaselineAfterCardBackgroundUpload` 只推进 `card.background` 的 baseline。其他名片字段仍相对原 baseline 保持 dirty，下一次统一保存提交其当前快照。
+- M-new1：背景选择/上传协调器现在拥有幂等 `dispose()`。页面卸载立即将悬挂的 chooser 或 upload settle 为 `disposed` 并同步释放页面 mutation lock；任何之后到达的选择、上传成功或失败都不回写状态、不提示且不二次释放。`onUnmounted` 已调用该 dispose。
+- M-new2：所有背景终态（空路径/取消、选择器失败、upload false、upload reject、选择器或 upload 同步异常）均验证 lock 归还并可重新 acquire/release。保存协调器把执行结果规范为 `Promise.resolve(...)`，因此共享 lock 在返回 false、reject 或同步 throw 后都可重获。
+
+### 本轮 TDD 与门禁
+
+1. 先新增背景基线、dispose 与共享锁异常行为测试；执行 `pnpm --dir frontend test:run -- src/modules/profile/card-background-upload.spec.ts src/modules/profile/profile-page-save.spec.ts` 得到预期 RED（4 failures）：缺少 `mergeDirtyBaselineAfterCardBackgroundUpload`、协调器缺少 `dispose()`，且同步 `false` 在 `execution.finally` 失败。
+2. 最小实现仅新增背景 baseline 合并、协调器自有 settle/dispose 和保存结果 Promise 规范化；同一测试 GREEN。随后以 `pnpm --dir frontend exec vitest run ...` 运行 3 个相关测试文件，105/105 PASS。
+3. 模板结构和样式未变，未更新快照；仍串行运行完整 `profile.visual.spec.ts`，20/20 PASS，确认页面生命周期脚本改动没有影响背景上传入口、可访问性或既有视觉。
+
+| 门禁 | 结果 | 证据 |
+|---|---|---|
+| focused 行为测试 | PASS | `pnpm --dir frontend exec vitest run` 指定 `card-background-upload`、`profile-page-save`、`profile index`：3 files / 105 tests |
+| 前端全量 Vitest | PASS | `pnpm --dir frontend test:run`：88 files / 1405 tests，退出 0 |
+| 前端类型检查 | PASS | `pnpm --dir frontend type-check`，退出 0；首次新增参数化测试产生的 TS7024 已以显式测试夹具类型修正后重跑 |
+| H5 build | PASS | `CI=1 pnpm --dir frontend build:h5`，退出 0；沙箱内 pnpm store SQLite 访问失败后，以相同命令受控重试通过 |
+| 相关视觉回归 | PASS | `pnpm --dir frontend exec playwright test tests/visual/profile.visual.spec.ts --workers=1 --reporter=line`：20/20 |
+| 生产依赖扫描 | PASS | `frontend/src` 未命中 `CARD_STYLE_STORAGE_KEY`、`restoreCardStyle`、`persistCardStyle` 或 `local-card-style`；上传成功路径不再调用完整 `applyCardStyle(profileMod.cardStyle.value)` |
+| diff 格式 | PASS | 代码提交前 `git diff --check` 退出 0 |
+| 真实 Docker E2E | NOT_RUN（本轮） | 按本轮指令不启动 Docker；最终干净 SHA 仍需隔离 acceptance 验证 |
+
 ## 约束与遗留
 
 - 未提交 `.env`、凭据、短时 URL、对象 key、`target` 或 `dist`；未推送。
 - 未提供真实 AMap 成对凭据，因此真实 AMap SDK 用例为显式 SKIP；其余真实后端、MinIO 与浏览器 E2E 已通过。
 - 最终发布仍须在最终干净 SHA 上重新启动隔离环境并重跑完整验收；本报告记录的是当前候选的可追溯验证结果。
-- 本轮代码/测试已提交为 `0ebd5ce`；以上“当前门禁”证明该代码候选。文档提交后的最终干净 SHA 仍不得复用旧 acceptance，须按隔离流程重跑真实验收。
+- 修复轮次 1 代码/测试已提交为 `0ebd5ce`；修复轮次 2 代码/测试已提交为 `5e553cd70d02b549902f41bfb342ef3dbaea3e41`。文档提交后的最终干净 SHA 不得复用旧 acceptance，须按隔离流程重跑真实验收。
 - 本次只实现 Task 7，未修改 Task 8 文档或全局主题。
