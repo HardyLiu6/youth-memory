@@ -184,7 +184,7 @@ public class UserProfileService {
                     contact.type(), maskingService.mask(contact.type(), contact.value()), contact.visibleToActiveUsers()));
         });
         contactRepository.softDeleteTypesExcept(userId, retainedTypes, userId, now);
-        boolean hasPublicContact = responses.stream().anyMatch(UserContactResponse::visibleToActiveUsers);
+        boolean hasPublicContact = responses.stream().anyMatch(contact -> contact.visibleToActiveUsers());
         if (publishesPublicContact) {
             activityService.record(
                     userId, MemberActivityType.CONTACTS_UPDATED, MemberActivityScope.ANY_MEMBER_SURFACE);
@@ -238,7 +238,7 @@ public class UserProfileService {
     private boolean publishesPublicContact(
             List<UserContactEntity> existing, List<UserContactRequest> requested) {
         Map<ContactType, UserContactEntity> byType = existing.stream()
-                .collect(Collectors.toMap(UserContactEntity::getContactType, Function.identity()));
+                .collect(Collectors.toMap(contact -> contact.getContactType(), Function.identity()));
         return requested.stream()
                 .filter(contact -> contact.visibleToActiveUsers())
                 .anyMatch(contact -> {
@@ -255,7 +255,7 @@ public class UserProfileService {
             return false;
         }
         Map<ContactType, UserContactEntity> byType = existing.stream()
-                .collect(Collectors.toMap(UserContactEntity::getContactType, Function.identity()));
+                .collect(Collectors.toMap(contact -> contact.getContactType(), Function.identity()));
         return requested.stream().allMatch(contact -> {
             UserContactEntity stored = byType.get(contact.type());
             return stored != null

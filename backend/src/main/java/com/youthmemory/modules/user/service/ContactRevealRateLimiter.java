@@ -9,7 +9,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -33,7 +32,6 @@ public class ContactRevealRateLimiter {
      * @param clock 提供当前时间的应用时钟
      * @author LJD
      */
-    @Autowired
     public ContactRevealRateLimiter(ContactViewLogRepository viewLogRepository, Clock clock) {
         this.viewLogRepository = viewLogRepository;
         this.clock = clock;

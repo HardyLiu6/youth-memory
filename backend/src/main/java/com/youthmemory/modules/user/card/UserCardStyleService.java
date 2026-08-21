@@ -60,7 +60,7 @@ public class UserCardStyleService {
     @Transactional(readOnly = true)
     public CardStyleResponse get(UUID userId) {
         return repository.findByUserId(userId)
-                .map(UserCardStyleRepository.StoredCardStyle::style)
+                .map(stored -> stored.style())
                 .orElseGet(CardStyleResponse::defaults);
     }
 
