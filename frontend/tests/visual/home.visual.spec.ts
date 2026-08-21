@@ -49,6 +49,10 @@ async function openStableHome(page: Page) {
   })), galleryImagePaths)
   expect(imageDimensions.every(width => width > 0)).toBe(true)
 
+  // uni-app 的 H5 运行时曾在 3 秒后预加载 DCloud 外链阴影图。
+  // 覆盖延迟窗口，避免外链防线只在页面快速断言时偶然通过。
+  await page.waitForTimeout(3200)
+
   return {
     assertNoExternalImageRequests,
   }

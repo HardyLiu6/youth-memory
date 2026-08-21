@@ -667,6 +667,9 @@ test.describe('关键界面计算样式对比度防线', () => {
 
     await page.locator('.topbar .tb-btn.ghost').click()
     await expect(page.locator('.preview-frame .public-hero')).toBeVisible()
+    const foodMapTab = page.getByRole('tab', { name: '蹭饭资料' })
+    await foodMapTab.click()
+    await expect(foodMapTab).toHaveAttribute('aria-selected', 'true')
     for (const selector of ['.preview-frame .stamp-open', '.preview-frame .tag']) {
       await expect(page.locator(selector).first()).toBeVisible()
       expect(await computedContrast(page, selector), selector).toBeGreaterThanOrEqual(4.5)

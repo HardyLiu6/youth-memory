@@ -20,6 +20,12 @@ body {
   overflow-x: hidden;
 }
 
+/* 阻止 uni-app H5 运行时在 3 秒后从 DCloud CDN 预加载阴影占位图。 */
+body::after {
+  animation: none !important;
+  background-image: none !important;
+}
+
 html,
 body,
 page,
