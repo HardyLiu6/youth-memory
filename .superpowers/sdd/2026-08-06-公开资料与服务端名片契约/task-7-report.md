@@ -133,10 +133,17 @@
 | diff 格式 | PASS | 代码提交前 `git diff --check` 退出 0 |
 | 真实 Docker E2E | NOT_RUN（本轮） | 按本轮指令不启动 Docker；最终干净 SHA 仍需隔离 acceptance 验证 |
 
+## 独立审查第 2 轮最终结论
+
+- 审查结果：Spec PASS、Quality PASS；Critical、Important、Minor 均为 0，所有 findings CLOSED。
+- Task 7 实现完成：服务端名片权威、私有背景上传/撤销、公开投影、并发与迟到响应边界均已具备相应行为测试和独立审查结论。
+- 真实 Docker targeted/full E2E 的通过证据属于前一干净候选 `4ef0b0e2e56035f3205a703ec1c69657e7660c24`，不得表述为本轮 `44135baf1b0119aff31b05fe616a2a5c4998e7f2` 的重新执行结果。
+- `44135ba` 本轮仅包含前端状态机、行为测试及 Task 7 报告/ledger 记录；按任务边界没有重跑 Docker。最终发布仍必须在最终干净 SHA 上重新启动隔离 acceptance，并重跑 targeted 与完整真实 E2E。
+
 ## 约束与遗留
 
 - 未提交 `.env`、凭据、短时 URL、对象 key、`target` 或 `dist`；未推送。
-- 未提供真实 AMap 成对凭据，因此真实 AMap SDK 用例为显式 SKIP；其余真实后端、MinIO 与浏览器 E2E 已通过。
+- 未提供真实 AMap 成对凭据，因此真实 AMap SDK 用例为显式 SKIP；此前 `4ef` 候选的其余真实后端、MinIO 与浏览器 E2E 已通过，但该历史证据不替代最终 SHA 的重跑。
 - 最终发布仍须在最终干净 SHA 上重新启动隔离环境并重跑完整验收；本报告记录的是当前候选的可追溯验证结果。
 - 修复轮次 1 代码/测试已提交为 `0ebd5ce`；修复轮次 2 代码/测试已提交为 `5e553cd70d02b549902f41bfb342ef3dbaea3e41`。文档提交后的最终干净 SHA 不得复用旧 acceptance，须按隔离流程重跑真实验收。
 - 本次只实现 Task 7，未修改 Task 8 文档或全局主题。
