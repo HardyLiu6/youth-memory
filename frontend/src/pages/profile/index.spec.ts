@@ -204,10 +204,48 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('class="public-tabs"')
   })
 
-  it('derives the preview hero real-name badge from the same show flag as the other surfaces', () => {
+  it('renders the public preview as mutually exclusive accessible tabs only when the directory is open', () => {
+    const preview = sourceBetween(
+      '<view v-if="previewOpen"',
+      '<view v-if="mapPickerOpen"',
+    )
+
+    expect(preview).toContain('v-if="form.directoryVisible"')
+    expect(preview).toContain('开启同学录展示并保存后，其他同学才能看到此主页')
+    expect(preview).toContain('role="tablist"')
+    expect(preview).toContain('role="tab"')
+    expect(preview).toContain(':aria-selected="previewPane === tab.key"')
+    expect(preview).toContain(':aria-controls="previewPanelId(tab.key)"')
+    expect(preview).toContain(':tabindex="previewPane === tab.key ? 0 : -1"')
+    expect(preview).toContain('@keydown="handlePreviewTabKeydown($event, tab.key)"')
+    expect(preview).not.toContain('aria-pressed="previewPane')
+    expect(preview.match(/role="tabpanel"/gu)).toHaveLength(1)
+    expect(preview).toContain(':id="previewPanelId(previewPane)"')
+    expect(preview).toContain(':aria-labelledby="previewTabId(previewPane)"')
+  })
+
+  it('keeps the public preview projected to card visibility and masked contact fields', () => {
+    const preview = sourceBetween(
+      '<view v-if="previewOpen"',
+      '<view v-if="mapPickerOpen"',
+    )
+
+    expect(preview).toContain('v-if="form.showAvatar && showCard.avatar"')
+    expect(preview).toContain('v-if="showCard.bio && form.bio"')
+    expect(preview).toContain('v-if="showCard.city && currentCityName"')
+    expect(preview).toContain('v-if="showCard.year && form.graduationYear"')
+    expect(preview).toContain('v-if="showCard.className && form.className"')
+    expect(preview).toContain('v-if="showCard.status && form.currentStatus"')
+    expect(preview).toContain('v-for="contact in previewContacts"')
+    expect(preview).toContain('{{ contact.maskedValue }}')
+    expect(preview).not.toContain('contact.value')
+    expect(preview).toContain('暂无公开联系方式')
+  })
+
+  it('derives the preview hero real-name badge from both profile and card visibility', () => {
     const previewBadge = openingTagForClass('text', 'real-name-badge')
 
-    expect(previewBadge).toContain('v-if="form.showRealName && form.realName"')
+    expect(previewBadge).toContain('v-if="showCard.badge && form.showRealName && form.realName"')
     expect(pageSource).not.toContain('<text class="real-name-badge">')
   })
 

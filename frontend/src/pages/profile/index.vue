@@ -627,67 +627,110 @@
         </view>
         <view class="preview-body">
           <view class="profile-stage preview-stage">
-            <section class="public-hero">
-              <view class="hero-deco-line" />
-              <view class="hero-texture" />
-              <view class="hero-inner">
-                <view class="avatar-zone">
-                  <view class="avatar-ring"><view class="avatar">{{ avatarText }}</view></view>
-                  <view class="avatar-status" />
-                </view>
-                <view class="hero-info">
-                  <view class="name-row">
-                    <text class="name">{{ displayName }}</text>
-                    <text v-if="form.showRealName && form.realName" class="real-name-badge">{{ maskedRealName }}</text>
+            <template v-if="form.directoryVisible">
+              <section class="public-hero">
+                <view class="hero-deco-line" />
+                <view class="hero-texture" />
+                <view class="hero-inner">
+                  <view v-if="form.showAvatar && showCard.avatar" class="avatar-zone">
+                    <view class="avatar-ring"><view class="avatar">{{ avatarText }}</view></view>
+                    <view class="avatar-status" />
                   </view>
-                  <view class="bio-row"><text class="bio">"{{ form.bio }}"</text></view>
-                  <view class="chips-row">
-                    <text v-if="currentCityName" class="chip city">{{ currentCityName }}</text>
-                    <text v-if="form.graduationYear" class="chip year">{{ form.graduationYear }} 届</text>
-                    <text v-if="form.className" class="chip cls">{{ form.className }}</text>
-                    <text v-if="form.currentStatus" class="chip status">{{ currentStatusLabel }}</text>
+                  <view class="hero-info">
+                    <view class="name-row">
+                      <text class="name">{{ displayName }}</text>
+                      <text v-if="showCard.badge && form.showRealName && form.realName" class="real-name-badge">{{ maskedRealName }}</text>
+                    </view>
+                    <view v-if="showCard.bio && form.bio" class="bio-row"><text class="bio">"{{ form.bio }}"</text></view>
+                    <view class="chips-row">
+                      <text v-if="showCard.city && currentCityName" class="chip city">{{ currentCityName }}</text>
+                      <text v-if="showCard.year && form.graduationYear" class="chip year">{{ form.graduationYear }} 届</text>
+                      <text v-if="showCard.className && form.className" class="chip cls">{{ form.className }}</text>
+                      <text v-if="showCard.status && form.currentStatus" class="chip status">{{ currentStatusLabel }}</text>
+                    </view>
                   </view>
                 </view>
-              </view>
-            </section>
-            <view class="public-tabs">
-              <view class="public-tab on" data-pane="info">基本资料</view>
-              <view class="public-tab" data-pane="foodmap">蹭饭资料</view>
-              <view class="public-tab" data-pane="contact">联系方式</view>
-            </view>
-            <view class="preview-detail-grid">
-              <view class="card detail-card">
-                <view class="dc-head">
-                  <view class="lt"><view class="ic blue"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="8" r="3.6" /><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" /></svg></view><view><text class="tt">基本资料</text><text class="ts">对方主动公开的信息</text></view></view>
-                  <text class="stamp stamp-blue">已公开</text>
-                </view>
-                <view class="info-grid">
-                  <view v-for="item in previewInfoRows" :key="item.key" class="kv"><text class="k">{{ item.key }}</text><text class="v">{{ item.value }}</text></view>
-                </view>
+              </section>
+              <view class="public-tabs" role="tablist" aria-label="公开主页资料分类">
+                <button
+                  v-for="tab in previewTabs"
+                  :id="previewTabId(tab.key)"
+                  :key="tab.key"
+                  type="button"
+                  class="public-tab"
+                  :class="{ on: previewPane === tab.key }"
+                  role="tab"
+                  :aria-selected="previewPane === tab.key"
+                  :aria-controls="previewPanelId(tab.key)"
+                  :tabindex="previewPane === tab.key ? 0 : -1"
+                  @click="setPreviewPane(tab.key)"
+                  @keydown="handlePreviewTabKeydown($event, tab.key)"
+                >
+                  {{ tab.label }}
+                </button>
               </view>
               <view
-                v-if="foodMapVisibilityState.publiclyVisible"
-                class="food-map-preview-public"
+                :id="previewPanelId(previewPane)"
+                class="preview-detail-grid preview-detail-panel"
+                role="tabpanel"
+                :aria-labelledby="previewTabId(previewPane)"
               >
-                <view class="card detail-card">
-                  <view class="dc-head">
-                    <view class="lt"><view class="ic film"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg></view><view><text class="tt">蹭饭资料</text><text class="ts">{{ previewLocationPrivacyLabel }}</text></view></view>
-                    <text class="stamp stamp-open">{{ availabilityLabel }}</text>
+                <template v-if="previewPane === 'info'">
+                  <view class="card detail-card">
+                    <view class="dc-head">
+                      <view class="lt"><view class="ic blue"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="8" r="3.6" /><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" /></svg></view><view><text class="tt">基本资料</text><text class="ts">对方主动公开的信息</text></view></view>
+                      <text class="stamp stamp-blue">已公开</text>
+                    </view>
+                    <view class="info-grid">
+                      <view v-for="item in previewInfoRows" :key="item.key" class="kv"><text class="k">{{ item.key }}</text><text class="v">{{ item.value }}</text></view>
+                    </view>
                   </view>
-                  <view class="fm-msg">{{ foodForm.message }}</view>
-                  <view class="tag-grid"><text v-for="tag in foodTagLabels" :key="tag" class="tag">{{ tag }}</text></view>
-                </view>
+                </template>
+                <template v-else-if="previewPane === 'foodmap'">
+                  <view
+                    v-if="foodMapVisibilityState.publiclyVisible"
+                    class="food-map-preview-public"
+                  >
+                    <view class="card detail-card">
+                      <view class="dc-head">
+                        <view class="lt"><view class="ic film"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg></view><view><text class="tt">蹭饭资料</text><text class="ts">{{ previewLocationPrivacyLabel }}</text></view></view>
+                        <text class="stamp stamp-open">{{ availabilityLabel }}</text>
+                      </view>
+                      <view class="fm-msg">{{ foodForm.message }}</view>
+                      <view class="tag-grid"><text v-for="tag in foodTagLabels" :key="tag" class="tag">{{ tag }}</text></view>
+                    </view>
+                  </view>
+                  <view
+                    v-else
+                    class="food-map-preview-status"
+                    :data-pending="foodMapVisibilityState.pending"
+                    :data-visible-after-save="foodMapVisibilityState.visibleAfterSave"
+                  >
+                    <text class="stamp stamp-blue">{{ foodMapVisibilityState.label }}</text>
+                    <text class="food-map-preview-description">{{ foodMapVisibilityState.description }}</text>
+                    <text class="food-map-preview-empty">当前没有公开蹭饭详情</text>
+                  </view>
+                </template>
+                <template v-else>
+                  <view class="card detail-card contact-preview-card">
+                    <view class="dc-head">
+                      <view class="lt"><view class="ic blue"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 4h16v16H4z" /><path d="M4 8h16M8 4v16" /></svg></view><view><text class="tt">联系方式</text><text class="ts">仅展示你主动公开的脱敏信息</text></view></view>
+                      <text class="stamp stamp-blue">已公开</text>
+                    </view>
+                    <view v-if="previewContacts.length" class="contact-preview-list">
+                      <view v-for="contact in previewContacts" :key="contact.id" class="contact-preview-row">
+                        <text class="k">{{ contact.label }}</text>
+                        <text class="v">{{ contact.maskedValue }}</text>
+                      </view>
+                    </view>
+                    <text v-else class="contact-preview-empty">暂无公开联系方式</text>
+                  </view>
+                </template>
               </view>
-              <view
-                v-else
-                class="food-map-preview-status"
-                :data-pending="foodMapVisibilityState.pending"
-                :data-visible-after-save="foodMapVisibilityState.visibleAfterSave"
-              >
-                <text class="stamp stamp-blue">{{ foodMapVisibilityState.label }}</text>
-                <text class="food-map-preview-description">{{ foodMapVisibilityState.description }}</text>
-                <text class="food-map-preview-empty">当前没有公开蹭饭详情</text>
-              </view>
+            </template>
+            <view v-else class="public-preview-directory-status">
+              <text class="stamp stamp-blue">同学录未开启</text>
+              <text>开启同学录展示并保存后，其他同学才能看到此主页</text>
             </view>
           </view>
         </view>
@@ -772,6 +815,11 @@ import type { CardSwitchKey } from '@/modules/profile/card-style'
 import { createCardBackgroundUploadCoordinator } from '@/modules/profile/card-background-upload'
 import { createProfileMutationLock } from '@/modules/profile/profile-mutation-lock'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
+import { toPublicPreviewContacts } from '@/modules/profile/public-preview'
+import {
+  handlePreviewTabKeydown as handlePreviewTabKeyboardAction,
+  type PreviewPane,
+} from '@/modules/profile/preview-tabs'
 import {
   createSavedContactDraft,
   type ContactDraftInput,
@@ -883,6 +931,7 @@ let profilePageDisposed = false
 const dirtyBaseline = ref<DirtySnapshot | null>(null)
 const contactBaseline = ref<DirtySnapshot | null>(null)
 const previewOpen = ref(false)
+const previewPane = ref<PreviewPane>('info')
 const mapPickerOpen = ref(false)
 const contactTypeMenuOpen = ref(false)
 const locatingAddress = ref(false)
@@ -1223,6 +1272,12 @@ const completion = computed(() => {
   return Math.round((fields.filter(Boolean).length / fields.length) * 100)
 })
 const visibleContacts = computed(() => contacts.filter((item) => item.visible))
+const previewContacts = computed(() => toPublicPreviewContacts(contacts))
+const previewTabs: ReadonlyArray<{ key: PreviewPane, label: string }> = [
+  { key: 'info', label: '基本资料' },
+  { key: 'foodmap', label: '蹭饭资料' },
+  { key: 'contact', label: '联系方式' },
+]
 const foodTagLabels = computed(() => foodForm.tags.map((tag) => FOOD_TAG_CONFIG[tag]?.label || tag))
 const foodMapModerationHidden = computed(() => foodMapMod.myProfile.value?.moderationStatus === 'HIDDEN')
 const foodMapVisibilityState = computed(() => getProfileFoodMapVisibilityState(
@@ -1249,13 +1304,24 @@ const locationSummary = computed(() => profileLocationSummary({
 }))
 const previewInfoRows = computed(() => [
   { key: '昵称', value: displayName.value },
-  { key: '真实姓名', value: form.showRealName ? maskedRealName.value : '未公开' },
-  { key: '毕业年份', value: graduationYearInput.value },
-  { key: '班级', value: form.className },
-  { key: '专业', value: form.major },
-  { key: '当前城市', value: currentCityName.value },
-  { key: '当前状态', value: currentStatusLabel.value },
-  { key: '一句话介绍', value: form.bio },
+  ...(showCard.badge && form.showRealName && form.realName
+    ? [{ key: '真实姓名', value: maskedRealName.value }]
+    : []),
+  ...(showCard.year && form.graduationYear
+    ? [{ key: '毕业年份', value: graduationYearInput.value }]
+    : []),
+  ...(showCard.className && form.className
+    ? [{ key: '班级', value: form.className }]
+    : []),
+  ...(showCard.city && currentCityName.value
+    ? [{ key: '当前城市', value: currentCityName.value }]
+    : []),
+  ...(showCard.status && form.currentStatus
+    ? [{ key: '当前状态', value: currentStatusLabel.value }]
+    : []),
+  ...(showCard.bio && form.bio
+    ? [{ key: '一句话介绍', value: form.bio }]
+    : []),
 ])
 const currentDirtySnapshot = computed(() => toDirtySnapshot(buildDirtySource()))
 const currentContactSnapshot = computed(() => toDirtySnapshot({
@@ -1379,6 +1445,7 @@ function activateProfileControl(
 function openPreview(triggerId?: string) {
   if (typeof triggerId !== 'string') triggerId = undefined
   if (triggerId && triggerId !== PROFILE_PREVIEW_CARD_TRIGGER_ID) triggerId = undefined
+  previewPane.value = 'info'
   return previewFocus.open(triggerId)
 }
 
@@ -1392,6 +1459,29 @@ function handlePreviewDialogTab(event: AccessibleKeyboardEvent) {
 
 async function handlePreviewDialogEscape(event: AccessibleKeyboardEvent) {
   await handleDialogEscape(event, closePreview)
+}
+
+function previewTabId(pane: PreviewPane) {
+  return `profile-preview-tab-${pane}`
+}
+
+function previewPanelId(pane: PreviewPane) {
+  return `profile-preview-panel-${pane}`
+}
+
+function setPreviewPane(pane: PreviewPane) {
+  previewPane.value = pane
+}
+
+function focusPreviewTab(pane: PreviewPane) {
+  resolveH5FocusableElement(previewTabId(pane))?.focus()
+}
+
+function handlePreviewTabKeydown(event: AccessibleKeyboardEvent, pane: PreviewPane) {
+  handlePreviewTabKeyboardAction(event, pane, {
+    selectPane: setPreviewPane,
+    focusTab: focusPreviewTab,
+  })
 }
 
 function setBackground(value: Exclude<CardBackground, 'CUSTOM'>) {
@@ -2485,14 +2575,17 @@ button.tb-btn::after { border: 0; }
 .preview-body { flex: 1; overflow-y: auto; padding: 18px 20px; }
 .profile-stage { max-width: 800px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .public-tabs { display: flex; gap: 3px; padding: 5px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 16px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); flex-shrink: 0; }
-.public-tab { flex: 1; font-size: 13px; font-weight: 600; color: var(--ym-text-sub); padding: 10px 16px; border-radius: 12px; cursor: pointer; transition: 0.22s; display: flex; align-items: center; justify-content: center; gap: 7px; }
+.public-tab { flex: 1; min-width: 0; min-height: 44px; margin: 0; border: 0; padding: 10px 16px; border-radius: 12px; background: transparent; color: var(--ym-text-sub); font-family: var(--sans); font-size: 13px; font-weight: 600; line-height: normal; cursor: pointer; transition: 0.22s; display: flex; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; }
+.public-tab::after { border: 0; }
 .public-tab.on { background: var(--ym-primary); color: #fff; box-shadow: 0 4px 14px -3px rgba(139, 94, 60, 0.45); }
 .preview-detail-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 12px; }
+.preview-detail-panel { display: block; }
 .card, .detail-card { background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 20px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); }
 .detail-card { padding: 22px 24px; }
 .food-map-preview-public { min-width: 0; }
 .food-map-preview-public .detail-card { height: 100%; box-sizing: border-box; }
 .food-map-preview-status { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; padding: 22px 24px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 20px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); }
+.public-preview-directory-status { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-height: 140px; padding: 22px 24px; background: var(--ym-paper); border: 1px solid var(--ym-border-faint); border-radius: 20px; box-shadow: 0 1px 2px rgba(55, 42, 28, 0.03), 0 12px 32px -10px rgba(55, 42, 28, 0.1); color: var(--ym-text-sub); font-size: 13px; line-height: 1.7; box-sizing: border-box; }
 .food-map-preview-description { color: var(--ym-text-main); font-size: 12.5px; line-height: 1.7; }
 .food-map-preview-empty { color: var(--ym-text-light); font-size: 11px; }
 .dc-head { justify-content: space-between; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--ym-border-faint); gap: 12px; }
@@ -2508,6 +2601,11 @@ button.tb-btn::after { border: 0; }
 .kv .v { font-size: 13px; color: var(--ym-text-main); font-weight: 500; flex: 1; min-width: 0; word-break: break-word; line-height: 1.5; }
 .fm-msg { padding: 16px 18px; border-radius: 13px; background: var(--ym-bg-soft); border: 1px solid var(--ym-border-faint); font-size: 12.5px; line-height: 1.75; color: var(--ym-text-main); font-style: italic; position: relative; margin-bottom: 12px; }
 .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 500; padding: 5px 12px; border-radius: 999px; background: rgba(196, 111, 63, 0.1); color: var(--ym-film-text); border: 1px solid rgba(196, 111, 63, 0.2); }
+.contact-preview-list { display: flex; flex-direction: column; }
+.contact-preview-row { display: flex; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--ym-border-faint); }
+.contact-preview-row .k { width: 76px; flex-shrink: 0; color: var(--ym-text-light); font-size: 10px; font-weight: 700; letter-spacing: 0.05em; }
+.contact-preview-row .v { min-width: 0; color: var(--ym-text-main); font-family: var(--mono); font-size: 12px; word-break: break-word; }
+.contact-preview-empty { display: block; padding: 12px 0 2px; color: var(--ym-text-light); font-size: 12px; }
 
 .map-modal-frame { max-width: 680px; }
 .map-modal-body { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
@@ -2529,6 +2627,7 @@ button.tb-btn::after { border: 0; }
 .profile-preview-trigger:focus-visible,
 .card-preview-trigger:focus-visible,
 .avatar-upload-button:focus-visible,
+.public-tab:focus-visible,
 .mp-btn:focus-visible,
 .ph-close:focus-visible,
 .mm-close:focus-visible,
