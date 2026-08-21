@@ -34,11 +34,13 @@ export const RECOVERY_BUCKETS = recoveryBucketNames()
 
 export const P0_TABLES = Object.freeze([
   'city_catalog',
+  'district_catalog',
   'users',
   'user_contacts',
   'food_map_profiles',
   'food_map_profile_tags',
   'media_assets',
+  'user_card_styles',
   'invite_codes',
   'admin_audit_logs',
   'contact_view_logs',

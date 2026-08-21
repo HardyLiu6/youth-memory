@@ -38,14 +38,16 @@ after(async () => Promise.all([...paths].map((path) => rm(path, { recursive: tru
 
 const sha = '0123456789abcdef0123456789abcdef01234567'
 
-test('joint database snapshot covers the exact ten P0 tables including member activities', () => {
+test('joint database snapshot covers the exact twelve P0 tables', () => {
   assert.deepEqual(P0_TABLES, [
     'city_catalog',
+    'district_catalog',
     'users',
     'user_contacts',
     'food_map_profiles',
     'food_map_profile_tags',
     'media_assets',
+    'user_card_styles',
     'invite_codes',
     'admin_audit_logs',
     'contact_view_logs',
