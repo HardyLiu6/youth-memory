@@ -61,6 +61,28 @@ function directoryItem(overrides: Record<string, unknown> = {}): Record<string, 
   }
 }
 
+function cardStyle(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    background: 'GRAIN',
+    backgroundAssetId: null,
+    accent: 'DEFAULT',
+    avatarShape: 'CIRCLE',
+    showAvatar: true,
+    showRealNameBadge: true,
+    showBio: true,
+    showCity: true,
+    showGraduationYear: true,
+    showClassName: true,
+    showCurrentStatus: true,
+    ...overrides,
+  }
+}
+
+function publicProfileItem(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const { cardStyle: style = cardStyle(), ...profile } = overrides
+  return { ...directoryItem(profile), cardStyle: style }
+}
+
 function foodMapMember(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     userId: TARGET_ID,
@@ -379,7 +401,7 @@ describe('P0 acceptance gap helper contracts', () => {
   })
 
   it('accepts exact list/detail DTOs only when hidden name, avatar and contacts stay null or empty', () => {
-    const detail = successEnvelope(directoryItem())
+    const detail = successEnvelope(publicProfileItem())
     expect(inspectDirectoryPrivacyEnvelope(detail, 'detail', TARGET_ID, SECRETS)).toEqual({
       safe: true,
       targetCount: 1,
@@ -392,11 +414,11 @@ describe('P0 acceptance gap helper contracts', () => {
     })
 
     for (const unsafe of [
-      directoryItem({ realName: SECRETS[0] }),
-      directoryItem({ avatarAssetId: AVATAR_ID }),
-      directoryItem({ contacts: [{ type: 'WECHAT', maskedValue: 'wx_****', visibleToActiveUsers: true }] }),
-      directoryItem({ loginEmail: 'private@example.test' }),
-      directoryItem({ objectKey: 'avatars/private.png' }),
+      publicProfileItem({ realName: SECRETS[0] }),
+      publicProfileItem({ avatarAssetId: AVATAR_ID }),
+      publicProfileItem({ contacts: [{ type: 'WECHAT', maskedValue: 'wx_****', visibleToActiveUsers: true }] }),
+      publicProfileItem({ loginEmail: 'private@example.test' }),
+      publicProfileItem({ objectKey: 'avatars/private.png' }),
     ]) {
       expect(inspectDirectoryPrivacyEnvelope(
         successEnvelope(unsafe), 'detail', TARGET_ID, SECRETS,
@@ -404,8 +426,19 @@ describe('P0 acceptance gap helper contracts', () => {
     }
   })
 
+  it('accepts the exact public-profile detail card style and rejects private storage fields', () => {
+    expect(inspectDirectoryPrivacyEnvelope(
+      successEnvelope(publicProfileItem()), 'detail', TARGET_ID, SECRETS,
+    )).toEqual({ safe: true, targetCount: 1 })
+
+    expect(inspectDirectoryPrivacyEnvelope(
+      successEnvelope(publicProfileItem({ cardStyle: cardStyle({ objectKey: 'private/background.webp' }) })),
+      'detail', TARGET_ID, SECRETS,
+    )).toEqual({ safe: false, targetCount: 0 })
+  })
+
   it('accepts only exact published contact DTO fields, types and visibility flags', () => {
-    const published = directoryItem({
+    const published = publicProfileItem({
       realName: '公开姓名',
       contacts: [{ type: 'WECHAT', maskedValue: 'wx_****', visibleToActiveUsers: true }],
     })
@@ -425,7 +458,7 @@ describe('P0 acceptance gap helper contracts', () => {
       { type: 'WECHAT', maskedValue: '', visibleToActiveUsers: true },
     ]) {
       expect(inspectDirectoryPrivacyEnvelope(
-        successEnvelope(directoryItem({ realName: '公开姓名', contacts: [malformedContact] })),
+        successEnvelope(publicProfileItem({ realName: '公开姓名', contacts: [malformedContact] })),
         'detail', TARGET_ID, forbidden, expectation,
       ).safe).toBe(false)
     }
@@ -451,11 +484,11 @@ describe('P0 acceptance gap helper contracts', () => {
       'OTHER',
     ]) {
       expect(inspectDirectoryPrivacyEnvelope(
-        successEnvelope(directoryItem({ currentStatus })), 'detail', TARGET_ID, SECRETS,
+        successEnvelope(publicProfileItem({ currentStatus })), 'detail', TARGET_ID, SECRETS,
       ).safe).toBe(true)
     }
     expect(inspectDirectoryPrivacyEnvelope(
-      successEnvelope(directoryItem({ currentStatus: 'INTERNAL_ONLY' })),
+      successEnvelope(publicProfileItem({ currentStatus: 'INTERNAL_ONLY' })),
       'detail', TARGET_ID, SECRETS,
     ).safe).toBe(false)
   })

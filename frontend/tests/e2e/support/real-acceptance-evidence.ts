@@ -56,7 +56,12 @@ const DIRECTORY_KEYS = [
   'realName',
   'userId',
 ] as const
+const PUBLIC_PROFILE_KEYS = [...DIRECTORY_KEYS, 'cardStyle'] as const
 const CONTACT_KEYS = ['maskedValue', 'type', 'visibleToActiveUsers'] as const
+const CARD_STYLE_KEYS = [
+  'accent', 'avatarShape', 'background', 'backgroundAssetId', 'showAvatar', 'showBio',
+  'showCity', 'showClassName', 'showCurrentStatus', 'showGraduationYear', 'showRealNameBadge',
+] as const
 const PAGE_KEYS = ['items', 'page', 'pageSize', 'total'] as const
 const FOOD_MAP_MEMBER_KEYS = [
   'availabilityStatus', 'avatarAssetId', 'cityCode', 'contacts', 'districtCode', 'foodTags', 'locationLat',
@@ -74,6 +79,9 @@ const CONTACT_TYPES = [
 const CURRENT_STATUSES = [
   'WORKING', 'POSTGRADUATE', 'POSTGRADUATE_PREP', 'OVERSEAS', 'FREELANCE', 'JOB_SEEKING', 'OTHER',
 ] as const satisfies readonly CurrentStatus[]
+const CARD_BACKGROUNDS = ['GRAIN', 'FILMSTRIP', 'CONTOUR', 'BLUEPRINT', 'CAMPUS', 'WARM', 'CUSTOM'] as const
+const CARD_ACCENTS = ['DEFAULT', 'FILM', 'BLUE', 'GREEN'] as const
+const CARD_AVATAR_SHAPES = ['CIRCLE', 'SQUIRCLE'] as const
 const FOOD_TAGS = [
   'COFFEE', 'MILK_TEA', 'HOT_POT', 'BBQ', 'CANTEEN_MEMORY', 'CITY_WALK', 'WEEKEND_MEAL', 'OTHER',
 ] as const satisfies readonly FoodTag[]
@@ -217,11 +225,33 @@ function isContact(value: unknown): boolean {
   )
 }
 
-function isDirectoryItem(value: unknown): value is UnknownRecord {
+function isCardStyle(value: unknown): value is UnknownRecord {
+  const style = record(value)
+  if (!style || !hasExactKeys(style, CARD_STYLE_KEYS)) return false
+  const background = isAllowedValue(style.background, CARD_BACKGROUNDS) ? style.background : null
+  const backgroundAssetId = style.backgroundAssetId
+  return Boolean(
+    background
+    && (background === 'CUSTOM'
+      ? isUuid(backgroundAssetId)
+      : backgroundAssetId === null)
+    && isAllowedValue(style.accent, CARD_ACCENTS)
+    && isAllowedValue(style.avatarShape, CARD_AVATAR_SHAPES)
+    && typeof style.showAvatar === 'boolean'
+    && typeof style.showRealNameBadge === 'boolean'
+    && typeof style.showBio === 'boolean'
+    && typeof style.showCity === 'boolean'
+    && typeof style.showGraduationYear === 'boolean'
+    && typeof style.showClassName === 'boolean'
+    && typeof style.showCurrentStatus === 'boolean',
+  )
+}
+
+function isDirectoryItem(value: unknown, mode: DirectoryEvidenceMode): value is UnknownRecord {
   const item = record(value)
   return Boolean(
     item
-    && hasExactKeys(item, DIRECTORY_KEYS)
+    && hasExactKeys(item, mode === 'detail' ? PUBLIC_PROFILE_KEYS : DIRECTORY_KEYS)
     && isUuid(item.userId)
     && typeof item.nickname === 'string'
     && isNullableString(item.realName)
@@ -233,7 +263,8 @@ function isDirectoryItem(value: unknown): value is UnknownRecord {
     && isNullableString(item.bio)
     && (item.avatarAssetId === null || isUuid(item.avatarAssetId))
     && Array.isArray(item.contacts)
-    && item.contacts.every(isContact),
+    && item.contacts.every(isContact)
+    && (mode !== 'detail' || isCardStyle(item.cardStyle))
   )
 }
 
@@ -366,7 +397,7 @@ export function inspectDirectoryPrivacyEnvelope(
     items = page.items
   }
 
-  if (!items.every(isDirectoryItem)) return { safe: false, targetCount: 0 }
+  if (!items.every(item => isDirectoryItem(item, mode))) return { safe: false, targetCount: 0 }
   const targets = items.filter(item => record(item)?.userId === targetId)
   const targetFieldsExpected = targets.every((item) => {
     const target = record(item)
