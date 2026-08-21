@@ -729,80 +729,7 @@ describe('profile center design implementation', () => {
     expect(pageSource).toContain('cityCode: controlledFoodMapCityCode,')
   })
 
-  it('persists local card style only after a successful save and never while establishing load baselines', () => {
-    expect(pageSource).toContain("const CARD_STYLE_STORAGE_KEY = 'ym_profile_card_style_v1'")
-
-    const persist = functionBlock('persistCardStyle')
-    expect(pageSource).toContain('set: value => uni.setStorageSync(CARD_STYLE_STORAGE_KEY, value)')
-    expect(persist).toContain('cardStyleStorage.persist(currentCardStyle())')
-    const currentStyle = functionBlock('currentCardStyle')
-    expect(currentStyle).toContain('accent: cardAccent.value')
-    expect(currentStyle).toContain('avatarShape: avatarShape.value')
-    expect(currentStyle).toContain('background: cardBackground.value')
-    expect(currentStyle).toContain('show: { ...showCard }')
-
-    const establish = functionBlock('establishDirtyBaseline')
-    expect(establish).toContain('dirtyBaseline.value = normalizeFoodMapTransientFields')
-    expect(establish).not.toContain('persistCardStyle()')
-    expect(functionBlock('establishProfileDirtyBaseline')).not.toContain('persistCardStyle()')
-
-    // 只有完整保存成功的 resetBaseline 回调才写本机样式，且写入发生在建立新基线之前。
-    const resetAfterSave = pageSource.match(
-      /resetBaseline:\s*\(\)\s*=>\s*\{[\s\S]*?\n\s*\},/u,
-    )?.[0] ?? ''
-    const persistIndex = resetAfterSave.indexOf('persistCardStyle()')
-    const baselineIndex = resetAfterSave.indexOf('establishDirtyBaseline()')
-    expect(persistIndex).toBeGreaterThan(-1)
-    expect(baselineIndex).toBeGreaterThan(persistIndex)
-    // 部分保存（仅关闭展示）不重置名片基线，也不得持久化名片样式
-    const resetAfterHideBlock = pageSource.match(
-      /resetBaselineAfterHide:\s*\(\)\s*=>\s*\{[\s\S]*?\n\s*\},/u,
-    )?.[0] ?? ''
-    expect(resetAfterHideBlock).not.toContain('persistCardStyle')
-
-    // 挂载回填时先恢复本地样式，再建立基线，恢复值不得计入未保存修改
-    const pageLoad = sourceBetween(
-      'const profilePageLoad = createProfilePageLoadController({',
-      'function retryFoodMapDependencies',
-    )
-    const restoreIndex = pageLoad.indexOf('restoreCardStyle,')
-    const resetIndex = pageLoad.indexOf('resetDirtyBaseline: establishDirtyBaseline,')
-    expect(restoreIndex).toBeGreaterThan(-1)
-    expect(resetIndex).toBeGreaterThan(restoreIndex)
-    expect(pageLoad).toContain('resetProfileDirtyBaseline: establishProfileDirtyBaseline,')
-    expect(pageLoad).not.toContain('persistCardStyle()')
-  })
-
-  it('validates restored card style values and falls back to defaults for illegal storage data', () => {
-    const restore = functionBlock('restoreCardStyle')
-    expect(pageSource).toContain('get: () => uni.getStorageSync(CARD_STYLE_STORAGE_KEY)')
-    expect(restore).toContain('cardStyleStorage.restore(currentCardStyle())')
-    expect(restore).toContain('cardAccent.value = style.accent')
-    expect(restore).toContain('cardBackground.value = style.background')
-    expect(restore).toContain('avatarShape.value = style.avatarShape')
-    expect(restore).toContain('Object.assign(showCard, style.show)')
-
-    // 校验必须收敛到受控选项列表，未通过校验的字段保留组件默认值
-    expect(pageSource).toContain('createLocalCardStyleStorage')
-    expect(pageSource).not.toContain("value === 'custom'")
-  })
-
-  it('states the device-only card boundary and removes fake future-facing controls', () => {
-    expect(pageSource).toContain('本机名片预览')
-    expect(pageSource).toContain('样式暂存于当前设备，不影响公开主页')
-    expect(pageSource).not.toContain('同学看到的名片')
-    expect(pageSource).not.toContain('上传背景')
-    expect(pageSource).not.toContain('chooseBackground')
-    expect(pageSource).not.toContain('更多名片组件（规划中）')
-    expect(pageSource).not.toContain('extend-slot')
-    expect(pageSource).not.toContain('data-bg="custom"')
-    expect(pageSource).not.toContain('.bg-custom')
-    expect(pageSource).not.toContain('同步到公开主页与个人名片')
-    expect(pageSource).toContain('本机名片预览仅用于当前设备预览，展示开关不会改变公开主页')
-    expect(pageSource).toContain('完善基本资料与联系方式可提升完整度')
-  })
-
-  it('keeps every available local background as a native keyboard-operable button', () => {
+  it('keeps every available server background as a native keyboard-operable button', () => {
     const swatch = openingTagForClass('button', 'bg-swatch')
 
     expect(swatch).toMatch(/^<button\b/u)
@@ -814,16 +741,15 @@ describe('profile center design implementation', () => {
     expect(focusVisibleRule('.bg-swatch')).toContain('outline: 3px solid var(--ym-focus-ring)')
   })
 
-  it('keeps local card style outside profile and food-map API payloads', () => {
+  it('submits the captured server card-style snapshot separately from profile and food-map payloads', () => {
     const save = functionBlock('executeSaveAll')
     const submission = sourceBetween('const submissionSnapshot = {', 'const normalizedSubmissionDirty')
 
     expect(submission).toContain('profileForm: { ...form }')
-    expect(submission).not.toContain('cardBackground')
-    expect(submission).not.toContain('cardAccent')
-    expect(submission).not.toContain('avatarShape')
+    expect(submission).toContain('cardStyle: { ...currentCardStyle() }')
     expect(save).toContain('profileForm: submissionSnapshot.profileForm')
-    expect(save).not.toContain('background: cardBackground.value')
+    expect(save).toContain('cardStylePayload: submissionSnapshot.cardStyle')
+    expect(save).toContain('saveCardStyle: profileMod.updateCardStyle')
   })
 
   it('routes food-map saving through the shared dependency and privacy gate', () => {

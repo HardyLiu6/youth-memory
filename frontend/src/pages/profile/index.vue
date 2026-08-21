@@ -1,5 +1,5 @@
 <template>
-  <view v-if="accessState === 'active'" class="page" :data-accent="cardAccent">
+  <view v-if="accessState === 'active'" class="page" :data-accent="cardAccent.toLowerCase()">
     <nav class="topbar">
       <view class="tb-l">
         <view class="brand"><text class="mark">档</text><text>青春档案馆</text></view>
@@ -159,16 +159,17 @@
                   <view class="card-preview-label">
                     <text class="live" />
                     <view>
-                      <text class="card-preview-title">本机名片预览</text>
-                      <text class="card-preview-boundary">样式暂存于当前设备，不影响公开主页</text>
+                      <text class="card-preview-title">公开名片预览</text>
+                      <text class="card-preview-boundary">保存后会同步到同学可见的公开主页</text>
                     </view>
                   </view>
                   <view
                     class="business-card"
-                    :class="[`bg-${cardBackground}`, `avatar-${avatarShape}`]"
-                    :data-bg="cardBackground"
-                    :data-accent="cardAccent"
-                    :data-avatar-shape="avatarShape"
+                    :class="[`bg-${cardBackground.toLowerCase()}`, `avatar-${avatarShape.toLowerCase()}`]"
+                    :data-bg="cardBackground.toLowerCase()"
+                    :data-accent="cardAccent.toLowerCase()"
+                    :data-avatar-shape="avatarShape.toLowerCase()"
+                    :style="cardPreviewBackgroundStyle"
                   >
                     <view class="bc-texture" />
                     <view class="bc-deco" />
@@ -220,6 +221,21 @@
                           <text class="tooltip">上传或替换头像</text>
                         </button>
                         <button
+                          type="button"
+                          class="bc-act-btn card-background-upload-button"
+                          tabindex="0"
+                          aria-label="上传名片背景"
+                          :aria-disabled="cardBackgroundActionBusy"
+                          :aria-busy="cardBackgroundActionBusy"
+                          :disabled="cardBackgroundActionBusy"
+                          @click="chooseCardBackground"
+                          @keydown.enter.prevent.stop="chooseCardBackground"
+                          @keydown.space.prevent.stop="chooseCardBackground"
+                        >
+                          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 16l4-4 3 3 4-5 5 6" /><path d="M4 4h16v16H4z" /></svg>
+                          <text class="tooltip">上传背景</text>
+                        </button>
+                        <button
                           id="profile-card-preview-trigger"
                           type="button"
                           tabindex="0"
@@ -240,7 +256,7 @@
 
                 <view class="card-controls">
                   <view class="ce-group">
-                    <view class="ce-glabel">本机名片纹样 <text class="ce-hint">仅保存在当前设备</text></view>
+                    <view class="ce-glabel">名片纹样 <text class="ce-hint">保存后同步到公开主页</text></view>
                     <view class="bg-pool">
                       <button
                         v-for="bg in backgroundOptions"
@@ -277,8 +293,8 @@
                   <view class="ce-group">
                     <view class="ce-glabel">头像 <text class="ce-hint">点击预览头像或右侧按钮上传</text></view>
                     <view class="shape-pool">
-                      <view class="shape-opt" :class="{ on: avatarShape === 'circle' }" data-shape="circle" @tap="avatarShape = 'circle'"><text class="demo circle" />圆形</view>
-                      <view class="shape-opt" :class="{ on: avatarShape === 'squircle' }" data-shape="squircle" @tap="avatarShape = 'squircle'"><text class="demo squircle" />圆角方形</view>
+                      <view class="shape-opt" :class="{ on: avatarShape === 'CIRCLE' }" data-shape="circle" @tap="avatarShape = 'CIRCLE'"><text class="demo circle" />圆形</view>
+                      <view class="shape-opt" :class="{ on: avatarShape === 'SQUIRCLE' }" data-shape="squircle" @tap="avatarShape = 'SQUIRCLE'"><text class="demo squircle" />圆角方形</view>
                     </view>
                   </view>
                 </view>
@@ -749,14 +765,7 @@ import {
   toDirtySnapshot,
   type DirtySnapshot,
 } from '@/modules/profile/dirty-state'
-import {
-  createLocalCardStyleStorage,
-  type AvatarShape,
-  type CardAccent,
-  type CardBackground,
-  type CardSwitchKey,
-  type LocalCardStyle,
-} from '@/modules/profile/local-card-style'
+import type { CardSwitchKey } from '@/modules/profile/local-card-style'
 import { getContactTypeLabel } from '@/modules/profile/contact-type'
 import {
   createSavedContactDraft,
@@ -824,11 +833,16 @@ import {
 } from '@/utils/navigation'
 import type {
   AvailabilityStatus,
+  CardAccent,
+  CardAvatarShape,
+  CardBackground,
+  CardStyle,
   CurrentStatus,
   FoodTag,
   LocationPrecision,
   MyFoodMapProfile,
   MyProfile,
+  UpdateCardStylePayload,
   UserContact,
 } from '@/types'
 
@@ -855,10 +869,12 @@ const {
 })
 
 const activePane = ref<PaneKey>('card')
-const cardBackground = ref<CardBackground>('grain')
-const cardAccent = ref<CardAccent>('default')
-const avatarShape = ref<AvatarShape>('circle')
+const cardBackground = ref<CardBackground>('GRAIN')
+const cardAccent = ref<CardAccent>('DEFAULT')
+const avatarShape = ref<CardAvatarShape>('CIRCLE')
 const avatarSelectionActive = ref(false)
+const cardBackgroundSelectionActive = ref(false)
+let profilePageDisposed = false
 const dirtyBaseline = ref<DirtySnapshot | null>(null)
 const contactBaseline = ref<DirtySnapshot | null>(null)
 const previewOpen = ref(false)
@@ -1025,9 +1041,9 @@ const contacts = reactive<ContactDraft[]>([])
 const navItems = [
   {
     key: 'card' as PaneKey,
-    label: '本机名片预览',
-    desc: '本机纹样 · 头像 · 展示',
-    subtitle: '样式暂存于当前设备，不影响公开主页',
+    label: '公开名片',
+    desc: '纹样 · 背景 · 展示',
+    subtitle: '保存后同步到同学可见的公开主页',
     color: 'var(--ym-primary)',
     background: 'linear-gradient(135deg,var(--ym-primary),#6b4423)',
     icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M14 10h5M14 14h5"/></svg>',
@@ -1069,20 +1085,20 @@ const navItems = [
   },
 ]
 
-const backgroundOptions: Array<{ label: string; value: CardBackground }> = [
-  { label: '纸张', value: 'grain' },
-  { label: '胶片', value: 'filmstrip' },
-  { label: '等高', value: 'contour' },
-  { label: '蓝图', value: 'blueprint' },
-  { label: '校园', value: 'campus' },
-  { label: '暖光', value: 'warm' },
+const backgroundOptions: Array<{ label: string; value: Exclude<CardBackground, 'CUSTOM'> }> = [
+  { label: '纸张', value: 'GRAIN' },
+  { label: '胶片', value: 'FILMSTRIP' },
+  { label: '等高', value: 'CONTOUR' },
+  { label: '蓝图', value: 'BLUEPRINT' },
+  { label: '校园', value: 'CAMPUS' },
+  { label: '暖光', value: 'WARM' },
 ]
 
 const accentOptions = [
-  { value: 'default' as CardAccent, color: '#8b5e3c' },
-  { value: 'film' as CardAccent, color: '#c46f3f' },
-  { value: 'blue' as CardAccent, color: '#4f6f8f' },
-  { value: 'green' as CardAccent, color: '#6f8b68' },
+  { value: 'DEFAULT' as CardAccent, color: '#8b5e3c' },
+  { value: 'FILM' as CardAccent, color: '#c46f3f' },
+  { value: 'BLUE' as CardAccent, color: '#4f6f8f' },
+  { value: 'GREEN' as CardAccent, color: '#6f8b68' },
 ]
 
 const cardSwitches: Array<{ key: CardSwitchKey; title: string; desc: string }> = [
@@ -1146,6 +1162,16 @@ const activeModule = computed(() => navItems.find((item) => item.key === activeP
 const displayName = computed(() => form.nickname || '同学')
 const avatarText = computed(() => displayName.value.charAt(0) || '同')
 const avatarActionBusy = computed(() => avatarSelectionActive.value || profileMod.avatarUploading.value)
+const cardBackgroundActionBusy = computed(() => (
+  cardBackgroundSelectionActive.value
+  || profileMod.cardBackgroundUploading.value
+  || profileMod.cardStyleSaving.value
+))
+const cardPreviewBackgroundStyle = computed(() => (
+  cardBackground.value === 'CUSTOM' && profileMod.cardBackgroundUrl.value
+    ? { backgroundImage: `url("${profileMod.cardBackgroundUrl.value}")` }
+    : {}
+))
 const maskedRealName = computed(() => maskName(form.realName))
 const currentCityName = computed(() => (
   foodMapMod.cityCatalog.value.find(city => city.cityCode === form.currentCityCode)?.cityName
@@ -1366,7 +1392,7 @@ async function handlePreviewDialogEscape(event: AccessibleKeyboardEvent) {
   await handleDialogEscape(event, closePreview)
 }
 
-function setBackground(value: CardBackground) {
+function setBackground(value: Exclude<CardBackground, 'CUSTOM'>) {
   cardBackground.value = value
   markDirty()
 }
@@ -1716,6 +1742,43 @@ async function chooseAvatar() {
   }
 }
 
+/** 只在本次选择回调中使用临时文件路径，服务端成功绑定后才更新名片预览。 */
+async function chooseCardBackground() {
+  if (cardBackgroundActionBusy.value) return
+  cardBackgroundSelectionActive.value = true
+  try {
+    const result = await new Promise<'cancelled' | 'picker_failed' | 'uploaded'>((resolve) => {
+      try {
+        uni.chooseImage({
+          count: 1,
+          sizeType: ['compressed'],
+          success: async (selection) => {
+            const filePath = selection.tempFilePaths[0]
+            if (!filePath) {
+              resolve('cancelled')
+              return
+            }
+            resolve(await profileMod.uploadCardBackground(filePath) ? 'uploaded' : 'picker_failed')
+          },
+          fail: error => resolve(/cancel/i.test(error.errMsg) ? 'cancelled' : 'picker_failed'),
+        })
+      } catch {
+        resolve('picker_failed')
+      }
+    })
+    if (profilePageDisposed) return
+    if (result === 'picker_failed') {
+      ymToast({ title: profileMod.cardStyleError.value || '名片背景上传失败，请稍后重试', icon: 'none' })
+    } else if (result === 'uploaded') {
+      applyCardStyle(profileMod.cardStyle.value)
+      ymToast({ title: '名片背景已更新', icon: 'success' })
+      establishCardStyleDirtyBaseline()
+    }
+  } finally {
+    cardBackgroundSelectionActive.value = false
+  }
+}
+
 function maskName(name: string) {
   if (!name) return '同学'
   if (name.length <= 1) return name
@@ -1774,36 +1837,34 @@ function buildDirtySource(): Record<string, unknown> {
   }
 }
 
-// 名片样式（card.*）是本地个性化偏好，后端资料接口不持久化；保存成功后写入版本化本地存储，防止刷新丢失。
-const CARD_STYLE_STORAGE_KEY = 'ym_profile_card_style_v1'
-const cardStyleStorage = createLocalCardStyleStorage({
-  get: () => uni.getStorageSync(CARD_STYLE_STORAGE_KEY),
-  set: value => uni.setStorageSync(CARD_STYLE_STORAGE_KEY, value),
-})
-
-function currentCardStyle(): LocalCardStyle {
+function currentCardStyle(): UpdateCardStylePayload {
   return {
+    background: cardBackground.value,
     accent: cardAccent.value,
     avatarShape: avatarShape.value,
-    background: cardBackground.value,
-    show: { ...showCard },
+    showAvatar: showCard.avatar,
+    showRealNameBadge: showCard.badge,
+    showBio: showCard.bio,
+    showCity: showCard.city,
+    showGraduationYear: showCard.year,
+    showClassName: showCard.className,
+    showCurrentStatus: showCard.status,
   }
 }
 
-function persistCardStyle() {
-  try {
-    cardStyleStorage.persist(currentCardStyle())
-  } catch {
-    // 本地偏好写入失败不阻断保存主流程。
-  }
-}
-
-function restoreCardStyle() {
-  const style = cardStyleStorage.restore(currentCardStyle())
+function applyCardStyle(style: CardStyle) {
   cardAccent.value = style.accent
   cardBackground.value = style.background
   avatarShape.value = style.avatarShape
-  Object.assign(showCard, style.show)
+  Object.assign(showCard, {
+    avatar: style.showAvatar,
+    badge: style.showRealNameBadge,
+    bio: style.showBio,
+    city: style.showCity,
+    year: style.showGraduationYear,
+    className: style.showClassName,
+    status: style.showCurrentStatus,
+  })
 }
 
 function establishDirtyBaseline() {
@@ -1811,6 +1872,19 @@ function establishDirtyBaseline() {
   foodForm.consent = false
   foodForm.locationConfirmed = false
   dirtyBaseline.value = normalizeFoodMapTransientFields(currentDirtySnapshot.value)
+}
+
+/** 背景上传已由专用服务端接口提交，只提交名片基线，不能吞掉其他模块尚未保存的草稿。 */
+function establishCardStyleDirtyBaseline() {
+  const current = currentDirtySnapshot.value
+  const baseline = dirtyBaseline.value || current
+  dirtyBaseline.value = {
+    ...baseline,
+    'card.accent': current['card.accent'],
+    'card.avatarShape': current['card.avatarShape'],
+    'card.background': current['card.background'],
+    'card.show': current['card.show'],
+  }
 }
 
 function establishProfileDirtyBaseline() {
@@ -1893,7 +1967,7 @@ const profilePageLoad = createProfilePageLoadController({
   getProfile: () => profileMod.profile.value,
   applyProfile: applyProfileFields,
   replaceContacts: replaceContactsWithSavedMasks,
-  restoreCardStyle,
+  applyCardStyle,
   resetDirtyBaseline: establishDirtyBaseline,
   resetProfileDirtyBaseline: establishProfileDirtyBaseline,
 })
@@ -1973,6 +2047,7 @@ async function executeSaveAll() {
     profileForm: { ...form },
     contactDrafts: contacts.map((contact) => ({ ...toContactSnapshotItem(contact) })),
     contactsChanged: contactsChanged.value,
+    cardStyle: { ...currentCardStyle() },
     foodMapSave,
   }
   const normalizedSubmissionDirty = normalizeFoodMapTransientFields(submissionSnapshot.dirty)
@@ -1998,6 +2073,8 @@ async function executeSaveAll() {
     hideHasOtherFoodMapEdits,
     saveFoodMapProfile: foodMapMod.saveMyProfile,
     hideFoodMapProfile: foodMapMod.hideMyProfile,
+    cardStylePayload: submissionSnapshot.cardStyle,
+    saveCardStyle: profileMod.updateCardStyle,
     isSubmissionCurrent: () => countDirtyFields(
       currentDirtySnapshot.value,
       submissionSnapshot.dirty,
@@ -2008,7 +2085,6 @@ async function executeSaveAll() {
       invalidateProfileLocationEdit()
       foodForm.markerLabel = ''
       foodForm.locationConfirmed = false
-      persistCardStyle()
       establishDirtyBaseline()
     },
     resetBaselineAfterHide: () => {
@@ -2066,6 +2142,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  profilePageDisposed = true
   profilePageLoad.dispose()
   addressSelectionGuard.dispose()
   profileLocationCoordinator.dispose()

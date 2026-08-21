@@ -6,6 +6,7 @@ import type { DirtySnapshot } from './dirty-state'
 import type { SaveProfileAndContactsResult } from './use-profile'
 import type {
   AvailabilityStatus,
+  CardStyle,
   CityCatalogItem,
   DistrictCatalogItem,
   CurrentStatus,
@@ -14,6 +15,7 @@ import type {
   LocationPrecision,
   MyProfile,
   MyFoodMapProfile,
+  UpdateCardStylePayload,
   UpdateFoodMapProfilePayload,
   UpdateMyProfilePayload,
   UserContact,
@@ -275,6 +277,9 @@ export interface ProfilePageSaveOptions {
   hideHasOtherFoodMapEdits?: boolean
   saveFoodMapProfile: (payload: UpdateFoodMapProfilePayload) => Promise<boolean>
   hideFoodMapProfile?: () => Promise<boolean>
+  /** 与资料/地图提交解耦的服务端名片样式快照。 */
+  cardStylePayload?: UpdateCardStylePayload
+  saveCardStyle?: (payload: UpdateCardStylePayload) => Promise<boolean>
   isSubmissionCurrent: () => boolean
   syncProfileFields: (profile: MyProfile) => void
   replaceContactsWithSavedMasks: (contacts: UserContact[]) => void
@@ -326,7 +331,9 @@ export async function executeProfilePageSave(
     : foodMapPayload
       ? await options.saveFoodMapProfile(foodMapPayload)
       : true
-  if (foodMapSaved) {
+  const cardStyleSaved = foodMapSaved && (!options.cardStylePayload
+    || (options.saveCardStyle ? await options.saveCardStyle(options.cardStylePayload) : false))
+  if (foodMapSaved && cardStyleSaved) {
     const hasNewChanges = !options.isSubmissionCurrent()
     const hasOtherMapEditsAfterHide = Boolean(
       options.hideFoodMap && options.hideHasOtherFoodMapEdits,
@@ -375,7 +382,10 @@ export interface ProfilePageLoadControllerOptions {
   getProfile: () => MyProfile | null
   applyProfile: (profile: MyProfile) => void
   replaceContacts: (contacts: UserContact[]) => void
-  restoreCardStyle: () => void
+  /** 将 GET /users/me 返回的服务端权威名片样式回填到编辑草稿。 */
+  applyCardStyle?: (style: CardStyle) => void
+  /** @deprecated 仅供旧调用方兼容；页面不得再从设备存储恢复名片。 */
+  restoreCardStyle?: () => void
   resetDirtyBaseline: () => void
   resetProfileDirtyBaseline?: () => void
 }
@@ -402,7 +412,8 @@ export function createProfilePageLoadController(options: ProfilePageLoadControll
     if (!isCurrent(loadGeneration)) return false
     options.replaceContacts(profile.contacts ?? [])
     if (!isCurrent(loadGeneration)) return false
-    options.restoreCardStyle()
+    if (options.applyCardStyle) options.applyCardStyle(profile.cardStyle)
+    else options.restoreCardStyle?.()
     if (!isCurrent(loadGeneration)) return false
     resetBaseline()
     if (!isCurrent(loadGeneration)) return false

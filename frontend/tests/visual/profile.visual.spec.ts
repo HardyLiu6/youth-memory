@@ -254,6 +254,17 @@ test.describe('个人资料页面视觉回归', () => {
     })
   })
 
+  test('服务端名片背景上传入口可见且可由键盘聚焦', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openStablePage(page, profileCenterPath, '.profile-center-shell')
+
+    const upload = page.getByRole('button', { name: '上传名片背景' })
+    await expect(upload).toBeVisible()
+    await upload.focus()
+    await expect(upload).toBeFocused()
+    await expect(upload).toHaveAttribute('aria-busy', 'false')
+  })
+
   test('个人中心公开预览弹层使用个人主页设计稿', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await openStablePage(page, profileCenterPath, '.profile-center-shell')

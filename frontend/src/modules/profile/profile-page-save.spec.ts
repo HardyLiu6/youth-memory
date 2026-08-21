@@ -13,6 +13,7 @@ import type {
   ContactDraftInput,
 } from './profile-contract'
 import type {
+  CardStyle,
   CityCatalogItem,
   DistrictCatalogItem,
   UpdateMyProfilePayload,
@@ -20,6 +21,7 @@ import type {
   MyFoodMapProfile,
   MyProfile,
   UpdateFoodMapProfilePayload,
+  UpdateCardStylePayload,
   UserContact,
 } from '@/types'
 import type { FoodMapProfileDraft } from '@/modules/food-map/profile-privacy'
@@ -105,6 +107,19 @@ const foodMapPayload: UpdateFoodMapProfilePayload = {
   privacyPolicyVersion: 'v2',
 }
 
+const cardStylePayload: UpdateCardStylePayload = {
+  background: 'BLUEPRINT',
+  accent: 'BLUE',
+  avatarShape: 'SQUIRCLE',
+  showAvatar: true,
+  showRealNameBadge: false,
+  showBio: true,
+  showCity: true,
+  showGraduationYear: true,
+  showClassName: true,
+  showCurrentStatus: false,
+}
+
 const mapCity: CityCatalogItem = {
   cityCode: '310100', cityName: '上海', provinceName: '上海市',
   provinceAdcode: '310000', cityAdcode: '310100', longitude: 121.47, latitude: 31.23,
@@ -144,6 +159,26 @@ const localCardStyle: LocalCardStyle = {
 }
 
 describe('profile page load lifecycle', () => {
+  it('hydrates the editor from the server card style instead of restoring a device-local preference', async () => {
+    const applyCardStyle = vi.fn()
+    const restoreCardStyle = vi.fn()
+    const controller = createProfilePageLoadController({
+      loadFoodMapDependencies: vi.fn(async () => true),
+      loadProfile: vi.fn(async () => undefined),
+      getProfile: () => savedProfile,
+      applyProfile: vi.fn(),
+      replaceContacts: vi.fn(),
+      applyCardStyle,
+      restoreCardStyle,
+      resetDirtyBaseline: vi.fn(),
+    } as unknown as Parameters<typeof createProfilePageLoadController>[0])
+
+    await expect(controller.load()).resolves.toBe(true)
+
+    expect(applyCardStyle).toHaveBeenCalledExactlyOnceWith(savedProfile.cardStyle as CardStyle)
+    expect(restoreCardStyle).not.toHaveBeenCalled()
+  })
+
   it('does not apply profile, contacts, card style or baseline after disposal', async () => {
     const pendingProfile = deferred<void>()
     const applyProfile = vi.fn()
@@ -921,6 +956,30 @@ it('个人资料无地图资料时仍可保存个人资料和联系方式', asyn
 })
 
 describe('executeProfilePageSave', () => {
+  it('saves an independent immutable card-style snapshot before declaring the unified save successful', async () => {
+    const saveCardStyle = vi.fn(async () => true)
+    const resetBaseline = vi.fn()
+
+    await expect(executeProfilePageSave({
+      profileForm,
+      contactDrafts: [],
+      contactsChanged: false,
+      saveProfileAndContacts: vi.fn(async () => ({ ok: true, profile: savedProfile })),
+      saveFoodMapProfile: vi.fn(async () => true),
+      cardStylePayload,
+      saveCardStyle,
+      isSubmissionCurrent: () => true,
+      syncProfileFields: vi.fn(),
+      replaceContactsWithSavedMasks: vi.fn(),
+      resetBaseline,
+      showSuccess: vi.fn(),
+      showFailure: vi.fn(),
+    } as Parameters<typeof executeProfilePageSave>[0])).resolves.toBe(true)
+
+    expect(saveCardStyle).toHaveBeenCalledExactlyOnceWith(cardStylePayload)
+    expect(resetBaseline).toHaveBeenCalledOnce()
+  })
+
   it('persists one valid local style and establishes the same baseline after a current successful save', async () => {
     const setStorage = vi.fn()
     const storage = createLocalCardStyleStorage({ get: vi.fn(() => ''), set: setStorage })
