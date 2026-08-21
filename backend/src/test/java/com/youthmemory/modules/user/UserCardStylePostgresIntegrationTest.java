@@ -1,6 +1,7 @@
 package com.youthmemory.modules.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.youthmemory.modules.user.card.CardAccent;
 import com.youthmemory.modules.user.card.CardAvatarShape;
@@ -78,6 +79,105 @@ class UserCardStylePostgresIntegrationTest extends PostgresTestContainerSupport 
                 OWNER_ID, ASSET_ID, custom.version(), OWNER_ID, NOW.plusSeconds(1))).isTrue();
         assertThat(repository.findByUserId(OWNER_ID).orElseThrow().style().background())
                 .isEqualTo(CardBackground.GRAIN);
+    }
+
+    @Test
+    void customStyleUpdateRequiresCustomBackgroundAndAnExistingServerBinding() {
+        UpdateCardStyleRequest builtIn = request(CardBackground.GRAIN, CardAccent.DEFAULT, true);
+        UpdateCardStyleRequest custom = request(CardBackground.CUSTOM, CardAccent.GREEN, false);
+
+        assertThatThrownBy(() -> repository.upsertBuiltIn(OWNER_ID, custom, null, OWNER_ID, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> repository.updateCustom(OWNER_ID, builtIn, ASSET_ID, 0, OWNER_ID, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> repository.updateCustom(OWNER_ID, custom, null, 0, OWNER_ID, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        insertBackgroundAsset();
+        assertThat(repository.bindCustom(OWNER_ID, ASSET_ID, null, OWNER_ID, NOW)).isTrue();
+        UserCardStyleRepository.StoredCardStyle stored = repository.findByUserId(OWNER_ID).orElseThrow();
+        assertThat(repository.updateCustom(
+                OWNER_ID, custom, ASSET_ID, stored.version(), OWNER_ID, NOW.plusSeconds(1))).isTrue();
+        assertThat(repository.updateCustom(
+                OWNER_ID, custom, ASSET_ID, stored.version(), OWNER_ID, NOW.plusSeconds(2))).isFalse();
+        UserCardStyleRepository.StoredCardStyle updated = repository.findByUserId(OWNER_ID).orElseThrow();
+        assertThat(updated.version()).isEqualTo(stored.version() + 1);
+        assertThat(updated.style().background()).isEqualTo(CardBackground.CUSTOM);
+        assertThat(updated.style().backgroundAssetId()).isEqualTo(ASSET_ID);
+        assertThat(updated.style().accent()).isEqualTo(CardAccent.GREEN);
+        assertThat(updated.style().avatarShape()).isEqualTo(CardAvatarShape.SQUIRCLE);
+        assertThat(updated.style().showAvatar()).isFalse();
+        assertThat(updated.style().showRealNameBadge()).isTrue();
+        assertThat(updated.style().showBio()).isFalse();
+        assertThat(updated.style().showCity()).isTrue();
+        assertThat(updated.style().showGraduationYear()).isFalse();
+        assertThat(updated.style().showClassName()).isTrue();
+        assertThat(updated.style().showCurrentStatus()).isFalse();
+    }
+
+    @Test
+    void existingStyleCanBindOnlyAtItsCurrentVersion() {
+        insertBackgroundAsset();
+        assertThat(repository.upsertBuiltIn(
+                OWNER_ID, request(CardBackground.WARM, CardAccent.DEFAULT, true), null, OWNER_ID, NOW)).isTrue();
+
+        assertThat(repository.bindCustom(OWNER_ID, ASSET_ID, 0, OWNER_ID, NOW.plusSeconds(1))).isTrue();
+        assertThat(repository.bindCustom(OWNER_ID, ASSET_ID, 0, OWNER_ID, NOW.plusSeconds(2))).isFalse();
+        assertThat(repository.lockByBackgroundAssetId(ASSET_ID))
+                .contains(new UserCardStyleRepository.BackgroundBinding(OWNER_ID, ASSET_ID, 1));
+        assertThat(repository.lockByBackgroundAssetId(UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
+    void customBackgroundIsPublicForActiveDirectoryVisibleOwner() {
+        insertBackgroundAsset();
+        assertThat(repository.bindCustom(OWNER_ID, ASSET_ID, null, OWNER_ID, NOW)).isTrue();
+
+        assertThat(repository.isCurrentPublicBackground(OWNER_ID, ASSET_ID)).isTrue();
+        assertThat(repository.isCurrentPublicBackground(OWNER_ID, UUID.randomUUID())).isFalse();
+    }
+
+    @Test
+    void directoryHiddenOwnerMakesCustomBackgroundPrivate() {
+        insertBackgroundAsset();
+        assertThat(repository.bindCustom(OWNER_ID, ASSET_ID, null, OWNER_ID, NOW)).isTrue();
+
+        jdbcTemplate.update("UPDATE users SET directory_visible = false WHERE id = ?", OWNER_ID);
+
+        assertThat(repository.isCurrentPublicBackground(OWNER_ID, ASSET_ID)).isFalse();
+    }
+
+    @Test
+    void nonActiveOwnerMakesCustomBackgroundPrivate() {
+        insertBackgroundAsset();
+        assertThat(repository.bindCustom(OWNER_ID, ASSET_ID, null, OWNER_ID, NOW)).isTrue();
+
+        jdbcTemplate.update(
+                "UPDATE users SET account_status = 'DISABLED', disabled_previous_status = 'ACTIVE' WHERE id = ?",
+                OWNER_ID);
+
+        assertThat(repository.isCurrentPublicBackground(OWNER_ID, ASSET_ID)).isFalse();
+    }
+
+    @Test
+    void softDeletedOwnerMakesCustomBackgroundPrivate() {
+        insertBackgroundAsset();
+        assertThat(repository.bindCustom(OWNER_ID, ASSET_ID, null, OWNER_ID, NOW)).isTrue();
+
+        jdbcTemplate.update("UPDATE users SET deleted_at = ? WHERE id = ?", NOW.plusSeconds(1), OWNER_ID);
+
+        assertThat(repository.isCurrentPublicBackground(OWNER_ID, ASSET_ID)).isFalse();
+    }
+
+    @Test
+    void softDeletedCardStyleMakesCustomBackgroundPrivate() {
+        insertBackgroundAsset();
+        assertThat(repository.bindCustom(OWNER_ID, ASSET_ID, null, OWNER_ID, NOW)).isTrue();
+
+        jdbcTemplate.update(
+                "UPDATE user_card_styles SET deleted_at = ? WHERE user_id = ?", NOW.plusSeconds(1), OWNER_ID);
+
+        assertThat(repository.isCurrentPublicBackground(OWNER_ID, ASSET_ID)).isFalse();
     }
 
     @Test

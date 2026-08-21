@@ -14,6 +14,8 @@ import com.youthmemory.common.api.ApiResultCode;
 import com.youthmemory.common.exception.BusinessException;
 import com.youthmemory.common.security.CurrentUserService;
 import com.youthmemory.modules.activity.service.MemberActivityService;
+import com.youthmemory.modules.activity.service.MemberActivityScope;
+import com.youthmemory.modules.activity.service.MemberActivityType;
 import com.youthmemory.modules.foodmap.config.FoodMapProperties;
 import com.youthmemory.modules.foodmap.dto.DistrictCatalogResponse;
 import com.youthmemory.modules.foodmap.dto.MyFoodMapProfileResponse;
@@ -21,6 +23,7 @@ import com.youthmemory.modules.foodmap.dto.UpdateFoodMapProfileRequest;
 import com.youthmemory.modules.foodmap.repository.FoodMapRepository;
 import com.youthmemory.modules.foodmap.service.AvailabilityStatus;
 import com.youthmemory.modules.foodmap.service.FoodMapService;
+import com.youthmemory.modules.foodmap.service.FoodTag;
 import com.youthmemory.modules.foodmap.service.LocationPrecision;
 import com.youthmemory.modules.foodmap.service.ModerationStatus;
 import com.youthmemory.modules.user.service.DirectoryService;
@@ -72,6 +75,21 @@ class FoodMapServiceBranchTest {
         assertInvalid(profile(LocationPrecision.DISTRICT, bd("54.01"), bd("121"), null, null));
         assertInvalid(profile(LocationPrecision.DISTRICT, bd("31"), bd("72.99"), null, null));
         assertInvalid(profile(LocationPrecision.DISTRICT, bd("31"), bd("136.01"), null, null));
+    }
+
+    @Test
+    void disabledCityIsRejectedBeforeDistrictLookupOrProfileWrite() {
+        when(repository.enabledCityExists("310100")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.updateMine(
+                USER_ID, profile(LocationPrecision.CITY, null, null, null, null)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.NOT_FOUND);
+                    assertThat(exception).hasMessageContaining("城市");
+                });
+
+        verify(repository, never()).findEnabledDistrict(any(), any());
+        verify(repository, never()).upsert(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -146,6 +164,25 @@ class FoodMapServiceBranchTest {
         assertThat(service.updateMine(USER_ID, request)).isEqualTo(saved);
 
         verify(repository).upsert(USER_ID, request, "上海市 · 浦东新区 · 公司", POLICY_VERSION, null);
+    }
+
+    @ParameterizedTest(name = "{0} 变化后不得复用旧精确位置文本")
+    @MethodSource("preciseLocationReuseMismatchCases")
+    void preciseLocationTextIsNotReusedWhenLocationIdentityChanges(
+            String scenario, MyFoodMapProfileResponse existing) {
+        assertThat(scenario).isNotBlank();
+        when(repository.enabledCityExists("310100")).thenReturn(true);
+        allowShanghaiDistrict();
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(existing));
+        UpdateFoodMapProfileRequest request = new UpdateFoodMapProfileRequest(
+                "310100", "310115", bd("31.2300"), bd("121.5000"), null,
+                LocationPrecision.PRECISE, AvailabilityStatus.OPEN_TO_MEET, List.of(), null, false, null);
+
+        assertThatThrownBy(() -> service.updateMine(USER_ID, request))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception).hasMessageContaining("精确标记点"));
+
+        verify(repository, never()).upsert(any(), any(), any(), any(), any());
     }
 
     @ParameterizedTest(name = "{0} -> {1} 使用 {2} 时拒绝")
@@ -249,6 +286,80 @@ class FoodMapServiceBranchTest {
         verify(repository, never()).updateOwnerVisibility(USER_ID, true);
     }
 
+    @Test
+    void visibilityPatchReturnsAnAlreadyHiddenProfileWithoutWriting() {
+        MyFoodMapProfileResponse hidden = stored(false, POLICY_VERSION);
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(hidden));
+
+        assertThat(service.updateVisibility(USER_ID, false)).isSameAs(hidden);
+
+        verify(repository, never()).updateOwnerVisibility(USER_ID, false);
+        verify(activityService, never()).suppressFoodMapEvents(USER_ID);
+    }
+
+    @Test
+    void visibilityPatchReportsProfileThatDisappearsDuringConditionalUpdate() {
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(stored(true, POLICY_VERSION)));
+        when(repository.updateOwnerVisibility(USER_ID, false)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.updateVisibility(USER_ID, false))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        exception -> assertThat(exception.getResultCode()).isEqualTo(ApiResultCode.NOT_FOUND));
+
+        verify(activityService, never()).suppressFoodMapEvents(USER_ID);
+    }
+
+    @ParameterizedTest(name = "{0} 变化发布地图更新动态")
+    @MethodSource("publicProfileChangeCases")
+    void eachPublicProfileChangePublishesAnUpdate(
+            String scenario,
+            UpdateFoodMapProfileRequest request,
+            MyFoodMapProfileResponse existing,
+            MyFoodMapProfileResponse saved,
+            DistrictCatalogResponse district,
+            String expectedLocationText) {
+        assertThat(scenario).isNotBlank();
+        when(repository.enabledCityExists(request.cityCode())).thenReturn(true);
+        if (district != null) {
+            when(repository.findEnabledDistrict(request.cityCode(), request.districtCode()))
+                    .thenReturn(Optional.of(district));
+        }
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(existing), Optional.of(saved));
+
+        assertThat(service.updateMine(USER_ID, request)).isSameAs(saved);
+
+        verify(repository).upsert(
+                USER_ID, request, expectedLocationText, POLICY_VERSION, existing.privacyConfirmedAt());
+        verify(activityService).record(
+                USER_ID, MemberActivityType.FOOD_MAP_UPDATED, MemberActivityScope.FOOD_MAP);
+    }
+
+    @ParameterizedTest(name = "精度降低且 {0} 变化时仍发布更新动态")
+    @MethodSource("precisionDowngradePublicChangeCases")
+    void precisionDowngradeSuppressesOnlyPureLocationChanges(
+            String scenario,
+            UpdateFoodMapProfileRequest request,
+            MyFoodMapProfileResponse saved,
+            DistrictCatalogResponse district,
+            String expectedLocationText) {
+        assertThat(scenario).isNotBlank();
+        when(repository.enabledCityExists(request.cityCode())).thenReturn(true);
+        when(repository.findEnabledDistrict(request.cityCode(), request.districtCode()))
+                .thenReturn(Optional.of(district));
+        OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
+        MyFoodMapProfileResponse existing = new MyFoodMapProfileResponse(
+                "310100", "310115", bd("31.2300"), bd("121.5000"), "上海市 · 浦东新区 · 公司",
+                LocationPrecision.PRECISE, AvailabilityStatus.OPEN_TO_MEET, List.of(), null,
+                true, ModerationStatus.NORMAL, POLICY_VERSION, confirmedAt, confirmedAt);
+        when(repository.findMine(USER_ID)).thenReturn(Optional.of(existing), Optional.of(saved));
+
+        assertThat(service.updateMine(USER_ID, request)).isSameAs(saved);
+
+        verify(repository).upsert(USER_ID, request, expectedLocationText, POLICY_VERSION, confirmedAt);
+        verify(activityService).record(
+                USER_ID, MemberActivityType.FOOD_MAP_UPDATED, MemberActivityScope.FOOD_MAP);
+    }
+
     @ParameterizedTest(name = "visible={0}, policy={1} 携带当前版本后刷新确认")
     @MethodSource("existingConfirmationTriggerCases")
     void reenablingAndPolicyVersionChangeWithCurrentPolicyRefreshConfirmation(boolean existingVisible,
@@ -297,6 +408,181 @@ class FoodMapServiceBranchTest {
         return Stream.of(
                 Arguments.of(false, POLICY_VERSION),
                 Arguments.of(true, "old-version"));
+    }
+
+    private static Stream<Arguments> preciseLocationReuseMismatchCases() {
+        return Stream.of(
+                Arguments.of("精度", preciseStored(
+                        "310100", "310115", bd("31.2300"), bd("121.5000"),
+                        "上海市 · 浦东新区", LocationPrecision.DISTRICT)),
+                Arguments.of("空位置文本", preciseStored(
+                        "310100", "310115", bd("31.2300"), bd("121.5000"),
+                        null, LocationPrecision.PRECISE)),
+                Arguments.of("空白位置文本", preciseStored(
+                        "310100", "310115", bd("31.2300"), bd("121.5000"),
+                        "  ", LocationPrecision.PRECISE)),
+                Arguments.of("城市", preciseStored(
+                        "110100", "310115", bd("31.2300"), bd("121.5000"),
+                        "上海市 · 浦东新区 · 公司", LocationPrecision.PRECISE)),
+                Arguments.of("区县", preciseStored(
+                        "310100", "310101", bd("31.2300"), bd("121.5000"),
+                        "上海市 · 浦东新区 · 公司", LocationPrecision.PRECISE)),
+                Arguments.of("纬度", preciseStored(
+                        "310100", "310115", bd("31.2400"), bd("121.5000"),
+                        "上海市 · 浦东新区 · 公司", LocationPrecision.PRECISE)),
+                Arguments.of("经度", preciseStored(
+                        "310100", "310115", bd("31.2300"), bd("121.5100"),
+                        "上海市 · 浦东新区 · 公司", LocationPrecision.PRECISE)));
+    }
+
+    private static Stream<Arguments> publicProfileChangeCases() {
+        OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
+        MyFoodMapProfileResponse city = publicProfile(
+                "310100", null, null, null, null, LocationPrecision.CITY, List.of(), null, confirmedAt);
+        MyFoodMapProfileResponse district = publicProfile(
+                "310100", "310115", bd("31.2300"), bd("121.5000"), "上海市 · 浦东新区",
+                LocationPrecision.DISTRICT, List.of(), null, confirmedAt);
+        MyFoodMapProfileResponse precise = publicProfile(
+                "310100", "310115", bd("31.2300"), bd("121.5000"), "上海市 · 浦东新区 · 公司",
+                LocationPrecision.PRECISE, List.of(), null, confirmedAt);
+        return Stream.of(
+                Arguments.of(
+                        "城市",
+                        request("110100", null, null, null, null, LocationPrecision.CITY, List.of(), null),
+                        city,
+                        publicProfile("110100", null, null, null, null, LocationPrecision.CITY,
+                                List.of(), null, confirmedAt),
+                        null,
+                        null),
+                Arguments.of(
+                        "区县",
+                        request("310100", "310101", bd("31.2300"), bd("121.4700"), null,
+                                LocationPrecision.DISTRICT, List.of(), null),
+                        district,
+                        publicProfile("310100", "310101", bd("31.2300"), bd("121.4700"),
+                                "上海市 · 黄浦区", LocationPrecision.DISTRICT, List.of(), null, confirmedAt),
+                        new DistrictCatalogResponse("310100", "上海市", "310101", "黄浦区"),
+                        "上海市 · 黄浦区"),
+                Arguments.of(
+                        "纬度",
+                        request("310100", "310115", bd("31.2400"), bd("121.5000"), null,
+                                LocationPrecision.DISTRICT, List.of(), null),
+                        district,
+                        publicProfile("310100", "310115", bd("31.2400"), bd("121.5000"),
+                                "上海市 · 浦东新区", LocationPrecision.DISTRICT, List.of(), null, confirmedAt),
+                        new DistrictCatalogResponse("310100", "上海市", "310115", "浦东新区"),
+                        "上海市 · 浦东新区"),
+                Arguments.of(
+                        "经度",
+                        request("310100", "310115", bd("31.2300"), bd("121.5100"), null,
+                                LocationPrecision.DISTRICT, List.of(), null),
+                        district,
+                        publicProfile("310100", "310115", bd("31.2300"), bd("121.5100"),
+                                "上海市 · 浦东新区", LocationPrecision.DISTRICT, List.of(), null, confirmedAt),
+                        new DistrictCatalogResponse("310100", "上海市", "310115", "浦东新区"),
+                        "上海市 · 浦东新区"),
+                Arguments.of(
+                        "位置文本",
+                        request("310100", "310115", bd("31.2300"), bd("121.5000"), "新公司",
+                                LocationPrecision.PRECISE, List.of(), null),
+                        precise,
+                        publicProfile("310100", "310115", bd("31.2300"), bd("121.5000"),
+                                "上海市 · 浦东新区 · 新公司", LocationPrecision.PRECISE,
+                                List.of(), null, confirmedAt),
+                        new DistrictCatalogResponse("310100", "上海市", "310115", "浦东新区"),
+                        "上海市 · 浦东新区 · 新公司"),
+                Arguments.of(
+                        "标签",
+                        request("310100", null, null, null, null, LocationPrecision.CITY,
+                                List.of(FoodTag.HOT_POT), null),
+                        city,
+                        publicProfile("310100", null, null, null, null, LocationPrecision.CITY,
+                                List.of(FoodTag.HOT_POT), null, confirmedAt),
+                        null,
+                        null),
+                Arguments.of(
+                        "留言",
+                        request("310100", null, null, null, null, LocationPrecision.CITY,
+                                List.of(), "周末可约"),
+                        city,
+                        publicProfile("310100", null, null, null, null, LocationPrecision.CITY,
+                                List.of(), "周末可约", confirmedAt),
+                        null,
+                        null));
+    }
+
+    private static Stream<Arguments> precisionDowngradePublicChangeCases() {
+        OffsetDateTime confirmedAt = OffsetDateTime.parse("2026-07-01T08:00:00Z");
+        return Stream.of(
+                Arguments.of(
+                        "城市",
+                        request("110100", "110105", bd("39.9200"), bd("116.4400"), null,
+                                LocationPrecision.DISTRICT, List.of(), null),
+                        publicProfile("110100", "110105", bd("39.9200"), bd("116.4400"),
+                                "北京市 · 朝阳区", LocationPrecision.DISTRICT, List.of(), null, confirmedAt),
+                        new DistrictCatalogResponse("110100", "北京市", "110105", "朝阳区"),
+                        "北京市 · 朝阳区"),
+                Arguments.of(
+                        "标签",
+                        request("310100", "310115", bd("31.2300"), bd("121.5000"), null,
+                                LocationPrecision.DISTRICT, List.of(FoodTag.HOT_POT), null),
+                        publicProfile("310100", "310115", bd("31.2300"), bd("121.5000"),
+                                "上海市 · 浦东新区", LocationPrecision.DISTRICT,
+                                List.of(FoodTag.HOT_POT), null, confirmedAt),
+                        new DistrictCatalogResponse("310100", "上海市", "310115", "浦东新区"),
+                        "上海市 · 浦东新区"),
+                Arguments.of(
+                        "留言",
+                        request("310100", "310115", bd("31.2300"), bd("121.5000"), null,
+                                LocationPrecision.DISTRICT, List.of(), "周末可约"),
+                        publicProfile("310100", "310115", bd("31.2300"), bd("121.5000"),
+                                "上海市 · 浦东新区", LocationPrecision.DISTRICT,
+                                List.of(), "周末可约", confirmedAt),
+                        new DistrictCatalogResponse("310100", "上海市", "310115", "浦东新区"),
+                        "上海市 · 浦东新区"));
+    }
+
+    private static MyFoodMapProfileResponse preciseStored(
+            String cityCode,
+            String districtCode,
+            BigDecimal lat,
+            BigDecimal lng,
+            String locationText,
+            LocationPrecision precision) {
+        return new MyFoodMapProfileResponse(
+                cityCode, districtCode, lat, lng, locationText, precision,
+                AvailabilityStatus.OPEN_TO_MEET, List.of(), null, false,
+                ModerationStatus.NORMAL, POLICY_VERSION, null, null);
+    }
+
+    private static MyFoodMapProfileResponse publicProfile(
+            String cityCode,
+            String districtCode,
+            BigDecimal lat,
+            BigDecimal lng,
+            String locationText,
+            LocationPrecision precision,
+            List<FoodTag> tags,
+            String message,
+            OffsetDateTime confirmedAt) {
+        return new MyFoodMapProfileResponse(
+                cityCode, districtCode, lat, lng, locationText, precision,
+                AvailabilityStatus.OPEN_TO_MEET, tags, message, true,
+                ModerationStatus.NORMAL, POLICY_VERSION, confirmedAt, confirmedAt);
+    }
+
+    private static UpdateFoodMapProfileRequest request(
+            String cityCode,
+            String districtCode,
+            BigDecimal lat,
+            BigDecimal lng,
+            String markerLabel,
+            LocationPrecision precision,
+            List<FoodTag> tags,
+            String message) {
+        return new UpdateFoodMapProfileRequest(
+                cityCode, districtCode, lat, lng, markerLabel, precision,
+                AvailabilityStatus.OPEN_TO_MEET, tags, message, true, "stale-client-version");
     }
 
     private void assertInvalid(UpdateFoodMapProfileRequest request) {
