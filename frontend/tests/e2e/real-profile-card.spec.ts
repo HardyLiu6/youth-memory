@@ -56,8 +56,14 @@ test('真实后端名片样式、私有背景替换与跨会话公开投影一�
     const ownerPage = ownerSession.memberPage
     await runStage('加载名片编辑页', () => openProfileCard(ownerPage))
 
+    const blueprintSwatch = ownerPage.locator('.bg-swatch[data-bg="blueprint"]')
+    await runStage('确认内置名片纹样可操作', async () => {
+      await expect(blueprintSwatch).toHaveCount(1)
+      await expect(blueprintSwatch).toBeVisible()
+      await expect(blueprintSwatch).toBeEnabled()
+    })
     await runStage('选择内置名片纹样', async () => {
-      await ownerPage.locator('[data-bg="blueprint"]').click()
+      await blueprintSwatch.click()
     })
     const saveButton = ownerPage.locator('.profile-save-button')
     await runStage('等待资料保存依赖就绪', async () => {
@@ -85,7 +91,7 @@ test('真实后端名片样式、私有背景替换与跨会话公开投影一�
     })
 
     await runStage('切换内置背景并清理资源绑定', async () => {
-      await ownerPage.locator('[data-bg="blueprint"]').click()
+      await ownerPage.locator('.bg-swatch[data-bg="blueprint"]').click()
       const replacement = apiResponse(ownerPage, '/api/v1/users/me/card-style', 'PUT')
       await ownerPage.locator('.profile-save-button').click()
       expect((await replacement).status()).toBe(200)
