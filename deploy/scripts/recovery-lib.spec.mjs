@@ -140,6 +140,172 @@ test('privacy evidence enforces exact DTO keys and rejects login email, contact 
   }
 })
 
+test('privacy evidence accepts current profile and map DTOs but rejects extra or sensitive nested fields', () => {
+  const evidence = privacyEvidence()
+  assert.doesNotThrow(() => assertP0PrivacyEvidence({
+    loginEmail: 'admin@example.invalid', contactPlaintext: 'wx-secret-value', evidence,
+  }))
+
+  const mutations = [
+    { ...evidence, profile: envelope({ ...evidence.profile.data, revision: 1 }) },
+    { ...evidence, profile: envelope({
+      ...evidence.profile.data,
+      cardStyle: { ...evidence.profile.data.cardStyle, objectKey: 'private/background.webp' },
+    }) },
+    { ...evidence, profile: envelope({
+      ...evidence.profile.data,
+      cardStyle: { ...evidence.profile.data.cardStyle, bucketName: 'private-card-backgrounds' },
+    }) },
+    { ...evidence, profile: envelope({
+      ...evidence.profile.data,
+      cardStyle: { ...evidence.profile.data.cardStyle, url: 'https://media.example/background.webp' },
+    }) },
+    { ...evidence, mapProfile: envelope({ ...evidence.mapProfile.data, districtName: '海淀区' }) },
+    { ...evidence, mapMembers: envelope({
+      ...evidence.mapMembers.data,
+      items: [{ ...evidence.mapMembers.data.items[0], locationPrecision: 'CITY' }],
+    }) },
+    { ...evidence, mapMembers: envelope({
+      ...evidence.mapMembers.data,
+      items: [{ ...evidence.mapMembers.data.items[0], objectKey: 'avatars/private.webp' }],
+    }) },
+  ]
+  for (const mutation of mutations) {
+    assert.throws(() => assertP0PrivacyEvidence({
+      loginEmail: 'admin@example.invalid', contactPlaintext: 'wx-secret-value', evidence: mutation,
+    }), /privacy|schema|sensitive/i)
+  }
+})
+
+test('privacy evidence accepts CUSTOM card UUIDs and six-digit district projections', () => {
+  const evidence = privacyEvidence()
+  evidence.profile.data.cardStyle = {
+    ...evidence.profile.data.cardStyle,
+    background: 'CUSTOM',
+    backgroundAssetId: '00000000-0000-0000-0000-000000000002',
+  }
+  evidence.mapProfile.data.districtCode = '110108'
+  evidence.mapMembers.data.items[0].districtCode = '110108'
+
+  assert.doesNotThrow(() => assertP0PrivacyEvidence({
+    loginEmail: 'admin@example.invalid', contactPlaintext: 'wx-secret-value', evidence,
+  }))
+})
+
+test('privacy evidence rejects sensitive URL and storage keys nested inside otherwise allowed fields', () => {
+  const evidence = privacyEvidence()
+  const nestedSensitiveValues = [
+    { accessUrl: 'https://media.example/private' },
+    { nested: { url: 'https://media.example/private' } },
+    { nested: { storageKey: 'private/background.webp' } },
+    { nested: { access_url: 'https://media.example/private' } },
+    { nested: { 'background-url': 'https://media.example/private' } },
+    { nested: { storage_key: 'private/background.webp' } },
+    { nested: { loginEmail: 'other@example.invalid' } },
+    { nested: { login_email: 'other@example.invalid' } },
+    { nested: { 'login-email': 'other@example.invalid' } },
+    { nested: { refreshToken: 'other-token' } },
+    { nested: { refresh_token: 'other-token' } },
+    { nested: { 'refresh-token': 'other-token' } },
+    { nested: { authToken: 'other-token' } },
+    { nested: { authorization: 'Bearer other-token' } },
+  ]
+  for (const bio of nestedSensitiveValues) {
+    assert.throws(() => assertP0PrivacyEvidence({
+      loginEmail: 'admin@example.invalid', contactPlaintext: 'wx-secret-value',
+      evidence: { ...evidence, profile: envelope({ ...evidence.profile.data, bio }) },
+    }), /profile|privacy|sensitive/i)
+    assert.throws(() => assertP0PrivacyEvidence({
+      loginEmail: 'admin@example.invalid', contactPlaintext: 'wx-secret-value',
+      evidence: {
+        ...evidence,
+        login: envelope({ ...evidence.login.data, expiresAt: bio }),
+      },
+    }), /privacy|sensitive/i)
+  }
+})
+
+test('privacy evidence rejects object-shaped values for profile, map and contact scalar fields', () => {
+  const evidence = privacyEvidence()
+  const mutations = [
+    { ...evidence, profile: envelope({ ...evidence.profile.data, nickname: { value: '恢复用户' } }) },
+    { ...evidence, profile: envelope({ ...evidence.profile.data, graduationYear: { value: 2026 } }) },
+    { ...evidence, directory: envelope({
+      ...evidence.directory.data,
+      items: [{ ...evidence.directory.data.items[0], currentCityCode: { value: '110100' } }],
+    }) },
+    { ...evidence, mapProfile: envelope({
+      ...evidence.mapProfile.data,
+      locationPrecision: { value: 'CITY' },
+    }) },
+    { ...evidence, mapProfile: envelope({ ...evidence.mapProfile.data, foodTags: [{ value: 'COFFEE' }] }) },
+    { ...evidence, mapMembers: envelope({
+      ...evidence.mapMembers.data,
+      items: [{ ...evidence.mapMembers.data.items[0], cityCode: { value: '110100' } }],
+    }) },
+    { ...evidence, mapMembers: envelope({
+      ...evidence.mapMembers.data,
+      items: [{ ...evidence.mapMembers.data.items[0], updatedAt: { value: '2026-07-20T00:00:00Z' } }],
+    }) },
+    { ...evidence, contacts: envelope([
+      { ...evidence.contacts.data[0], maskedValue: { value: 'wx***ue' } },
+    ]) },
+  ]
+  for (const mutation of mutations) {
+    assert.throws(() => assertP0PrivacyEvidence({
+      loginEmail: 'admin@example.invalid', contactPlaintext: 'wx-secret-value', evidence: mutation,
+    }), /profile|directory|map|contact|privacy|schema/i)
+  }
+})
+
+test('privacy evidence validates card style values and district codes rather than only their keys', () => {
+  const evidence = privacyEvidence()
+  const cardStyleMutations = [
+    { ...evidence.profile.data.cardStyle, background: 'PRIVATE' },
+    { ...evidence.profile.data.cardStyle, accent: 'PURPLE' },
+    { ...evidence.profile.data.cardStyle, avatarShape: 'SQUARE' },
+    { ...evidence.profile.data.cardStyle, showBio: 'true' },
+    { ...evidence.profile.data.cardStyle, backgroundAssetId: { accessUrl: 'https://media.example/private' } },
+    { ...evidence.profile.data.cardStyle, backgroundAssetId: { url: 'https://media.example/private' } },
+    { ...evidence.profile.data.cardStyle, backgroundAssetId: { storageKey: 'private/background.webp' } },
+    { ...evidence.profile.data.cardStyle, background: 'CUSTOM', backgroundAssetId: null },
+    {
+      ...evidence.profile.data.cardStyle,
+      background: 'CUSTOM',
+      backgroundAssetId: 'not-a-uuid',
+    },
+    {
+      ...evidence.profile.data.cardStyle,
+      background: 'GRAIN',
+      backgroundAssetId: '00000000-0000-0000-0000-000000000002',
+    },
+  ]
+  for (const cardStyle of cardStyleMutations) {
+    assert.throws(() => assertP0PrivacyEvidence({
+      loginEmail: 'admin@example.invalid', contactPlaintext: 'wx-secret-value',
+      evidence: { ...evidence, profile: envelope({ ...evidence.profile.data, cardStyle }) },
+    }), /card style|privacy|schema|sensitive/i)
+  }
+
+  const districtMutations = [
+    { ...evidence, mapProfile: envelope({ ...evidence.mapProfile.data, districtCode: { code: '110108' } }) },
+    { ...evidence, mapProfile: envelope({ ...evidence.mapProfile.data, districtCode: '11010' }) },
+    { ...evidence, mapMembers: envelope({
+      ...evidence.mapMembers.data,
+      items: [{ ...evidence.mapMembers.data.items[0], districtCode: { code: '110108' } }],
+    }) },
+    { ...evidence, mapMembers: envelope({
+      ...evidence.mapMembers.data,
+      items: [{ ...evidence.mapMembers.data.items[0], districtCode: '1101080' }],
+    }) },
+  ]
+  for (const mutation of districtMutations) {
+    assert.throws(() => assertP0PrivacyEvidence({
+      loginEmail: 'admin@example.invalid', contactPlaintext: 'wx-secret-value', evidence: mutation,
+    }), /district|map|privacy|schema/i)
+  }
+})
+
 test('restored object export compares sorted key, size, content hash and metadata hash with hard bounds', () => {
   const expected = {
     objectFiles: [
@@ -709,11 +875,16 @@ async function makeRoot() {
 
 function privacyEvidence() {
   const contact = { type: 'WECHAT', maskedValue: 'wx***ue', visibleToActiveUsers: true }
+  const cardStyle = {
+    background: 'GRAIN', backgroundAssetId: null, accent: 'DEFAULT', avatarShape: 'CIRCLE',
+    showAvatar: true, showRealNameBadge: true, showBio: true, showCity: true,
+    showGraduationYear: true, showClassName: true, showCurrentStatus: true,
+  }
   const profile = {
     nickname: '恢复用户', realName: '恢复', className: '验收班', major: '软件工程',
     graduationYear: 2026, currentCityCode: '110100', currentStatus: 'WORKING', bio: '恢复数据',
     directoryVisible: true, showRealName: true, showAvatar: true,
-    avatarAssetId: '00000000-0000-0000-0000-000000000001', contacts: [contact],
+    avatarAssetId: '00000000-0000-0000-0000-000000000001', contacts: [contact], cardStyle,
   }
   const directoryItem = {
     userId: '00000000-0000-0000-0000-000000000001', nickname: '恢复用户', realName: '恢复',
@@ -721,7 +892,7 @@ function privacyEvidence() {
     currentStatus: 'WORKING', bio: '恢复数据', avatarAssetId: profile.avatarAssetId, contacts: [contact],
   }
   const mapProfile = {
-    cityCode: '110100', locationLat: null, locationLng: null, locationText: null,
+    cityCode: '110100', districtCode: null, locationLat: null, locationLng: null, locationText: null,
     locationPrecision: 'CITY', availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE'],
     message: '恢复后见', visible: true, moderationStatus: 'NORMAL',
     privacyPolicyVersion: '2026-07-v1', privacyConfirmedAt: '2026-07-20T00:00:00Z',
@@ -729,7 +900,7 @@ function privacyEvidence() {
   }
   const mapMember = {
     userId: directoryItem.userId, nickname: '恢复用户', realName: '恢复', avatarAssetId: profile.avatarAssetId,
-    cityCode: '110100', locationLat: null, locationLng: null, locationText: null,
+    cityCode: '110100', districtCode: null, locationLat: null, locationLng: null, locationText: null,
     availabilityStatus: 'OPEN_TO_MEET', foodTags: ['COFFEE'], message: '恢复后见', contacts: [contact],
     updatedAt: '2026-07-20T00:00:00Z',
   }

@@ -59,6 +59,27 @@ const SHA256 = /^[0-9a-f]{64}$/
 const IMAGE_ID = /^sha256:[0-9a-f]{64}$/
 const PROJECT = /^ym-acceptance-[0-9a-f]{12}-[0-9a-f]{6,}$/
 const RUN_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const DISTRICT_CODE = /^\d{6}$/
+const CARD_BACKGROUNDS = new Set(['GRAIN', 'FILMSTRIP', 'CONTOUR', 'BLUEPRINT', 'CAMPUS', 'WARM', 'CUSTOM'])
+const CARD_ACCENTS = new Set(['DEFAULT', 'FILM', 'BLUE', 'GREEN'])
+const CARD_AVATAR_SHAPES = new Set(['CIRCLE', 'SQUIRCLE'])
+const CURRENT_STATUSES = new Set([
+  'WORKING', 'POSTGRADUATE', 'POSTGRADUATE_PREP', 'OVERSEAS', 'FREELANCE', 'JOB_SEEKING', 'OTHER',
+])
+const CONTACT_TYPES = new Set(['WECHAT', 'QQ', 'PHONE', 'EMAIL', 'WEIBO', 'XIAOHONGSHU', 'DOUYIN', 'OTHER'])
+const LOCATION_PRECISIONS = new Set(['CITY', 'DISTRICT', 'PRECISE'])
+const AVAILABILITY_STATUSES = new Set(['OPEN_TO_MEET', 'LIMITED_AVAILABILITY', 'PASSING_BY'])
+const FOOD_TAGS = new Set(['COFFEE', 'MILK_TEA', 'HOT_POT', 'BBQ', 'CANTEEN_MEMORY', 'CITY_WALK', 'WEEKEND_MEAL', 'OTHER'])
+const MODERATION_STATUSES = new Set(['NORMAL', 'HIDDEN'])
+const SENSITIVE_API_FIELD_KEYS = new Set([
+  'email', 'emailnormalized', 'loginemail', 'password', 'passwordhash', 'accesstoken', 'refreshtoken',
+  'authtoken', 'bearertoken', 'jwttoken', 'authorization', 'authorizationheader', 'encryptedvalue',
+  'encryptionkeyid', 'ciphertext', 'contactvalue', 'objectkey', 'storagekey', 'storageobjectkey',
+  'bucket', 'bucketname', 'storagebucket', 'storagebucketname', 'url', 'accessurl', 'backgroundurl',
+  'objecturl', 'mediaurl', 'fileurl', 'downloadurl', 'signedurl', 'presignedurl', 'storageurl',
+  'secret', 'keyid',
+])
 
 export function assertDistinctRecoveryRuns(source, target) {
   if (!source || !target || source.candidateSha !== target.candidateSha) {
@@ -653,9 +674,20 @@ function validateApiEnvelope(envelope) {
 function validateProfile(profile) {
   requireExact(profile, [
     'nickname', 'realName', 'className', 'major', 'graduationYear', 'currentCityCode', 'currentStatus',
-    'bio', 'directoryVisible', 'showRealName', 'showAvatar', 'avatarAssetId', 'contacts',
+    'bio', 'directoryVisible', 'showRealName', 'showAvatar', 'avatarAssetId', 'contacts', 'cardStyle',
   ], 'Profile DTO')
+  validateNullableString(profile.nickname, 'Profile DTO nickname')
+  validateString(profile.realName, 'Profile DTO real name')
+  validateNullableString(profile.className, 'Profile DTO class name')
+  validateNullableString(profile.major, 'Profile DTO major')
+  validateNullableInteger(profile.graduationYear, 'Profile DTO graduation year')
+  validateNullableCityCode(profile.currentCityCode, 'Profile DTO current city')
+  validateNullableEnum(profile.currentStatus, CURRENT_STATUSES, 'Profile DTO current status')
+  validateNullableString(profile.bio, 'Profile DTO bio')
+  validateBooleanFields(profile, ['directoryVisible', 'showRealName', 'showAvatar'], 'Profile DTO')
+  validateNullableUuid(profile.avatarAssetId, 'Profile DTO avatar asset')
   validateContacts(profile.contacts)
+  validateCardStyle(profile.cardStyle)
 }
 
 function validateDirectoryUser(user) {
@@ -663,29 +695,148 @@ function validateDirectoryUser(user) {
     'userId', 'nickname', 'realName', 'className', 'major', 'graduationYear', 'currentCityCode',
     'currentStatus', 'bio', 'avatarAssetId', 'contacts',
   ], 'Directory user DTO')
+  validateUuid(user.userId, 'Directory user DTO user identifier')
+  validateNullableString(user.nickname, 'Directory user DTO nickname')
+  validateNullableString(user.realName, 'Directory user DTO real name')
+  validateNullableString(user.className, 'Directory user DTO class name')
+  validateNullableString(user.major, 'Directory user DTO major')
+  validateNullableInteger(user.graduationYear, 'Directory user DTO graduation year')
+  validateNullableCityCode(user.currentCityCode, 'Directory user DTO current city')
+  validateNullableEnum(user.currentStatus, CURRENT_STATUSES, 'Directory user DTO current status')
+  validateNullableString(user.bio, 'Directory user DTO bio')
+  validateNullableUuid(user.avatarAssetId, 'Directory user DTO avatar asset')
   validateContacts(user.contacts)
 }
 
 function validateMapProfile(profile) {
   requireExact(profile, [
-    'cityCode', 'locationLat', 'locationLng', 'locationText', 'locationPrecision',
+    'cityCode', 'districtCode', 'locationLat', 'locationLng', 'locationText', 'locationPrecision',
     'availabilityStatus', 'foodTags', 'message', 'visible', 'moderationStatus',
     'privacyPolicyVersion', 'privacyConfirmedAt', 'updatedAt',
   ], 'Map profile DTO')
+  validateNullableCityCode(profile.cityCode, 'Map profile DTO city')
+  validateDistrictCode(profile.districtCode, 'Map profile DTO')
+  validateNullableCoordinate(profile.locationLat, -90, 90, 'Map profile DTO latitude')
+  validateNullableCoordinate(profile.locationLng, -180, 180, 'Map profile DTO longitude')
+  validateNullableString(profile.locationText, 'Map profile DTO location text')
+  validateEnum(profile.locationPrecision, LOCATION_PRECISIONS, 'Map profile DTO location precision')
+  validateNullableEnum(profile.availabilityStatus, AVAILABILITY_STATUSES, 'Map profile DTO availability')
+  validateEnumArray(profile.foodTags, FOOD_TAGS, 'Map profile DTO food tags')
+  validateNullableString(profile.message, 'Map profile DTO message')
+  validateBooleanFields(profile, ['visible'], 'Map profile DTO')
+  validateEnum(profile.moderationStatus, MODERATION_STATUSES, 'Map profile DTO moderation status')
+  validateNullableString(profile.privacyPolicyVersion, 'Map profile DTO privacy policy version')
+  validateNullableString(profile.privacyConfirmedAt, 'Map profile DTO privacy confirmation time')
+  validateNullableString(profile.updatedAt, 'Map profile DTO update time')
 }
 
 function validateMapMember(member) {
   requireExact(member, [
-    'userId', 'nickname', 'realName', 'avatarAssetId', 'cityCode', 'locationLat', 'locationLng',
+    'userId', 'nickname', 'realName', 'avatarAssetId', 'cityCode', 'districtCode', 'locationLat', 'locationLng',
     'locationText', 'availabilityStatus', 'foodTags', 'message', 'contacts', 'updatedAt',
   ], 'Map member DTO')
+  validateUuid(member.userId, 'Map member DTO user identifier')
+  validateNullableString(member.nickname, 'Map member DTO nickname')
+  validateNullableString(member.realName, 'Map member DTO real name')
+  validateNullableUuid(member.avatarAssetId, 'Map member DTO avatar asset')
+  validateCityCode(member.cityCode, 'Map member DTO city')
+  validateDistrictCode(member.districtCode, 'Map member DTO')
+  validateNullableCoordinate(member.locationLat, -90, 90, 'Map member DTO latitude')
+  validateNullableCoordinate(member.locationLng, -180, 180, 'Map member DTO longitude')
+  validateNullableString(member.locationText, 'Map member DTO location text')
+  validateEnum(member.availabilityStatus, AVAILABILITY_STATUSES, 'Map member DTO availability')
+  validateEnumArray(member.foodTags, FOOD_TAGS, 'Map member DTO food tags')
+  validateNullableString(member.message, 'Map member DTO message')
+  validateString(member.updatedAt, 'Map member DTO update time')
   validateContacts(member.contacts)
+}
+
+function validateCardStyle(cardStyle) {
+  const booleanKeys = [
+    'showAvatar', 'showRealNameBadge', 'showBio', 'showCity', 'showGraduationYear', 'showClassName',
+    'showCurrentStatus',
+  ]
+  requireExact(cardStyle, [
+    'background', 'backgroundAssetId', 'accent', 'avatarShape', 'showAvatar', 'showRealNameBadge',
+    'showBio', 'showCity', 'showGraduationYear', 'showClassName', 'showCurrentStatus',
+  ], 'Card style DTO')
+  if (!CARD_BACKGROUNDS.has(cardStyle.background)
+      || !CARD_ACCENTS.has(cardStyle.accent)
+      || !CARD_AVATAR_SHAPES.has(cardStyle.avatarShape)
+      || booleanKeys.some((key) => typeof cardStyle[key] !== 'boolean')
+      || (cardStyle.backgroundAssetId !== null
+        && (typeof cardStyle.backgroundAssetId !== 'string' || !UUID.test(cardStyle.backgroundAssetId)))
+      || (cardStyle.background === 'CUSTOM') !== (cardStyle.backgroundAssetId !== null)) {
+    throw new Error('Card style DTO values are invalid')
+  }
+}
+
+function validateDistrictCode(districtCode, label) {
+  if (districtCode !== null && (typeof districtCode !== 'string' || !DISTRICT_CODE.test(districtCode))) {
+    throw new Error(`${label} district code is invalid`)
+  }
+}
+
+function validateString(value, label) {
+  if (typeof value !== 'string') throw new Error(`${label} is invalid`)
+}
+
+function validateNullableString(value, label) {
+  if (value !== null) validateString(value, label)
+}
+
+function validateNullableInteger(value, label) {
+  if (value !== null && !Number.isInteger(value)) throw new Error(`${label} is invalid`)
+}
+
+function validateUuid(value, label) {
+  if (typeof value !== 'string' || !UUID.test(value)) throw new Error(`${label} is invalid`)
+}
+
+function validateNullableUuid(value, label) {
+  if (value !== null) validateUuid(value, label)
+}
+
+function validateCityCode(value, label) {
+  if (typeof value !== 'string' || !DISTRICT_CODE.test(value)) throw new Error(`${label} is invalid`)
+}
+
+function validateNullableCityCode(value, label) {
+  if (value !== null) validateCityCode(value, label)
+}
+
+function validateEnum(value, values, label) {
+  if (typeof value !== 'string' || !values.has(value)) throw new Error(`${label} is invalid`)
+}
+
+function validateNullableEnum(value, values, label) {
+  if (value !== null) validateEnum(value, values, label)
+}
+
+function validateEnumArray(value, values, label) {
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || !values.has(item))) {
+    throw new Error(`${label} is invalid`)
+  }
+}
+
+function validateNullableCoordinate(value, minimum, maximum, label) {
+  if (value !== null && (typeof value !== 'number' || !Number.isFinite(value)
+      || value < minimum || value > maximum)) {
+    throw new Error(`${label} is invalid`)
+  }
+}
+
+function validateBooleanFields(value, keys, label) {
+  if (keys.some((key) => typeof value[key] !== 'boolean')) throw new Error(`${label} boolean field is invalid`)
 }
 
 function validateContacts(contacts) {
   if (!Array.isArray(contacts)) throw new Error('Contact DTO collection is invalid')
   for (const contact of contacts) {
     requireExact(contact, ['type', 'maskedValue', 'visibleToActiveUsers'], 'Contact DTO')
+    validateEnum(contact.type, CONTACT_TYPES, 'Contact DTO type')
+    validateString(contact.maskedValue, 'Contact DTO masked value')
+    validateBooleanFields(contact, ['visibleToActiveUsers'], 'Contact DTO')
   }
 }
 
@@ -702,7 +853,8 @@ function assertNoInternalApiFields(value, path = '') {
   }
   if (!value || typeof value !== 'object') return
   for (const [key, child] of Object.entries(value)) {
-    if (/^(?:email|emailNormalized|password|passwordHash|accessToken|encryptedValue|encryptionKeyId|ciphertext|contactValue|objectKey|bucketName|secret|keyId)$/i.test(key)) {
+    const normalizedKey = key.replace(/[-_]/g, '').toLowerCase()
+    if (SENSITIVE_API_FIELD_KEYS.has(normalizedKey)) {
       throw new Error(`P0 privacy evidence contains a sensitive internal field at ${path || 'root'}`)
     }
     assertNoInternalApiFields(child, path ? `${path}.${key}` : key)
